@@ -4,7 +4,8 @@ globalThis.userconfig = {
     ipaddress: '127.0.0.1',
     zelid: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
     kadena: 'kadena:3a2e6166907d0c2fb28a16cd6966a705de129e8358b9872d9cefe694e910d5b2?chainid=0',
-    network: 'mainnet',
+    testnet: false,
+    development: false,
     apiport: 16127,
     routerIP: '',
     pgpPrivateKey: '',
@@ -12,8 +13,6 @@ globalThis.userconfig = {
   },
 };
 
-const dgram = require('dgram');
-const { EventEmitter } = require('events');
 const chai = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire');
@@ -21,91 +20,36 @@ const WebSocket = require('ws');
 const path = require('path');
 const chaiAsPromised = require('chai-as-promised');
 const fs = require('fs').promises;
-const os = require('os');
-const crypto = require('crypto');
-const config = require('config');
+const util = require('util');
 const log = require('../../ZelBack/src/lib/log');
-const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
-const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const daemonServiceMiscRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceMiscRpcs');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
+const daemonServiceWalletRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceWalletRpcs');
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
-const daemonServiceNetworkRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceNetworkRpcs');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
-const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
-const { sameKey } = require('./data/wifFixtures');
 const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const networkStateService = require('../../ZelBack/src/services/networkStateService');
-const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
-const { networks, configWith } = require('./fixtures/networkConfig');
+const dbHelper = require('../../ZelBack/src/services/dbHelper');
+const { requireMongo } = require('./dbTestHelper');
 const upnpService = require('../../ZelBack/src/services/upnpService');
-const geolocationService = require('../../ZelBack/src/services/geolocationService');
-const ufw = require('../../ZelBack/src/services/utils/ufw');
-const ufwHelper = require('../../ZelBack/src/services/utils/ufwHelper');
-// Loaded by adjustExternalIp on its first call; loaded here so that load is not
-// inside a test's timeout.
-const appQueryService = require('../../ZelBack/src/services/appQuery/appQueryService');
-require('../../ZelBack/src/services/appDatabase/registryManager');
-require('../../ZelBack/src/services/appLifecycle/appUninstaller');
-require('../../ZelBack/src/services/utils/enterpriseHelper');
-
-/**
- * A UDP socket whose connect resolves to a source address, or fails.
- */
-function fakeUdpSocket({ source = null, error = null }) {
-  const fake = new EventEmitter();
-  fake.connect = sinon.spy(function connect() {
-    setImmediate(function settle() {
-      if (error) fake.emit('error', error);
-      else fake.emit('connect');
-    });
-  });
-  fake.address = function address() { return { address: source, family: 'IPv4', port: 40000 }; };
-  fake.close = sinon.spy();
-  return fake;
-}
 
 const net = require('node:net');
 
 const { peerManager } = require('../../ZelBack/src/services/utils/peerState');
 const { PEER_SOURCE } = require('../../ZelBack/src/services/utils/FluxPeerSocket');
-const { default: cacheManager } = require('../../ZelBack/src/services/utils/cacheManager');
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
 
-// getnetworkinfo from a fluxd that reports no decided address.
-const NETWORK_INFO_WITHOUT_DECIDED = { status: 'success', data: { version: 9010000, connections: 8 } };
-const decidedNetworkInfo = (address) => ({
-  status: 'success', data: { ...NETWORK_INFO_WITHOUT_DECIDED.data, decided_address: { address, peers: 5, changed: 1760000000 } },
-});
-
-// getpublicip from a FluxBench that has no public-IP probe.
-const FLUXBENCH_WITHOUT_PROBE = { status: 'error', data: { code: -32601, name: 'Error', message: 'Method not found' } };
-
 describe('fluxNetworkHelper tests', () => {
-  after(releaseMongo);
-
-  after(() => {
-    cacheManager.resetCaches();
-  });
-
-  let getNetworkInfoStub;
-
   // Global beforeEach to mock UPnP service for all tests
   beforeEach(() => {
-    // fluxd has no decided address unless a case gives it one, so the node's
-    // address comes from the benchmark stubs each case sets up.
-    getNetworkInfoStub = sinon.stub(daemonServiceNetworkRpcs, 'getNetworkInfo').resolves(NETWORK_INFO_WITHOUT_DECIDED);
-    // Each case logs its own address source.
-    fluxNetworkHelper.resetPublicAddressNote();
     sinon.stub(upnpService, 'isUPNP').returns(false);
-    // The installed copy of the ufw helper is the one to run (utils/ufwHelper has its own tests).
-    sinon.stub(ufwHelper, 'path').resolves(ufwHelper.UFW_HELPER);
+    sinon.stub(upnpService, 'removeMapUpnpPort').resolves(true);
+    sinon.stub(upnpService, 'mapUpnpPort').resolves(true);
   });
 
   afterEach(() => {
@@ -277,165 +221,11 @@ describe('fluxNetworkHelper tests', () => {
     });
   });
 
-
-  describe('firewallChanges tests', () => {
-    it('opens every port of the first ports the proxy serves', () => {
-      expect(fluxNetworkHelper.firewallChanges({ apiPort: 16147, alsoServing: [] }, null)).to.deep.equal({
-        open: [16146, 16147, 16148, 16149], close: [],
-      });
-    });
-
-    it('keeps the old ports open through a move', () => {
-      const changes = fluxNetworkHelper.firewallChanges(
-        { apiPort: 16157, alsoServing: [16147] },
-        { apiPort: 16147, alsoServing: [] },
-      );
-      expect(changes).to.deep.equal({ open: [16156, 16157, 16158, 16159], close: [] });
-    });
-
-    it('closes the old ports when the move ends', () => {
-      const changes = fluxNetworkHelper.firewallChanges(
-        { apiPort: 16157, alsoServing: [] },
-        { apiPort: 16157, alsoServing: [16147] },
-      );
-      expect(changes).to.deep.equal({ open: [], close: [16146, 16147, 16148, 16149] });
-    });
-  });
-
-  describe('the node\'s public address', () => {
-    const apiPort = () => String(userconfig.initial.apiport || config.server.apiport);
-    let benchPublicIpStub;
-    let benchmarksStub;
-    let debugStub;
-
-    beforeEach(() => {
-      benchPublicIpStub = sinon.stub(benchmarkService, 'getPublicIp').resolves({ status: 'success', data: '198.51.100.9' });
-      benchmarksStub = sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { ipaddress: '198.51.100.9:16137' } });
-      debugStub = sinon.stub(log, 'debug');
-      fluxNetworkHelper.setLocalSocketAddress(null);
-      fluxNetworkHelper.resetPublicAddressNote();
-    });
-
-    afterEach(() => {
-      fluxNetworkHelper.setLocalSocketAddress(null);
-    });
-
-    it('is fluxd\'s decided address when fluxd has one, without asking FluxBench', async () => {
-      getNetworkInfoStub.resolves(decidedNetworkInfo('203.0.113.7'));
-
-      expect(await fluxNetworkHelper.getPublicIp()).to.deep.equal({ status: 'success', data: '203.0.113.7' });
-      expect(await fluxNetworkHelper.getLocalSocketAddress({ fresh: true })).to.equal(`203.0.113.7:${apiPort()}`);
-      sinon.assert.notCalled(benchPublicIpStub);
-      sinon.assert.notCalled(benchmarksStub);
-    });
-
-    it('takes only the host from fluxd: the port is FluxOS\'s own', async () => {
-      getNetworkInfoStub.resolves(decidedNetworkInfo('203.0.113.7:16125'));
-
-      expect(await fluxNetworkHelper.getPublicIp()).to.deep.equal({ status: 'success', data: '203.0.113.7' });
-      expect(await fluxNetworkHelper.getLocalSocketAddress({ fresh: true })).to.equal(`203.0.113.7:${apiPort()}`);
-    });
-
-    it('is FluxBench\'s answer when fluxd does not decide addresses, with one debug line and no error', async () => {
-      getNetworkInfoStub.resolves(NETWORK_INFO_WITHOUT_DECIDED);
-      const errorStub = sinon.stub(log, 'error');
-
-      expect(await fluxNetworkHelper.getPublicIp()).to.deep.equal({ status: 'success', data: '198.51.100.9' });
-      sinon.assert.calledOnce(benchPublicIpStub);
-      sinon.assert.calledOnce(debugStub);
-      expect(await fluxNetworkHelper.getLocalSocketAddress({ fresh: true })).to.equal('198.51.100.9:16137');
-      sinon.assert.calledOnce(benchmarksStub);
-      sinon.assert.notCalled(errorStub);
-    });
-
-    [
-      ['empty', decidedNetworkInfo('')],
-      ['not an IPv4 address', decidedNetworkInfo('2001:db8::7')],
-    ].forEach(([name, networkInfo]) => {
-      it(`is "not yet" when fluxd's decided address is ${name} and FluxBench has no probe`, async () => {
-        getNetworkInfoStub.resolves(networkInfo);
-        benchPublicIpStub.resolves(FLUXBENCH_WITHOUT_PROBE);
-        const errorStub = sinon.stub(log, 'error');
-
-        const answer = await fluxNetworkHelper.getPublicIp();
-        expect(answer.status).to.equal('warning');
-        expect(answer.data.message).to.equal('fluxd has no address for this node yet');
-        sinon.assert.calledOnce(debugStub);
-        sinon.assert.notCalled(errorStub);
-      });
-    });
-
-    it('logs where the address comes from once per change, not once per lookup', async () => {
-      const lookups = async () => {
-        for (let i = 0; i < 10; i += 1) {
-          // eslint-disable-next-line no-await-in-loop
-          await fluxNetworkHelper.getPublicIp();
-        }
-      };
-      const lines = () => debugStub.args.map(([line]) => line);
-
-      await lookups();
-      expect(lines(), 'ten lookups, a fluxd that does not decide addresses').to.deep.equal([
-        'Public address: fluxd does not decide addresses',
-      ]);
-
-      getNetworkInfoStub.resolves({ status: 'error', data: { message: 'connect ECONNREFUSED' } });
-      await lookups();
-      expect(lines(), 'the reason changes').to.have.length(2);
-      expect(lines()[1]).to.equal('Public address: fluxd did not answer getnetworkinfo');
-
-      getNetworkInfoStub.resolves(decidedNetworkInfo('203.0.113.7'));
-      await lookups();
-      expect(lines(), 'fluxd starts answering').to.have.length(3);
-      expect(lines()[2]).to.equal('Public address: fluxd now reports 203.0.113.7');
-    });
-
-    describe('while fluxd does not answer', () => {
-      beforeEach(() => {
-        getNetworkInfoStub.resolves({ status: 'error', data: { code: 'ECONNREFUSED', name: 'Error', message: 'connect ECONNREFUSED' } });
-      });
-
-      it('is FluxBench\'s answer when FluxBench has a probe', async () => {
-        expect(await fluxNetworkHelper.getPublicIp()).to.deep.equal({ status: 'success', data: '198.51.100.9' });
-        sinon.assert.calledOnce(benchPublicIpStub);
-      });
-
-      it('is "not yet" when FluxBench has no probe', async () => {
-        benchPublicIpStub.resolves(FLUXBENCH_WITHOUT_PROBE);
-
-        const answer = await fluxNetworkHelper.getPublicIp();
-        expect(answer.status).to.equal('warning');
-        expect(answer.data.message).to.equal('fluxd has no address for this node yet');
-        // The socket address still comes from FluxBench's benchmarks meanwhile.
-        expect(await fluxNetworkHelper.getLocalSocketAddress({ fresh: true })).to.equal('198.51.100.9:16137');
-        sinon.assert.calledOnce(benchmarksStub);
-      });
-
-      it('is FluxBench\'s error when FluxBench does not answer either', async () => {
-        const down = { status: 'error', data: { code: 'ECONNABORTED', name: 'Error', message: 'timeout of 10000ms exceeded' } };
-        benchPublicIpStub.resolves(down);
-
-        expect(await fluxNetworkHelper.getPublicIp()).to.deep.equal(down);
-      });
-    });
-
-    it('has no socket address when neither fluxd nor FluxBench\'s benchmarks give one', async () => {
-      getNetworkInfoStub.resolves({ status: 'error', data: { code: 'ECONNREFUSED', name: 'Error', message: 'connect ECONNREFUSED' } });
-      benchmarksStub.resolves({ status: 'error', data: { code: 'ECONNREFUSED', name: 'Error', message: 'fluxbench down' } });
-
-      expect(await fluxNetworkHelper.getLocalSocketAddress({ fresh: true })).to.equal(null);
-    });
-  });
-
-  describe('getLocalSocketAddress tests', () => {
+  describe('getMyFluxIPandPort tests', () => {
     let benchStub;
 
     beforeEach(() => {
       benchStub = sinon.stub(benchmarkService, 'getBenchmarks');
-      // Reset the own-IP freshness cache so it never leaks across tests — a warm cache
-      // would make getLocalSocketAddress skip the benchmark stub a test set up. Setting
-      // null clears both the value and the freshness deadline.
-      fluxNetworkHelper.setLocalSocketAddress(null);
     });
 
     afterEach(() => {
@@ -450,7 +240,7 @@ describe('fluxNetworkHelper tests', () => {
       };
       benchStub.resolves(getBenchmarkResponseData);
 
-      const getIpResult = await fluxNetworkHelper.getLocalSocketAddress();
+      const getIpResult = await fluxNetworkHelper.getMyFluxIPandPort();
 
       expect(getIpResult).to.equal(ip);
       sinon.assert.calledOnce(benchStub);
@@ -462,7 +252,7 @@ describe('fluxNetworkHelper tests', () => {
       };
       benchStub.resolves(getBenchmarkResponseData);
 
-      const getIpResult = await fluxNetworkHelper.getLocalSocketAddress();
+      const getIpResult = await fluxNetworkHelper.getMyFluxIPandPort();
 
       expect(getIpResult).to.be.null;
       sinon.assert.calledOnce(benchStub);
@@ -476,213 +266,10 @@ describe('fluxNetworkHelper tests', () => {
       };
       benchStub.resolves(getBenchmarkResponseData);
 
-      const getIpResult = await fluxNetworkHelper.getLocalSocketAddress();
+      const getIpResult = await fluxNetworkHelper.getMyFluxIPandPort();
 
       expect(getIpResult).to.be.null;
       sinon.assert.calledOnce(benchStub);
-    });
-
-    it('should normalize bare IP from old fluxbench to ip:port', async () => {
-      const getBenchmarkResponseData = {
-        status: 'success',
-        data: { ipaddress: '85.159.213.248' },
-      };
-      benchStub.resolves(getBenchmarkResponseData);
-
-      const result = await fluxNetworkHelper.getLocalSocketAddress();
-
-      expect(result).to.equal('85.159.213.248:16127');
-    });
-
-    it('should return ip:port as-is from new fluxbench', async () => {
-      const getBenchmarkResponseData = {
-        status: 'success',
-        data: { ipaddress: '85.159.213.248:16127' },
-      };
-      benchStub.resolves(getBenchmarkResponseData);
-
-      const result = await fluxNetworkHelper.getLocalSocketAddress();
-
-      expect(result).to.equal('85.159.213.248:16127');
-    });
-
-    it('should preserve non-default port from fluxbench', async () => {
-      const getBenchmarkResponseData = {
-        status: 'success',
-        data: { ipaddress: '85.159.213.248:16147' },
-      };
-      benchStub.resolves(getBenchmarkResponseData);
-
-      const result = await fluxNetworkHelper.getLocalSocketAddress();
-
-      expect(result).to.equal('85.159.213.248:16147');
-    });
-
-    it('serves the cached own-IP without a second benchmark RPC while fresh', async () => {
-      benchStub.resolves({ status: 'success', data: { ipaddress: '85.159.213.248:16127' } });
-
-      const first = await fluxNetworkHelper.getLocalSocketAddress();
-      const second = await fluxNetworkHelper.getLocalSocketAddress();
-
-      expect(first).to.equal('85.159.213.248:16127');
-      expect(second).to.equal('85.159.213.248:16127');
-      // the freshness cache short-circuits the second call — a batch pays ONE RPC, not N
-      sinon.assert.calledOnce(benchStub);
-    });
-
-    // A CALLER READING THE ABSENCE OF AN ANSWER IS PROBING THE DAEMON, not asking
-    // this node's address, and the cache answers the second question only. Served
-    // from memory, a daemon that has died inside the window still produces the last
-    // address it ever gave, and the caller reads a dead daemon as a live one.
-    it('asks the daemon when the caller wants it fresh, cache or no cache', async () => {
-      benchStub.resolves({ status: 'success', data: { ipaddress: '85.159.213.248:16127' } });
-      await fluxNetworkHelper.getLocalSocketAddress();
-
-      await fluxNetworkHelper.getLocalSocketAddress({ fresh: true });
-
-      sinon.assert.calledTwice(benchStub);
-    });
-
-    it('reports a daemon that stops answering, even inside the freshness window', async () => {
-      benchStub.resolves({ status: 'success', data: { ipaddress: '85.159.213.248:16127' } });
-      expect(await fluxNetworkHelper.getLocalSocketAddress()).to.equal('85.159.213.248:16127');
-
-      benchStub.resolves({ status: 'error' });
-
-      expect(await fluxNetworkHelper.getLocalSocketAddress({ fresh: true })).to.equal(null);
-    });
-
-    it('re-benchmarks after the cache is invalidated (setLocalSocketAddress null)', async () => {
-      benchStub.resolves({ status: 'success', data: { ipaddress: '85.159.213.248:16127' } });
-
-      await fluxNetworkHelper.getLocalSocketAddress();
-      fluxNetworkHelper.setLocalSocketAddress(null); // clears the value + the freshness deadline
-      await fluxNetworkHelper.getLocalSocketAddress();
-
-      sinon.assert.calledTwice(benchStub);
-    });
-
-    it('does not cache a null (unresolved) own-IP — keeps probing', async () => {
-      benchStub.resolves({ status: 'error' });
-
-      const first = await fluxNetworkHelper.getLocalSocketAddress();
-      const second = await fluxNetworkHelper.getLocalSocketAddress();
-
-      expect(first).to.be.null;
-      expect(second).to.be.null;
-      // a null result is never cached, so every call re-probes until fluxbench resolves
-      sinon.assert.calledTwice(benchStub);
-    });
-  });
-
-  describe('waitForLocalSocketAddress tests', () => {
-    let benchStub;
-
-    beforeEach(() => {
-      benchStub = sinon.stub(benchmarkService, 'getBenchmarks');
-      fluxNetworkHelper.setLocalSocketAddress(null);
-    });
-
-    afterEach(() => {
-      benchStub.restore();
-      fluxNetworkHelper.setLocalSocketAddress(null);
-    });
-
-    it('answers at once when benchmark reports an address', async () => {
-      benchStub.resolves({ status: 'success', data: { ipaddress: '203.0.113.40:16127' } });
-
-      expect(await fluxNetworkHelper.waitForLocalSocketAddress()).to.equal('203.0.113.40:16127');
-    });
-
-    it('waits while no address is known, and answers with the first one learned', async () => {
-      benchStub.resolves({ status: 'error' });
-      let answer = null;
-      const waiting = fluxNetworkHelper.waitForLocalSocketAddress().then((address) => { answer = address; });
-      await new Promise((resolve) => { setImmediate(resolve); });
-      expect(answer, 'answered before an address was known').to.equal(null);
-
-      fluxNetworkHelper.setLocalSocketAddress('203.0.113.41:16127');
-      await waiting;
-
-      expect(answer).to.equal('203.0.113.41:16127');
-    });
-
-    it('tells its listeners each time the node has an address after having none', () => {
-      const heard = [];
-      const listener = (address) => heard.push(address);
-      fluxNetworkHelper.onLocalSocketAddressKnown(listener);
-
-      fluxNetworkHelper.setLocalSocketAddress('203.0.113.44:16127');
-      fluxNetworkHelper.setLocalSocketAddress('203.0.113.44:16127');
-      fluxNetworkHelper.setLocalSocketAddress(null);
-      fluxNetworkHelper.setLocalSocketAddress('203.0.113.44:16127');
-
-      expect(heard).to.deep.equal(['203.0.113.44:16127', '203.0.113.44:16127']);
-    });
-
-    it('waits again when the address it was woken for is gone before it reads it', async () => {
-      benchStub.resolves({ status: 'error' });
-      let answer = null;
-      const waiting = fluxNetworkHelper.waitForLocalSocketAddress().then((address) => { answer = address; });
-      await new Promise((resolve) => { setImmediate(resolve); });
-
-      fluxNetworkHelper.setLocalSocketAddress('203.0.113.42:16127');
-      fluxNetworkHelper.setLocalSocketAddress(null);
-      await new Promise((resolve) => { setImmediate(resolve); });
-      expect(answer, 'answered with no address').to.equal(null);
-
-      fluxNetworkHelper.setLocalSocketAddress('203.0.113.43:16127');
-      await waiting;
-      expect(answer).to.equal('203.0.113.43:16127');
-    });
-  });
-
-  describe('fluxAvailability tests', () => {
-    const versionResponse = { data: { status: 'success', data: '8.2.0' } };
-    Object.setPrototypeOf(versionResponse.data, { // axios on home expects string
-      includes() {
-        return true;
-      },
-    });
-
-    afterEach(() => {
-      sinon.restore();
-    });
-
-    it('is AVAILABLE when the listed node answers on its api, ui and syncthing ports', async () => {
-      sinon.stub(serviceHelper, 'axiosGet').resolves(versionResponse);
-      sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(true);
-      sinon.stub(net.Socket.prototype, 'connect').callsFake((_port, _ip, callback) => {
-        callback();
-      });
-
-      expect(await fluxNetworkHelper.fluxAvailability('127.0.0.1', '16127')).to.equal(fluxNetworkHelper.FluxAvailability.AVAILABLE);
-    });
-
-    it('is NOT_LISTED, without probing, when the address is not on the deterministic list', async () => {
-      const axiosGet = sinon.stub(serviceHelper, 'axiosGet').resolves(versionResponse);
-      sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(false);
-
-      expect(await fluxNetworkHelper.fluxAvailability('127.0.0.1', '16127')).to.equal(fluxNetworkHelper.FluxAvailability.NOT_LISTED);
-      sinon.assert.notCalled(axiosGet);
-    });
-
-    it('is UNAVAILABLE when the listed node does not answer', async () => {
-      sinon.stub(serviceHelper, 'axiosGet').rejects(new Error('Connection refused'));
-      sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(true);
-
-      expect(await fluxNetworkHelper.fluxAvailability('127.0.0.1', '16127')).to.equal(fluxNetworkHelper.FluxAvailability.UNAVAILABLE);
-    });
-
-    it('answers checkfluxavailability for an address it does not list as not listed', async () => {
-      sinon.stub(serviceHelper, 'axiosGet').resolves(versionResponse);
-      sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(false);
-      const res = { json: sinon.fake((param) => param) };
-
-      const answer = await fluxNetworkHelper.checkFluxAvailability({ params: { ip: '127.0.0.1', port: '16127' }, query: {} }, res);
-
-      expect(answer.status).to.equal('error');
-      expect(answer.data.message).to.equal(fluxNetworkHelper.NOT_LISTED_MESSAGE);
     });
   });
 
@@ -756,7 +343,7 @@ describe('fluxNetworkHelper tests', () => {
       const mockResponse = {
         data: {
           status: 'success',
-          data: '2.1.0', // below minimumFluxOSAllowedVersion
+          data: '2.01.0', // minimum allowed version is 3.19.0
         },
       };
       stub = sinon.stub(serviceHelper, 'axiosGet').resolves(mockResponse);
@@ -767,31 +354,6 @@ describe('fluxNetworkHelper tests', () => {
 
       sinon.assert.calledWithExactly(stub, expectedAddress, axiosConfig);
       expect(isFluxAvailableResult).to.equal(false);
-    });
-
-    [
-      ['8.0.0-rc.1', false, 'a pre-release of the minimum'],
-      ['8.0.1-rc.1', true, 'a pre-release above the minimum'],
-      ['v8.2.0', true, 'a version with a leading v'],
-      ['8.2.0+build.7', true, 'a version with build metadata'],
-      ['8.2', false, 'a version missing its patch'],
-      ['8.2.0.1', false, 'a version with a fourth part'],
-      ['latest', false, 'a version that is not one'],
-      ['', false, 'an empty version'],
-    ].forEach(([version, available, what]) => {
-      it(`Should return ${available} for ${what} (${JSON.stringify(version)}), minimum 8.0.0`, async () => {
-        // Every check after the version passes, so the version alone decides.
-        const mockResponse = { data: { status: 'success', data: version } };
-        Object.setPrototypeOf(mockResponse.data, { includes() { return true; } });
-        const get = sinon.stub(serviceHelper, 'axiosGet').resolves(mockResponse);
-        sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(true);
-        sinon.stub(net.Socket.prototype, 'connect').callsFake((_port, _ip, callback) => {
-          callback();
-        });
-
-        expect(await fluxNetworkHelper.isFluxAvailable(ip, port)).to.equal(available);
-        expect(get.calledWith('http://127.0.0.1:16126/health'), 'checked past the version').to.equal(available);
-      });
     });
 
     it('Should return false if response status is not success', async () => {
@@ -834,11 +396,9 @@ describe('fluxNetworkHelper tests', () => {
 
   describe('getFluxNodePrivateKey tests', () => {
     let daemonStub;
-    let ensureStub;
 
     beforeEach(() => {
       daemonStub = sinon.stub(daemonServiceUtils, 'getConfigValue');
-      ensureStub = sinon.stub(daemonServiceUtils, 'ensureConfigLoaded').resolves();
     });
 
     afterEach(() => {
@@ -863,41 +423,11 @@ describe('fluxNetworkHelper tests', () => {
       expect(getKeyResult).to.equal(mockedPrivKey);
       sinon.assert.calledWithExactly(daemonStub, 'zelnodeprivkey');
     });
-
-    it('reads flux.conf itself rather than waiting for something else to', async () => {
-      // The key is on disk and needs no daemon. Before this it was available only once some
-      // other code had made an RPC and parsed the config on the way past, so a node that had
-      // its key all along looked like a node whose daemon was down.
-      daemonStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-
-      await fluxNetworkHelper.getFluxNodePrivateKey();
-
-      sinon.assert.calledOnce(ensureStub);
-      expect(ensureStub.calledBefore(daemonStub), 'asked for the config before reading it')
-        .to.equal(true);
-    });
-
-    it('does not read the config when it was handed a key', async () => {
-      await fluxNetworkHelper.getFluxNodePrivateKey('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-
-      sinon.assert.notCalled(ensureStub);
-      sinon.assert.notCalled(daemonStub);
-    });
   });
 
   describe('getFluxNodePublicKey tests', () => {
     afterEach(() => {
       sinon.restore();
-    });
-
-    sameKey.forEach(({
-      network, wif, compressed, pubKey,
-    }) => {
-      it(`Should return the ${compressed ? 'compressed' : 'uncompressed'} public key of a ${network} WIF`, async () => {
-        const publicKey = await fluxNetworkHelper.getFluxNodePublicKey(wif);
-
-        expect(publicKey).to.equal(pubKey);
-      });
     });
 
     it('Should properly return publicKey if private key is provided', async () => {
@@ -920,16 +450,12 @@ describe('fluxNetworkHelper tests', () => {
       sinon.assert.calledWithExactly(daemonStub, 'zelnodeprivkey');
     });
 
-    // Null rather than the Error itself. It never threw despite the name this
-    // test used to carry, and an Error returned as if it were a key is truthy,
-    // is not a string, and stringifies to {} - so it travelled as a pubKey
-    // field and was refused at the far end instead of here.
-    it('Should answer nothing if private key is invalid', async () => {
+    it('Should throw error if private key is invalid', async () => {
       const privateKey = 'asdf';
 
       const result = await fluxNetworkHelper.getFluxNodePublicKey(privateKey);
 
-      expect(result).to.equal(null);
+      expect(result).to.be.an('Error');
     });
   });
 
@@ -975,23 +501,6 @@ describe('fluxNetworkHelper tests', () => {
 
       sinon.assert.calledOnceWithExactly(websocket.close, 4009, 'purposefully closed');
       expect(closeConnectionResult).to.eql(successMessage);
-    });
-
-    // The caller asked for this peer to be gone. Until it leaves the map it
-    // still fills a slot no reconnect is dialled for and is still offered as a
-    // sync source - and the socket cannot be relied on to report the close,
-    // because a peer is most often removed exactly when it has stopped
-    // answering.
-    it('removes the peer, rather than waiting for its socket to report the close', async () => {
-      const ip = '127.9.9.7';
-      const port = '16127';
-      generateWebsocket(ip, port, WebSocket.OPEN);
-      expect(peerManager.has(`${ip}:${port}`)).to.equal(true);
-
-      await fluxNetworkHelper.closeConnection(ip, port);
-
-      expect(peerManager.has(`${ip}:${port}`), 'peer survived its own removal').to.equal(false);
-      expect(peerManager.outboundCount).to.equal(0);
     });
 
     it('should close outgoing connection properly if it exists and peer is not added to the list', async () => {
@@ -1069,21 +578,6 @@ describe('fluxNetworkHelper tests', () => {
     afterEach(() => {
       peerManager.reset();
       sinon.restore();
-    });
-
-    it('removes the peer, rather than waiting for its socket to report the close', async () => {
-      const ip = '127.5.5.9';
-      const port = '16127';
-      const ws = {
-        ip, port, readyState: WebSocket.OPEN, close: sinon.stub(), ping: sinon.stub(), on: sinon.stub(),
-      };
-      peerManager.add(ws, ip, port, { source: PEER_SOURCE.INBOUND });
-      expect(peerManager.has(`${ip}:${port}`)).to.equal(true);
-
-      await fluxNetworkHelper.closeIncomingConnection(ip, port);
-
-      expect(peerManager.has(`${ip}:${port}`), 'peer survived its own removal').to.equal(false);
-      expect(peerManager.inboundCount).to.equal(0);
     });
 
     it('should return warning message if the websocket does not exist', async () => {
@@ -1199,390 +693,6 @@ describe('fluxNetworkHelper tests', () => {
     });
   });
 
-  describe('checkNodeJsVersionAllowed tests', () => {
-    // minimumNodeJsAllowedVersion = '24.14.1'
-    const realNodeJsVersion = process.versions.node;
-    const { NODEJS_FLOOR, RESIDENTIAL_DOS } = nodeDosState.StickyDosOwner;
-
-    function runningOn(version) {
-      Object.defineProperty(process.versions, 'node', { value: version, configurable: true });
-    }
-
-    // node-config seals its values once the module graph has loaded, so the
-    // floor is varied by loading the helper over a config that carries a
-    // different one. The instance is its own, which is also what keeps its DOS
-    // state out of the tests either side.
-    function helperWithFloor(floor) {
-      return proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        config: { ...config, minimumNodeJsAllowedVersion: floor },
-      });
-    }
-
-    afterEach(() => {
-      runningOn(realNodeJsVersion);
-      nodeDosState.clearStickyDos(NODEJS_FLOOR);
-      nodeDosState.clearStickyDos(RESIDENTIAL_DOS);
-      nodeDosState.setDosStateValue(0);
-      nodeDosState.setDosMessage(null);
-    });
-
-    it('allows a later release of the floor\'s major', () => {
-      runningOn('24.15.0');
-
-      expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-    });
-
-    it('allows the floor itself', () => {
-      runningOn('24.14.1');
-
-      expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-    });
-
-    it('takes a node below the floor out of service, and says which version it found', () => {
-      // the last 16.x release, which left support in September 2023
-      runningOn('16.20.2');
-
-      expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(false);
-      const reported = fluxNetworkHelper.getDOSState().data;
-      expect(reported.dosMessage).to.include('24.14.1');
-      expect(reported.dosMessage).to.include('16.20.2');
-      expect(reported.dosState).to.equal(100);
-    });
-
-    it('refuses a version below the floor within the same major', () => {
-      runningOn('24.14.0');
-
-      expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(false);
-      expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(100);
-    });
-
-    it('refuses a pre-release of the floor, and allows a nightly of a later major', () => {
-      runningOn('24.14.1-pre');
-      expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(false);
-      nodeDosState.clearStickyDos(NODEJS_FLOOR);
-
-      runningOn('25.0.0-nightly20261001abcdef');
-      expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(true);
-    });
-
-    it('compares each part as a number', () => {
-      runningOn('24.100.0');
-      expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(true);
-
-      runningOn('9.11.2');
-      expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(false);
-    });
-
-    it('survives the clear a successful availability pass performs', () => {
-      // checkMyFluxAvailability ends a good pass with dosState = 0 and
-      // setDosMessage(null). The runtime verdict is asked once at startup, so if
-      // that clear reached it the node would return to service on a NodeJS that
-      // cannot run the code and nothing would ask again.
-      runningOn('16.20.2');
-      fluxNetworkHelper.checkNodeJsVersionAllowed();
-
-      nodeDosState.setDosStateValue(0);
-      nodeDosState.setDosMessage(null);
-
-      const reported = fluxNetworkHelper.getDOSState().data;
-      expect(reported.dosMessage).to.include('16.20.2');
-      expect(reported.dosState).to.equal(100);
-    });
-
-    it('allows when no floor is configured, on a runtime a floor would refuse', () => {
-      // Unsetting the key is how the floor comes off a live fleet. The check runs
-      // bare in startFluxFunctions, whose catch re-enters it after 15s, so a
-      // throw here is a boot loop - and a node held out of service by a missing
-      // floor has nothing left to tell it when to come back.
-      const helper = helperWithFloor(undefined);
-      runningOn('16.20.2');
-
-      expect(helper.checkNodeJsVersionAllowed()).to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-      expect(helper.getDOSState().data.dosState).to.equal(0);
-    });
-
-    it('allows when the configured floor is empty', () => {
-      const helper = helperWithFloor('');
-      runningOn('16.20.2');
-
-      expect(helper.checkNodeJsVersionAllowed()).to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-    });
-
-    it('refuses on the loaded floor, so the instance is reading the one it was given', () => {
-      // The canary for the two above: a helper loaded the same way, with a floor
-      // present, must still take the node out of service. Without it, a config
-      // stub that silently failed to reach the module would pass both.
-      const helper = helperWithFloor('20.8.0');
-      runningOn('16.20.2');
-
-      expect(helper.checkNodeJsVersionAllowed()).to.equal(false);
-      expect(helper.getDOSState().data.dosState).to.equal(100);
-      nodeDosState.clearStickyDos(NODEJS_FLOOR);
-    });
-
-    it("records its verdict beside another owner's, and outlives that owner's release", () => {
-      // The verdict is asked once at startup. Recorded under another owner's
-      // identity - or not recorded at all - it leaves with that owner's release,
-      // and the node returns to service on a runtime that cannot run the code.
-      const theirs = 'Residential node not running ArcaneOS. Migrate this node to ArcaneOS or move it to a data center connection.';
-      nodeDosState.setStickyDos(RESIDENTIAL_DOS, theirs);
-      runningOn('16.20.2');
-
-      expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(false);
-      expect(nodeDosState.getStickyDosMessage(), 'overwrote a verdict it does not own').to.include(theirs);
-
-      nodeDosState.clearStickyDos(RESIDENTIAL_DOS);
-
-      const reported = fluxNetworkHelper.getDOSState().data;
-      expect(reported.dosState, 'returned to service on the other owner\'s release').to.equal(100);
-      expect(reported.dosMessage).to.include('16.20.2');
-    });
-
-    it('states its verdict once, however often startup re-enters the check', () => {
-      // startFluxFunctions catches any throw and re-enters itself after 15s, so
-      // this is asked again on every retry - and by then the other writers of
-      // the slot have started.
-      //
-      // Asserted on the LOG rather than on the message, because re-setting the
-      // slot to the same string leaves it equal to itself: the message alone
-      // cannot tell a second write from no second write.
-      const errorLog = sinon.spy(log, 'error');
-      try {
-        runningOn('16.20.2');
-        expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(false);
-        expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(false);
-
-        const stated = errorLog.getCalls().filter((call) => String(call.args[0]).includes('NodeJS Version Error'));
-        expect(stated).to.have.lengthOf(1);
-        expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(100);
-      } finally {
-        errorLog.restore();
-      }
-    });
-  });
-
-  describe('checkMongoDbVersionAllowed tests', () => {
-    // minimumMongoDbAllowedVersion = '6.0.27'
-    const { MONGODB_FLOOR } = nodeDosState.StickyDosOwner;
-
-    afterEach(() => {
-      nodeDosState.clearStickyDos(MONGODB_FLOOR);
-      nodeDosState.setDosStateValue(0);
-      nodeDosState.setDosMessage(null);
-    });
-
-    it('allows the MongoDB the fleet runs, and the floor itself', () => {
-      ['8.0.20', '7.0.31', '6.0.27'].forEach((version) => {
-        expect(fluxNetworkHelper.checkMongoDbVersionAllowed(version), version).to.equal(true);
-      });
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-    });
-
-    it('takes a node below the floor out of service, and says which version it found and what to do', () => {
-      expect(fluxNetworkHelper.checkMongoDbVersionAllowed('6.0.26')).to.equal(false);
-      const reported = fluxNetworkHelper.getDOSState().data;
-      expect(reported.dosMessage).to.include('6.0.27');
-      expect(reported.dosMessage).to.include('6.0.26');
-      expect(reported.dosMessage).to.include('restart FluxOS');
-      expect(reported.dosState).to.equal(100);
-    });
-
-    it('refuses every release below the floor the fleet still runs, and a pre-release of the floor', () => {
-      ['4.4.29', '4.4.18', '6.0.26', '6.0.27-rc0'].forEach((version) => {
-        nodeDosState.clearStickyDos(MONGODB_FLOOR);
-        expect(fluxNetworkHelper.checkMongoDbVersionAllowed(version), version).to.equal(false);
-      });
-    });
-
-    it('gives no verdict when MongoDB did not report its version, or reports one that is not SemVer', () => {
-      [null, undefined, '', '6.0', 'dev'].forEach((version) => {
-        expect(fluxNetworkHelper.checkMongoDbVersionAllowed(version), String(version)).to.equal(true);
-      });
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-      expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(0);
-    });
-  });
-
-  describe('checkCgroupsAllowed tests', () => {
-    const { CGROUP_FLOOR } = nodeDosState.StickyDosOwner;
-    let root;
-
-    // A cgroup filesystem holding the given files, with FluxOS in
-    // system.slice/fluxos.service.
-    async function cgroupRoot(files) {
-      root = await fs.mkdtemp(path.join(os.tmpdir(), 'cgroup-'));
-      const cgroupFs = path.join(root, 'cgroup');
-      await Promise.all(files.map(async (file) => {
-        await fs.mkdir(path.dirname(path.join(cgroupFs, file)), { recursive: true });
-        await fs.writeFile(path.join(cgroupFs, file), '');
-      }));
-      const selfCgroupFile = path.join(root, 'self-cgroup');
-      await fs.writeFile(selfCgroupFile, '0::/system.slice/fluxos.service\n');
-      return { cgroupRoot: cgroupFs, selfCgroupFile };
-    }
-    const everything = ['cgroup.controllers', 'system.slice/fluxos.service/cgroup.kill'];
-
-    afterEach(async () => {
-      nodeDosState.clearStickyDos(CGROUP_FLOOR);
-      nodeDosState.setDosStateValue(0);
-      nodeDosState.setDosMessage(null);
-      await fs.rm(root, { recursive: true, force: true });
-    });
-
-    it('allows cgroup v2 with cgroup.kill under Docker\'s systemd driver', async () => {
-      expect(await fluxNetworkHelper.checkCgroupsAllowed('systemd', await cgroupRoot(everything))).to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-    });
-
-    it('takes a node without cgroup v2 out of service, and says so', async () => {
-      expect(await fluxNetworkHelper.checkCgroupsAllowed('systemd', await cgroupRoot([]))).to.equal(false);
-      const reported = fluxNetworkHelper.getDOSState().data;
-      expect(reported.dosMessage).to.include('missing: cgroup v2');
-      expect(reported.dosMessage).to.include('restart FluxOS');
-      expect(reported.dosState).to.equal(100);
-    });
-
-    it('asks cgroup.kill of FluxOS\'s own cgroup, not of another', async () => {
-      const paths = await cgroupRoot(['cgroup.controllers', 'init.scope/cgroup.kill']);
-      expect(await fluxNetworkHelper.checkCgroupsAllowed('systemd', paths)).to.equal(false);
-      expect(fluxNetworkHelper.getDOSState().data.dosMessage).to.include('missing: cgroup.kill (Linux 5.14 or later)');
-    });
-
-    it('takes a node whose kernel cannot kill a cgroup out of service', async () => {
-      expect(await fluxNetworkHelper.checkCgroupsAllowed('systemd', await cgroupRoot(['cgroup.controllers']))).to.equal(false);
-      expect(fluxNetworkHelper.getDOSState().data.dosMessage).to.include('missing: cgroup.kill (Linux 5.14 or later)');
-    });
-
-    it('takes a node whose Docker uses another cgroup driver out of service, and names it', async () => {
-      expect(await fluxNetworkHelper.checkCgroupsAllowed('cgroupfs', await cgroupRoot(everything))).to.equal(false);
-      expect(fluxNetworkHelper.getDOSState().data.dosMessage).to.include('missing: Docker\'s systemd cgroup driver (found cgroupfs)');
-    });
-
-    it('gives no verdict on a driver Docker did not report', async () => {
-      expect(await fluxNetworkHelper.checkCgroupsAllowed(null, await cgroupRoot(everything))).to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-    });
-
-    it('still refuses the kernel when Docker did not report its driver', async () => {
-      expect(await fluxNetworkHelper.checkCgroupsAllowed(null, await cgroupRoot([]))).to.equal(false);
-      expect(fluxNetworkHelper.getDOSState().data.dosMessage).to.include('missing: cgroup v2');
-    });
-  });
-
-  describe('checkDockerVersionAllowed tests', () => {
-    // minimumDockerAllowedVersion = '28.1.1'
-    const { DOCKER_FLOOR, RESIDENTIAL_DOS } = nodeDosState.StickyDosOwner;
-
-    function helperWithFloor(floor) {
-      return proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        config: { ...config, minimumDockerAllowedVersion: floor },
-      });
-    }
-
-    afterEach(() => {
-      nodeDosState.clearStickyDos(DOCKER_FLOOR);
-      nodeDosState.clearStickyDos(RESIDENTIAL_DOS);
-      nodeDosState.setDosStateValue(0);
-      nodeDosState.setDosMessage(null);
-    });
-
-    it('allows the Docker the fleet runs', () => {
-      expect(fluxNetworkHelper.checkDockerVersionAllowed('29.3.1')).to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-    });
-
-    it('allows the floor itself', () => {
-      expect(fluxNetworkHelper.checkDockerVersionAllowed('28.1.1')).to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-    });
-
-    it('takes a node below the floor out of service, and says which version it found and what to do', () => {
-      expect(fluxNetworkHelper.checkDockerVersionAllowed('27.5.1')).to.equal(false);
-      const reported = fluxNetworkHelper.getDOSState().data;
-      expect(reported.dosMessage).to.include('28.1.1');
-      expect(reported.dosMessage).to.include('27.5.1');
-      expect(reported.dosMessage).to.include('restart FluxOS');
-      expect(reported.dosState).to.equal(100);
-    });
-
-    it('refuses every release below the floor the fleet still runs', () => {
-      ['26.1.3', '26.1.4', '27.3.1', '27.5.1', '28.0.0', '28.0.4', '28.1.0'].forEach((version) => {
-        nodeDosState.clearStickyDos(DOCKER_FLOOR);
-        expect(fluxNetworkHelper.checkDockerVersionAllowed(version), version).to.equal(false);
-      });
-    });
-
-    it('refuses a pre-release of the floor, and a packaged build of the release before it', () => {
-      ['28.1.1-rc.1', '28.1.1-beta.2', '28.1.0-1', '28.1.0+dfsg1'].forEach((version) => {
-        nodeDosState.clearStickyDos(DOCKER_FLOOR);
-        expect(fluxNetworkHelper.checkDockerVersionAllowed(version), version).to.equal(false);
-      });
-    });
-
-    it('allows a build of the floor or later, and a pre-release of a later release', () => {
-      ['28.1.1+dfsg1', 'v28.1.1', '28.1.2', '28.2.0', '29.0.0-rc.1', '100.0.0'].forEach((version) => {
-        expect(fluxNetworkHelper.checkDockerVersionAllowed(version), version).to.equal(true);
-      });
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-    });
-
-    it('gives no verdict when Docker reports a version that is not SemVer', () => {
-      ['28.1', 'dev', '28.1.1.1', '5:28.1.1-1~ubuntu.22.04~jammy', 'master-dockerproject-2026-10-01'].forEach((version) => {
-        expect(fluxNetworkHelper.checkDockerVersionAllowed(version), version).to.equal(true);
-      });
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-      expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(0);
-    });
-
-    it('gives no verdict when Docker did not report its version', () => {
-      expect(fluxNetworkHelper.checkDockerVersionAllowed(null)).to.equal(true);
-      expect(fluxNetworkHelper.checkDockerVersionAllowed(undefined)).to.equal(true);
-      expect(fluxNetworkHelper.checkDockerVersionAllowed('')).to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal(null);
-      expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(0);
-    });
-
-    it('survives the clear a successful availability pass performs', () => {
-      fluxNetworkHelper.checkDockerVersionAllowed('27.5.1');
-
-      nodeDosState.setDosStateValue(0);
-      nodeDosState.setDosMessage(null);
-
-      const reported = fluxNetworkHelper.getDOSState().data;
-      expect(reported.dosMessage).to.include('27.5.1');
-      expect(reported.dosState).to.equal(100);
-    });
-
-    it('allows when no floor is configured, or it is empty, on a version a floor would refuse', () => {
-      expect(helperWithFloor(undefined).checkDockerVersionAllowed('26.1.3')).to.equal(true);
-      expect(helperWithFloor('').checkDockerVersionAllowed('26.1.3')).to.equal(true);
-    });
-
-    it('refuses on the loaded floor, so the instance is reading the one it was given', () => {
-      const helper = helperWithFloor('28.1.1');
-
-      expect(helper.checkDockerVersionAllowed('26.1.3')).to.equal(false);
-      expect(helper.getDOSState().data.dosState).to.equal(100);
-      nodeDosState.clearStickyDos(DOCKER_FLOOR);
-    });
-
-    it("records its verdict beside another owner's, and outlives that owner's release", () => {
-      const theirs = 'Residential node not running ArcaneOS. Migrate this node to ArcaneOS or move it to a data center connection.';
-      nodeDosState.setStickyDos(RESIDENTIAL_DOS, theirs);
-      fluxNetworkHelper.checkDockerVersionAllowed('27.5.1');
-
-      nodeDosState.clearStickyDos(RESIDENTIAL_DOS);
-
-      const reported = fluxNetworkHelper.getDOSState().data;
-      expect(reported.dosMessage).to.include('27.5.1');
-      expect(reported.dosState).to.equal(100);
-    });
-  });
-
   describe('checkFluxbenchVersionAllowed tests', () => {
     // minimumFluxBenchAllowedVersion = '6.2.0';
     let benchmarkInfoResponseStub;
@@ -1618,21 +728,6 @@ describe('fluxNetworkHelper tests', () => {
       const isFluxbenchVersionAllowed = await fluxNetworkHelper.checkFluxbenchVersionAllowed();
 
       expect(isFluxbenchVersionAllowed).to.equal(false);
-    });
-
-    [
-      ['6.2.0-rc.1', false, 'a pre-release of the minimum'],
-      ['6.10.0', true, 'a minor compared as a number'],
-      ['6.2.0+build.3', true, 'the minimum with build metadata'],
-      ['v6.2.0', true, 'the minimum with a leading v'],
-      ['6.2', false, 'a version missing its patch'],
-      ['dev', false, 'a version that is not one'],
-    ].forEach(([version, allowed, what]) => {
-      it(`should return ${allowed} for ${what} (${JSON.stringify(version)}), minimum 6.2.0`, async () => {
-        benchmarkInfoResponseStub.returns({ status: 'success', data: { version } });
-
-        expect(await fluxNetworkHelper.checkFluxbenchVersionAllowed()).to.equal(allowed);
-      });
     });
 
     it('should return true if the version is higher than minimal and is not set in cache', async () => {
@@ -1680,38 +775,6 @@ describe('fluxNetworkHelper tests', () => {
       expect(fluxNetworkHelper.getStoredFluxBenchAllowed()).to.equal('2.0.0');
     });
 
-    it('ends its own DOS once the version is read and allowed', async () => {
-      nodeDosState.setDosMessage('Fluxbench Version Error. Error obtaining FluxBench Version.');
-      nodeDosState.setDosStateValue(11);
-      benchmarkInfoResponseStub.returns({ status: 'success', data: { version: '6.3.0' } });
-
-      expect(await fluxNetworkHelper.checkFluxbenchVersionAllowed()).to.equal(true);
-
-      expect(nodeDosState.getDosMessage()).to.equal(null);
-      expect(nodeDosState.getDosStateValue()).to.equal(0);
-    });
-
-    it('ends its own DOS on an allowed version it already holds', async () => {
-      fluxNetworkHelper.setStoredFluxBenchAllowed('6.3.0');
-      nodeDosState.setDosMessage('Fluxbench Version Error. Error obtaining Flux Version.');
-      nodeDosState.setDosStateValue(11);
-
-      expect(await fluxNetworkHelper.checkFluxbenchVersionAllowed()).to.equal(true);
-
-      expect(nodeDosState.getDosMessage()).to.equal(null);
-    });
-
-    it('leaves another check\'s DOS standing once the version is allowed', async () => {
-      nodeDosState.setDosMessage('Flux is not available for outside communication');
-      nodeDosState.setDosStateValue(11);
-      benchmarkInfoResponseStub.returns({ status: 'success', data: { version: '6.3.0' } });
-
-      await fluxNetworkHelper.checkFluxbenchVersionAllowed();
-
-      expect(nodeDosState.getDosMessage()).to.equal('Flux is not available for outside communication');
-      expect(nodeDosState.getDosStateValue()).to.equal(11);
-    });
-
     it('should return false if the version is unattainable from benchmarkInfo', async () => {
       const benchmarkInfoResponse = {
         status: 'error',
@@ -1738,7 +801,7 @@ describe('fluxNetworkHelper tests', () => {
   });
 
   describe('checkMyFluxAvailability tests', () => {
-    let getRandomExternalObserver;
+    let getRandomSocketAddress;
 
     before(requireMongo);
 
@@ -1766,16 +829,9 @@ describe('fluxNetworkHelper tests', () => {
         },
       ];
       sinon.stub(fluxCommunicationUtils, 'deterministicFluxList').returns(deterministicFluxnodeListResponse);
-      sinon.stub(daemonServiceFluxnodeRpcs, 'createConfirmationTransaction').returns(true);
+      sinon.stub(daemonServiceWalletRpcs, 'createConfirmationTransaction').returns(true);
       sinon.stub(serviceHelper, 'delay').returns(true);
-      getRandomExternalObserver = sinon.stub(networkStateService, 'getRandomExternalObserver');
-      // An IP change hands off to the geolocation service, which reschedules
-      // itself every ten seconds for as long as no IP is detected - and logs an
-      // error on each pass. Left real, the first of these tests starts a loop
-      // that outlives the whole suite, writing into every later test file that
-      // counts what was logged. That it is called at all is asserted where it
-      // belongs, in the static IP app handling tests below.
-      sinon.stub(geolocationService, 'setNodeGeolocation');
+      getRandomSocketAddress = sinon.stub(networkStateService, 'getRandomSocketAddress');
     });
 
     afterEach(() => {
@@ -1791,7 +847,7 @@ describe('fluxNetworkHelper tests', () => {
     });
 
     it('should return false if fluxIp is null', async () => {
-      fluxNetworkHelper.setLocalSocketAddress(null);
+      fluxNetworkHelper.setMyFluxIp(null);
 
       const result = await fluxNetworkHelper.checkMyFluxAvailability();
 
@@ -1801,7 +857,7 @@ describe('fluxNetworkHelper tests', () => {
     it('should return false if axsiosGet throws error', async () => {
       sinon.stub(serviceHelper, 'axiosGet').rejects();
 
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
+      getRandomSocketAddress.resolves('1.2.3.4:16127');
 
       const result = await fluxNetworkHelper.checkMyFluxAvailability();
 
@@ -1811,150 +867,11 @@ describe('fluxNetworkHelper tests', () => {
     it('should return false if axsiosGet resolves null', async () => {
       sinon.stub(serviceHelper, 'axiosGet').resolves(null);
 
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
+      getRandomSocketAddress.resolves('1.2.3.4:16127');
 
       const result = await fluxNetworkHelper.checkMyFluxAvailability();
 
       expect(result).to.be.false;
-    });
-
-    it('concludes nothing from observers that do not list this node, asking each in turn', async () => {
-      fluxNetworkHelper.resetAvailabilityDos();
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
-      const axiosGet = sinon.stub(serviceHelper, 'axiosGet')
-        .resolves({ data: { status: 'error', data: { message: fluxNetworkHelper.NOT_LISTED_MESSAGE } } });
-
-      const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-      expect(result).to.be.false;
-      expect(axiosGet.callCount, 'the observers asked').to.equal(8);
-      expect(nodeDosState.isNodeDos()).to.be.false;
-      expect(nodeDosState.getDosMessage()).to.equal(null);
-    });
-
-    // Five observers that do not list this node after one that cannot reach it:
-    // counted as failures, they would take it past 10 and into DOS before the
-    // seventh is asked.
-    it('adds nothing for observers that do not list this node, and the next that does decides', async () => {
-      fluxNetworkHelper.resetAvailabilityDos();
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
-      sinon.stub(benchmarkService, 'getPublicIp').resolves({ status: 'success', data: '129.3.3.3' });
-      const notListed = { data: { status: 'error', data: { message: fluxNetworkHelper.NOT_LISTED_MESSAGE } } };
-      const axiosGet = sinon.stub(serviceHelper, 'axiosGet').resolves(notListed);
-      axiosGet.onCall(0).resolves({ data: { status: 'error', data: { message: 'Asking Flux is not available' } } });
-      axiosGet.onCall(6).resolves({ data: { status: 'success', data: { message: 'Asking Flux is available' } } });
-
-      const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-      expect(axiosGet.callCount, 'the observers asked').to.equal(7);
-      expect(result, 'the observer that reached this node decides').to.be.true;
-      expect(nodeDosState.isNodeDos(), 'in DOS').to.be.false;
-      expect(fluxNetworkHelper.getDOSState().data.dosState, 'the points of the observer that could not reach it, released').to.equal(0);
-    });
-
-    describe('an observer that does not answer', () => {
-      const OBSERVERS = ['1.2.3.1:16127', '1.2.3.2:16127', '1.2.3.3:16127', '1.2.3.4:16127', '1.2.3.5:16127',
-        '1.2.3.6:16127', '1.2.3.7:16127', '1.2.3.8:16127', '1.2.3.9:16127'];
-      const UNREACHABLE = 'Flux communication is limited, other nodes on the network cannot reach yours through API calls';
-      const reached = { data: { status: 'success', data: { message: 'Asking Flux is available' } } };
-      let observers;
-      let axiosGet;
-
-      // Draws as the node list does: any observer the pass has not asked, until none is left.
-      const drawFrom = (list) => getRandomExternalObserver.callsFake(async (local, { exclude = [] } = {}) => list.find((observer) => !exclude.includes(observer)) ?? null);
-      // Each observer answers as `answers` says, by address; one not named does not answer.
-      const answering = (answers) => {
-        axiosGet = sinon.stub(serviceHelper, 'axiosGet').callsFake(async (url) => {
-          const observer = OBSERVERS.find((o) => url.startsWith(`http://${o.split(':')[0]}:`));
-          if (!answers[observer]) throw new Error('connect ECONNREFUSED');
-          return answers[observer];
-        });
-      };
-      const asked = () => axiosGet.args.map(([url]) => url.split('/')[2]);
-
-      beforeEach(() => {
-        fluxNetworkHelper.resetAvailabilityDos();
-        nodeDosState.setDosMessage(null);
-        nodeDosState.setDosStateValue(0);
-        observers = OBSERVERS;
-        drawFrom(observers);
-      });
-
-      it('is not asked again in the same pass', async () => {
-        answering({});
-
-        await fluxNetworkHelper.checkMyFluxAvailability();
-
-        expect(new Set(asked()).size, `observers asked: ${asked()}`).to.equal(asked().length);
-      });
-
-      it('counts nothing for two that do not answer, and the next that answers decides', async () => {
-        answering({ [OBSERVERS[2]]: reached });
-
-        const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-        expect(asked()).to.deep.equal(OBSERVERS.slice(0, 3));
-        expect(result).to.be.true;
-        expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(0);
-        expect(nodeDosState.getDosMessage()).to.equal(null);
-      });
-
-      it('counts from the third on, and holds the node unreachable once enough have not answered', async () => {
-        answering({});
-
-        const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-        expect(result).to.be.false;
-        expect(asked(), 'the observers asked').to.deep.equal(OBSERVERS.slice(0, 8));
-        expect(fluxNetworkHelper.getDOSState().data.dosState, 'two points for each from the third').to.equal(12);
-        expect(nodeDosState.getDosMessage()).to.equal(UNREACHABLE);
-      });
-
-      it('does not keep an observer that answers from being asked again', async () => {
-        observers = OBSERVERS.slice(0, 1);
-        drawFrom(observers);
-        sinon.stub(benchmarkService, 'getPublicIp').resolves({ status: 'success', data: '129.3.3.3' });
-        answering({ [OBSERVERS[0]]: { data: { status: 'error', data: { message: 'Asking Flux is not available' } } } });
-
-        const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-        expect(result).to.be.false;
-        expect(asked(), 'the one observer, asked each time').to.deep.equal(Array(6).fill(OBSERVERS[0]));
-        expect(nodeDosState.getDosMessage()).to.equal('Flux is not available for outside communication');
-      });
-
-      // Six observers that do not list this node, each drawn once, leave the last
-      // two asks to observers that do not answer.
-      it('concludes nothing when the pass runs out of asks before silence counts', async () => {
-        let draws = 0;
-        getRandomExternalObserver.callsFake(async () => { draws += 1; return OBSERVERS[draws - 1]; });
-        const notListed = { data: { status: 'error', data: { message: fluxNetworkHelper.NOT_LISTED_MESSAGE } } };
-        answering(Object.fromEntries(OBSERVERS.slice(0, 6).map((observer) => [observer, notListed])));
-
-        const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-        expect(result).to.be.false;
-        expect(asked(), 'the observers asked').to.deep.equal(OBSERVERS.slice(0, 8));
-        expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(0);
-        expect(nodeDosState.getDosMessage()).to.equal(null);
-      });
-
-      it('concludes nothing once every observer there is has not answered', async () => {
-        observers = OBSERVERS.slice(0, 2);
-        drawFrom(observers);
-        answering({});
-
-        const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-        expect(result).to.be.false;
-        expect(asked()).to.deep.equal(observers);
-        expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(0);
-        expect(nodeDosState.getDosMessage()).to.equal(null);
-      });
     });
 
     it('should return true if axios status response is success', async () => {
@@ -1967,7 +884,7 @@ describe('fluxNetworkHelper tests', () => {
         },
       };
 
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
+      getRandomSocketAddress.resolves('1.2.3.4:16127');
       sinon.stub(serviceHelper, 'axiosGet').resolves(axiosGetResponse);
 
       const result = await fluxNetworkHelper.checkMyFluxAvailability();
@@ -2010,82 +927,12 @@ describe('fluxNetworkHelper tests', () => {
         },
       };
 
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
+      getRandomSocketAddress.resolves('1.2.3.4:16127');
       sinon.stub(serviceHelper, 'axiosGet').resolves(axiosGetResponse);
 
       const result = await fluxNetworkHelper.checkMyFluxAvailability();
 
       expect(result).to.be.true;
-    });
-
-    it('takes a new address from fluxd without asking FluxBench', async () => {
-      getNetworkInfoStub.resolves(decidedNetworkInfo('129.0.0.1'));
-      const benchPublicIp = sinon.stub(benchmarkService, 'getPublicIp').resolves({ status: 'error' });
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'error' });
-      sinon.stub(serviceHelper, 'axiosGet').resolves({ data: { status: 'error', data: { message: 'all is good!' } } });
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
-
-      const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-      expect(result).to.be.true;
-      sinon.assert.notCalled(benchPublicIp);
-    });
-
-    it('waits on a fluxd that has not decided an address beside a FluxBench without a probe: no penalty for it', async () => {
-      getNetworkInfoStub.resolves(decidedNetworkInfo(''));
-      sinon.stub(benchmarkService, 'getPublicIp').resolves(FLUXBENCH_WITHOUT_PROBE);
-      sinon.stub(serviceHelper, 'axiosGet').resolves({ data: { status: 'error', data: { message: 'all is good!' } } });
-      const infoSpy = sinon.spy(log, 'info');
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
-
-      try {
-        await fluxNetworkHelper.checkMyFluxAvailability();
-        sinon.assert.calledWith(infoSpy, 'No public IP to compare: fluxd has no address for this node yet');
-        expect(nodeDosState.getDosMessage()).to.not.equal('Error getting publicIp from FluxBench');
-      } finally {
-        fluxNetworkHelper.resetAvailabilityDos();
-        nodeDosState.setDosMessage(null);
-        nodeDosState.setDosStateValue(0);
-      }
-    });
-
-    it('asks FluxBench while fluxd does not answer, and counts its failure', async () => {
-      getNetworkInfoStub.resolves({ status: 'error', data: { message: 'connect ECONNREFUSED' } });
-      const benchPublicIp = sinon.stub(benchmarkService, 'getPublicIp').returns({ status: 'error' });
-      sinon.stub(serviceHelper, 'axiosGet').resolves({ data: { status: 'error', data: { message: 'all is good!' } } });
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
-
-      const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-      try {
-        expect(result).to.be.false;
-        sinon.assert.called(benchPublicIp);
-        expect(nodeDosState.getDosMessage()).to.equal('Error getting publicIp from FluxBench');
-      } finally {
-        fluxNetworkHelper.resetAvailabilityDos();
-        nodeDosState.setDosMessage(null);
-        nodeDosState.setDosStateValue(0);
-      }
-    });
-
-    it('should return false when no peer reaches the node and fluxd does not answer beside a FluxBench without a probe, with no penalty for the lookup', async () => {
-      getNetworkInfoStub.resolves({ status: 'error', data: { message: 'connect ECONNREFUSED' } });
-      const benchPublicIp = sinon.stub(benchmarkService, 'getPublicIp').resolves(FLUXBENCH_WITHOUT_PROBE);
-      sinon.stub(serviceHelper, 'axiosGet').resolves({ data: { status: 'error', data: { message: 'all is good!' } } });
-      getRandomExternalObserver.resolves('1.2.3.4:16127');
-
-      const result = await fluxNetworkHelper.checkMyFluxAvailability();
-
-      try {
-        expect(result).to.be.false;
-        sinon.assert.called(benchPublicIp);
-        expect(nodeDosState.getDosMessage()).to.not.equal('Error getting publicIp from FluxBench');
-      } finally {
-        // The points this check counted stay with the module.
-        fluxNetworkHelper.resetAvailabilityDos();
-        nodeDosState.setDosMessage(null);
-        nodeDosState.setDosStateValue(0);
-      }
     });
 
     it('should return false if getPublicIp status is a success but does not have a proper ip', async () => {
@@ -2110,26 +957,12 @@ describe('fluxNetworkHelper tests', () => {
     });
   });
 
-  describe('adjustExternalIp tests', () => {
-    // Each case starts with no address of this node's own recorded: the IP
-    // changes the limit counts are read from that record.
-    before(requireMongo);
-    beforeEach(async () => {
-      await dbHelper.initiateDB();
-      await dbHelper.databaseConnection().db(config.database.local.database)
-        .collection(config.database.local.collections.ownAddress).deleteMany({});
-    });
-
+  describe('adjustExternalIP tests', () => {
     let writeFileStub;
     let originalUserConfig;
-    const socketAt = (ip) => (typeof ip === 'string' && ip ? `${ip}:16127` : ip);
 
     beforeEach(() => {
       writeFileStub = sinon.stub(fs, 'writeFile').resolves();
-      sinon.stub(geolocationService, 'setNodeGeolocation');
-      sinon.stub(appQueryService, 'installedApps').resolves({ status: 'success', data: [] });
-      sinon.stub(daemonServiceFluxnodeRpcs, 'createConfirmationTransaction').resolves({ status: 'success', data: null });
-      sinon.stub(daemonServiceFluxnodeRpcs, 'getFluxNodeStatus').resolves({ status: 'error', data: { message: 'connect ECONNREFUSED' } });
       // Backup original userconfig
       originalUserConfig = globalThis.userconfig;
       // Mock userconfig with expected test values
@@ -2138,7 +971,8 @@ describe('fluxNetworkHelper tests', () => {
           ipaddress: '127.0.0.1',
           zelid: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
           kadena: 'kadena:3a2e6166907d0c2fb28a16cd6966a705de129e8358b9872d9cefe694e910d5b2?chainid=0',
-          network: 'mainnet',
+          testnet: false,
+          development: false,
           apiport: 16127,
           routerIP: '',
           pgpPrivateKey: '',
@@ -2156,42 +990,25 @@ describe('fluxNetworkHelper tests', () => {
       const newIp = '127.0.0.66';
       const callPath = path.join(__dirname, '../../config/userconfig.js');
 
-      await fluxNetworkHelper.adjustExternalIp('127.0.0.1:16127', socketAt(newIp));
+      await fluxNetworkHelper.adjustExternalIP(newIp);
 
       sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/module.exports = {/gm));
       sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/initial: {/gm));
       sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/ipaddress: '127.0.0.66',/gm));
       sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/zelid: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',/gm));
       sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/kadena: 'kadena:3a2e6166907d0c2fb28a16cd6966a705de129e8358b9872d9cefe694e910d5b2\?chainid=0',/gm));
-      sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/network: 'mainnet',/gm));
-      sinon.assert.neverCalledWithMatch(writeFileStub, callPath, sinon.match(/development:/gm));
+      sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/testnet: false,/gm));
+      sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/development: false,/gm));
       sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/apiport: 16127,/gm));
       sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/routerIP: '',/gm));
-      sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/pgpPrivateKey: '',/gm));
-      sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/pgpPublicKey: '',/gm));
-      sinon.assert.calledOnce(daemonServiceFluxnodeRpcs.createConfirmationTransaction);
-    });
-
-    it('should keep every other key of the config when it writes a new ip, one it does not set itself included', async () => {
-      const before = globalThis.userconfig;
-      globalThis.userconfig = { initial: { ...before.initial, upnp: true, network: 'mainnet' } };
-      try {
-        await fluxNetworkHelper.adjustExternalIp('127.0.0.1:16127', socketAt('127.0.0.67'));
-      } finally {
-        globalThis.userconfig = before;
-      }
-
-      sinon.assert.calledOnceWithMatch(
-        writeFileStub,
-        sinon.match.string,
-        sinon.match(/ipaddress: '127\.0\.0\.67',\n/).and(sinon.match(/upnp: true,\n/)).and(sinon.match(/network: 'mainnet',\n/)),
-      );
+      sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/pgpPrivateKey: ``,/gm));
+      sinon.assert.calledOnceWithMatch(writeFileStub, callPath, sinon.match(/pgpPublicKey: ``,/gm));
     });
 
     it('should not write to file if the config already has same exact ip', async () => {
       const newIp = userconfig.initial.ipaddress;
 
-      await fluxNetworkHelper.adjustExternalIp('127.0.0.1:16127', socketAt(newIp));
+      await fluxNetworkHelper.adjustExternalIP(newIp);
 
       sinon.assert.notCalled(writeFileStub);
     });
@@ -2199,7 +1016,7 @@ describe('fluxNetworkHelper tests', () => {
     it('should not write to file if ip does not have a proper format', async () => {
       const newIp = '127111111';
 
-      await fluxNetworkHelper.adjustExternalIp('127.0.0.1:16127', socketAt(newIp));
+      await fluxNetworkHelper.adjustExternalIP(newIp);
 
       sinon.assert.notCalled(writeFileStub);
     });
@@ -2207,7 +1024,7 @@ describe('fluxNetworkHelper tests', () => {
     it('should not write to file if ip is not a string', async () => {
       const newIp = 121;
 
-      await fluxNetworkHelper.adjustExternalIp('127.0.0.1:16127', socketAt(newIp));
+      await fluxNetworkHelper.adjustExternalIP(newIp);
 
       sinon.assert.notCalled(writeFileStub);
     });
@@ -2215,29 +1032,17 @@ describe('fluxNetworkHelper tests', () => {
     it('should not write to file if ip is empty', async () => {
       const newIp = '';
 
-      await fluxNetworkHelper.adjustExternalIp('127.0.0.1:16127', socketAt(newIp));
+      await fluxNetworkHelper.adjustExternalIP(newIp);
 
       sinon.assert.notCalled(writeFileStub);
     });
   });
 
-  describe('adjustExternalIp static IP app handling tests', () => {
-    // Each case starts with no address of this node's own recorded: the IP
-    // changes the limit counts are read from that record.
-    before(requireMongo);
-    beforeEach(async () => {
-      await dbHelper.initiateDB();
-      await dbHelper.databaseConnection().db(config.database.local.database)
-        .collection(config.database.local.collections.ownAddress).deleteMany({});
-    });
-
+  describe('adjustExternalIP static IP app handling tests', () => {
     let writeFileStub;
     let originalUserConfig;
-    let appQueryServiceStub;
-    let registryManagerStub;
     let appUninstallerStub;
-    let onAddressChangedSpy;
-    let enterpriseHelperStub;
+    let appControllerStub;
     let geolocationServiceStub;
     let fluxCommunicationMessagesSenderStub;
 
@@ -2253,7 +1058,8 @@ describe('fluxNetworkHelper tests', () => {
           ipaddress: '127.0.0.1',
           zelid: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
           kadena: '',
-          network: 'mainnet',
+          testnet: false,
+          development: false,
           apiport: 16127,
           routerIP: '',
           pgpPrivateKey: '',
@@ -2261,15 +1067,15 @@ describe('fluxNetworkHelper tests', () => {
         },
       };
 
-      // Stub the fluxnode confirmation transaction
-      sinon.stub(daemonServiceFluxnodeRpcs, 'createConfirmationTransaction').resolves({ status: 'success' });
-      sinon.stub(daemonServiceFluxnodeRpcs, 'getFluxNodeStatus').resolves({ status: 'error', data: { message: 'connect ECONNREFUSED' } });
+      // Stub daemonServiceWalletRpcs
+      sinon.stub(daemonServiceWalletRpcs, 'createConfirmationTransaction').resolves({ status: 'success' });
 
       // Stub serviceHelper.delay
       sinon.stub(serviceHelper, 'delay').resolves();
 
       // Stub fluxNetworkHelper internal functions
       fluxNetworkHelper.setStoredFluxBenchAllowed('6.2.0');
+      fluxNetworkHelper.setLocalSocketAddress('127.0.0.1');
     });
 
     afterEach(() => {
@@ -2280,162 +1086,69 @@ describe('fluxNetworkHelper tests', () => {
     it('should uninstall apps requiring static IP when IP changes', async () => {
       const newIp = '192.168.1.100';
 
-      // Mock installed apps with staticip requirement
-      const mockApps = {
-        status: 'success',
-        data: [
-          { name: 'staticApp', version: 7, staticip: true },
-          { name: 'normalApp', version: 7, staticip: false },
-        ],
+      const appsRepositoryStub = {
+        listInstalledApps: sinon.stub().resolves([
+          { name: 'staticApp', spec: { staticip: true }, isEncrypted: () => false },
+          { name: 'normalApp', spec: { staticip: false }, isEncrypted: () => false },
+        ]),
+        isAppRunningOnIp: sinon.stub().resolves(false),
       };
 
-      // Stub appQueryService
-      appQueryServiceStub = {
-        installedApps: sinon.stub().resolves(mockApps),
-      };
-
-      // Stub registryManager
-      registryManagerStub = {
-        appLocation: sinon.stub().resolves([]),
-      };
-
-      // Stub appUninstaller
       appUninstallerStub = {
-        removeAppLocally: sinon.stub().resolves(),
+        uninstallApplication: sinon.stub().resolves(),
       };
 
-      // The apps that survive an address change are handed to whatever registered
-      // for one - serviceManager wires that to appReconciler.requestRestartOf.
-      // Nothing in this module knows what restarting an app involves, so the seam
-      // is what these tests assert on.
-      onAddressChangedSpy = sinon.stub().resolves();
-
-      // Stub enterpriseHelper
-      enterpriseHelperStub = {
-        checkAndDecryptAppSpecs: sinon.stub().callsFake((app) => Promise.resolve(app)),
+      appControllerStub = {
+        appDockerRestart: sinon.stub().resolves(),
       };
 
-      // Stub geolocationService
       geolocationServiceStub = {
         setNodeGeolocation: sinon.stub(),
       };
 
-      // Stub fluxCommunicationMessagesSender
       fluxCommunicationMessagesSenderStub = {
         broadcastMessageToOutgoing: sinon.stub().resolves(),
         broadcastMessageToIncoming: sinon.stub().resolves(),
       };
 
-      // Use proxyquire to inject stubs
       const fluxNetworkHelperWithStubs = proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        './appQuery/appQueryService': appQueryServiceStub,
-        './appDatabase/registryManager': registryManagerStub,
+        './appDatabase/appsRepository': appsRepositoryStub,
         './appLifecycle/appUninstaller': appUninstallerStub,
-        './utils/enterpriseHelper': enterpriseHelperStub,
+        './appManagement/appController': appControllerStub,
         './geolocationService': geolocationServiceStub,
         './fluxCommunicationMessagesSender': fluxCommunicationMessagesSenderStub,
+        './daemonService/daemonServiceWalletRpcs': daemonServiceWalletRpcs,
         './serviceHelper': serviceHelper,
         'fs/promises': { writeFile: writeFileStub },
       });
 
-      fluxNetworkHelperWithStubs.setOnAddressChanged(onAddressChangedSpy);
-      await fluxNetworkHelperWithStubs.adjustExternalIp('127.0.0.1:16127', `${newIp}:16127`);
+      await fluxNetworkHelperWithStubs.adjustExternalIP(newIp);
 
-      // Verify static IP app was uninstalled
-      sinon.assert.calledOnce(appUninstallerStub.removeAppLocally);
-      sinon.assert.calledWith(appUninstallerStub.removeAppLocally, 'staticApp');
+      sinon.assert.calledOnce(appUninstallerStub.uninstallApplication);
+      sinon.assert.calledWith(appUninstallerStub.uninstallApplication, 'staticApp');
 
-      // Verify the normal app was handed over to be restarted, not uninstalled -
-      // as the whole surviving set, in one call
-      sinon.assert.calledOnce(onAddressChangedSpy);
-      const [staying] = onAddressChangedSpy.firstCall.args;
-      expect(staying.map((a) => a.name)).to.deep.equal(['normalApp']);
+      sinon.assert.calledOnce(appControllerStub.appDockerRestart);
+      sinon.assert.calledWith(appControllerStub.appDockerRestart, 'normalApp');
 
-      // Verify geolocation service was called
       sinon.assert.calledOnce(geolocationServiceStub.setNodeGeolocation);
     });
 
-    it('tells whoever records this node\'s own move its old and new address, before the apps it keeps are restarted', async () => {
-      const onOwnAddressMovedSpy = sinon.stub().resolves();
-      onAddressChangedSpy = sinon.stub().resolves();
-      const fluxNetworkHelperWithStubs = proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        './appQuery/appQueryService': { installedApps: sinon.stub().resolves({ status: 'success', data: [{ name: 'normalApp', version: 7, staticip: false }] }) },
-        './appDatabase/registryManager': { appLocation: sinon.stub().resolves([]) },
-        './appLifecycle/appUninstaller': { removeAppLocally: sinon.stub().resolves() },
-        './utils/enterpriseHelper': { checkAndDecryptAppSpecs: sinon.stub().callsFake((app) => Promise.resolve(app)) },
-        './geolocationService': { setNodeGeolocation: sinon.stub() },
-        './fluxCommunicationMessagesSender': { broadcastMessageToAll: sinon.stub().resolves() },
-        './serviceHelper': serviceHelper,
-        'fs/promises': { writeFile: writeFileStub },
-      });
-      fluxNetworkHelperWithStubs.setOnAddressChanged(onAddressChangedSpy);
-      fluxNetworkHelperWithStubs.setOnOwnAddressMoved(onOwnAddressMovedSpy);
-
-      await fluxNetworkHelperWithStubs.adjustExternalIp('127.0.0.1:16127', '192.168.1.102:16127');
-
-      sinon.assert.calledOnceWithExactly(onOwnAddressMovedSpy, '127.0.0.1:16127', '192.168.1.102:16127', sinon.match.number);
-      sinon.assert.callOrder(onOwnAddressMovedSpy, onAddressChangedSpy);
-    });
-
-    it('never reads its own rows, carried to the new address by recording the move, as another instance there', async () => {
-      // Recording the move carries this node's location rows to its new address;
-      // the stub answers the way the table would before and after that.
-      let recorded = false;
-      const removeAppLocally = sinon.stub().resolves();
-      onAddressChangedSpy = sinon.stub().resolves();
-      const fluxNetworkHelperWithStubs = proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        './appQuery/appQueryService': { installedApps: sinon.stub().resolves({ status: 'success', data: [{ name: 'normalApp', version: 7, staticip: false }] }) },
-        './appDatabase/registryManager': {
-          appLocation: sinon.stub().callsFake(async () => [{ name: 'normalApp', ip: recorded ? '192.168.1.103:16127' : '127.0.0.1:16127' }]),
-        },
-        './appLifecycle/appUninstaller': { removeAppLocally },
-        './utils/enterpriseHelper': { checkAndDecryptAppSpecs: sinon.stub().callsFake((app) => Promise.resolve(app)) },
-        './geolocationService': { setNodeGeolocation: sinon.stub() },
-        './serviceHelper': serviceHelper,
-        'fs/promises': { writeFile: writeFileStub },
-      });
-      fluxNetworkHelperWithStubs.setOnAddressChanged(onAddressChangedSpy);
-      fluxNetworkHelperWithStubs.setOnOwnAddressMoved(async () => { recorded = true; });
-
-      await fluxNetworkHelperWithStubs.adjustExternalIp('127.0.0.1:16127', '192.168.1.103:16127');
-
-      sinon.assert.notCalled(removeAppLocally);
-      expect(onAddressChangedSpy.firstCall.args[0].map((a) => a.name)).to.deep.equal(['normalApp']);
-    });
-
-    it('should decrypt enterprise app specs before checking staticip requirement', async () => {
+    it('should uninstall enterprise app with staticip when IP changes', async () => {
       const newIp = '192.168.1.101';
 
-      // Mock installed enterprise app with encrypted specs
-      const mockApps = {
-        status: 'success',
-        data: [
-          { name: 'enterpriseApp', version: 8, enterprise: 'encrypted_data' },
-        ],
-      };
-
-      appQueryServiceStub = {
-        installedApps: sinon.stub().resolves(mockApps),
-      };
-
-      registryManagerStub = {
-        appLocation: sinon.stub().resolves([]),
+      const appsRepositoryStub = {
+        listInstalledApps: sinon.stub().resolves([
+          { name: 'enterpriseApp', spec: { staticip: true }, isEncrypted: () => false },
+        ]),
+        isAppRunningOnIp: sinon.stub().resolves(false),
       };
 
       appUninstallerStub = {
-        removeAppLocally: sinon.stub().resolves(),
+        uninstallApplication: sinon.stub().resolves(),
       };
 
-      onAddressChangedSpy = sinon.stub().resolves();
-
-      // Stub enterpriseHelper to return decrypted specs with staticip: true
-      enterpriseHelperStub = {
-        checkAndDecryptAppSpecs: sinon.stub().resolves({
-          name: 'enterpriseApp',
-          version: 8,
-          enterprise: 'encrypted_data',
-          staticip: true,
-        }),
+      appControllerStub = {
+        appDockerRestart: sinon.stub().resolves(),
       };
 
       geolocationServiceStub = {
@@ -2448,110 +1161,38 @@ describe('fluxNetworkHelper tests', () => {
       };
 
       const fluxNetworkHelperWithStubs = proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        './appQuery/appQueryService': appQueryServiceStub,
-        './appDatabase/registryManager': registryManagerStub,
+        './appDatabase/appsRepository': appsRepositoryStub,
         './appLifecycle/appUninstaller': appUninstallerStub,
-        './utils/enterpriseHelper': enterpriseHelperStub,
+        './appManagement/appController': appControllerStub,
         './geolocationService': geolocationServiceStub,
         './fluxCommunicationMessagesSender': fluxCommunicationMessagesSenderStub,
+        './daemonService/daemonServiceWalletRpcs': daemonServiceWalletRpcs,
         './serviceHelper': serviceHelper,
         'fs/promises': { writeFile: writeFileStub },
       });
 
-      fluxNetworkHelperWithStubs.setOnAddressChanged(onAddressChangedSpy);
-      await fluxNetworkHelperWithStubs.adjustExternalIp('127.0.0.1:16127', `${newIp}:16127`);
+      await fluxNetworkHelperWithStubs.adjustExternalIP(newIp);
 
-      // Verify enterprise helper was called to decrypt specs
-      sinon.assert.calledOnce(enterpriseHelperStub.checkAndDecryptAppSpecs);
-
-      // Verify app was uninstalled due to staticip requirement
-      sinon.assert.calledOnce(appUninstallerStub.removeAppLocally);
-      sinon.assert.calledWith(appUninstallerStub.removeAppLocally, 'enterpriseApp');
+      sinon.assert.calledOnce(appUninstallerStub.uninstallApplication);
+      sinon.assert.calledWith(appUninstallerStub.uninstallApplication, 'enterpriseApp');
     });
 
-    it('should handle enterprise decryption failure gracefully', async () => {
-      const newIp = '192.168.1.102';
-
-      const mockApps = {
-        status: 'success',
-        data: [
-          { name: 'enterpriseApp', version: 8, enterprise: 'encrypted_data', staticip: false },
-        ],
-      };
-
-      appQueryServiceStub = {
-        installedApps: sinon.stub().resolves(mockApps),
-      };
-
-      registryManagerStub = {
-        appLocation: sinon.stub().resolves([]),
-      };
-
-      appUninstallerStub = {
-        removeAppLocally: sinon.stub().resolves(),
-      };
-
-      onAddressChangedSpy = sinon.stub().resolves();
-
-      // Stub enterpriseHelper to throw error
-      enterpriseHelperStub = {
-        checkAndDecryptAppSpecs: sinon.stub().rejects(new Error('Decryption failed')),
-      };
-
-      geolocationServiceStub = {
-        setNodeGeolocation: sinon.stub(),
-      };
-
-      fluxCommunicationMessagesSenderStub = {
-        broadcastMessageToOutgoing: sinon.stub().resolves(),
-        broadcastMessageToIncoming: sinon.stub().resolves(),
-      };
-
-      const fluxNetworkHelperWithStubs = proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        './appQuery/appQueryService': appQueryServiceStub,
-        './appDatabase/registryManager': registryManagerStub,
-        './appLifecycle/appUninstaller': appUninstallerStub,
-        './utils/enterpriseHelper': enterpriseHelperStub,
-        './geolocationService': geolocationServiceStub,
-        './fluxCommunicationMessagesSender': fluxCommunicationMessagesSenderStub,
-        './serviceHelper': serviceHelper,
-        'fs/promises': { writeFile: writeFileStub },
-      });
-
-      fluxNetworkHelperWithStubs.setOnAddressChanged(onAddressChangedSpy);
-      await fluxNetworkHelperWithStubs.adjustExternalIp('127.0.0.1:16127', `${newIp}:16127`);
-
-      // Should skip the app entirely when decryption fails - neither uninstall nor restart
-      sinon.assert.notCalled(appUninstallerStub.removeAppLocally);
-      sinon.assert.notCalled(onAddressChangedSpy);
-    });
-
-    it('should not uninstall v6 apps even with staticip field', async () => {
+    it('should not uninstall v6 apps even with staticip field on plain object', async () => {
       const newIp = '192.168.1.103';
 
-      const mockApps = {
-        status: 'success',
-        data: [
-          { name: 'oldApp', version: 6, staticip: true },
-        ],
-      };
-
-      appQueryServiceStub = {
-        installedApps: sinon.stub().resolves(mockApps),
-      };
-
-      registryManagerStub = {
-        appLocation: sinon.stub().resolves([]),
+      const appsRepositoryStub = {
+        listInstalledApps: sinon.stub().resolves([
+          { name: 'oldApp', spec: { staticip: false }, isEncrypted: () => false },
+        ]),
+        isAppRunningOnIp: sinon.stub().resolves(false),
       };
 
       appUninstallerStub = {
-        removeAppLocally: sinon.stub().resolves(),
+        uninstallApplication: sinon.stub().resolves(),
       };
 
-      onAddressChangedSpy = sinon.stub().resolves();
-
-      enterpriseHelperStub = {
-        checkAndDecryptAppSpecs: sinon.stub().callsFake((app) => Promise.resolve(app)),
+      appControllerStub = {
+        appDockerRestart: sinon.stub().resolves(),
       };
 
       geolocationServiceStub = {
@@ -2564,132 +1205,36 @@ describe('fluxNetworkHelper tests', () => {
       };
 
       const fluxNetworkHelperWithStubs = proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        './appQuery/appQueryService': appQueryServiceStub,
-        './appDatabase/registryManager': registryManagerStub,
+        './appDatabase/appsRepository': appsRepositoryStub,
         './appLifecycle/appUninstaller': appUninstallerStub,
-        './utils/enterpriseHelper': enterpriseHelperStub,
+        './appManagement/appController': appControllerStub,
         './geolocationService': geolocationServiceStub,
         './fluxCommunicationMessagesSender': fluxCommunicationMessagesSenderStub,
+        './daemonService/daemonServiceWalletRpcs': daemonServiceWalletRpcs,
         './serviceHelper': serviceHelper,
         'fs/promises': { writeFile: writeFileStub },
       });
 
-      fluxNetworkHelperWithStubs.setOnAddressChanged(onAddressChangedSpy);
-      await fluxNetworkHelperWithStubs.adjustExternalIp('127.0.0.1:16127', `${newIp}:16127`);
+      await fluxNetworkHelperWithStubs.adjustExternalIP(newIp);
 
-      // v6 apps should not be checked for staticip (only v7+)
-      sinon.assert.notCalled(appUninstallerStub.removeAppLocally);
-      sinon.assert.calledOnce(onAddressChangedSpy);
-    });
-
-    // An instance already at this address means the ports are taken, because one
-    // instance per IP is what the host port mapping allows. The node's own
-    // registration is not another instance - it stores its own running-app row
-    // locally, at the address benchmark reports - so what separates "the ports are
-    // gone" from "that row is me" is the port, and only the port.
-    // Each call needs an address no earlier test has used: adjustExternalIp keeps a
-    // cache of addresses it has already handled and returns before the app loop for
-    // a repeat, which leaves the assertions below passing for the wrong reason.
-    async function runWithLocations(locations, ownSocketAddress) {
-      appQueryServiceStub = {
-        installedApps: sinon.stub().resolves({
-          status: 'success',
-          data: [{ name: 'normalApp', version: 7, staticip: false }],
-        }),
-      };
-      registryManagerStub = { appLocation: sinon.stub().resolves(locations) };
-      appUninstallerStub = { removeAppLocally: sinon.stub().resolves() };
-      onAddressChangedSpy = sinon.stub().resolves();
-      enterpriseHelperStub = { checkAndDecryptAppSpecs: sinon.stub().callsFake((app) => Promise.resolve(app)) };
-      geolocationServiceStub = { setNodeGeolocation: sinon.stub() };
-      fluxCommunicationMessagesSenderStub = {
-        broadcastMessageToOutgoing: sinon.stub().resolves(),
-        broadcastMessageToIncoming: sinon.stub().resolves(),
-      };
-
-      const helper = proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        './appQuery/appQueryService': appQueryServiceStub,
-        './appDatabase/registryManager': registryManagerStub,
-        './appLifecycle/appUninstaller': appUninstallerStub,
-        './utils/enterpriseHelper': enterpriseHelperStub,
-        './geolocationService': geolocationServiceStub,
-        './fluxCommunicationMessagesSender': fluxCommunicationMessagesSenderStub,
-        './serviceHelper': serviceHelper,
-        'fs/promises': { writeFile: writeFileStub },
-      });
-      helper.setStoredFluxBenchAllowed('6.2.0');
-      helper.setOnAddressChanged(onAddressChangedSpy);
-      await helper.adjustExternalIp('127.0.0.1:16127', ownSocketAddress);
-    }
-
-    it('keeps an app whose only instance at the new address is this node itself', async () => {
-      await runWithLocations(
-        [{ name: 'normalApp', ip: '192.168.1.110:16127' }],
-        '192.168.1.110:16127',
-      );
-
-      sinon.assert.notCalled(appUninstallerStub.removeAppLocally);
-      sinon.assert.calledOnce(onAddressChangedSpy);
-      const [staying] = onAddressChangedSpy.firstCall.args;
-      expect(staying.map((a) => a.name)).to.deep.equal(['normalApp']);
-    });
-
-    it('uninstalls an app another node already holds the ports for on this address', async () => {
-      // Same IP, different port: a UPnP sibling behind the shared address. The
-      // ports are genuinely gone, so this node cannot run it.
-      await runWithLocations(
-        [{ name: 'normalApp', ip: '192.168.1.111:16157' }],
-        '192.168.1.111:16127',
-      );
-
-      sinon.assert.calledOnce(appUninstallerStub.removeAppLocally);
-      sinon.assert.calledWith(appUninstallerStub.removeAppLocally, 'normalApp');
-      sinon.assert.notCalled(onAddressChangedSpy);
+      sinon.assert.notCalled(appUninstallerStub.uninstallApplication);
+      sinon.assert.calledOnce(appControllerStub.appDockerRestart);
     });
   });
 
   describe('checkDeterministicNodesCollisions tests', () => {
-    const COLLISION_PEERS = ['203.0.113.211:16127', '203.0.113.212:16127', '203.0.113.213:16127'];
-    const versionAsks = (stub) => stub.getCalls().filter((call) => String(call.args[0]).endsWith('/flux/version'));
-    const peersFindNothing = (stub) => stub.withArgs(sinon.match(/\/flux\/checkfluxavailability/)).resolves({ data: { status: 'error' } });
     let getBenchmarksStub;
     let isDaemonSyncedStub;
     let deterministicFluxListStub;
     let getFluxNodeStatusStub;
     let deterministicFluxnodeListResponse;
 
-    // Each case starts with no address of this node's own recorded and no IP
-    // change hold: a move a case handles is counted in that record, and a later
-    // case would otherwise inherit every earlier case's moves.
-    before(requireMongo);
-    beforeEach(async () => {
-      await dbHelper.initiateDB();
-      await dbHelper.databaseConnection().db(config.database.local.database)
-        .collection(config.database.local.collections.ownAddress).deleteMany({});
-      fluxNetworkHelper.setIpChangeHold(null);
-      nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.IP_CHANGES);
-    });
-
     beforeEach(() => {
-      // A move it handles ends in a geolocation update, which reads this node's
-      // stored geolocation into memory for every later test to see.
-      sinon.stub(geolocationService, 'setNodeGeolocation');
       fluxNetworkHelper.setStoredFluxBenchAllowed('6.2.0');
       fluxNetworkHelper.setLocalSocketAddress('129.3.3.3');
-      // Each case here declares the node's own address through the benchmark stub, and
-      // the check reads it with getLocalSocketAddress - which serves the cached value
-      // while it is fresh. Cleared last, so the resolve happens against the answer the
-      // case set up rather than against the seed above it.
-      fluxNetworkHelper.setLocalSocketAddress(null);
-      sinon.stub(daemonServiceFluxnodeRpcs, 'createConfirmationTransaction').returns(true);
+      sinon.stub(daemonServiceWalletRpcs, 'createConfirmationTransaction').returns(true);
       sinon.stub(serviceHelper, 'delay').returns(true);
       sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(true);
-      // The check decides nothing while the node list is unknown - these cases
-      // are all about what it decides once it HAS the list.
-      sinon.stub(networkStateService, 'isReady').returns(true);
-      // the peers asked whether a Flux node is at the other address
-      sinon.stub(networkStateService, 'getRandomExternalObserver')
-        .callsFake(async (own, { exclude = [] } = {}) => COLLISION_PEERS.find((peer) => !exclude.includes(peer)) ?? null);
       deterministicFluxnodeListResponse = [
         {
           collateral: 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)',
@@ -2713,8 +1258,8 @@ describe('fluxNetworkHelper tests', () => {
       isDaemonSyncedStub = sinon.stub(daemonServiceMiscRpcs, 'isDaemonSynced');
       deterministicFluxListStub = sinon.stub(fluxCommunicationUtils, 'deterministicFluxList');
       getFluxNodeStatusStub = sinon.stub(daemonServiceFluxnodeRpcs, 'getFluxNodeStatus');
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
+      fluxNetworkHelper.setDosMessage(null);
+      fluxNetworkHelper.setDosStateValue(0);
     });
 
     afterEach(() => {
@@ -2742,26 +1287,63 @@ describe('fluxNetworkHelper tests', () => {
 
       await fluxNetworkHelper.checkDeterministicNodesCollisions();
 
-      expect(nodeDosState.getDosMessage()).to.be.null;
-      expect(nodeDosState.getDosStateValue()).to.equal(0);
+      expect(fluxNetworkHelper.getDosMessage()).to.be.null;
+      expect(fluxNetworkHelper.getDosStateValue()).to.equal(0);
     });
 
-    it('does not read the node list while the list is unknown', async () => {
-      // An unknown list is an empty list to every accessor here, which this
-      // check would read as no collision anywhere.
+    it('should skip availability check when node status is not CONFIRMED', async () => {
+      const ip = '127.0.0.1:5050';
       const getBenchmarkResponseData = {
         status: 'success',
-        data: { ipaddress: '127.0.0.1:5050' },
+        data: { ipaddress: ip },
+      };
+      getBenchmarksStub.resolves(getBenchmarkResponseData);
+      isDaemonSyncedStub.returns({ data: { synced: true } });
+      // Node is not in the deterministic list (expired)
+      deterministicFluxListStub.returns([]);
+      getFluxNodeStatusStub.returns(
+        {
+          status: 'success',
+          data: {
+            status: 'expired',
+            collateral: 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)',
+          },
+        },
+      );
+
+      await fluxNetworkHelper.checkDeterministicNodesCollisions();
+
+      // Node is expired and not in list — availability check is skipped, no DOS penalty
+      expect(fluxNetworkHelper.getDosMessage()).to.be.null;
+      expect(fluxNetworkHelper.getDosStateValue()).to.equal(0);
+    });
+
+    it('should skip availability check when IP is not in confirmed flux list', async () => {
+      const ip = '127.0.0.1:5050';
+      const getBenchmarkResponseData = {
+        status: 'success',
+        data: { ipaddress: ip },
       };
       getBenchmarksStub.resolves(getBenchmarkResponseData);
       isDaemonSyncedStub.returns({ data: { synced: true } });
       deterministicFluxListStub.returns(deterministicFluxnodeListResponse);
-      networkStateService.isReady.returns(false);
+      getFluxNodeStatusStub.returns(
+        {
+          status: 'success',
+          data: {
+            status: 'CONFIRMED',
+            collateral: 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)',
+          },
+        },
+      );
+      // Our IP changed and is not in the confirmed list
+      fluxCommunicationUtils.socketAddressInFluxList.resolves(false);
 
       await fluxNetworkHelper.checkDeterministicNodesCollisions();
 
-      sinon.assert.notCalled(deterministicFluxListStub);
-      expect(nodeDosState.getDosMessage()).to.be.null;
+      // CONFIRMED but IP not in list — availability check is skipped, no DOS penalty
+      expect(fluxNetworkHelper.getDosMessage()).to.be.null;
+      expect(fluxNetworkHelper.getDosStateValue()).to.equal(0);
     });
 
     it('should find the same node instances and warn about earlier collision detection', async () => {
@@ -2805,8 +1387,8 @@ describe('fluxNetworkHelper tests', () => {
 
       await fluxNetworkHelper.checkDeterministicNodesCollisions();
 
-      expect(nodeDosState.getDosMessage()).to.equal('Flux earlier collision detection on ip:127.0.0.1:5050');
-      expect(nodeDosState.getDosStateValue()).to.equal(100);
+      expect(fluxNetworkHelper.getDosMessage()).to.equal('Flux earlier collision detection on ip:127.0.0.1:5050');
+      expect(fluxNetworkHelper.getDosStateValue()).to.equal(100);
     });
 
     it('should trigger collision detection if the collateral is not matching', async () => {
@@ -2829,47 +1411,8 @@ describe('fluxNetworkHelper tests', () => {
 
       await fluxNetworkHelper.checkDeterministicNodesCollisions();
 
-      expect(nodeDosState.getDosMessage()).to.equal('Flux collision detection. Another ip:port is confirmed on flux network with the same collateral transaction information.');
-      expect(nodeDosState.getDosStateValue()).to.equal(100);
-    });
-
-    describe('a pass that finds this node listed only at its own address', () => {
-      const cleanPass = async () => {
-        getBenchmarksStub.resolves({ status: 'success', data: { ipaddress: '127.0.0.1:5050' } });
-        isDaemonSyncedStub.returns({ data: { synced: true } });
-        deterministicFluxListStub.returns([{ ...deterministicFluxnodeListResponse[0], ip: '127.0.0.1:5050' }]);
-        getFluxNodeStatusStub.returns({
-          status: 'success',
-          data: { status: 'CONFIRMED', collateral: 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)' },
-        });
-        await fluxNetworkHelper.checkDeterministicNodesCollisions();
-      };
-
-      [
-        'Flux collision detection. Another ip:port is confirmed on flux network with the same collateral transaction information.',
-        'Flux collision detection. Node at 127.0.0.2:16127 is confirmed and reachable on flux network with the same collateral transaction information.',
-        'Flux earlier collision detection on ip:127.0.0.1:5050',
-      ].forEach((message) => {
-        it(`ends its own DOS: ${message}`, async () => {
-          nodeDosState.setDosMessage(message);
-          nodeDosState.setDosStateValue(100);
-
-          await cleanPass();
-
-          expect(nodeDosState.getDosMessage()).to.equal(null);
-          expect(nodeDosState.getDosStateValue()).to.equal(0);
-        });
-      });
-
-      it('leaves another check\'s DOS standing', async () => {
-        nodeDosState.setDosMessage('Flux is not available for outside communication');
-        nodeDosState.setDosStateValue(11);
-
-        await cleanPass();
-
-        expect(nodeDosState.getDosMessage()).to.equal('Flux is not available for outside communication');
-        expect(nodeDosState.getDosStateValue()).to.equal(11);
-      });
+      expect(fluxNetworkHelper.getDosMessage()).to.equal('Flux collision detection. Another ip:port is confirmed on flux network with the same collateral transaction information.');
+      expect(fluxNetworkHelper.getDosStateValue()).to.equal(100);
     });
 
     it('should trigger collision detection when same collateral exists on different IP and other node is reachable', async () => {
@@ -2936,8 +1479,8 @@ describe('fluxNetworkHelper tests', () => {
 
       expect(axiosGetStub.calledOnce).to.be.true;
       expect(axiosGetStub.firstCall.args[0]).to.include('192.168.1.200:16127');
-      expect(nodeDosState.getDosMessage()).to.include('Node at 192.168.1.200:16127 is confirmed and reachable');
-      expect(nodeDosState.getDosStateValue()).to.equal(100);
+      expect(fluxNetworkHelper.getDosMessage()).to.include('Node at 192.168.1.200:16127 is confirmed and reachable');
+      expect(fluxNetworkHelper.getDosStateValue()).to.equal(100);
     });
 
     it('should take over collateral when same collateral exists on different IP and other node is unreachable after grace period', async () => {
@@ -2997,74 +1540,17 @@ describe('fluxNetworkHelper tests', () => {
         },
       });
 
-      // the other node unreachable from here, and to the peers asked
+      // Mock axios to fail (other node unreachable) on both calls
       const axiosGetStub = sinon.stub(serviceHelper, 'axiosGet').rejects(new Error('Connection refused'));
-      peersFindNothing(axiosGetStub);
 
       await fluxNetworkHelper.checkDeterministicNodesCollisions();
 
-      expect(versionAsks(axiosGetStub)).to.have.lengthOf(2);
-      sinon.assert.calledOnce(daemonServiceFluxnodeRpcs.createConfirmationTransaction);
+      expect(axiosGetStub.calledTwice).to.be.true;
       // DOS state should remain clear since we successfully took over
-      expect(nodeDosState.getDosStateValue()).to.equal(0);
+      expect(fluxNetworkHelper.getDosStateValue()).to.equal(0);
     });
 
-    it('handles its collateral listed at its own former address, with nothing answering there, as this node\'s move', async () => {
-      const formerIp = '192.168.7.200';
-      const movedTo = '192.168.7.100:16127';
-      const collateral = 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)';
-      const originalUserConfig = globalThis.userconfig;
-      globalThis.userconfig = { initial: { ...originalUserConfig.initial, ipaddress: formerIp, apiport: 16127 } };
-      sinon.stub(fs, 'writeFile').resolves();
-      const logInfo = sinon.spy(log, 'info');
-      getBenchmarksStub.resolves({ status: 'success', data: { ipaddress: movedTo } });
-      isDaemonSyncedStub.returns({ data: { synced: true } });
-      deterministicFluxListStub.returns([{ ...deterministicFluxnodeListResponse[0], collateral, ip: `${formerIp}:16127` }]);
-      getFluxNodeStatusStub.returns({ status: 'success', data: { status: 'CONFIRMED', collateral } });
-      peersFindNothing(sinon.stub(serviceHelper, 'axiosGet').rejects(new Error('Connection refused')));
-
-      try {
-        await fluxNetworkHelper.checkDeterministicNodesCollisions();
-      } finally {
-        globalThis.userconfig = originalUserConfig;
-      }
-
-      const lines = logInfo.getCalls().map((call) => String(call.args[0]));
-      expect(lines.some((line) => line.includes('this node\'s own former address - handling the move'))).to.equal(true);
-      expect(lines.some((line) => line.includes(`Adjusting External IP from ${formerIp} to 192.168.7.100`))).to.equal(true);
-      expect(lines.some((line) => line.includes('node was confirmed on a different machine'))).to.equal(false);
-    });
-
-    it('handles its collateral listed at its own IP on its former port, with nothing answering there, where it ran apps, as this node\'s move', async () => {
-      const ip = '192.168.8.100';
-      const collateral = 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)';
-      const originalUserConfig = globalThis.userconfig;
-      globalThis.userconfig = { initial: { ...originalUserConfig.initial, ipaddress: ip, apiport: 16157 } };
-      const moved = sinon.stub().resolves();
-      fluxNetworkHelper.setOnOwnAddressMoved(moved);
-      fluxNetworkHelper.setInstalledAppsListedAt(sinon.stub().withArgs(`${ip}:16127`).resolves(['ranthere']));
-      const logInfo = sinon.spy(log, 'info');
-      getBenchmarksStub.resolves({ status: 'success', data: { ipaddress: `${ip}:16157` } });
-      isDaemonSyncedStub.returns({ data: { synced: true } });
-      deterministicFluxListStub.returns([{ ...deterministicFluxnodeListResponse[0], collateral, ip: `${ip}:16127` }]);
-      getFluxNodeStatusStub.returns({ status: 'success', data: { status: 'CONFIRMED', collateral } });
-      peersFindNothing(sinon.stub(serviceHelper, 'axiosGet').rejects(new Error('Connection refused')));
-
-      try {
-        await fluxNetworkHelper.checkDeterministicNodesCollisions();
-      } finally {
-        globalThis.userconfig = originalUserConfig;
-        fluxNetworkHelper.setOnOwnAddressMoved(null);
-        fluxNetworkHelper.setInstalledAppsListedAt(null);
-      }
-
-      sinon.assert.calledOnceWithExactly(moved, `${ip}:16127`, `${ip}:16157`, sinon.match.number);
-      sinon.assert.callOrder(moved, daemonServiceFluxnodeRpcs.createConfirmationTransaction);
-      const lines = logInfo.getCalls().map((call) => String(call.args[0]));
-      expect(lines.some((line) => line.includes('node was confirmed on a different machine'))).to.equal(false);
-    });
-
-    it('holds itself out of service when the other node answers again once the grace has passed', async () => {
+    it('should handle case when other node comes back online during grace period', async () => {
       const myIp = '192.168.1.100:16127';
       const otherIp = '192.168.1.200:16127';
       const sharedCollateral = 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)';
@@ -3129,89 +1615,8 @@ describe('fluxNetworkHelper tests', () => {
       await fluxNetworkHelper.checkDeterministicNodesCollisions();
 
       expect(axiosGetStub.calledTwice).to.be.true;
-      sinon.assert.notCalled(daemonServiceFluxnodeRpcs.createConfirmationTransaction);
-      expect(nodeDosState.getDosStateValue()).to.equal(100);
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
-    });
-
-    it('holds itself out of service when it cannot reach the other node but a peer can', async () => {
-      const otherIp = '192.168.1.201:16127';
-      const collateral = 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)';
-      getBenchmarksStub.resolves({ status: 'success', data: { ipaddress: '192.168.1.101:16127' } });
-      isDaemonSyncedStub.returns({ data: { synced: true } });
-      deterministicFluxListStub.returns([{ ...deterministicFluxnodeListResponse[0], collateral, ip: otherIp }]);
-      getFluxNodeStatusStub.returns({ status: 'success', data: { status: 'CONFIRMED', collateral } });
-      const axiosGetStub = sinon.stub(serviceHelper, 'axiosGet').rejects(new Error('Connection refused'));
-      axiosGetStub.withArgs(sinon.match(/\/flux\/checkfluxavailability/))
-        .onFirstCall().resolves({ data: { status: 'error' } })
-        .onSecondCall().resolves({ data: { status: 'success' } });
-
-      await fluxNetworkHelper.checkDeterministicNodesCollisions();
-
-      expect(versionAsks(axiosGetStub), 'fixture: it could not reach the other node itself').to.have.lengthOf(2);
-      sinon.assert.notCalled(daemonServiceFluxnodeRpcs.createConfirmationTransaction);
-      expect(nodeDosState.getDosStateValue()).to.equal(100);
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
-    });
-
-    it('takes nothing over once one peer reaches the other node, whatever the peers asked after it would say', async () => {
-      const otherIp = '192.168.1.203:16127';
-      const collateral = 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)';
-      getBenchmarksStub.resolves({ status: 'success', data: { ipaddress: '192.168.1.103:16127' } });
-      isDaemonSyncedStub.returns({ data: { synced: true } });
-      deterministicFluxListStub.returns([{ ...deterministicFluxnodeListResponse[0], collateral, ip: otherIp }]);
-      getFluxNodeStatusStub.returns({ status: 'success', data: { status: 'CONFIRMED', collateral } });
-      const axiosGetStub = sinon.stub(serviceHelper, 'axiosGet').rejects(new Error('Connection refused'));
-      const peerAsks = axiosGetStub.withArgs(sinon.match(/\/flux\/checkfluxavailability/));
-      peerAsks.resolves({ data: { status: 'error' } });
-      peerAsks.onFirstCall().resolves({ data: { status: 'success' } });
-
-      await fluxNetworkHelper.checkDeterministicNodesCollisions();
-
-      sinon.assert.notCalled(daemonServiceFluxnodeRpcs.createConfirmationTransaction);
-      expect(nodeDosState.getDosStateValue()).to.equal(100);
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
-    });
-
-    it('takes nothing over while too few peers answer whether the other node is there', async () => {
-      const otherIp = '192.168.1.202:16127';
-      const collateral = 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)';
-      getBenchmarksStub.resolves({ status: 'success', data: { ipaddress: '192.168.1.102:16127' } });
-      isDaemonSyncedStub.returns({ data: { synced: true } });
-      deterministicFluxListStub.returns([{ ...deterministicFluxnodeListResponse[0], collateral, ip: otherIp }]);
-      getFluxNodeStatusStub.returns({ status: 'success', data: { status: 'CONFIRMED', collateral } });
-      // every ask fails: the other node from here, and every peer asked
-      const axiosGetStub = sinon.stub(serviceHelper, 'axiosGet').rejects(new Error('Connection refused'));
-
-      await fluxNetworkHelper.checkDeterministicNodesCollisions();
-
-      expect(axiosGetStub.getCalls().filter((call) => String(call.args[0]).includes('checkfluxavailability')), 'every peer drawn was asked').to.have.lengthOf(COLLISION_PEERS.length);
-      sinon.assert.notCalled(daemonServiceFluxnodeRpcs.createConfirmationTransaction);
-      expect(nodeDosState.getDosStateValue(), 'no collision is claimed on too few answers').to.equal(0);
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
-    });
-
-    it('takes nothing over while the peers asked do not list the other node', async () => {
-      const otherIp = '192.168.1.204:16127';
-      const collateral = 'COutPoint(38c04da72786b08adb309259cdd6d2128ea9059d0334afca127a5dc4e75bf174, 0)';
-      getBenchmarksStub.resolves({ status: 'success', data: { ipaddress: '192.168.1.104:16127' } });
-      isDaemonSyncedStub.returns({ data: { synced: true } });
-      deterministicFluxListStub.returns([{ ...deterministicFluxnodeListResponse[0], collateral, ip: otherIp }]);
-      getFluxNodeStatusStub.returns({ status: 'success', data: { status: 'CONFIRMED', collateral } });
-      const axiosGetStub = sinon.stub(serviceHelper, 'axiosGet').rejects(new Error('Connection refused'));
-      axiosGetStub.withArgs(sinon.match(/\/flux\/checkfluxavailability/))
-        .resolves({ data: { status: 'error', data: { message: fluxNetworkHelper.NOT_LISTED_MESSAGE } } });
-
-      await fluxNetworkHelper.checkDeterministicNodesCollisions();
-
-      sinon.assert.notCalled(daemonServiceFluxnodeRpcs.createConfirmationTransaction);
-      expect(nodeDosState.getDosStateValue(), 'a peer that has not looked finds nothing either way').to.equal(0);
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
+      // DOS state should remain at 0 since this is not an error condition
+      expect(fluxNetworkHelper.getDosStateValue()).to.equal(0);
     });
   });
 
@@ -3224,8 +1629,8 @@ describe('fluxNetworkHelper tests', () => {
     };
 
     beforeEach(() => {
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(null);
+      fluxNetworkHelper.setDosMessage(null);
+      fluxNetworkHelper.setDosStateValue(null);
     });
 
     afterEach(() => {
@@ -3265,8 +1670,8 @@ describe('fluxNetworkHelper tests', () => {
     it('should return a proper message if no response was passed', async () => {
       const newDosState = 150;
       const newDosMessage = 'Hi! this is the new massage';
-      nodeDosState.setDosMessage(newDosMessage);
-      nodeDosState.setDosStateValue(newDosState);
+      fluxNetworkHelper.setDosMessage(newDosMessage);
+      fluxNetworkHelper.setDosStateValue(newDosState);
       const expectedResult = {
         status: 'success',
         data: {
@@ -3284,8 +1689,8 @@ describe('fluxNetworkHelper tests', () => {
       const res = generateResponse();
       const newDosState = 150;
       const newDosMessage = 'Hi! this is the new massage';
-      nodeDosState.setDosMessage(newDosMessage);
-      nodeDosState.setDosStateValue(newDosState);
+      fluxNetworkHelper.setDosMessage(newDosMessage);
+      fluxNetworkHelper.setDosStateValue(newDosState);
       const expectedResult = {
         status: 'success',
         data: {
@@ -3302,197 +1707,65 @@ describe('fluxNetworkHelper tests', () => {
   });
 
   describe('sticky DOS tests', () => {
-    const { RESIDENTIAL_DOS, APP_TAMPERING } = nodeDosState.StickyDosOwner;
-
     beforeEach(() => {
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
+      fluxNetworkHelper.setDosMessage(null);
+      fluxNetworkHelper.setDosStateValue(0);
+      fluxNetworkHelper.clearStickyDosMessage();
     });
 
     afterEach(() => {
-      Object.values(nodeDosState.StickyDosOwner).forEach(nodeDosState.clearStickyDos);
-      nodeDosState.setDosMessage(null);
-      nodeDosState.setDosStateValue(0);
+      fluxNetworkHelper.clearStickyDosMessage();
+      fluxNetworkHelper.setDosMessage(null);
+      fluxNetworkHelper.setDosStateValue(0);
     });
 
-    describe('the hold signal', () => {
-      let stopListening;
-      let listener;
-
-      beforeEach(() => {
-        listener = sinon.stub();
-      });
-
-      afterEach(() => {
-        if (stopListening) stopListening();
-        stopListening = null;
-      });
-
-      it('tells a listener each owner that newly holds the node, with its reason', () => {
-        stopListening = nodeDosState.onStickyDos(listener);
-
-        nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
-        nodeDosState.setStickyDos(RESIDENTIAL_DOS, 'residential');
-
-        expect(listener.args).to.deep.equal([[APP_TAMPERING, 'tampering flag'], [RESIDENTIAL_DOS, 'residential']]);
-      });
-
-      it('tells a listener once per hold, however often or with whatever reason the owner sets it again', () => {
-        stopListening = nodeDosState.onStickyDos(listener);
-
-        nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
-        nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
-        nodeDosState.setStickyDos(APP_TAMPERING, 'tampering, again');
-
-        sinon.assert.calledOnce(listener);
-      });
-
-      it('tells a listener again of an owner that holds the node after releasing it', () => {
-        stopListening = nodeDosState.onStickyDos(listener);
-
-        nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
-        nodeDosState.clearStickyDos(APP_TAMPERING);
-        nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
-
-        sinon.assert.calledTwice(listener);
-      });
-
-      it('tells a listener at once of every owner already holding the node', () => {
-        nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
-
-        stopListening = nodeDosState.onStickyDos(listener);
-
-        sinon.assert.calledOnceWithExactly(listener, APP_TAMPERING, 'tampering flag');
-      });
-
-      it('tells a listener nothing once it stops listening', () => {
-        nodeDosState.onStickyDos(listener)();
-
-        nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
-
-        sinon.assert.notCalled(listener);
-      });
+    it('getStickyDosMessage returns null when nothing set', () => {
+      expect(fluxNetworkHelper.getStickyDosMessage()).to.be.null;
     });
 
-    describe('checkInsightExplorerAllowed', () => {
-      const { INSIGHT_EXPLORER } = nodeDosState.StickyDosOwner;
+    it('setStickyDosMessage / getStickyDosMessage roundtrips', () => {
+      fluxNetworkHelper.setStickyDosMessage('tampering flag');
 
-      it('allows a fluxd that keeps the address index', () => {
-        expect(fluxNetworkHelper.checkInsightExplorerAllowed(true)).to.equal(true);
-        expect(nodeDosState.isStickyDosHeldBy(INSIGHT_EXPLORER)).to.equal(false);
-      });
-
-      it('takes a node whose fluxd does not keep the address index out of service, and says so', () => {
-        expect(fluxNetworkHelper.checkInsightExplorerAllowed(false)).to.equal(false);
-
-        const reported = fluxNetworkHelper.getDOSState().data;
-        expect(reported.dosMessage).to.equal('fluxd is running without insightexplorer=1');
-        expect(reported.dosState).to.equal(100);
-        expect(nodeDosState.isStickyDosHeldBy(INSIGHT_EXPLORER)).to.equal(true);
-      });
+      expect(fluxNetworkHelper.getStickyDosMessage()).to.equal('tampering flag');
     });
 
-    it('reports no reason while no owner holds the node', () => {
-      expect(nodeDosState.getStickyDosMessage()).to.be.null;
-      expect(nodeDosState.isNodeDos()).to.equal(false);
+    it('clearStickyDosMessage resets sticky state', () => {
+      fluxNetworkHelper.setStickyDosMessage('tampering flag');
+      fluxNetworkHelper.setStickyDosStateValue(100);
+
+      fluxNetworkHelper.clearStickyDosMessage();
+
+      expect(fluxNetworkHelper.getStickyDosMessage()).to.be.null;
     });
 
-    it('reports the reason the owner gave', () => {
-      nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
+    it('getDosMessage returns regular when sticky is null', () => {
+      fluxNetworkHelper.setDosMessage('regular reason');
 
-      expect(nodeDosState.getStickyDosMessage()).to.equal('tampering flag');
+      expect(fluxNetworkHelper.getDosMessage()).to.equal('regular reason');
     });
 
-    it('takes the node out of service on a hold alone, whatever the counted state is', () => {
-      // DOS >= 100 is what makes nodeStatusMonitor and appStartupManager remove
-      // every app on the box, so a hold that did not reach it would be a note.
-      nodeDosState.setDosStateValue(0);
+    it('getDosMessage prefers sticky over regular', () => {
+      fluxNetworkHelper.setDosMessage('regular reason');
+      fluxNetworkHelper.setStickyDosMessage('sticky reason');
 
-      nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
-
-      expect(nodeDosState.isNodeDos()).to.equal(true);
-      expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(100);
+      expect(fluxNetworkHelper.getDosMessage()).to.equal('sticky reason');
     });
 
-    it('releases the owner that let go', () => {
-      nodeDosState.setStickyDos(APP_TAMPERING, 'tampering flag');
+    it('setDosMessage(null) does NOT clear sticky message', () => {
+      fluxNetworkHelper.setStickyDosMessage('sticky reason');
+      fluxNetworkHelper.setDosMessage('regular reason');
 
-      nodeDosState.clearStickyDos(APP_TAMPERING);
+      fluxNetworkHelper.setDosMessage(null);
 
-      expect(nodeDosState.getStickyDosMessage()).to.be.null;
-      expect(nodeDosState.isNodeDos()).to.equal(false);
+      expect(fluxNetworkHelper.getStickyDosMessage()).to.equal('sticky reason');
+      expect(fluxNetworkHelper.getDosMessage()).to.equal('sticky reason');
     });
 
-    it('names every reason, because an operator has to lift all of them', () => {
-      nodeDosState.setStickyDos(RESIDENTIAL_DOS, 'residential');
-      nodeDosState.setStickyDos(APP_TAMPERING, 'tampering');
-
-      const message = nodeDosState.getStickyDosMessage();
-
-      expect(message).to.contain('residential');
-      expect(message).to.contain('tampering');
-    });
-
-    // The reason this is a map keyed by owner and not a single slot. One slot
-    // could hold one of these two reasons: the second either overwrote the
-    // first, leaving an owner that can no longer recognise - and so never
-    // release - its own verdict, or was dropped, and the node returned to
-    // service on the first owner's release for a condition that never lifted.
-    it('keeps the node out of service while any other owner still holds it', () => {
-      nodeDosState.setStickyDos(RESIDENTIAL_DOS, 'residential');
-      nodeDosState.setStickyDos(APP_TAMPERING, 'tampering');
-
-      nodeDosState.clearStickyDos(RESIDENTIAL_DOS);
-
-      expect(nodeDosState.isNodeDos(), 'one owner released the node for both').to.equal(true);
-      expect(nodeDosState.getStickyDosMessage()).to.equal('tampering');
-    });
-
-    it('does not release a verdict it does not own', () => {
-      nodeDosState.setStickyDos(RESIDENTIAL_DOS, 'residential');
-
-      nodeDosState.clearStickyDos(APP_TAMPERING);
-
-      expect(nodeDosState.getStickyDosMessage()).to.equal('residential');
-    });
-
-    it('refuses an owner it does not know, rather than minting one', () => {
-      // An unknown owner is a caller that was never given an identity. Accepted,
-      // it would hold the node under a name no release path knows about.
-      expect(() => nodeDosState.setStickyDos('someFeature', 'a reason')).to.throw('unknown owner');
-      expect(nodeDosState.isNodeDos()).to.equal(false);
-    });
-
-    it('getDosMessage returns regular when no owner holds the node', () => {
-      nodeDosState.setDosMessage('regular reason');
-
-      expect(nodeDosState.getDosMessage()).to.equal('regular reason');
-    });
-
-    it('getDosMessage prefers a held verdict over the regular one', () => {
-      nodeDosState.setDosMessage('regular reason');
-      nodeDosState.setStickyDos(APP_TAMPERING, 'sticky reason');
-
-      expect(nodeDosState.getDosMessage()).to.equal('sticky reason');
-    });
-
-    it('setDosMessage(null) does NOT release a held verdict', () => {
-      // checkMyFluxAvailability ends a good pass this way. A verdict that went
-      // with it would let the node walk back into service with its condition
-      // still in place.
-      nodeDosState.setStickyDos(APP_TAMPERING, 'sticky reason');
-      nodeDosState.setDosMessage('regular reason');
-
-      nodeDosState.setDosMessage(null);
-
-      expect(nodeDosState.getStickyDosMessage()).to.equal('sticky reason');
-      expect(nodeDosState.getDosMessage()).to.equal('sticky reason');
-    });
-
-    it('getDOSState reports the held verdict over the counted one', () => {
-      nodeDosState.setDosMessage('regular reason');
-      nodeDosState.setDosStateValue(50);
-      nodeDosState.setStickyDos(APP_TAMPERING, 'sticky reason');
+    it('getDOSState returns sticky pair when sticky is set', () => {
+      fluxNetworkHelper.setDosMessage('regular reason');
+      fluxNetworkHelper.setDosStateValue(50);
+      fluxNetworkHelper.setStickyDosMessage('sticky reason');
+      fluxNetworkHelper.setStickyDosStateValue(100);
 
       const result = fluxNetworkHelper.getDOSState();
 
@@ -3502,9 +1775,9 @@ describe('fluxNetworkHelper tests', () => {
       });
     });
 
-    it('getDOSState reports the counted pair when no owner holds the node', () => {
-      nodeDosState.setDosMessage('regular reason');
-      nodeDosState.setDosStateValue(50);
+    it('getDOSState returns regular pair when sticky is null', () => {
+      fluxNetworkHelper.setDosMessage('regular reason');
+      fluxNetworkHelper.setDosStateValue(50);
 
       const result = fluxNetworkHelper.getDOSState();
 
@@ -3515,261 +1788,109 @@ describe('fluxNetworkHelper tests', () => {
     });
   });
 
-  // Every ufw command runs through the one bounded runner: the lock-first helper
-  // as root, the command's arguments as given, and a wait of at most 30 s on
-  // ufw's lock.
-  const ufwRun = (args) => sinon.match({
-    runAsRoot: true, params: [ufw.UFW_HELPER, '--wait', '30', '--command', JSON.stringify(args)], timeout: 60000,
-  });
-  // The ufw arguments a runCommand call ran through the runner, or null.
-  const ufwArgs = (call) => {
-    const params = call.args[0] === 'python3' ? call.args[1].params : [];
-    const at = params.indexOf('--command');
-    return at === -1 ? null : JSON.parse(params[at + 1]);
-  };
-  const lockTimedOut = () => ({ error: Object.assign(new Error('killed'), { killed: true, signal: 'SIGTERM' }), stdout: '', stderr: '' });
-
   describe('allowPort tests', () => {
-    let runCommandStub;
-    const updated = 'Rules updated\nRules updated (v6)\n';
-    beforeEach(() => {
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: updated, stderr: '' });
-    });
+    const port = '12345';
     afterEach(() => {
       sinon.restore();
     });
 
-    it('should allow the port inbound, in string or number format', async () => {
-      expect(await fluxNetworkHelper.allowPort('12345')).to.eql({ status: true, message: updated });
-      expect(await fluxNetworkHelper.allowPort(12345)).to.eql({ status: true, message: updated });
-      sinon.assert.alwaysCalledWith(runCommandStub, 'python3', ufwRun(['allow', '12345']));
-    });
+    it('should properly enable a new port in string format', async () => {
+      // Mock util.promisify to return a function that simulates UFW command success
+      sinon.stub(util, 'promisify').returns(() => Promise.resolve('Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n'));
 
-    it('should skip updating if the rule already exists', async () => {
-      runCommandStub.resolves({ error: null, stdout: 'Skipping adding existing rule\n', stderr: '' });
+      const result = await fluxNetworkHelper.allowPort(port);
 
-      expect(await fluxNetworkHelper.allowPort(12345)).to.eql({ status: true, message: 'existing' });
-    });
+      expect(result.status).to.eql(true);
+      expect(result.message).to.eql('Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n');
+    }).timeout(5000);
+
+    it('should properly enable a new port in number format', async () => {
+      // Mock util.promisify to return a function that simulates UFW command success
+      sinon.stub(util, 'promisify').returns(() => Promise.resolve('Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n'));
+
+      const result = await fluxNetworkHelper.allowPort(+port);
+
+      expect(result.status).to.eql(true);
+      expect(result.message).to.eql('Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n');
+    }).timeout(5000);
+
+    it('should skip updating if policy already exists', async () => {
+      // Mock util.promisify to return a function that simulates UFW command "existing"
+      sinon.stub(util, 'promisify').returns(() => Promise.resolve('existing'));
+
+      const result = await fluxNetworkHelper.allowPort(port);
+
+      expect(result.status).to.eql(true);
+      expect(result.message).to.eql('existing');
+    }).timeout(5000);
 
     it('should return false with specific message error if the parameter is not a proper number', async () => {
-      expect(await fluxNetworkHelper.allowPort('test')).to.eql({ status: false, message: 'Port needs to be a number' });
-      sinon.assert.notCalled(runCommandStub);
+      const result = await fluxNetworkHelper.allowPort('test');
+      expect(result.status).to.eql(false);
+      expect(result.message).to.eql('Port needs to be a number');
     });
 
-    it('should return status: false if the command response does not include words "updated", "existing" or "added"', async () => {
-      runCommandStub.resolves({ error: null, stdout: 'testing', stderr: '' });
+    it('should return status: false if the command response does not include words "udpdated", "existing" or "added"', async () => {
+      sinon.stub(util, 'promisify').returns(() => 'testing');
 
-      expect((await fluxNetworkHelper.allowPort(12345)).status).to.eql(false);
-    });
+      const result = await fluxNetworkHelper.allowPort(12345);
 
-    it('should return status: false when ufw is locked by another ufw command', async () => {
-      runCommandStub.resolves(lockTimedOut());
-
-      expect(await fluxNetworkHelper.allowPort(12345)).to.eql({ status: false, message: 'ufw is locked by another ufw command' });
-    });
-  });
-
-  describe('port rule commands', () => {
-    let runCommandStub;
-    beforeEach(() => {
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: 'Rule deleted\n', stderr: '' });
-    });
-    afterEach(() => {
-      sinon.restore();
-    });
-
-    it('should deny a port inbound only', async () => {
-      await fluxNetworkHelper.denyPort(31000);
-      sinon.assert.calledOnceWithExactly(runCommandStub, 'python3', ufwRun(['deny', '31000']));
-    });
-
-    it('should delete only the inbound allow rule of a port', async () => {
-      expect((await fluxNetworkHelper.deleteAllowPortRule(31000)).status).to.equal(true);
-      sinon.assert.calledOnceWithExactly(runCommandStub, 'python3', ufwRun(['delete', 'allow', '31000']));
-    });
-
-    it('should count a rule already gone as deleted', async () => {
-      runCommandStub.resolves({ error: null, stdout: 'Could not delete non-existent rule\n', stderr: '' });
-
-      expect((await fluxNetworkHelper.deleteAllowPortRule(31000)).status).to.equal(true);
-    });
-
-    it('should report a delete that ran out of the lock wait as not done', async () => {
-      runCommandStub.resolves(lockTimedOut());
-
-      expect(await fluxNetworkHelper.deleteAllowPortRule(31000)).to.eql({ status: false, message: 'ufw is locked by another ufw command' });
-      expect(await fluxNetworkHelper.denyPort(31000)).to.eql({ status: false, message: 'ufw is locked by another ufw command' });
-    });
-  });
-
-  describe('app port rules', () => {
-    let runCommandStub;
-    let readFile;
-    const ufwFiles = ({ enabled = 'yes', ipv6Filtered = 'yes' } = {}) => {
-      readFile.withArgs('/etc/ufw/ufw.conf', 'utf8').resolves(`ENABLED=${enabled}\n`);
-      readFile.withArgs('/etc/default/ufw', 'utf8').resolves(`IPV6=${ipv6Filtered}\n`);
-    };
-    const batched = (result) => ({ error: null, stdout: `${JSON.stringify({ removed: 0, applied: true, failed: [], reason: null, ...result })}\n`, stderr: '' });
-    // The ufw commands each batch handed to the helper, in order.
-    const batches = () => runCommandStub.getCalls()
-      .filter((call) => call.args[0] === 'python3' && call.args[1].params.includes('--keep-outbound'))
-      .map((call) => JSON.parse(call.args[1].params[call.args[1].params.indexOf('--rules') + 1]));
-    beforeEach(() => {
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves(batched());
-      readFile = sinon.stub(fs, 'readFile');
-    });
-    afterEach(() => {
-      sinon.restore();
-    });
-
-    it('admits every client to every port of an app, IPv4 and IPv6, in one batch', async () => {
-      ufwFiles();
-
-      expect(await fluxNetworkHelper.allowAppPorts([31000, 31001])).to.deep.equal({ failed: [], locked: false });
-      expect(batches()).to.deep.equal([[['allow', '31000'], ['allow', '31001']]]);
-      sinon.assert.calledOnce(runCommandStub);
-    });
-
-    it('writes nothing while ufw is disabled, and no rule for a port apps are not given', async () => {
-      ufwFiles({ enabled: 'no' });
-      await fluxNetworkHelper.allowAppPorts([31000]);
-      sinon.assert.notCalled(runCommandStub);
-
-      ufwFiles();
-      await fluxNetworkHelper.allowAppPorts([31000, 16127, 22]);
-      expect(batches()).to.deep.equal([[['allow', '31000']]]);
-    });
-
-    it('reports a port ufw refused', async () => {
-      ufwFiles();
-      const failed = [{ rule: 'allow 31000', error: 'ERROR: Bad port' }];
-      runCommandStub.resolves(batched({ failed }));
-
-      expect(await fluxNetworkHelper.allowAppPorts([31000])).to.deep.equal({ failed, locked: false });
-    });
-
-    it('deletes each port\'s rule in one batch, while ufw is disabled too', async () => {
-      ufwFiles({ enabled: 'no' });
-
-      await fluxNetworkHelper.deleteAppPortRules([31000, 31001]);
-
-      expect(batches()).to.deep.equal([[['delete', 'allow', '31000'], ['delete', 'allow', '31001']]]);
-    });
-
-    it('deletes no rule for a port apps are not given', async () => {
-      ufwFiles();
-
-      await fluxNetworkHelper.deleteAppPortRules([31000, 16127, 22]);
-
-      expect(batches()).to.deep.equal([[['delete', 'allow', '31000']]]);
-    });
-  });
-
-  describe('test port rules', () => {
-    let runUfw;
-
-    beforeEach(() => {
-      runUfw = sinon.stub(ufw, 'runUfw').resolves({ error: null, stdout: 'Rule added\n', stderr: '', locked: false });
-    });
-
-    it('opens a port under test to IPv4 TCP clients only', async () => {
-      expect(await fluxNetworkHelper.allowTestPort(31350)).to.deep.equal({ status: true, message: 'Rule added\n' });
-      sinon.assert.calledOnceWithExactly(runUfw, ['allow', 'proto', 'tcp', 'from', '0.0.0.0/0', 'to', 'any', 'port', '31350']);
-    });
-
-    it('deletes that rule and no other, a rule already gone counting as deleted', async () => {
-      runUfw.resolves({ error: null, stdout: 'Could not delete non-existent rule\n', stderr: '', locked: false });
-      expect((await fluxNetworkHelper.deleteTestPortRule('31350')).status).to.equal(true);
-      sinon.assert.calledOnceWithExactly(runUfw, ['delete', 'allow', 'proto', 'tcp', 'from', '0.0.0.0/0', 'to', 'any', 'port', '31350']);
-    });
-
-    it('names a protocol, so ufw keeps it apart from the app port rule allow <port>', async () => {
-      await fluxNetworkHelper.allowTestPort(31350);
-      await fluxNetworkHelper.deleteTestPortRule(31350);
-      runUfw.getCalls().forEach((call) => {
-        expect(call.args[0].slice(-8, -6), 'a protocol named').to.deep.equal(['proto', 'tcp']);
-        expect(call.args[0], 'IPv4 alone').to.include('0.0.0.0/0');
-      });
-    });
-
-    it('opens and deletes a UDP test rule that names udp', async () => {
-      await fluxNetworkHelper.allowTestPort(31350, 'udp');
-      await fluxNetworkHelper.deleteTestPortRule(31350, 'udp');
-      expect(runUfw.args).to.deep.equal([
-        [['allow', 'proto', 'udp', 'from', '0.0.0.0/0', 'to', 'any', 'port', '31350']],
-        [['delete', 'allow', 'proto', 'udp', 'from', '0.0.0.0/0', 'to', 'any', 'port', '31350']],
-      ]);
-    });
-
-    it('refuses a protocol other than tcp or udp, running nothing', async () => {
-      expect((await fluxNetworkHelper.allowTestPort(31350, 'any')).status).to.equal(false);
-      expect((await fluxNetworkHelper.deleteTestPortRule(31350, 'any')).status).to.equal(false);
-      sinon.assert.notCalled(runUfw);
-    });
-
-    it('reports a held lock and refuses a port that is not a number', async () => {
-      runUfw.resolves({ error: null, stdout: '', stderr: '', locked: true });
-      expect(await fluxNetworkHelper.allowTestPort(31350)).to.deep.equal({ status: false, message: 'ufw is locked by another ufw command' });
-      expect(await fluxNetworkHelper.deleteTestPortRule(31350)).to.deep.equal({ status: false, message: 'ufw is locked by another ufw command' });
-      expect((await fluxNetworkHelper.allowTestPort('x')).status).to.equal(false);
-    });
-  });
-
-  describe('purgeUFW tests', () => {
-    afterEach(() => {
-      sinon.restore();
-    });
-
-    it('should delete only the inbound deny rule of each denied port, and no outbound rule', async () => {
-      const runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: 'Rule deleted\n', stderr: '' });
-      runCommandStub.withArgs('python3', ufwRun(['status'])).resolves({
-        error: null,
-        stdout: 'Status: active\n\nTo                         Action      From\n--                         ------      ----\n31000                      DENY        Anywhere\n16127                      ALLOW       Anywhere\n',
-        stderr: '',
-      });
-
-      await fluxNetworkHelper.purgeUFW();
-
-      sinon.assert.calledWith(runCommandStub, 'python3', ufwRun(['delete', 'deny', '31000']));
-      const params = runCommandStub.getCalls().map(ufwArgs).filter(Boolean);
-      expect(params.filter((args) => args.includes('out')), 'outbound rules touched').to.deep.equal([]);
-      expect(params.filter((args) => args.includes('16127')), 'an allow rule touched').to.deep.equal([]);
-    });
+      expect(result.status).to.eql(false);
+    }).timeout(5000);
   });
 
   describe('denyPort tests', () => {
     const port = '32111';
-    const updated = 'Rules updated\nRules updated (v6)\n';
-    let runCommandStub;
 
-    beforeEach(() => {
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: updated, stderr: '' });
+    beforeEach(async () => {
+      // Mock util.promisify for beforeEach setup
+      sinon.stub(util, 'promisify').returns(() => Promise.resolve('Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n'));
     });
 
     afterEach(() => {
       sinon.restore();
     });
 
-    it('should deny port given in a string or number format', async () => {
-      expect(await fluxNetworkHelper.denyPort(port)).to.eql({ status: true, message: updated });
-      expect(await fluxNetworkHelper.denyPort(+port)).to.eql({ status: true, message: updated });
-    });
+    it('should deny port given in a string format', async () => {
+      const result = await fluxNetworkHelper.denyPort(port);
+
+      expect(result.status).to.eql(true);
+      expect(result.message).to.eql('Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n');
+    }).timeout(5000);
+
+    it('should deny port given in a number format', async () => {
+      const result = await fluxNetworkHelper.denyPort(+port);
+
+      expect(result.status).to.eql(true);
+      expect(result.message).to.eql('Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n');
+    }).timeout(5000);
 
     it('should skip updating if policy already exists', async () => {
-      runCommandStub.resolves({ error: null, stdout: 'Skipping adding existing rule\n', stderr: '' });
+      // Restore and re-stub to return "existing" for this test
+      sinon.restore();
+      sinon.stub(util, 'promisify').returns(() => Promise.resolve('existing'));
 
-      expect(await fluxNetworkHelper.denyPort(port)).to.eql({ status: true, message: 'existing' });
-    });
+      const result = await fluxNetworkHelper.denyPort(port);
+
+      expect(result.status).to.eql(true);
+      expect(result.message).to.eql('existing');
+    }).timeout(5000);
 
     it('should return false with specific message error if the parameter is not a proper number', async () => {
-      expect(await fluxNetworkHelper.denyPort('test')).to.eql({ status: false, message: 'Port needs to be a number' });
+      const result = await fluxNetworkHelper.denyPort('test');
+      expect(result.status).to.eql(false);
+      expect(result.message).to.eql('Port needs to be a number');
     });
 
-    it('should return status: false if the command response does not include words "updated", "existing" or "added"', async () => {
-      runCommandStub.resolves({ error: null, stdout: 'testing', stderr: '' });
+    it('should return status: false if the command response does not include words "udpdated", "existing" or "added"', async () => {
+      // Restore and re-stub to return a different value for this test
+      sinon.restore();
+      sinon.stub(util, 'promisify').returns(() => 'testing');
 
-      expect((await fluxNetworkHelper.denyPort(12345)).status).to.eql(false);
-    });
+      const result = await fluxNetworkHelper.denyPort(12345);
+
+      expect(result.status).to.eql(false);
+    }).timeout(5000);
   });
 
   describe('allowPortApi tests', () => {
@@ -3784,7 +1905,8 @@ describe('fluxNetworkHelper tests', () => {
 
     beforeEach(async () => {
       verifyPrivilegeStub = sinon.stub(verificationHelper, 'verifyPrivilege');
-      sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: 'Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n', stderr: '' });
+      // Mock util.promisify for beforeEach setup
+      sinon.stub(util, 'promisify').returns(() => Promise.resolve('Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n'));
     });
 
     afterEach(() => {
@@ -3811,7 +1933,7 @@ describe('fluxNetworkHelper tests', () => {
       const result = await fluxNetworkHelper.allowPortApi(req, res);
 
       expect(result).to.eql(expectedResult);
-      sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+      sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, 'adminandfluxteam', req);
     });
 
     it('should return a success message if the port number is properly passed in query', async () => {
@@ -3837,7 +1959,7 @@ describe('fluxNetworkHelper tests', () => {
       const result = await fluxNetworkHelper.allowPortApi(req, res);
 
       expect(result).to.eql(expectedResult);
-      sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+      sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, 'adminandfluxteam', req);
     });
 
     it('should return an unauthorized message if privilege is not right', async () => {
@@ -3860,14 +1982,14 @@ describe('fluxNetworkHelper tests', () => {
       const result = await fluxNetworkHelper.allowPortApi(req, res);
 
       expect(result).to.eql(expectedResult);
-      sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+      sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, 'adminandfluxteam', req);
     });
 
     it('should return an error message if allowPort status is false', async () => {
       const errorMessage = 'This is error message';
       // Restore and re-stub to return error message for this test
       sinon.restore();
-      sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: errorMessage, stderr: '' });
+      sinon.stub(util, 'promisify').returns(() => errorMessage);
       verifyPrivilegeStub = sinon.stub(verificationHelper, 'verifyPrivilege');
       verifyPrivilegeStub.returns(true);
       const res = generateResponse();
@@ -3888,14 +2010,15 @@ describe('fluxNetworkHelper tests', () => {
       const result = await fluxNetworkHelper.allowPortApi(req, res);
 
       expect(result).to.eql(expectedResult);
-      sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+      sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, 'adminandfluxteam', req);
     });
   });
 
   describe('isFirewallActive tests', () => {
-    let runCommandStub;
+    let utilStub;
+    let funcStub;
     beforeEach(() => {
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand');
+      utilStub = sinon.stub(util, 'promisify');
     });
 
     afterEach(() => {
@@ -3903,226 +2026,106 @@ describe('fluxNetworkHelper tests', () => {
     });
 
     it('should return true if firewall is active', async () => {
-      runCommandStub.resolves({ error: null, stdout: 'Status: active\n', stderr: '' });
+      funcStub = sinon.fake(() => 'Status: active');
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.isFirewallActive()).to.be.true;
-      sinon.assert.calledOnceWithExactly(runCommandStub, 'python3', ufwRun(['status']));
+      const isFirewallActive = await fluxNetworkHelper.isFirewallActive();
+
+      expect(isFirewallActive).to.be.true;
+      sinon.assert.calledOnceWithExactly(funcStub, 'LANG="en_US.UTF-8" && sudo ufw status | grep Status');
     });
 
     it('should return false if firewall is not active', async () => {
-      runCommandStub.resolves({ error: null, stdout: 'Status: inactive\n', stderr: '' });
+      funcStub = sinon.fake(() => 'Status: not active');
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.isFirewallActive()).to.be.false;
+      const isFirewallActive = await fluxNetworkHelper.isFirewallActive();
+
+      expect(isFirewallActive).to.be.false;
+      sinon.assert.calledOnceWithExactly(funcStub, 'LANG="en_US.UTF-8" && sudo ufw status | grep Status');
     });
 
-    it('should return false when ufw cannot be run', async () => {
-      runCommandStub.resolves({ error: new Error('sudo: ufw: command not found'), stdout: '', stderr: '' });
+    it('should return false command execution throws error', async () => {
+      funcStub = sinon.fake.throws();
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.isFirewallActive()).to.be.false;
-    });
+      const isFirewallActive = await fluxNetworkHelper.isFirewallActive();
 
-    it('should answer whether ufw is enabled when ufw is locked by another ufw command', async () => {
-      runCommandStub.resolves(lockTimedOut());
-      const readFile = sinon.stub(fs, 'readFile');
-      readFile.withArgs('/etc/ufw/ufw.conf', 'utf8').resolves('ENABLED=yes\n');
-
-      expect(await fluxNetworkHelper.isFirewallActive()).to.be.true;
-      readFile.withArgs('/etc/ufw/ufw.conf', 'utf8').resolves('ENABLED=no\n');
-      expect(await fluxNetworkHelper.isFirewallActive()).to.be.false;
+      expect(isFirewallActive).to.be.false;
+      sinon.assert.calledOnceWithExactly(funcStub, 'LANG="en_US.UTF-8" && sudo ufw status | grep Status');
     });
   });
 
   describe('adjustFirewall tests', () => {
-    // api, home, ssl and syncthing ports, http(s), fluxd, then every flux api port
-    const ports = () => ['16127', '16126', '16128', '16129', '80', '443', '16125', ...config.server.allowedPorts.map(String)];
-    const applierCall = sinon.match({ runAsRoot: true, params: sinon.match((params) => params[0] === ufwHelper.UFW_HELPER && params.includes('--rules')) });
-    let runCommandStub;
-    let publishStub;
-    let warnSpy;
+    before(function () { if (process.platform !== 'linux') this.skip(); });
 
-    const firewallEnabled = (enabled) => {
-      const readFile = sinon.stub(fs, 'readFile');
-      readFile.callThrough();
-      readFile.withArgs('/etc/ufw/ufw.conf', 'utf8').resolves(enabled ? 'ENABLED=yes\nLOGLEVEL=low\n' : 'ENABLED=no\nLOGLEVEL=low\n');
-    };
-    const applier = (result) => runCommandStub.withArgs('python3', applierCall).resolves(result);
-    const answered = (answer) => applier({ error: null, stdout: `${JSON.stringify({ failed: [], reason: null, ...answer })}\n`, stderr: '' });
-    const appliedRules = () => JSON.parse(runCommandStub.getCalls().find((call) => call.args[0] === 'python3' && call.args[1].params.includes('--rules')).args[1].params[4]);
-    const ufwCalls = () => runCommandStub.getCalls().map(ufwArgs).filter(Boolean).map((args) => args.join(' '));
-
+    let utilStub;
+    let funcStub;
+    let logSpy;
+    const ports = [16127, 16126, 16128, 16129, 80, 443, 16125, 11, 13];
     beforeEach(() => {
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: '', stderr: '' });
-      runCommandStub.withArgs('ip').resolves({ error: null, stdout: 'default via 192.168.1.1 dev eth0\n10.0.0.0/8 dev eth1\n', stderr: '' });
-      publishStub = sinon.stub(fluxEventBus, 'publish');
-      warnSpy = sinon.spy(log, 'warn');
+      utilStub = sinon.stub(util, 'promisify');
+      logSpy = sinon.spy(log, 'info');
     });
 
     afterEach(() => {
       sinon.restore();
     });
 
-    it('should hand every rule of the node to the applier in one go, as root, waiting at most 30 s on ufw\'s lock', async () => {
-      firewallEnabled(true);
-      answered({ removed: 0, applied: true });
+    it('should adjust firewall ports for the whole list of ports - all are active', async () => {
+      funcStub = sinon.fake(async (command) => (command.includes('grep Status') ? 'Status: active' : 'updated'));
+      utilStub.returns(funcStub);
 
       await fluxNetworkHelper.adjustFirewall();
 
-      sinon.assert.calledOnce(runCommandStub.withArgs('python3', applierCall));
-      const [, options] = runCommandStub.getCalls().find((call) => call.args[0] === 'python3').args;
-      expect(options.params.slice(1, 4)).to.deep.equal(['--wait', '30', '--rules']);
-      expect(appliedRules()).to.deep.equal([
-        ['delete', 'allow', 'in', 'proto', 'udp', 'to', 'any', 'port', '53'],
-        ['prepend', 'limit', 'to', 'any', 'app', 'OpenSSH'],
-        ['prepend', 'allow', 'from', '192.168.1.1', 'to', 'any', 'proto', 'udp'],
-        ...ports().map((port) => ['allow', port]),
-        ['allow', 'from', '172.23.0.0/16', 'proto', 'tcp', 'to', '169.254.43.43/32', 'port', '16101'],
-      ]);
-      expect(ufwCalls(), 'no ufw command of its own').to.deep.equal([]);
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:adjusted', { outboundRemoved: 0, rulesFailed: [], appliedBy: 'library' });
-    });
-
-    it('on ArcaneOS also lets app networks reach flux-shutdownd\'s termination API', async () => {
-      process.env.FLUXOS_PATH = '/usr/lib/fluxos';
-      let arcaneHelper;
-      try {
-        arcaneHelper = proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {});
-      } finally {
-        delete process.env.FLUXOS_PATH;
+      sinon.assert.calledWith(funcStub, 'LANG="en_US.UTF-8" && sudo ufw status | grep Status');
+      // eslint-disable-next-line no-restricted-syntax
+      for (const port of ports) {
+        sinon.assert.calledWith(funcStub, `LANG="en_US.UTF-8" && sudo ufw allow ${port}`);
+        sinon.assert.calledWith(logSpy, `Firewall adjusted for port ${port}`);
       }
-      firewallEnabled(true);
-      answered({ removed: 0, applied: true });
-
-      await arcaneHelper.adjustFirewall();
-
-      expect(appliedRules()).to.deep.include(['allow', 'from', '172.23.0.0/16', 'proto', 'tcp', 'to', '169.254.43.43/32', 'port', '16102']);
+      // eslint-disable-next-line no-restricted-syntax
+      for (const port of ports) {
+        sinon.assert.calledWith(funcStub, `LANG="en_US.UTF-8" && sudo ufw allow out ${port}`);
+        sinon.assert.calledWith(logSpy, `Firewall adjusted for port ${port}`);
+      }
     });
 
-    it('opens the network\'s daemon port', async () => {
-      const labHelper = proxyquire('../../ZelBack/src/services/fluxNetworkHelper', {
-        config: configWith({ daemon: { port: networks.labnet.daemon.port } }),
-      });
-      firewallEnabled(true);
-      answered({ removed: 0, applied: true });
-
-      await labHelper.adjustFirewall();
-
-      expect(appliedRules()).to.deep.include(['allow', String(networks.labnet.daemon.port)]);
-      expect(appliedRules()).to.not.deep.include(['allow', String(networks.mainnet.daemon.port)]);
-    });
-
-    it('should write no outbound rule and never set a default policy', async () => {
-      firewallEnabled(true);
-      answered({ removed: 0, applied: true });
+    it('should log info if ports were not able to be adjusted', async () => {
+      funcStub = sinon.fake(async (command) => (command.includes('grep Status') ? 'Status: active' : 'failure'));
+      utilStub.returns(funcStub);
 
       await fluxNetworkHelper.adjustFirewall();
 
-      expect(appliedRules().filter((rule) => rule.includes('out') || rule[0] === 'default')).to.deep.equal([]);
+      sinon.assert.calledWith(funcStub, 'LANG="en_US.UTF-8" && sudo ufw status | grep Status');
+      // eslint-disable-next-line no-restricted-syntax
+      for (const port of ports) {
+        sinon.assert.calledWith(funcStub, `LANG="en_US.UTF-8" && sudo ufw allow ${port}`);
+        sinon.assert.calledWith(logSpy, `Failed to adjust Firewall for port ${port}`);
+      }
+      // eslint-disable-next-line no-restricted-syntax
+      for (const port of ports) {
+        sinon.assert.calledWith(funcStub, `LANG="en_US.UTF-8" && sudo ufw allow out ${port}`);
+        sinon.assert.calledWith(logSpy, `Failed to adjust Firewall for port ${port}`);
+      }
     });
 
-    it('should reload ufw once, through the bounded runner, when outbound rules were removed', async () => {
-      firewallEnabled(true);
-      answered({ removed: 4, applied: true });
+    it('should log info if ports were not able to be adjusted', async () => {
+      funcStub = sinon.fake(async (command) => (command.includes('grep Status') ? 'Status: not active' : 'failure'));
+      utilStub.returns(funcStub);
 
       await fluxNetworkHelper.adjustFirewall();
 
-      expect(ufwCalls()).to.deep.equal(['reload']);
-      sinon.assert.calledWith(runCommandStub, 'python3', ufwRun(['reload']));
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:adjusted', { outboundRemoved: 4, rulesFailed: [], appliedBy: 'library' });
-    });
-
-    it('should report each rule ufw refused, but not a delete of a rule already gone', async () => {
-      firewallEnabled(true);
-      answered({
-        removed: 0,
-        applied: true,
-        failed: [
-          { rule: 'delete allow in proto udp to any port 53', error: 'Could not delete non-existent rule' },
-          { rule: 'prepend limit to any app OpenSSH', error: "ERROR: Could not find a profile matching 'OpenSSH'" },
-        ],
-      });
-
-      await fluxNetworkHelper.adjustFirewall();
-
-      sinon.assert.calledWith(warnSpy, "Firewall rule not applied: ufw prepend limit to any app OpenSSH: ERROR: Could not find a profile matching 'OpenSSH'");
-      sinon.assert.neverCalledWith(warnSpy, sinon.match(/port 53/));
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:adjusted', { outboundRemoved: 0, rulesFailed: ['prepend limit to any app OpenSSH'], appliedBy: 'library' });
-    });
-
-    it('should run no ufw command at all when another ufw command holds the lock', async () => {
-      // Each would wait on the same lock for as long as it is held.
-      firewallEnabled(true);
-      applier({ error: Object.assign(new Error('command failed'), { code: 75 }), stdout: '', stderr: 'ufw lock /run/ufw.lock not free within 30s' });
-      const errorSpy = sinon.spy(log, 'error');
-
-      await fluxNetworkHelper.adjustFirewall();
-
-      expect(ufwCalls()).to.deep.equal([]);
-      sinon.assert.calledWith(errorSpy, 'Firewall not adjusted: ufw is locked by another ufw command');
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:locked', {});
-    });
-
-    it('should apply the rules one bounded ufw command each when ufw\'s library cannot be used', async () => {
-      firewallEnabled(true);
-      answered({ removed: 2, applied: false, reason: 'ufw library not usable: TypeError()' });
-
-      await fluxNetworkHelper.adjustFirewall();
-
-      const rules = appliedRules().map((rule) => rule.join(' '));
-      expect(ufwCalls()).to.deep.equal([...rules, 'reload']);
-      runCommandStub.getCalls().filter(ufwArgs).forEach((call) => expect(call.args[1].timeout).to.equal(60000));
-      sinon.assert.calledWith(warnSpy, 'Firewall rules applied one ufw command each: ufw library not usable: TypeError()');
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:adjusted', { outboundRemoved: 2, rulesFailed: [], appliedBy: 'commands' });
-    });
-
-    it('should leave the rules it hands to ufw as they were', async () => {
-      // The fallback runs each rule as given, and reports a refused one by it.
-      firewallEnabled(true);
-      answered({ removed: 0, applied: false, reason: 'ufw library not usable: TypeError()' });
-      runCommandStub.withArgs('python3', ufwRun(['prepend', 'limit', 'to', 'any', 'app', 'OpenSSH'])).callsFake(async (cmd, options) => {
-        options.params.unshift(cmd);
-        return { error: new Error('exit 1'), stdout: '', stderr: "ERROR: Could not find a profile matching 'OpenSSH'" };
-      });
-
-      await fluxNetworkHelper.adjustFirewall();
-
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:adjusted', { outboundRemoved: 0, rulesFailed: ['prepend limit to any app OpenSSH'], appliedBy: 'commands' });
-    });
-
-    it('should apply the rules one ufw command each when the applier fails', async () => {
-      firewallEnabled(true);
-      applier({ error: Object.assign(new Error('command failed'), { code: 1 }), stdout: '', stderr: 'Traceback: no such file' });
-
-      await fluxNetworkHelper.adjustFirewall();
-
-      sinon.assert.calledWith(warnSpy, 'Firewall applier failed: Traceback: no such file');
-      expect(ufwCalls()).to.include('allow 16127');
-      expect(ufwCalls()).to.not.include('reload');
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:adjusted', { outboundRemoved: 0, rulesFailed: [], appliedBy: 'commands' });
-    });
-
-    it('should stop at the first ufw command that outruns the lock wait, and report the firewall locked', async () => {
-      // A ufw command waits on ufw's lock for as long as it is held: one killed
-      // at the wait was waiting on it, and every later one would wait too.
-      firewallEnabled(true);
-      answered({ removed: 0, applied: false, reason: 'ufw library not usable: TypeError()' });
-      runCommandStub.withArgs('python3', ufwRun(['allow', '16127'])).resolves({ error: Object.assign(new Error('killed'), { killed: true, signal: 'SIGTERM' }), stdout: '', stderr: '' });
-
-      await fluxNetworkHelper.adjustFirewall();
-
-      const calls = ufwCalls();
-      expect(calls[calls.length - 1]).to.equal('allow 16127');
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:locked', {});
-      sinon.assert.neverCalledWith(publishStub, 'firewall:adjusted');
-    });
-
-    it('should change nothing, and ask ufw nothing, when the firewall is not enabled', async () => {
-      firewallEnabled(false);
-
-      await fluxNetworkHelper.adjustFirewall();
-
-      expect(runCommandStub.getCalls().filter(ufwArgs)).to.deep.equal([]);
-      sinon.assert.neverCalledWith(runCommandStub, 'python3');
-      sinon.assert.notCalled(publishStub);
+      sinon.assert.calledWith(funcStub, 'LANG="en_US.UTF-8" && sudo ufw status | grep Status');
+      // eslint-disable-next-line no-restricted-syntax
+      for (const port of ports) {
+        sinon.assert.neverCalledWith(funcStub, `LANG="en_US.UTF-8" && sudo ufw allow ${port}`);
+      }
+      // eslint-disable-next-line no-restricted-syntax
+      for (const port of ports) {
+        sinon.assert.neverCalledWith(funcStub, `LANG="en_US.UTF-8" && sudo ufw allow out ${port}`);
+      }
+      sinon.assert.calledWith(logSpy, 'Firewall is not active. Adjusting not applied');
     });
   });
 
@@ -4228,22 +2231,6 @@ describe('fluxNetworkHelper tests', () => {
       fluxNetworkHelper.isCommunicationEstablished(undefined, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedErrorResponseOutgoing);
-    });
-  });
-
-  describe('fluxUptime tests', () => {
-    const ut = process.uptime();
-
-    it('should return a positive a bigger uptime than expected', () => {
-      const fluxUptime = fluxNetworkHelper.fluxUptime();
-
-      expect(fluxUptime.status).to.equal('success');
-      // fluxUptime floors process.uptime(); uptime only increases, so the floored value
-      // at the call is >= the floor of the uptime captured earlier and <= the raw uptime
-      // now. (Comparing to the un-floored earlier value flakes when uptime < 1s: floor->0.)
-      expect(fluxUptime.data).to.be.gte(Math.floor(ut));
-      const utb = process.uptime();
-      expect(fluxUptime.data).to.be.lte(utb);
     });
   });
 
@@ -4416,575 +2403,299 @@ describe('fluxNetworkHelper tests', () => {
     });
   });
 
-  describe('ensureUfwDefaults tests', () => {
-    const wholeFile = (outputPolicy = 'ACCEPT') => [
-      'IPV6=yes',
-      'DEFAULT_INPUT_POLICY="DROP"',
-      `DEFAULT_OUTPUT_POLICY="${outputPolicy}"`,
-      'DEFAULT_FORWARD_POLICY="ACCEPT"',
-      'DEFAULT_APPLICATION_POLICY="SKIP"',
-      '',
-    ].join('\n');
-    let runCommandStub;
-    let readFileStub;
-    let publishStub;
-    let written;
-
-    const files = ({ conf = 'ENABLED=yes\n', defaults }) => {
-      readFileStub.withArgs('/etc/ufw/ufw.conf').callsFake(async () => {
-        if (conf === null) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-        return conf;
-      });
-      readFileStub.withArgs('/etc/default/ufw').callsFake(async () => {
-        if (defaults === null) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-        return defaults;
-      });
-    };
-    const renamed = () => sinon.assert.calledWith(runCommandStub, 'mv', sinon.match({ runAsRoot: true, params: ['-f', '/etc/default/ufw.flux-new', '/etc/default/ufw'] }));
-    const reloaded = () => runCommandStub.calledWith('python3', ufwRun(['reload']));
-
+  describe('remove flux container access to private address space tests', () => {
+    let utilStub;
+    let funcStub;
+    let infoLogSpy;
+    let errorLogSpy;
     beforeEach(() => {
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: '', stderr: '' });
-      readFileStub = sinon.stub(fs, 'readFile').callThrough();
-      sinon.stub(fs, 'writeFile').callsFake(async (file, content) => { written = content; });
-      publishStub = sinon.stub(fluxEventBus, 'publish');
-      written = null;
+      // hide console output from logs, but still get logging spy
+      sinon.stub(console, 'log');
+      utilStub = sinon.stub(util, 'promisify');
+      infoLogSpy = sinon.spy(log, 'info');
+      errorLogSpy = sinon.spy(log, 'error');
     });
 
     afterEach(() => {
       sinon.restore();
     });
 
-    it('does nothing on a node without ufw', async () => {
-      files({ conf: null, defaults: null });
-
-      await fluxNetworkHelper.ensureUfwDefaults();
-
-      sinon.assert.notCalled(runCommandStub);
-      sinon.assert.notCalled(publishStub);
-    });
-
-    it('leaves a whole file that allows outbound alone', async () => {
-      files({ defaults: wholeFile() });
-
-      await fluxNetworkHelper.ensureUfwDefaults();
-
-      sinon.assert.notCalled(runCommandStub);
-      sinon.assert.notCalled(publishStub);
-    });
-
-    it('restores ufw\'s own defaults over an empty file, by rename, and reloads an enabled firewall', async () => {
-      files({ defaults: '' });
-
-      await fluxNetworkHelper.ensureUfwDefaults();
-
-      expect(written).to.match(/^DEFAULT_INPUT_POLICY="DROP"$/m);
-      expect(written).to.match(/^DEFAULT_OUTPUT_POLICY="ACCEPT"$/m);
-      expect(written).to.match(/^DEFAULT_FORWARD_POLICY="DROP"$/m);
-      expect(written).to.match(/^DEFAULT_APPLICATION_POLICY="SKIP"$/m);
-      // the file the ufw package ships on Ubuntu 20.04 to 26.04, byte for byte
-      expect(crypto.createHash('md5').update(written).digest('hex')).to.equal('a921dd9d167380b04de4bc911915ea44');
-      sinon.assert.calledWith(runCommandStub, 'install', sinon.match({ runAsRoot: true, params: sinon.match.array.endsWith(['/etc/default/ufw.flux-new']) }));
-      renamed();
-      expect(reloaded()).to.equal(true);
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:defaultsWritten', { restored: true });
-    });
-
-    it('restores a missing file, and reloads nothing when the firewall is not enabled', async () => {
-      files({ conf: 'ENABLED=no\n', defaults: null });
-
-      await fluxNetworkHelper.ensureUfwDefaults();
-
-      expect(written).to.match(/^DEFAULT_INPUT_POLICY="DROP"$/m);
-      renamed();
-      expect(reloaded()).to.equal(false);
-    });
-
-    it('restores a file missing any one policy', async () => {
-      files({ defaults: wholeFile().replace(/^DEFAULT_APPLICATION_POLICY=.*\n/m, '') });
-
-      await fluxNetworkHelper.ensureUfwDefaults();
-
-      expect(written).to.match(/^DEFAULT_APPLICATION_POLICY="SKIP"$/m);
-      expect(written).to.match(/^DEFAULT_FORWARD_POLICY="DROP"$/m);
-    });
-
-    it('sets only the outbound policy of a whole file that denies outbound', async () => {
-      files({ defaults: wholeFile('DROP') });
-
-      await fluxNetworkHelper.ensureUfwDefaults();
-
-      expect(written).to.equal(wholeFile());
-      renamed();
-      expect(reloaded()).to.equal(true);
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:defaultsWritten', { restored: false });
-    });
-
-    it('never runs ufw default', async () => {
-      files({ defaults: wholeFile('DROP') });
-
-      await fluxNetworkHelper.ensureUfwDefaults();
-
-      expect(runCommandStub.getCalls().map(ufwArgs).filter((args) => args?.[0] === 'default')).to.deep.equal([]);
-    });
-
-    it('neither renames nor reloads when the staged copy cannot be written', async () => {
-      files({ defaults: '' });
-      runCommandStub.withArgs('install').resolves({ error: new Error('install failed'), stdout: '', stderr: '' });
-
-      await fluxNetworkHelper.ensureUfwDefaults();
-
-      sinon.assert.neverCalledWith(runCommandStub, 'mv');
-      expect(reloaded()).to.equal(false);
-      sinon.assert.notCalled(publishStub);
-    });
-
-    it('reloads nothing when the rename fails', async () => {
-      files({ defaults: '' });
-      runCommandStub.withArgs('mv').resolves({ error: new Error('mv failed'), stdout: '', stderr: '' });
-
-      await fluxNetworkHelper.ensureUfwDefaults();
-
-      expect(reloaded()).to.equal(false);
-      sinon.assert.notCalled(publishStub);
-    });
-  });
-
-  describe('container egress rules tests', () => {
-    const iptablesCall = (params) => sinon.match({ runAsRoot: true, params });
-    let runCommandStub;
-    let publishStub;
-    let written;
-
-    beforeEach(() => {
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: '', stderr: '' });
-      publishStub = sinon.stub(fluxEventBus, 'publish');
-      sinon.stub(fs, 'writeFile').callsFake(async (file, content) => { written = content; });
-      written = null;
-    });
-
-    afterEach(() => {
-      sinon.restore();
-    });
-
-    const liveChain = (rules) => runCommandStub.withArgs('iptables', iptablesCall(['-S', 'DOCKER-USER']))
-      .resolves({ error: null, stdout: ['-N DOCKER-USER', ...rules, ''].join('\n'), stderr: '' });
-
-    const BRIDGES = { fluxBridges: ['br-aaaaaaaaaaaa', 'br-bbbbbbbbbbbb'], dockerBridges: ['docker0', 'br-aaaaaaaaaaaa', 'br-bbbbbbbbbbbb', 'br-cccccccccccc'] };
-
-    it('matches packets out of a container by the docker bridge they come from, never by source address', () => {
-      const rules = fluxNetworkHelper.containerEgressRules(BRIDGES);
-
-      expect(rules.filter((rule) => / -s /.test(rule))).to.deep.equal([]);
-      ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16', '198.18.0.0/15', '240.0.0.0/4'].forEach((network) => {
-        expect(rules).to.include(`-A DOCKER-USER -d ${network} -i docker0 -j DROP`);
-        expect(rules).to.include(`-A DOCKER-USER -d ${network} -i br-+ -j DROP`);
+    it('should return false if the iptables binary does not exist', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        // chain doesn't exists
+        if (cmd.includes('sudo iptables --version')) {
+          throw new Error();
+        }
       });
+      utilStub.returns(funcStub);
+
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+      expect(result).to.eql(false);
+      sinon.assert.calledOnceWithExactly(funcStub, 'sudo iptables --version');
+      sinon.assert.calledWith(errorLogSpy, 'Unable to find iptables binary');
     });
 
-    it('lets traffic into a container through only on docker0 and each FluxOS network, within the network or to a published port', () => {
-      const rules = fluxNetworkHelper.containerEgressRules(BRIDGES);
-
-      expect(rules.slice(0, 7)).to.deep.equal([
-        '-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN',
-        '-A DOCKER-USER -i docker0 -o docker0 -j RETURN',
-        '-A DOCKER-USER -o docker0 -m conntrack --ctstate DNAT -j RETURN',
-        '-A DOCKER-USER -i br-aaaaaaaaaaaa -o br-aaaaaaaaaaaa -j RETURN',
-        '-A DOCKER-USER -o br-aaaaaaaaaaaa -m conntrack --ctstate DNAT -j RETURN',
-        '-A DOCKER-USER -i br-bbbbbbbbbbbb -o br-bbbbbbbbbbbb -j RETURN',
-        '-A DOCKER-USER -o br-bbbbbbbbbbbb -m conntrack --ctstate DNAT -j RETURN',
-      ]);
-      const returnsInto = rules.filter((rule) => / -o /.test(rule) && rule.endsWith('-j RETURN'));
-      expect(returnsInto, 'no exception for a network FluxOS did not create').to.not.satisfy((list) => list.some((rule) => rule.includes('br-cccccccccccc')));
-      expect(rules.filter((rule) => /-d 172\.23\./.test(rule)), 'no exception by address').to.deep.equal([]);
-      expect(rules.filter((rule) => /br-\+/.test(rule) && / -o /.test(rule)), 'no exception by a bridge name pattern').to.deep.equal([]);
-    });
-
-    it('drops everything else headed into any docker network, ahead of the DNS exception', () => {
-      const rules = fluxNetworkHelper.containerEgressRules(BRIDGES);
-      const intoDrops = BRIDGES.dockerBridges.map((bridge) => `-A DOCKER-USER -o ${bridge} -j DROP`);
-      const lastException = Math.max(...rules.map((rule, i) => (/conntrack --ctstate DNAT/.test(rule) ? i : -1)));
-      const firstDns = rules.findIndex((rule) => /--dport 53/.test(rule));
-
-      expect(rules.slice(lastException + 1, lastException + 1 + intoDrops.length)).to.deep.equal(intoDrops);
-      expect(firstDns).to.be.above(lastException + intoDrops.length);
-    });
-
-    it('returns DNS from any container before the non-public drops, uses no physdev match, and ends by returning', () => {
-      const rules = fluxNetworkHelper.containerEgressRules(BRIDGES);
-      const firstRangeDrop = rules.findIndex((rule) => / -d /.test(rule) && rule.endsWith('-j DROP'));
-
-      ['docker0', 'br-+'].forEach((bridge) => ['udp', 'tcp'].forEach((proto) => {
-        expect(rules.indexOf(`-A DOCKER-USER -i ${bridge} -p ${proto} -m ${proto} --dport 53 -j RETURN`)).to.be.within(0, firstRangeDrop);
-      }));
-      expect(rules.filter((rule) => /physdev/.test(rule))).to.deep.equal([]);
-      expect(rules[rules.length - 1]).to.equal('-A DOCKER-USER -j RETURN');
-    });
-
-    it('names only docker0 when FluxOS has no network yet', () => {
-      const rules = fluxNetworkHelper.containerEgressRules({ fluxBridges: [], dockerBridges: ['docker0'] });
-
-      expect(rules.slice(0, 4)).to.deep.equal([
-        '-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN',
-        '-A DOCKER-USER -i docker0 -o docker0 -j RETURN',
-        '-A DOCKER-USER -o docker0 -m conntrack --ctstate DNAT -j RETURN',
-        '-A DOCKER-USER -o docker0 -j DROP',
-      ]);
-    });
-
-    it('replaces the whole chain in one iptables-restore when it differs', async () => {
-      liveChain(['-A DOCKER-USER -s 172.23.0.0/16 -d 10.0.0.0/8 -j DROP']);
-
-      const res = await fluxNetworkHelper.applyContainerEgressRules(BRIDGES);
-
-      expect(res).to.equal(true);
-      sinon.assert.calledWith(runCommandStub, 'iptables-restore', sinon.match({ runAsRoot: true, params: sinon.match.array.startsWith(['--noflush']) }));
-      expect(written.split('\n')).to.deep.equal(['*filter', ':DOCKER-USER - [0:0]', ...fluxNetworkHelper.containerEgressRules(BRIDGES), 'COMMIT', '']);
-      sinon.assert.calledOnceWithExactly(publishStub, 'firewall:containerEgressApplied', {});
-    });
-
-    it('writes nothing when the chain already matches', async () => {
-      liveChain(fluxNetworkHelper.containerEgressRules(BRIDGES));
-
-      const res = await fluxNetworkHelper.applyContainerEgressRules(BRIDGES);
-
-      expect(res).to.equal(true);
-      sinon.assert.neverCalledWith(runCommandStub, 'iptables-restore');
-      sinon.assert.notCalled(publishStub);
-    });
-
-    it('reports failure when the restore fails', async () => {
-      runCommandStub.withArgs('iptables-restore').resolves({ error: new Error('restore failed'), stdout: '', stderr: '' });
-
-      const res = await fluxNetworkHelper.applyContainerEgressRules(BRIDGES);
-
-      expect(res).to.equal(false);
-      sinon.assert.notCalled(publishStub);
-    });
-
-    it('reports failure, not a rejection, when the rules file cannot be written', async () => {
-      fs.writeFile.rejects(new Error('ENOSPC'));
-
-      const res = await fluxNetworkHelper.applyContainerEgressRules(BRIDGES);
-
-      expect(res).to.equal(false);
-      sinon.assert.neverCalledWith(runCommandStub, 'iptables-restore');
-      sinon.assert.notCalled(publishStub);
-    });
-
-    it('puts back a missing FORWARD jump to DOCKER-USER, and only then', async () => {
-      liveChain(fluxNetworkHelper.containerEgressRules(BRIDGES));
-      runCommandStub.withArgs('iptables', iptablesCall(['-C', 'FORWARD', '-j', 'DOCKER-USER'])).resolves({ error: new Error('missing'), stdout: '', stderr: '' });
-
-      await fluxNetworkHelper.applyContainerEgressRules(BRIDGES);
-      sinon.assert.calledWith(runCommandStub, 'iptables', iptablesCall(['-I', 'FORWARD', '-j', 'DOCKER-USER']));
-
-      runCommandStub.resetHistory();
-      runCommandStub.withArgs('iptables', iptablesCall(['-C', 'FORWARD', '-j', 'DOCKER-USER'])).resolves({ error: null, stdout: '', stderr: '' });
-      await fluxNetworkHelper.applyContainerEgressRules(BRIDGES);
-      sinon.assert.neverCalledWith(runCommandStub, 'iptables', iptablesCall(['-I', 'FORWARD', '-j', 'DOCKER-USER']));
-    });
-  });
-
-  describe('placement hold tests', () => {
-    const { RESIDENTIAL_DOS } = fluxNetworkHelper.PlacementHoldOwner;
-
-    afterEach(() => {
-      fluxNetworkHelper.clearPlacementHold(RESIDENTIAL_DOS);
-      nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.RESIDENTIAL_DOS);
-    });
-
-    it('is not held by default', () => {
-      expect(fluxNetworkHelper.isPlacementHeld()).to.equal(false);
-      expect(fluxNetworkHelper.getPlacementHold()).to.equal(null);
-    });
-
-    it('holds with the reason it was given', () => {
-      fluxNetworkHelper.setPlacementHold(RESIDENTIAL_DOS, 'residential node not running ArcaneOS');
-
-      expect(fluxNetworkHelper.isPlacementHeld()).to.equal(true);
-      expect(fluxNetworkHelper.getPlacementHold()).to.equal('residential node not running ArcaneOS');
-    });
-
-    it('releases', () => {
-      fluxNetworkHelper.setPlacementHold(RESIDENTIAL_DOS, 'some reason');
-
-      fluxNetworkHelper.clearPlacementHold(RESIDENTIAL_DOS);
-
-      expect(fluxNetworkHelper.isPlacementHeld()).to.equal(false);
-    });
-
-    it('publishes a hold when it is set, and again when its reason changes', () => {
-      const publish = sinon.stub(fluxEventBus, 'publish');
-
-      fluxNetworkHelper.setPlacementHold(RESIDENTIAL_DOS, 'first');
-      fluxNetworkHelper.setPlacementHold(RESIDENTIAL_DOS, 'first');
-      fluxNetworkHelper.setPlacementHold(RESIDENTIAL_DOS, 'second');
-
-      expect(publish.args.filter(([name]) => name === 'placementHold:set')).to.deep.equal([
-        ['placementHold:set', { owner: RESIDENTIAL_DOS, reason: 'first' }],
-        ['placementHold:set', { owner: RESIDENTIAL_DOS, reason: 'second' }],
-      ]);
-    });
-
-    it('publishes a release only of a hold that stood', () => {
-      fluxNetworkHelper.setPlacementHold(RESIDENTIAL_DOS, 'held');
-      const publish = sinon.stub(fluxEventBus, 'publish');
-
-      fluxNetworkHelper.clearPlacementHold(RESIDENTIAL_DOS);
-      fluxNetworkHelper.clearPlacementHold(RESIDENTIAL_DOS);
-
-      sinon.assert.calledOnceWithExactly(publish, 'placementHold:cleared', { owner: RESIDENTIAL_DOS, reason: 'held' });
-    });
-
-    it('refuses an owner it does not know, rather than minting one', () => {
-      // An unknown owner is a caller that was never given an identity. Accepted,
-      // it would hold the node under a name no release path knows about.
-      expect(() => fluxNetworkHelper.setPlacementHold('someFeature', 'a reason')).to.throw('unknown owner');
-      expect(fluxNetworkHelper.isPlacementHeld()).to.equal(false);
-    });
-
-    it('does not release a hold it does not own', () => {
-      // The reason this is a map keyed by owner and not a single slot. With one
-      // slot, whoever cleared next released the node outright - including a
-      // caller whose own condition had nothing to do with the hold in place - so
-      // the node resumed taking apps for a condition that had not lifted.
-      fluxNetworkHelper.setPlacementHold(RESIDENTIAL_DOS, 'residential');
-
-      fluxNetworkHelper.clearPlacementHold('someOtherOwner');
-
-      expect(fluxNetworkHelper.isPlacementHeld()).to.equal(true);
-      expect(fluxNetworkHelper.getPlacementHold()).to.equal('residential');
-    });
-
-    it('does NOT put the node into DOS', () => {
-      // The whole point of the hold: DOS >= 100 makes nodeStatusMonitor and
-      // appStartupManager rm -rf every app on the box. A node that should stop
-      // growing but keep its volumes must not cross that line.
-      fluxNetworkHelper.setPlacementHold(RESIDENTIAL_DOS, 'residential node not running ArcaneOS');
-
-      expect(nodeDosState.isNodeDos()).to.equal(false);
-    });
-
-    it('is independent of a sticky DOS in both directions', () => {
-      nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.RESIDENTIAL_DOS, 'someone else holds this');
-
-      expect(fluxNetworkHelper.isPlacementHeld()).to.equal(false);
-
-      nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.RESIDENTIAL_DOS);
-      fluxNetworkHelper.setPlacementHold(RESIDENTIAL_DOS, 'held');
-
-      expect(nodeDosState.isNodeDos()).to.equal(false);
-      expect(fluxNetworkHelper.isPlacementHeld()).to.equal(true);
-    });
-  });
-
-  describe('local socket address announcements', () => {
-    afterEach(() => {
-      sinon.restore();
-    });
-
-    it('announces an address only when it differs from the last one learned', () => {
-      const listener = sinon.spy();
-      fluxNetworkHelper.onLocalSocketAddressChange(listener);
-
-      fluxNetworkHelper.setLocalSocketAddress('198.51.100.10');
-      fluxNetworkHelper.setLocalSocketAddress('198.51.100.10:16127');
-      fluxNetworkHelper.setLocalSocketAddress(null);
-      fluxNetworkHelper.setLocalSocketAddress('198.51.100.10');
-      fluxNetworkHelper.setLocalSocketAddress('198.51.100.11:16137');
-      fluxNetworkHelper.offLocalSocketAddressChange(listener);
-      fluxNetworkHelper.setLocalSocketAddress('198.51.100.12');
-
-      expect(listener.args).to.eql([['198.51.100.10:16127'], ['198.51.100.11:16137']]);
-      expect(fluxNetworkHelper.getKnownLocalSocketAddress()).to.equal('198.51.100.12:16127');
-    });
-
-    it('keeps the last address learned when the benchmark stops answering', () => {
-      fluxNetworkHelper.setLocalSocketAddress('198.51.100.20');
-      fluxNetworkHelper.setLocalSocketAddress(null);
-
-      expect(fluxNetworkHelper.getKnownLocalSocketAddress()).to.equal('198.51.100.20:16127');
-    });
-  });
-
-  describe('hasPublicIpOnInterface', () => {
-    afterEach(() => {
-      sinon.restore();
-    });
-
-    it('is true for a public address on the device the traffic leaves by', async () => {
-      sinon.stub(dgram, 'createSocket').returns(fakeUdpSocket({ source: '203.0.113.7' }));
-      sinon.stub(os, 'networkInterfaces').returns({
-        eth0: [{ family: 'IPv4', internal: false, address: '203.0.113.7' }],
+    it('should add the DOCKER-USER chain to iptables if it is missing', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        }
+        if (cmd.includes('-L')) {
+          // chain doesn't exists
+          throw new Error();
+        }
+        return null;
       });
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.hasPublicIpOnInterface()).to.equal(true);
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+      expect(result).to.eql(true);
+
+      sinon.assert.calledWith(funcStub, 'sudo iptables -L DOCKER-USER');
+      sinon.assert.calledWith(funcStub, 'sudo iptables -N DOCKER-USER');
+      sinon.assert.calledWith(infoLogSpy, 'IPTABLES: DOCKER-USER chain created');
+      sinon.assert.notCalled(errorLogSpy);
     });
 
-    it('finds a public address that is not the first one on the device', async () => {
-      // An interface can carry a private primary and a public secondary - the
-      // shape add-on and failover addresses arrive in. The kernel picks the
-      // primary as the source; the device still holds the public address.
-      sinon.stub(dgram, 'createSocket').returns(fakeUdpSocket({ source: '192.168.1.50' }));
-      sinon.stub(os, 'networkInterfaces').returns({
-        eth0: [
-          { family: 'IPv4', internal: false, address: '192.168.1.50' },
-          { family: 'IPv4', internal: false, address: '203.0.113.7' },
-        ],
+    it('should skip addding the DOCKER-USER chain to iptables if it already exists', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        }
+        if (cmd.includes('-L')) {
+          return `Chain DOCKER-USER (0 references)
+          target     prot opt source               destination`;
+        }
+        return undefined;
       });
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.hasPublicIpOnInterface()).to.equal(true);
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+
+      expect(result).to.eql(true);
+      sinon.assert.calledWith(funcStub, 'sudo iptables -L DOCKER-USER');
+      sinon.assert.neverCalledWith(funcStub, 'sudo iptables -N DOCKER-USER');
+      sinon.assert.calledWith(infoLogSpy, 'IPTABLES: DOCKER-USER chain already created');
+      sinon.assert.notCalled(errorLogSpy);
     });
 
-    it('finds a public address bound under a label on the device', async () => {
-      sinon.stub(dgram, 'createSocket').returns(fakeUdpSocket({ source: '192.168.1.50' }));
-      sinon.stub(os, 'networkInterfaces').returns({
-        eth0: [{ family: 'IPv4', internal: false, address: '192.168.1.50' }],
-        'eth0:1': [{ family: 'IPv4', internal: false, address: '203.0.113.7' }],
+    it('should bail out if there is an error addding the DOCKER-USER chain to iptables', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        }
+        // throw for both -L and -N (throwing on -L is normal)
+        throw new Error();
       });
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.hasPublicIpOnInterface()).to.equal(true);
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+
+      expect(result).to.eql(false);
+      sinon.assert.calledWith(funcStub, 'sudo iptables -L DOCKER-USER');
+      sinon.assert.calledWith(funcStub, 'sudo iptables -N DOCKER-USER');
+      sinon.assert.notCalled(infoLogSpy);
+      sinon.assert.calledOnceWithExactly(errorLogSpy, 'IPTABLES: Error adding DOCKER-USER chain');
     });
 
-    it('is false behind NAT', async () => {
-      sinon.stub(dgram, 'createSocket').returns(fakeUdpSocket({ source: '192.168.1.50' }));
-      sinon.stub(os, 'networkInterfaces').returns({
-        eth0: [{ family: 'IPv4', internal: false, address: '192.168.1.50' }],
+    it('should add the jump to DOCKER-USER chain from FORWARD chain to iptables if it is missing', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        } if (cmd.includes('sudo iptables -L DOCKER-USER')) {
+          // chain doesn't exists
+          return `Chain DOCKER-USER (0 references)
+          target     prot opt source               destination`;
+        } if (cmd.includes('sudo iptables -C FORWARD -j DOCKER-USER && echo true')) {
+          throw new Error('iptables: Bad rule (does a matching rule exist in that chain?).');
+        } else {
+          return 'DOCKER-USER  all opt -- in * out *  0.0.0.0/0  -> 0.0.0.0/0';
+        }
       });
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.hasPublicIpOnInterface()).to.equal(false);
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+
+      expect(result).to.eql(true);
+      sinon.assert.calledWith(funcStub, 'sudo iptables -C FORWARD -j DOCKER-USER && echo true');
+      sinon.assert.calledWith(funcStub, 'sudo iptables -I FORWARD -j DOCKER-USER');
+
+      sinon.assert.calledWith(infoLogSpy, 'IPTABLES: New rule in FORWARD inserted to jump to DOCKER-USER chain');
+      sinon.assert.notCalled(errorLogSpy);
     });
 
-    it('is false for a public address on a device the traffic does not leave by', async () => {
-      // A wg-quick full tunnel: the public address stays on eth0 while every
-      // packet leaves by wg0.
-      sinon.stub(dgram, 'createSocket').returns(fakeUdpSocket({ source: '10.66.0.2' }));
-      sinon.stub(os, 'networkInterfaces').returns({
-        eth0: [{ family: 'IPv4', internal: false, address: '203.0.113.7' }],
-        wg0: [{ family: 'IPv4', internal: false, address: '10.66.0.2' }],
+    it('should skip adding the jump to DOCKER-USER chain from FORWARD chain to iptables if it already exists', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        } if (cmd.includes('sudo iptables -L DOCKER-USER')) {
+          return `Chain DOCKER-USER (0 references)
+          target     prot opt source               destination`;
+        }
+        return 'DOCKER-USER  all opt -- in * out *  0.0.0.0/0  -> 0.0.0.0/0';
       });
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.hasPublicIpOnInterface()).to.equal(false);
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+
+      expect(result).to.eql(true);
+      sinon.assert.neverCalledWith(funcStub, 'sudo iptables -I FORWARD -j DOCKER-USER');
+
+      sinon.assert.calledWith(infoLogSpy, 'IPTABLES: Jump to DOCKER-USER chain already enabled');
+      sinon.assert.notCalled(errorLogSpy);
     });
 
-    it('is NULL, not false, when the device cannot be named', async () => {
-      // "No public address on the device" is a fact about the node and means it
-      // is behind NAT; "no route out" is not an answer to that question.
-      sinon.stub(dgram, 'createSocket').returns(fakeUdpSocket({ error: Object.assign(new Error('connect ENETUNREACH'), { code: 'ENETUNREACH' }) }));
-
-      expect(await fluxNetworkHelper.hasPublicIpOnInterface()).to.equal(null);
-    });
-  });
-
-  describe('interfaceDevice', () => {
-    it('names the device a labelled address is bound on', () => {
-      expect(fluxNetworkHelper.interfaceDevice('eth0:1')).to.equal('eth0');
-    });
-
-    it('names an unlabelled interface as itself', () => {
-      expect(fluxNetworkHelper.interfaceDevice('enp3s0')).to.equal('enp3s0');
-    });
-  });
-
-  describe('egressDevice', () => {
-    let socket;
-
-    afterEach(() => {
-      sinon.restore();
-    });
-
-    it('names the device holding the source address the kernel chose', async () => {
-      socket = fakeUdpSocket({ source: '10.66.0.2' });
-      sinon.stub(dgram, 'createSocket').returns(socket);
-      sinon.stub(os, 'networkInterfaces').returns({
-        eth0: [{ family: 'IPv4', internal: false, address: '10.0.0.5' }],
-        wg0: [{ family: 'IPv4', internal: false, address: '10.66.0.2' }],
+    it('should bail out if there is an error addding the DOCKER-USER chain to iptables', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        } if (cmd.includes('sudo iptables -L DOCKER-USER')) {
+          return `Chain DOCKER-USER (0 references)
+          target     prot opt source               destination`;
+        } if (cmd.includes('sudo iptables -C FORWARD -j DOCKER-USER')) {
+          throw new Error('iptables: Bad rule (does a matching rule exist in that chain?).');
+        } else {
+          throw new Error();
+        }
       });
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.egressDevice('1.1.1.1')).to.equal('wg0');
-      sinon.assert.calledWith(socket.connect, sinon.match.number, '1.1.1.1');
-      sinon.assert.calledOnce(socket.close);
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+
+      expect(result).to.eql(false);
+      sinon.assert.calledWith(funcStub, 'sudo iptables -C FORWARD -j DOCKER-USER && echo true');
+      sinon.assert.calledWith(funcStub, 'sudo iptables -I FORWARD -j DOCKER-USER');
+
+      sinon.assert.neverCalledWith(infoLogSpy, 'IPTABLES: New rule in FORWARD inserted to jump to DOCKER-USER chain');
+      expect(infoLogSpy.callCount).to.eql(1);
+      sinon.assert.calledOnceWithExactly(errorLogSpy, 'IPTABLES: Error inserting FORWARD jump to DOCKER-USER chain');
     });
 
-    it('names the device when the source address is bound under a label', async () => {
-      socket = fakeUdpSocket({ source: '203.0.113.7' });
-      sinon.stub(dgram, 'createSocket').returns(socket);
-      sinon.stub(os, 'networkInterfaces').returns({
-        eth0: [{ family: 'IPv4', internal: false, address: '10.0.0.5' }],
-        'eth0:1': [{ family: 'IPv4', internal: false, address: '203.0.113.7' }],
+    it('should flush the DOCKER-USER chain', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        } if (cmd.includes('sudo iptables -L DOCKER-USER')) {
+          return `Chain DOCKER-USER (0 references)
+          target     prot opt source               destination`;
+        }
+        return undefined;
       });
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.egressDevice('1.1.1.1')).to.equal('eth0');
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+
+      expect(result).to.eql(true);
+      sinon.assert.calledWith(funcStub, 'sudo iptables -F DOCKER-USER');
+      sinon.assert.neverCalledWith(errorLogSpy);
     });
 
-    it('is null when the source address is on no listed interface', async () => {
-      socket = fakeUdpSocket({ source: '10.8.0.2' });
-      sinon.stub(dgram, 'createSocket').returns(socket);
-      sinon.stub(os, 'networkInterfaces').returns({
-        eth0: [{ family: 'IPv4', internal: false, address: '10.0.0.5' }],
+    it('should bail out if there is an error flushing the DOCKER-USER chain', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        } if (cmd.includes('sudo iptables -L DOCKER-USER')) {
+          return `Chain DOCKER-USER (0 references)
+          target     prot opt source               destination`;
+        } if (cmd.includes('sudo iptables -C FORWARD -j DOCKER-USER && echo true')) {
+          return 'DOCKER-USER  all opt -- in * out *  0.0.0.0/0  -> 0.0.0.0/0';
+        }
+        throw new Error();
       });
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.egressDevice('1.1.1.1')).to.equal(null);
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+
+      expect(result).to.eql(false);
+      sinon.assert.calledWith(funcStub, 'sudo iptables -F DOCKER-USER');
+      sinon.assert.calledOnceWithExactly(errorLogSpy, 'IPTABLES: Error flushing DOCKER-USER table. Error');
+      expect(funcStub.callCount).to.eql(4);
     });
 
-    it('asks by default for the route to an address no network routes on its own', async () => {
-      socket = fakeUdpSocket({ source: '10.0.0.5' });
-      sinon.stub(dgram, 'createSocket').returns(socket);
-      sinon.stub(os, 'networkInterfaces').returns({
-        eth0: [{ family: 'IPv4', internal: false, address: '10.0.0.5' }],
+    it('should add two allow and one drop rule for each private network', async () => {
+      const networks = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        } if (cmd.includes('sudo iptables -L DOCKER-USER')) {
+          return `Chain DOCKER-USER (0 references)
+          target     prot opt source               destination`;
+        }
+        return null;
       });
+      utilStub.returns(funcStub);
 
-      expect(await fluxNetworkHelper.egressDevice()).to.equal('eth0');
-      sinon.assert.calledWith(socket.connect, sinon.match.number, '203.0.113.1');
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
+
+      expect(result).to.eql(true);
+
+      // eslint-disable-next-line no-restricted-syntax
+      for (const network of networks) {
+        sinon.assert.calledWith(funcStub, `sudo iptables -I DOCKER-USER -s 172.23.0.0/16 -d ${network} -p udp --dport 53 -j ACCEPT`);
+        sinon.assert.calledWith(funcStub, `sudo iptables -I DOCKER-USER -s 172.23.0.0/16 -d ${network} -m state --state RELATED,ESTABLISHED -j ACCEPT`);
+        sinon.assert.calledWith(funcStub, `sudo iptables -A DOCKER-USER -s 172.23.0.0/16 -d ${network} -j DROP`);
+      }
+
+      // 1 for the CHAIN rules, 1 FLUSH, 1 docker0 allow, 9 for the adds and 1 for the RETURN
+      expect(infoLogSpy.callCount).to.eql(13);
+      sinon.assert.notCalled(errorLogSpy);
     });
 
-    it('is null, and closes the socket, when there is no route', async () => {
-      socket = fakeUdpSocket({ error: Object.assign(new Error('connect ENETUNREACH'), { code: 'ENETUNREACH' }) });
-      sinon.stub(dgram, 'createSocket').returns(socket);
-      const interfaces = sinon.stub(os, 'networkInterfaces');
+    it('should add an allow for intra-network traffic per docker network', async () => {
+      const interfaces = ['br-aaf87aa57b20', 'br-098bac43a7f1'];
 
-      expect(await fluxNetworkHelper.egressDevice('1.1.1.1')).to.equal(null);
-      sinon.assert.calledOnce(socket.close);
-      sinon.assert.notCalled(interfaces);
-    });
-  });
-
-  describe('portAnsweredUdp with a port the socket cannot use', () => {
-    // socket.send throws for these rather than calling back; from a timer that
-    // used to end the process.
-    [80.5, 70000, -1].forEach((port) => {
-      it(`answers undefined for ${port} instead of throwing`, async () => {
-        const answer = await fluxNetworkHelper.portAnsweredUdp('127.0.0.1', port, { schedule: [0, 10], deadline: 200 });
-        expect(answer).to.equal(undefined);
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        } if (cmd.includes('sudo iptables -L DOCKER-USER')) {
+          return `Chain DOCKER-USER (0 references)
+          target     prot opt source               destination`;
+        }
+        return null;
       });
-    });
-  });
+      utilStub.returns(funcStub);
 
-  describe('addFluxNodeServiceIpToLoopback tests', () => {
-    const systemdSockets = require('../../ZelBack/src/services/utils/systemdSockets');
-    const nodecmd = require('node-cmd');
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable(interfaces);
 
-    afterEach(() => {
-      sinon.restore();
-    });
+      expect(result).to.eql(true);
 
-    it('leaves the address to an image that passed the node service socket', async () => {
-      sinon.stub(systemdSockets, 'fd').withArgs('fluxos-node-service').returns(3);
-      const run = sinon.stub(nodecmd, 'run');
+      // eslint-disable-next-line no-restricted-syntax
+      for (const int of interfaces) {
+        sinon.assert.calledWith(funcStub, `sudo iptables -I DOCKER-USER -i ${int} -o ${int} -j ACCEPT`);
+      }
+      sinon.assert.calledWith(funcStub, 'sudo iptables -I DOCKER-USER -i docker0 -o docker0 -j ACCEPT');
 
-      await fluxNetworkHelper.addFluxNodeServiceIpToLoopback();
-
-      sinon.assert.notCalled(run);
+      // 1 for the CHAIN rules, 1 FLUSH, 1 docker0 allow 2 interface allows, 9 for the adds and 1 for the RETURN
+      expect(infoLogSpy.callCount).to.eql(15);
+      sinon.assert.notCalled(errorLogSpy);
     });
 
-    it('adds the address when no socket was passed', async () => {
-      sinon.stub(systemdSockets, 'fd').returns(undefined);
-      const run = sinon.stub(nodecmd, 'run').callsFake((cmd, cb) => cb(null, '', ''));
+    it('should bail out as soon as a rule errors out', async () => {
+      funcStub = sinon.fake(async (cmd) => {
+        if (cmd.includes('sudo iptables --version')) {
+          return 'iptables v1.8.7 (nf_tables)';
+        } if (cmd.includes('sudo iptables -L DOCKER-USER')) {
+          return `Chain DOCKER-USER (0 references)
+          target     prot opt source               destination`;
+        } if (cmd.includes('sudo iptables -C FORWARD -j DOCKER-USER')) {
+          return 'DOCKER-USER  all opt -- in * out *  0.0.0.0/0  -> 0.0.0.0/0';
+        } if (cmd.includes('sudo iptables -F DOCKER-USER')) {
+          // this is the rule under test
+          return undefined;
+        } if (cmd.includes('sudo iptables -I DOCKER-USER -i docker0 -o docker0 -j ACCEPT')) {
+          throw new Error();
+        }
+        return undefined;
+      });
+      utilStub.returns(funcStub);
 
-      await fluxNetworkHelper.addFluxNodeServiceIpToLoopback();
+      const result = await fluxNetworkHelper.removeDockerContainerAccessToNonRoutable([]);
 
-      sinon.assert.calledOnceWithMatch(run, 'sudo ip addr add 169.254.43.43/32 dev lo');
+      expect(result).to.eql(false);
+      expect(funcStub.callCount).to.eql(5);
+
+      sinon.assert.calledOnceWithExactly(errorLogSpy, 'IPTABLES: Error allowing traffic on Flux interface docker0. Error');
     });
   });
 });
