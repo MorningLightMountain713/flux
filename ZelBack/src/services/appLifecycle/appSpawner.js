@@ -1,6 +1,7 @@
 // App Spawner - Handles automatic spawning of global applications
 const config = require('config');
 const dbHelper = require('../dbHelper');
+const serviceHelper = require('../serviceHelper');
 const generalService = require('../generalService');
 const benchmarkService = require('../benchmarkService');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
@@ -63,75 +64,59 @@ function publishCandidacyChanges(stages) {
 const resourceQueryService = require('../appQuery/resourceQueryService');
 const messageStore = require('../appMessaging/messageStore');
 const registryManager = require('../appDatabase/registryManager');
+const appsRepository = require('../appDatabase/appsRepository');
 const imageManager = require('../appSecurity/imageManager');
 const hwRequirements = require('../appRequirements/hwRequirements');
 const portManager = require('../appNetwork/portManager');
-const appUtilities = require('../utils/appUtilities');
-const mountParser = require('../utils/mountParser');
 const ipLocationStore = require('../appPlacement/ipLocationStore');
 const placementFeasibility = require('../appPlacement/placementFeasibility');
 const systemIntegration = require('../appSystem/systemIntegration');
+const { getSpecBackend } = require('../utils/specLibs');
+const { appsFolder } = require('../utils/appConstants');
 const globalState = require('../utils/globalState');
 const enterpriseNetwork = require('../utils/enterpriseNetwork');
 const { FluxCacheManager } = require('../utils/cacheManager');
 const appInstaller = require('./appInstaller');
-const { InstallOutcome } = require('../utils/installOutcome');
 const appUninstaller = require('./appUninstaller');
 const { appSyncEvents, EVENTS: SYNC_EVENTS } = require('../utils/appSyncEvents');
 const fluxEventBus = require('../utils/fluxEventBus');
 const outboundPathService = require('../outboundPathService');
-const spawnerControl = require('../utils/spawnerControl');
 
 let appsCountAvailableToInstallOnMyNode = 0;
 
 const collisionWaitMs = config.fluxapps.installCollisionWaitMs;
 const { spawnReconfirmDelayMs } = config.fluxapps;
 
-/**
- * Whether an application keeps a synced volume.
- *
- * Canonical classification: sync flags are only valid on the primary mount, so a
- * g:/r:/s: in an invalid position (or inside a word like 'logs:') is NOT a synced app.
- * @param {object} appSpecifications
- * @returns {boolean}
- */
-function isSyncedApp(appSpecifications) {
-  if (appSpecifications.version <= 3) {
-    return mountParser.isSyncedComponent(appSpecifications.containerData);
-  }
-  return appSpecifications.compose.some((comp) => mountParser.isSyncedComponent(comp.containerData));
-}
-
-/**
- * One spawner pass, as the spawner's loop runs it.
- * @returns {Promise<number>} The ms until the next pass.
- */
-async function spawnPass() {
-  try {
-    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SPAWNER_BEFORE_PASS);
-    return await trySpawningGlobalApplication();
-  } catch (error) {
-    // stopped before its attempt began; the loop is not run again until started
-    if (error instanceof spawnerControl.SpawnerStopped) return 0;
-    log.error(`trySpawningGlobalApplication - ${error.message}`);
-    return config.fluxapps.installation.delay * 1000;
-  }
-}
+let spawnLoopRunning = false;
 
 function initialize() {
-  spawnerControl.setRunner(spawnPass);
   appSyncEvents.on(SYNC_EVENTS.SPAWNER_READY, () => {
     log.info('AppSyncOrchestrator signals ready, starting spawn loop');
     globalState.spawnerPaused = false;
     fluxEventBus.publish('spawner:resumed', {});
-    spawnerControl.setReady(true);
+    if (!spawnLoopRunning) {
+      spawnLoop();
+    }
   });
   appSyncEvents.on(SYNC_EVENTS.READINESS_LOST, () => {
-    log.warn('AppSyncOrchestrator signals readiness lost, stopping the spawner and its attempt in flight');
+    log.warn('AppSyncOrchestrator signals readiness lost, spawner will pause on next iteration');
     globalState.spawnerPaused = true;
     fluxEventBus.publish('spawner:paused', {});
-    spawnerControl.setReady(false).then(() => log.info('Spawn loop exited (paused)'));
   });
+}
+
+async function spawnLoop() {
+  spawnLoopRunning = true;
+  try {
+    while (!globalState.spawnerPaused) {
+      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SPAWNER_BEFORE_PASS);
+      const delayMs = await trySpawningGlobalApplication();
+      if (delayMs > 0) await serviceHelper.delay(delayMs);
+    }
+  } finally {
+    spawnLoopRunning = false;
+    log.info('Spawn loop exited (paused)');
+  }
 }
 
 // Note: Docker Hub error classification and caching is now handled by imageManager.js
@@ -184,13 +169,6 @@ async function trySpawningGlobalApplication() {
   // the holder they are kept for: released when the attempt ends, which leaves
   // whatever the installation has mapped since.
   let testedPorts = null;
-  // Withdraws this attempt's installing claim, from the claim until the install
-  // has run: an attempt the spawner was stopped in withdraws it.
-  let withdrawClaim = null;
-  // The app this attempt chose, and whether the attempt installed it.
-  let chosenApp = null;
-  let installed = false;
-  const attempt = spawnerControl.beginAttempt();
   try {
     const synced = await generalService.checkSynced();
     if (synced !== true) {
@@ -269,14 +247,8 @@ async function trySpawningGlobalApplication() {
     if (runningApps.status !== 'success') {
       throw new Error('trySpawningGlobalApplication - Unable to check running apps on this Flux');
     }
-    // Counted by what is installed, running or not: a node's report names every app
-    // it holds, and no node takes a report naming more than maxAppsPerNode.
-    const appsHeld = await appQueryService.installedApps();
-    if (appsHeld.status !== 'success') {
-      throw new Error('trySpawningGlobalApplication - Unable to check installed apps on this Flux');
-    }
-    if (appsHeld.data.length >= config.fluxapps.maxAppsPerNode) {
-      log.info(`trySpawningGlobalApplication - Node at max apps capacity (${appsHeld.data.length}/${config.fluxapps.maxAppsPerNode})`);
+    if (runningApps.data.length >= config.fluxapps.maxAppsPerNode) {
+      log.info(`trySpawningGlobalApplication - Node at max apps capacity (${runningApps.data.length}/${config.fluxapps.maxAppsPerNode})`);
       return delayTime;
     }
 
@@ -599,9 +571,6 @@ async function trySpawningGlobalApplication() {
       }
     }
 
-    chosenApp = appToRun;
-    attempt.forApp(appToRun);
-
     // Kept through a successful install, and a later removal of the app does not
     // clear it: for the rest of its twelve hours this node does not take the app
     // again, and other nodes do. That is what paces an app removed for something
@@ -633,63 +602,47 @@ async function trySpawningGlobalApplication() {
       return delayTime;
     }
 
-    // get app specifications
-    const appSpecifications = await registryManager.getApplicationGlobalSpecifications(appToRun);
-    if (!appSpecifications) {
+    const instantiated = await appsRepository.getGlobalAppInfo(appToRun);
+    if (!instantiated) {
       throw new Error(`trySpawningGlobalApplication - Specifications for application ${appToRun} were not found!`);
     }
 
-    // eslint-disable-next-line no-restricted-syntax
-    const dbopen = dbHelper.databaseConnection();
-    // eslint-disable-next-line global-require
-    const { localAppsInformation } = require('../utils/appConstants');
-    const appsDatabase = dbopen.db(config.database.appslocal.database);
-    const appsQuery = {}; // all
-    const appsProjection = {
-      projection: {
-        _id: 0,
-        name: 1,
-        version: 1,
-        repotag: 1,
-        compose: 1,
-      },
-    };
-    const apps = await dbHelper.findInDatabase(appsDatabase, localAppsInformation, appsQuery, appsProjection);
-    const appExists = apps.find((app) => app.name === appSpecifications.name);
-    if (appExists) { // double checked in installation process.
-      log.info(`trySpawningGlobalApplication - Application ${appSpecifications.name} is already installed`);
+    if (await appsRepository.existsInstalledApp(instantiated.name)) {
+      log.info(`trySpawningGlobalApplication - Application ${instantiated.name} is already installed`);
       return shortDelayTime;
     }
+
+    let spec = instantiated.spec;
+    if (instantiated.isEncrypted()) {
+      const provider = await spec.createProvider();
+      spec = (await spec.decrypt(provider)).spec;
+    }
+    const { DeploymentSpec } = await getSpecBackend();
+    const deployment = DeploymentSpec.fromSpec(spec, appsFolder);
 
     // A synced app runs on this node asking its partners who holds what. A node
     // whose calls to other nodes are redirected cannot ask: it reads every
     // partner as unknown and never promotes, so a new app it was chosen to seed
     // would wait on it for good. It keeps hosting everything else.
-    if (outboundPathService.isRedirected() && isSyncedApp(appSpecifications)) {
-      log.warn(`trySpawningGlobalApplication - ${appSpecifications.name} keeps a synced volume, and this node's calls to other nodes are redirected. Not taking it.`);
+    if (outboundPathService.isRedirected() && spec.hasSyncthing()) {
+      log.warn(`trySpawningGlobalApplication - ${instantiated.name} keeps a synced volume, and this node's calls to other nodes are redirected. Not taking it.`);
       fluxEventBus.publish('spawner:deferred', {
-        appName: appSpecifications.name,
+        appName: instantiated.name,
         reason: 'outbound_redirected',
         delayMs: shortDelayTime,
       });
       return shortDelayTime;
     }
-
     // Needed by the public availability check below.
-    const appPorts = appUtilities.getAppPorts(appSpecifications);
+    const appPorts = deployment.allHostPorts();
+    const appSpecifications = spec.serialize();
 
     // verify app compliance
-    //
-    // Cached as an app-level failure without qualification, because by here it can only be
-    // one. This pass ended above unless the blocklist read, so a compliance check that fails
-    // has read it and found this app in it - a fact about the app, and durable. Holding the
-    // policy would not have been enough to say that: the list can be unreadable on a node
-    // whose policy is confirmed and current, and the pass refusing on that is what leaves
-    // only the app's own failure to reach here.
-    await imageManager.checkApplicationImagesCompliance(appSpecifications).catch((error) => {
+    const blockResult = await imageManager.isImageBlocked(instantiated.name, deployment.allImages(), { owner: instantiated.owner, hash: instantiated.hash });
+    if (blockResult.blocked) {
       globalState.spawnErrorsLongerAppCache.set(appHash, '');
-      throw error;
-    });
+      throw new Error(blockResult.reason);
+    }
 
     // Refused before taking on new work, and only here. An application this node
     // cannot read contributes nothing to the totals the check below subtracts
@@ -706,7 +659,7 @@ async function trySpawningGlobalApplication() {
     }
 
     // verify requirements
-    await hwRequirements.checkAppRequirements(appSpecifications);
+    await hwRequirements.checkAppRequirements(spec);
     // enterprise network nodes: reserve >4 vCores of burst headroom (automatic CPU burst)
     if (isEnterprise) {
       await hwRequirements.checkAppCpuBurstHeadroom(appSpecifications);
@@ -717,7 +670,7 @@ async function trySpawningGlobalApplication() {
     const appsRunningAtOurIp = await registryManager.getRunningAppIpList(localIp);
     const runningAppsNames = appsRunningAtOurIp.map((app) => app.name);
 
-    await portManager.ensureApplicationPortsNotUsed(appSpecifications, runningAppsNames);
+    await portManager.ensureApplicationPortsNotUsed(deployment, runningAppsNames);
 
     // double check if app is installed on the number of instances requested
     runningAppList = await registryManager.appLocation(appToRun);
@@ -748,9 +701,7 @@ async function trySpawningGlobalApplication() {
       return shortDelayTime;
     }
 
-    // A mis-flagged mount is not a synced app, and the same-IP-range placement
-    // caution below must not apply to it.
-    const syncthingApp = isSyncedApp(appSpecifications);
+    const syncthingApp = spec.hasSyncthing();
 
     // An owner who names exactly as many nodes as instances has assigned the
     // placement, and the diversity share does not second-guess it. A longer
@@ -805,7 +756,7 @@ async function trySpawningGlobalApplication() {
         // geolocation admits, with no regard for whether those nodes have room
         // or take apps at all, so the better-placed candidate it assumes may not
         // exist in practice: the other domains can be full, and the refusal also
-        // left the hash in the twelve-hour spawn cache. Seen in production: synced
+        // left the hash in the twelve-hour spawn cache. Seen on mainnet: synced
         // apps pinned to Minnesota and to Missouri sat at 1 of 2, with 41 of 50
         // and 105 of 122 of those states' nodes in the running copy's own domain.
         //
@@ -879,9 +830,9 @@ async function trySpawningGlobalApplication() {
 
     if (!isEnterprise && !appFromAppsToBeCheckedLater && !appFromAppsSyncthingToBeCheckedLater) {
       const tier = await generalService.nodeTier();
-      const appHWrequirements = hwRequirements.totalAppHWRequirements(appSpecifications, tier);
+      const appHWrequirements = deployment.totalResources();
       let delay = false;
-      if (!appSpecifications.staticip && geolocationService.isStaticIP()) {
+      if (!spec.placement.staticIp && geolocationService.isStaticIP()) {
         const deferral = config.fluxapps.spawnDeferrals.staticIpMs;
         const appToCheck = {
           timeToCheck: Date.now() + (appToRunAux.enterprise ? deferral.enterprise : deferral.standard),
@@ -897,7 +848,7 @@ async function trySpawningGlobalApplication() {
         delay = true;
       // A datacenter node keeps its capacity for the apps that ask for it. datacenter is held
       // as a privilege on live submission only, so a spec replayed from chain can carry it.
-      } else if (!appSpecifications.datacenter && geolocationService.isDataCenter()) {
+      } else if (!spec.placement.dataCenter && geolocationService.isDataCenter()) {
         const deferral = config.fluxapps.spawnDeferrals.datacenterMs;
         const appToCheck = {
           timeToCheck: Date.now() + (appToRunAux.enterprise ? deferral.enterprise : deferral.standard),
@@ -913,7 +864,7 @@ async function trySpawningGlobalApplication() {
         delay = true;
       } else if (appToRunAux.nodes.length > 0 && nodesNameThisNode(appToRunAux.nodes, localSocketAddr, myOutpoint)) {
         log.info(`trySpawningGlobalApplication - App ${appToRun} specs have this node as target ip`);
-      } else if (appToRunAux.nodes.length === 0 && tier === 'bamf' && appHWrequirements.cpu < 3 && appHWrequirements.ram < 6000 && appHWrequirements.hdd < 150) {
+      } else if (appToRunAux.nodes.length === 0 && tier === 'bamf' && appHWrequirements.cpu < 3 && appHWrequirements.memory < 6000 && appHWrequirements.storage < 150) {
         const deferral = config.fluxapps.spawnDeferrals.capacityGap.largeMs;
         const appToCheck = {
           timeToCheck: Date.now() + (appToRunAux.enterprise ? deferral.enterprise : deferral.standard),
@@ -927,7 +878,7 @@ async function trySpawningGlobalApplication() {
         globalState.trySpawningGlobalAppCache.delete(appHash);
         fluxEventBus.publish('spawner:deferred', { appName: appToRun, reason: 'capacity_gap_large', delayMs });
         delay = true;
-      } else if (appToRunAux.nodes.length === 0 && tier === 'bamf' && appHWrequirements.cpu < 7 && appHWrequirements.ram < 29000 && appHWrequirements.hdd < 370) {
+      } else if (appToRunAux.nodes.length === 0 && tier === 'bamf' && appHWrequirements.cpu < 7 && appHWrequirements.memory < 29000 && appHWrequirements.storage < 370) {
         const deferral = config.fluxapps.spawnDeferrals.capacityGap.mediumMs;
         const appToCheck = {
           timeToCheck: Date.now() + (appToRunAux.enterprise ? deferral.enterprise : deferral.standard),
@@ -941,7 +892,7 @@ async function trySpawningGlobalApplication() {
         globalState.trySpawningGlobalAppCache.delete(appHash);
         fluxEventBus.publish('spawner:deferred', { appName: appToRun, reason: 'capacity_gap_medium', delayMs });
         delay = true;
-      } else if (appToRunAux.nodes.length === 0 && tier === 'super' && appHWrequirements.cpu < 3 && appHWrequirements.ram < 6000 && appHWrequirements.hdd < 150) {
+      } else if (appToRunAux.nodes.length === 0 && tier === 'super' && appHWrequirements.cpu < 3 && appHWrequirements.memory < 6000 && appHWrequirements.storage < 150) {
         const deferral = config.fluxapps.spawnDeferrals.capacityGap.smallMs;
         const appToCheck = {
           timeToCheck: Date.now() + (appToRunAux.enterprise ? deferral.enterprise : deferral.standard),
@@ -964,18 +915,13 @@ async function trySpawningGlobalApplication() {
     // ToDo: Move this to global
     const architecture = await systemIntegration.systemArchitecture();
 
-    // TODO evaluate later to move to more broad check as image can be shared among multiple apps
-    const compositedSpecification = appSpecifications.compose || [appSpecifications]; // use compose array if v4+ OR if not defined its <= 3 do an array of appSpecs.
-
-    // eslint-disable-next-line no-restricted-syntax
-    for (const componentToInstall of compositedSpecification) {
-      // check repotag is available for download
+    for (const [, component] of spec.componentEntries()) {
       // eslint-disable-next-line no-await-in-loop
-      await imageManager.verifyRepository(componentToInstall.repotag, {
-        repoauth: componentToInstall.repoauth,
-        specVersion: appSpecifications.version,
+      await imageManager.verifyRepository(component.image, {
+        repoauth: component.imageAuth,
+        specVersion: instantiated.version,
         architecture,
-        appName: appSpecifications.name,
+        appName: instantiated.name,
       }).catch((error) => {
         // imageManager already handles error classification and caching with intelligent TTLs (1h-7d)
         // Add to spawn cache with 1-hour TTL to allow retry sooner than default 12h
@@ -1089,13 +1035,7 @@ async function trySpawningGlobalApplication() {
         await messageStore.storeAppInstallingMessage(withdrawal);
         // eslint-disable-next-line global-require
         const fluxCommMessagesSenderLib = require('../fluxCommunicationMessagesSender');
-        // Recorded before it is sent, as a claim is: a peer syncing from this node
-        // learns the claim is withdrawn.
-        const signedWithdrawal = await fluxCommMessagesSenderLib.signBroadcast(withdrawal);
-        if (signedWithdrawal) {
-          await messageStore.storeSignedAppInstallingBroadcast(signedWithdrawal.message);
-          await fluxCommMessagesSenderLib.sendToAll(signedWithdrawal.serialised);
-        }
+        await fluxCommMessagesSenderLib.broadcastMessageToAll(withdrawal);
       } catch (error) {
         // best effort - the installing TTL remains the backstop
         log.warn(`trySpawningGlobalApplication - could not retract installing claim for ${appToRun}: ${error.message}`);
@@ -1108,26 +1048,19 @@ async function trySpawningGlobalApplication() {
     const newAppInstallingMessage = {
       type: 'fluxappinstalling',
       version: 1,
-      name: appSpecifications.name,
+      name: instantiated.name,
       ip: localSocketAddr,
       broadcastedAt,
     };
 
     // store it in local database first
-    withdrawClaim = withdrawInstallingClaim;
     await registryManager.storeAppInstallingMessage(newAppInstallingMessage);
-    // The signed claim is recorded before it is sent, where the claims this node
-    // received are: a peer that links while it is being sent, or later, is
-    // given it by the state sync its link starts.
+    // broadcast messages about running apps to all peers
     // eslint-disable-next-line global-require
     const fluxCommMessagesSender = require('../fluxCommunicationMessagesSender');
-    const signedClaim = await fluxCommMessagesSender.signBroadcast(newAppInstallingMessage);
-    if (signedClaim) {
-      await messageStore.storeSignedAppInstallingBroadcast(signedClaim.message);
-      await fluxCommMessagesSender.sendToAll(signedClaim.serialised);
-    }
+    await fluxCommMessagesSender.broadcastMessageToAll(newAppInstallingMessage);
 
-    await attempt.sleep(collisionWaitMs); // give it 1.5m so messages are propagated on the network
+    await serviceHelper.delay(collisionWaitMs); // give it 1.5m so messages are propagated on the network
 
     // double check if app is installed in more of the instances requested
     runningAppList = await registryManager.appLocation(appToRun);
@@ -1176,6 +1109,20 @@ async function trySpawningGlobalApplication() {
       }
     }
 
+    // The node is already doing something to an app, and the spawner is the one
+    // that gives way: the periodic reinstall pass holds this flag across its own
+    // teardown-and-rebuild, and an install started inside that window is refused
+    // when the pass comes back for its node - leaving the app it tore down with
+    // nothing to rebuild it. The claim is withdrawn rather than held, so another
+    // node can take the placement now instead of waiting this one out.
+    const heldBy = globalState.operationHolding();
+    if (heldBy) {
+      log.info(`trySpawningGlobalApplication - Application ${appToRun} not installed, this node is undergoing ${heldBy}`);
+      await withdrawInstallingClaim(`node is undergoing ${heldBy}`);
+      globalState.trySpawningGlobalAppCache.delete(appHash);
+      return shortDelayTime;
+    }
+
     // The dearest check, so the last: it maps the app's ports on the router and has
     // a peer read them, and the install keeps the mappings it makes.
     testedPorts = { ports: appPorts, appName: appSpecifications.name, holder: {} };
@@ -1215,29 +1162,12 @@ async function trySpawningGlobalApplication() {
     // into one false: the outcome says which.
     let installError = null;
     try {
-      // A placement this node does not hold yet, so a failed install retracts the
-      // claim rather than keeping it. An app another operation holds is refused,
-      // never waited for: the spawner goes on to its next app. Started under the
-      // spawner's lock, held until the node records the app: a stop that came
-      // first installs nothing, and one that comes later finds the app among the
-      // node's apps.
-      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SPAWNER_BEFORE_INSTALL, appToRun);
-      const letGo = attempt.holdForInstall();
-      try {
-        const outcome = await appInstaller.registerAppLocally(appSpecifications, null, null, true, { wait: false, onRecorded: letGo }); // can throw
-        registerOk = outcome === InstallOutcome.INSTALLED;
-        if (!registerOk) installError = `installer ${outcome}`;
-      } finally {
-        letGo();
-      }
+      registerOk = await appInstaller.installApplication(instantiated);
     } catch (error) {
-      if (error instanceof spawnerControl.SpawnerStopped) throw error;
       log.error(error);
       installError = error.message ?? String(error);
       registerOk = false;
     }
-    withdrawClaim = null;
-    installed = registerOk;
     if (!registerOk) {
       log.info(`trySpawningGlobalApplication - Install failed for ${appToRun}, adding to local error cache`);
       globalState.spawnErrorsLongerAppCache.set(appHash, '');
@@ -1245,7 +1175,7 @@ async function trySpawningGlobalApplication() {
       return shortDelayTime;
     }
 
-    await attempt.sleep(1 * 60 * 1000); // await 1 minute to give time for messages to be propagated on the network
+    await serviceHelper.delay(1 * 60 * 1000); // await 1 minute to give time for messages to be propagated on the network
     // double check if app is installed in more of the instances requested
     runningAppList = await registryManager.appLocation(appToRun);
     if (runningAppList.length > minInstances) {
@@ -1254,28 +1184,15 @@ async function trySpawningGlobalApplication() {
       log.info(`trySpawningGlobalApplication - Application ${appToRun} is already spawned on ${runningAppList.length} instances, my instance is number ${index + 1} (instances: ${describeRanking(runningAppList, 'runningSince')})`);
       if (index + 1 > minInstances) {
         log.info(`trySpawningGlobalApplication - Application ${appToRun} is going to be removed as already passed the instances required.`);
-        log.warn(`REMOVAL REASON: Exceeded required instances - ${appSpecifications.name} already has sufficient instances, removing local installation (appSpawner)`);
+        log.warn(`REMOVAL REASON: Exceeded required instances - ${instantiated.name} already has sufficient instances, removing local installation (appSpawner)`);
         globalState.trySpawningGlobalAppCache.delete(appHash);
-        // Call appUninstaller.removeAppLocally directly (initialized via initialize())
-        // This needs getGlobalState and stopAppMonitoring callbacks which we don't have here
-        // Since we're removing an app that shouldn't be running, we use basic parameters
-        appUninstaller.removeAppLocally(appSpecifications.name, null, true, null, true).catch((error) => log.error(error));
+        appUninstaller.uninstallApplication(instantiated.name, { forceKill: true, skipGuard: true, broadcastRemoval: true }).catch((error) => log.error(error));
       }
     }
 
     log.info('trySpawningGlobalApplication - Reinitiating possible app installation');
     return isEnterprise ? 0 : delayTime;
   } catch (error) {
-    // Stopped: readiness was lost, the node is moving, or the app was installed
-    // by another route. What this attempt decided no longer holds, so it withdraws
-    // its claim and is not held against the app; an app it installed keeps its mark.
-    if (error instanceof spawnerControl.SpawnerStopped) {
-      log.info(`trySpawningGlobalApplication - the spawner was stopped; this attempt${chosenApp ? ` for ${chosenApp}` : ''} ends`);
-      if (appHash && !installed) globalState.trySpawningGlobalAppCache.delete(appHash);
-      if (withdrawClaim) await withdrawClaim('the spawner was stopped');
-      fluxEventBus.publish('spawner:attemptStopped', { appName: chosenApp, installed });
-      return 0;
-    }
     log.error(error);
     // A database that did not answer says nothing about the app: the next pass
     // tries it again.
@@ -1289,7 +1206,6 @@ async function trySpawningGlobalApplication() {
     }
     return shortDelayTime || 5 * 60 * 1000;
   } finally {
-    attempt.end();
     if (testedPorts) {
       await portManager.releaseTestedPorts(testedPorts.ports, testedPorts.appName, testedPorts.holder)
         .catch((error) => log.error(error));
