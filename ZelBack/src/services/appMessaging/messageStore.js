@@ -3,17 +3,15 @@ const dbHelper = require('../dbHelper');
 const serviceHelper = require('../serviceHelper');
 const log = require('../../lib/log');
 const daemonServiceMiscRpcs = require('../daemonService/daemonServiceMiscRpcs');
-const messageVerifier = require('./messageVerifier');
-const appValidator = require('../appRequirements/appValidator');
+const appsRepository = require('../appDatabase/appsRepository');
+const appEventVerifier = require('./appEventVerifier');
 const registryManager = require('../appDatabase/registryManager');
-const unpaidAdmission = require('./unpaidAdmission');
-const { insertTemporaryMessage, temporaryMessageExpiry } = require('./temporaryMessageRecord');
-
-const isArcane = Boolean(process.env.FLUXOS_PATH);
+const messageVerifier = require('./messageVerifier');
 const { socketAddressesMatch } = require('../utils/socketAddressUtils');
-// const advancedWorkflows = require('../appLifecycle/advancedWorkflows'); // Moved to dynamic require to avoid circular dependency
-const { checkAndDecryptAppSpecs } = require('../utils/enterpriseHelper');
-const { verifyEncryptedSpec } = require('../utils/enterpriseSpec');
+const { validateSubmissionSpec, getSpec } = require('../utils/specLibs');
+const { deserializeSpec } = require('../utils/specCutover');
+const { getPreviousAppSpecifications } = require('../appDatabase/appSpecHistory');
+const legacyCryptoProvider = require('../providers/FluxOSLegacyCryptoProvider');
 const globalState = require('../utils/globalState');
 const { wellFormed } = require('../utils/broadcastShape');
 const { envelopeOf } = require('../utils/fluxBroadcastHelper');
@@ -32,7 +30,6 @@ const {
   ADDRESS_MOVE_WAIT_MS,
 } = require('../utils/appConstants');
 const { appsInstallingBroadcasts } = config.database.appsglobal.collections;
-const { specificationFormatter } = require('../utils/appSpecHelpers');
 const { appSyncEvents, EVENTS: SYNC_EVENTS } = require('../utils/appSyncEvents');
 const { addressMoveEvents, EVENTS: ADDRESS_MOVE_EVENTS } = require('../utils/addressMoveEvents');
 
@@ -143,19 +140,17 @@ async function storeAppTemporaryMessage(message, options = {}) {
   }
 
   const specifications = message.appSpecifications;
-  // eslint-disable-next-line no-use-before-define
-  const appSpecFormatted = specificationFormatter(specifications);
+
+  const wireSpec = await deserializeSpec(specifications);
+  const appSpecFormatted = wireSpec.serialize();
   const messageTimestamp = serviceHelper.ensureNumber(message.timestamp);
   const messageVersion = serviceHelper.ensureNumber(message.version);
 
-  // check permanent app message storage
-  const appMessage = await messageVerifier.checkAppMessageExistence(message.hash);
+  const appMessage = await appsRepository.getPermanentMessage(message.hash);
   if (appMessage) {
-    // do not rebroadcast further
     return false;
   }
-  // check temporary message storage
-  const tempMessage = await messageVerifier.checkAppTemporaryMessageExistence(message.hash);
+  const tempMessage = await appsRepository.getTempMessage(message.hash);
   if (tempMessage && typeof tempMessage === 'object' && !Array.isArray(tempMessage)) {
     // do not rebroadcast further
     return false;
@@ -184,149 +179,63 @@ async function storeAppTemporaryMessage(message, options = {}) {
     appSyncEvents.emit(SYNC_EVENTS.HASH_RESPONSE_RECEIVED, message.hash);
   }
 
-  // A message past its signed hour is held by no node that keeps time. A paid one waits
-  // for its promotion, whatever its age.
-  if (!isAppRequested && temporaryMessageExpiry(messageTimestamp) <= Date.now()) return false;
+  // data shall already be verified by the broadcasting node. But verify all again.
+  // this takes roughly at least 1 second
+  if (furtherVerification) {
+    const appRegistration = message.type === 'zelappregister' || message.type === 'fluxappregister';
 
-  // A paid message is taken whatever it carries; an unpaid one only within its
-  // sender's allowance, decided before the verification below.
-  let admission = { fields: {} };
-  // A taken message holds its place in its sender's allowance until it is
-  // written or let go.
-  try {
-    if (!result && options.admitted) {
-      // Admitted as it arrived (tempMessageHold): its place is held again for the check.
-      admission = { fields: options.admitted, ...await unpaidAdmission.placeOf(message.hash, options.admitted) };
-    } else if (!result) {
-      // Only an Arcane node can put a tagged unpaid message into the network, and
-      // only over an authenticated link does one reach an Arcane node. One without
-      // a tag is from a release that does not tag, from any peer: the version
-      // floor decides it (unpaidAdmission).
-      admission = isArcane && !options.authenticated && message.clientTag !== undefined
-        ? { refused: 'it did not arrive over an authenticated Arcane link' }
-        : await unpaidAdmission.admitUnpaid(message, { frame: options.frame, daemonHeight });
-      fluxEventBus.publish('appmessage:admission', {
-        hash: message.hash,
-        taken: !admission.refused,
-        reason: admission.refused ?? null,
-        clientTag: admission.fields?.clientTag ?? null,
-        originKey: admission.fields?.originKey ?? null,
-      });
-      if (admission.refused) {
-        log.warn(`storeAppTemporaryMessage - not taking ${message.hash}: ${admission.refused}`);
-        options.onRefusal?.(admission.refused);
+    let previousAppSpecs = null;
+    if (!appRegistration) {
+      previousAppSpecs = await getPreviousAppSpecifications(appSpecFormatted, messageTimestamp);
+      if (!previousAppSpecs) {
+        const appName = appSpecFormatted.name;
+        log.info(`Queueing update for ${appName} - registration not yet stored`);
+        globalState.queuePendingUpdate(appName, message, block);
         return false;
       }
     }
 
-    // data shall already be verified by the broadcasting node. But verify all again.
-    // this takes roughly at least 1 second
-    if (furtherVerification) {
-      // Dynamic require to avoid circular dependency
+    let validationBlob;
+    if (wireSpec && wireSpec.isEncrypted) {
       // eslint-disable-next-line global-require
-      const advancedWorkflows = require('../appLifecycle/advancedWorkflows');
-      const appRegistration = message.type === 'zelappregister' || message.type === 'fluxappregister';
-
-      // For updates, fetch previous app specs first - if registration doesn't exist yet, queue the update
-      let previousAppSpecs = null;
-      if (!appRegistration) {
-        // a message fetched from peers is already on chain at block: check it against what was
-        // below it there. A live one builds on the newest message.
-        previousAppSpecs = await registryManager.getPreviousAppSpecifications(
-          appSpecFormatted,
-          isAppRequested ? block : undefined,
-          isAppRequested ? messageTimestamp : undefined,
-        );
-        if (!previousAppSpecs) {
-          // Registration doesn't exist yet - queue this update for later processing
-          const appName = appSpecFormatted.name;
-          log.info(`Queueing update for ${appName} - registration not yet stored`);
-          // Queued with its origin, which the replay verifies again. An unpaid one
-          // keeps its place in its sender's allowance while it waits.
-          const queued = admission.fields.origin ? { ...message, origin: admission.fields.origin } : message;
-          globalState.queuePendingUpdate(appName, queued, block, admission.keep?.());
-          options.onRefusal?.(`the registration of ${appName} is not yet stored here`);
-          return false; // Don't rebroadcast - we'll process when registration arrives
-        }
+      const fluxService = require('../fluxService');
+      if (await fluxService.isSystemSecure()) {
+        const provider = await legacyCryptoProvider.create(wireSpec.name, wireSpec.owner);
+        const decrypted = await wireSpec.decrypt(provider);
+        validationBlob = decrypted.spec.serialize();
       }
+    } else {
+      validationBlob = appSpecFormatted;
+    }
 
-      verifyEncryptedSpec(specifications);
-
-      if (appSpecFormatted.version >= 8 && appSpecFormatted.enterprise) {
-        // eslint-disable-next-line global-require
-        const fluxService = require('../fluxService');
-        if (await fluxService.isSystemSecure()) {
-          // eslint-disable-next-line no-use-before-define
-          const appSpecDecrypted = await checkAndDecryptAppSpecs(
-            appSpecFormatted,
-            { daemonHeight: block, owner: appSpecFormatted.owner },
-          );
-          // eslint-disable-next-line no-use-before-define
-          const appSpecFormattedDecrypted = specificationFormatter(appSpecDecrypted);
-          await appValidator.verifyAppSpecifications(appSpecFormattedDecrypted, block);
-          if (appRegistration) {
-            await registryManager.checkApplicationRegistrationNameConflicts(appSpecFormattedDecrypted, message.hash);
-          } else {
-            await advancedWorkflows.validateApplicationUpdateCompatibility(appSpecFormattedDecrypted, previousAppSpecs);
-          }
-        }
-      } else {
-        await appValidator.verifyAppSpecifications(appSpecFormatted, block);
-        if (appRegistration) {
-          await registryManager.checkApplicationRegistrationNameConflicts(appSpecFormatted, message.hash);
-        } else {
-          await advancedWorkflows.validateApplicationUpdateCompatibility(appSpecFormatted, previousAppSpecs);
-        }
-      }
-
-      await messageVerifier.verifyAppHash(message);
+    if (validationBlob) {
+      await validateSubmissionSpec(validationBlob, { height: block });
       if (appRegistration) {
-        await messageVerifier.verifyAppMessageSignature(message.type, messageVersion, appSpecFormatted, messageTimestamp, message.signature);
+        await registryManager.checkApplicationRegistrationNameConflicts(validationBlob, message.hash);
       } else {
-        const { owner } = previousAppSpecs;
-        try {
-          await messageVerifier.verifyAppMessageUpdateSignature(message.type, messageVersion, appSpecFormatted, messageTimestamp, message.signature, owner, block, previousAppSpecs);
-        } catch (sigError) {
-          // Before height 2000000, owner-change races were accepted by the
-          // network (re-verification not deployed until v8.10.0, well after
-          // the last known race at h=1880981). Only retry on replay (on-chain).
-          if (!isAppRequested || block >= 2000000) throw sigError;
-          const prevOwner = await getPreviousOwner(appSpecFormatted.name, owner);
-          if (!prevOwner) throw sigError;
-          await messageVerifier.verifyAppMessageUpdateSignature(message.type, messageVersion, appSpecFormatted, messageTimestamp, message.signature, prevOwner, block, previousAppSpecs);
-        }
+        const { UpdatePolicy } = await getSpec();
+        const newSpec = await deserializeSpec(validationBlob);
+        if (newSpec && previousAppSpecs) UpdatePolicy.assertCompatible(previousAppSpecs, newSpec);
       }
     }
 
-    // A peer holding a proposed message (admissionQuorum) writes it only once the
-    // node that admitted it commits.
-    if (options.beforeWrite && !(await options.beforeWrite())) return false;
-
-    // message does not exist anywhere and is ok, store it
-    const inserted = await insertTemporaryMessage({
-      appSpecifications: appSpecFormatted,
-      type: message.type, // shall be fluxappregister, fluxappupdate
-      version: messageVersion,
-      hash: message.hash,
-      timestamp: messageTimestamp,
-      signature: message.signature,
-      arcaneSender: message.arcaneSender,
-    }, admission.fields, { paid: isAppRequested });
-    // Another copy passed its checks alongside this one and was stored first.
-    if (!inserted) return false;
-    // it is stored and rebroadcasted
-    if (isAppRequested) {
-      if (result && result.txid && result.height) {
-        setImmediate(() => {
-          messageVerifier.checkAndRequestApp(message.hash, result.txid, result.height, result.value, 2)
-            .catch((err) => log.error(`Immediate promotion failed for ${message.hash}: ${err.message}`));
-        });
-      }
-      return false;
+    let appEvent;
+    try {
+      appEvent = await appEventVerifier.deserializeMessage(message);
+    } catch (err) {
+      log.error(err);
+      throw new Error(`Invalid Flux App message: ${err.message}`);
     }
-    return true;
-  } finally {
-    admission.release?.();
+
+    const previousSpec = appRegistration
+      ? null
+      : await appEventVerifier.instantiatePreviousSpec(previousAppSpecs);
+
+    await appEventVerifier.authorize({
+      appEvent,
+      previousSpec,
+      daemonHeight: block,
+    });
   }
 }
 
