@@ -18,7 +18,6 @@ const LogFrameDecoder = require('./utils/logFrameDecoder');
 const appSlice = require('./appLifecycle/appSlice');
 const { requirePlainMountSources } = require('./utils/plainPaths');
 const { appsFolder } = require('./utils/appConstants');
-const appVolumeService = require('./appLifecycle/appVolumeService');
 
 const globalState = require('./utils/globalState');
 
@@ -1490,12 +1489,7 @@ async function appDockerCreate(deployComp, options = {}) {
   }
   containerConfig.Env.push(`FLUX_APP_NAME=${appName}`);
 
-  try {
-    await appVolumeService.ensureMountSourcesExist(deployComp);
-  } catch (error) {
-    log.error(`Failed to ensure mount paths exist for ${identifier}: ${error.message}`);
-    throw error;
-  }
+
 
   const app = await docker.createContainer(containerConfig).catch((error) => {
     log.error(error);
