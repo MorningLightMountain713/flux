@@ -9,13 +9,14 @@
 const config = require('config');
 const log = require('../lib/log');
 const dockerService = require('./dockerService');
-const appQueryService = require('./appQuery/appQueryService');
 const advancedWorkflows = require('./appLifecycle/advancedWorkflows');
 const registryCredentialHelper = require('./utils/registryCredentialHelper');
 const { ImageVerifier } = require('./utils/imageVerifier');
 const serviceHelper = require('./serviceHelper');
+const deploymentProvider = require('./appRuntime/deploymentProvider');
+const appsRepository = require('./appDatabase/appsRepository');
+const globalState = require('./utils/globalState');
 const fluxEventBus = require('./utils/fluxEventBus');
-const imageReaper = require('./appLifecycle/imageReaper');
 
 const CHECK_INTERVAL = config.fluxapps.imageUpdateCheckIntervalMs || 6 * 60 * 60 * 1000;
 const DELAY_BETWEEN_APPS = config.fluxapps.imageUpdateDelayBetweenAppsMs || 5000;
@@ -27,6 +28,19 @@ const DELAY_BETWEEN_COMPONENTS = config.fluxapps.imageUpdateDelayBetweenComponen
 // Track the timers
 let checkIntervalTimer = null;
 let initialDelayTimer = null;
+
+/**
+ * Checks if any app operation is currently in progress.
+ * @returns {boolean} True if an operation is in progress, false otherwise
+ */
+function isOperationInProgress() {
+  return (
+    globalState.removalInProgress
+    || globalState.installationInProgress
+    || globalState.softRedeployInProgress
+    || globalState.hardRedeployInProgress
+  );
+}
 
 /**
  * Removes the existing flux_watchtower container if it exists.
@@ -193,25 +207,28 @@ async function getRemoteManifestDigest(repotag, repoauth, specVersion, appName) 
  * @param {object} appSpec Application specification
  * @returns {Promise<{needsUpdate: boolean, components: Array, rateLimited: boolean}>} Update status and components that need updates
  */
-async function checkAppForUpdates(appSpec) {
+async function checkAppForUpdates(deployment, specVersion) {
   const result = { needsUpdate: false, components: [], rateLimited: false };
 
   try {
-    // Handle v1-v3 apps (single container)
-    if (appSpec.version < 4) {
-      const containerName = dockerService.getAppIdentifier(appSpec.name);
+    for (const [name, deployComp] of deployment.componentEntries()) {
+      const containerName = dockerService.getAppIdentifier(deployComp.identifier);
+
+      // eslint-disable-next-line no-await-in-loop
       const localDigest = await getLocalImageDigest(containerName);
 
       if (!localDigest) {
-        log.debug(`Could not get local digest for ${appSpec.name}, skipping`);
-        return result;
+        log.debug(`Could not get local digest for ${deployment.appName}/${name}, skipping component`);
+        // eslint-disable-next-line no-continue
+        continue;
       }
 
+      // eslint-disable-next-line no-await-in-loop
       const remoteResult = await getRemoteManifestDigest(
-        appSpec.repotag,
-        appSpec.repoauth || null,
-        appSpec.version,
-        appSpec.name,
+        deployComp.image,
+        deployComp.imageAuth || null,
+        specVersion,
+        deployment.appName,
       );
 
       if (remoteResult.error === 'rate_limited') {
@@ -220,82 +237,29 @@ async function checkAppForUpdates(appSpec) {
       }
 
       if (!remoteResult.digest) {
-        log.warn(`Could not get remote digest for ${appSpec.name}, skipping`);
-        return result;
-      }
-
-      if (localDigest !== remoteResult.digest) {
-        log.info(`Update available for ${appSpec.name}: ${localDigest} -> ${remoteResult.digest}`);
-        result.needsUpdate = true;
-        result.components.push({
-          name: appSpec.name,
-          repotag: appSpec.repotag,
-          localDigest,
-          remoteDigest: remoteResult.digest,
-        });
-      }
-
-      return result;
-    }
-
-    // Handle v4+ apps (compose with multiple components)
-    if (!appSpec.compose || !Array.isArray(appSpec.compose)) {
-      log.warn(`App ${appSpec.name} has no compose array, skipping`);
-      return result;
-    }
-
-    // eslint-disable-next-line no-restricted-syntax
-    for (const component of appSpec.compose) {
-      // Container naming: flux{componentName}_{appName}
-      const containerName = `${dockerService.getAppIdentifier(component.name)}_${appSpec.name}`;
-
-      // eslint-disable-next-line no-await-in-loop
-      const localDigest = await getLocalImageDigest(containerName);
-
-      if (!localDigest) {
-        log.debug(`Could not get local digest for ${appSpec.name}/${component.name}, skipping component`);
-        // eslint-disable-next-line no-continue
-        continue;
-      }
-
-      // eslint-disable-next-line no-await-in-loop
-      const remoteResult = await getRemoteManifestDigest(
-        component.repotag,
-        component.repoauth || null,
-        appSpec.version,
-        appSpec.name,
-      );
-
-      if (remoteResult.error === 'rate_limited') {
-        result.rateLimited = true;
-        return result;
-      }
-
-      if (!remoteResult.digest) {
-        log.warn(`Could not get remote digest for ${appSpec.name}/${component.name}, skipping component`);
+        log.warn(`Could not get remote digest for ${deployment.appName}/${name}, skipping component`);
         // eslint-disable-next-line no-continue
         continue;
       }
 
       if (localDigest !== remoteResult.digest) {
-        log.info(`Update available for ${appSpec.name}/${component.name}: ${localDigest} -> ${remoteResult.digest}`);
+        log.info(`Update available for ${deployment.appName}/${name}: ${localDigest} -> ${remoteResult.digest}`);
         result.needsUpdate = true;
         result.components.push({
-          name: component.name,
-          repotag: component.repotag,
+          name,
+          repotag: deployComp.image,
           localDigest,
           remoteDigest: remoteResult.digest,
         });
       }
 
-      // Add delay between component checks for rate limiting
       // eslint-disable-next-line no-await-in-loop
       await serviceHelper.delay(DELAY_BETWEEN_COMPONENTS);
     }
 
     return result;
   } catch (error) {
-    log.warn(`Error checking updates for ${appSpec.name}: ${error.message}`);
+    log.warn(`Error checking updates for ${deployment.appName}: ${error.message}`);
     return result;
   }
 }
@@ -305,20 +269,23 @@ async function checkAppForUpdates(appSpec) {
  * @param {object} appSpec Application specification
  * @returns {Promise<boolean>} True if redeploy was triggered, false otherwise
  */
-async function triggerAppUpdate(appSpec) {
+async function triggerAppUpdate(appName) {
   try {
-    log.info(`Triggering soft redeploy for ${appSpec.name}`);
-    fluxEventBus.publish('imageUpdate:redeployTriggered', { appName: appSpec.name });
+    if (isOperationInProgress()) {
+      log.warn(`Skipping redeploy for ${appName}: another operation in progress`);
+      return false;
+    }
 
-    // Call softRedeploy without response object (internal call); an app another
-    // operation holds is left for the next check.
-    if (!await advancedWorkflows.softRedeploy(appSpec, null, { wait: false })) return false;
+    log.info(`Triggering soft redeploy for ${appName}`);
+    fluxEventBus.publish('imageUpdate:redeployTriggered', { appName });
 
-    fluxEventBus.publish('imageUpdate:redeployComplete', { appName: appSpec.name });
+    await advancedWorkflows.redeployApplication(appName, { createVolumes: false });
+
+    fluxEventBus.publish('imageUpdate:redeployComplete', { appName });
 
     return true;
   } catch (error) {
-    log.error(`Error triggering redeploy for ${appSpec.name}: ${error.message}`);
+    log.error(`Error triggering redeploy for ${appName}: ${error.message}`);
     return false;
   }
 }
@@ -330,34 +297,34 @@ async function triggerAppUpdate(appSpec) {
 async function checkForImageUpdates() {
   log.info('Starting image update check cycle');
 
+  // Check if any operation is in progress
+  if (isOperationInProgress()) {
+    log.info('Skipping image update check: another operation in progress');
+    return;
+  }
+
   try {
-    // Get all installed apps
-    const installedAppsResponse = await appQueryService.installedApps();
+    const deployments = await deploymentProvider.listInstalledDeployments();
+    const installedRaw = await appsRepository.listInstalledAppsRaw({ projection: { name: 1, version: 1 } });
+    const versionByName = new Map(installedRaw.map((r) => [r.name, r.version]));
 
-    if (installedAppsResponse.status !== 'success' || !installedAppsResponse.data) {
-      log.warn('Could not get installed apps list');
-      return;
-    }
-
-    // Decrypt enterprise apps (version 8 with encrypted content)
-    const { readable: apps, unreadable } = await appQueryService.decryptEnterpriseApps(installedAppsResponse.data, { formatSpecs: false });
-    if (unreadable.length) {
-      // their images are inside the blob - checking them would find none and
-      // read as up to date
-      log.warn(`Skipping image update checks for undecryptable apps: ${unreadable.map((app) => app.name).join(', ')}`);
-    }
-    log.info(`Checking ${apps.length} installed apps for image updates`);
+    log.info(`Checking ${deployments.length} installed apps for image updates`);
 
     let updatesTriggered = 0;
     let appsChecked = 0;
 
-    // eslint-disable-next-line no-restricted-syntax
-    for (const appSpec of apps) {
+    for (const deployment of deployments) {
+      if (isOperationInProgress()) {
+        log.info('Aborting image update check: operation started');
+        break;
+      }
+
       try {
         appsChecked += 1;
+        const specVersion = versionByName.get(deployment.appName);
 
         // eslint-disable-next-line no-await-in-loop
-        const updateStatus = await checkAppForUpdates(appSpec);
+        const updateStatus = await checkAppForUpdates(deployment, specVersion);
 
         if (updateStatus.rateLimited) {
           log.warn('Rate limited by registry, aborting remaining checks this cycle');
@@ -366,7 +333,7 @@ async function checkForImageUpdates() {
 
         if (updateStatus.needsUpdate) {
           // eslint-disable-next-line no-await-in-loop
-          const redeployTriggered = await triggerAppUpdate(appSpec);
+          const redeployTriggered = await triggerAppUpdate(deployment.appName);
           if (redeployTriggered) {
             updatesTriggered += 1;
             // Wait longer after triggering a redeploy
@@ -384,8 +351,6 @@ async function checkForImageUpdates() {
     }
 
     log.info(`Image update check cycle complete: checked ${appsChecked} apps, triggered ${updatesTriggered} updates`);
-    // what the updates replaced
-    if (updatesTriggered) await imageReaper.pruneUnusedImages();
     fluxEventBus.publish('imageUpdate:checked', { appsChecked, updatesTriggered });
   } catch (error) {
     log.error(`Error in image update check cycle: ${error.message}`);
@@ -452,4 +417,5 @@ module.exports = {
   getRemoteManifestDigest,
   checkAppForUpdates,
   triggerAppUpdate,
+  isOperationInProgress,
 };

@@ -3,11 +3,11 @@ const config = require('config');
 const dbHelper = require('../dbHelper');
 const messageHelper = require('../messageHelper');
 const serviceHelper = require('../serviceHelper');
-const generalService = require('../generalService');
-const registryManager = require('../appDatabase/registryManager');
+const appsRepository = require('../appDatabase/appsRepository');
 const hwRequirements = require('../appRequirements/hwRequirements');
 const appConstants = require('../utils/appConstants');
-const admissionControl = require('../utils/admissionControl');
+const { resolveSpec } = require('../utils/specCutover');
+const { getSpecBackend } = require('../utils/specLibs');
 const log = require('../../lib/log');
 
 // Import appQueryService to avoid circular dependency (will be cleaned up later)
@@ -21,8 +21,7 @@ const appQueryService = require('./appQueryService');
  */
 async function fluxUsage(req, res) {
   try {
-    const apps = await registryManager.getInstalledApps();
-    const totalApps = apps.length;
+    const totalApps = await appsRepository.countInstalledApps();
     const runningApps = await appQueryService.listRunningApps();
     const totalRunning = runningApps.data ? runningApps.data.length : 0;
 
@@ -84,32 +83,31 @@ async function fluxUsage(req, res) {
  */
 async function appsResources({ excludeApp } = {}) {
   log.info('Checking appsResources');
-  const dbopen = dbHelper.databaseConnection();
-  const appsDatabase = dbopen.db(config.database.appslocal.database);
-  const appsQuery = excludeApp ? { name: { $ne: excludeApp } } : {};
-  const appsProjection = { projection: { _id: 0 } };
-  const stored = await dbHelper.findInDatabase(appsDatabase, appConstants.localAppsInformation, appsQuery, appsProjection);
-
-  // eslint-disable-next-line global-require
-  const { decryptEnterpriseApps } = require('./appQueryService');
-  const { inPlace: appsResult, unreadable } = await decryptEnterpriseApps(stored, { formatSpecs: false });
-
-  const tier = await generalService.nodeTier().catch((error) => log.error(error));
-  const reservations = admissionControl.reserved();
-  if (excludeApp) reservations.delete(excludeApp);
-
+  const filter = excludeApp ? { name: { $ne: excludeApp } } : {};
+  const appsResult = await appsRepository.listInstalledAppsRaw({ filter });
+  const unreadable = [];
   let appsCpusLocked = 0;
   let appsRamLocked = 0;
   let appsHddLocked = 0;
-  const count = ({ cpu, ram, hdd }) => {
-    appsCpusLocked += cpu;
-    appsRamLocked += ram;
-    appsHddLocked += hdd;
-  };
-  // An app holding a reservation is counted by it, not by its row.
+
+  const { DeploymentSpec } = await getSpecBackend();
   const apps = Array.isArray(appsResult) ? appsResult : [];
-  apps.filter((app) => !reservations.has(app.name)).forEach((app) => count(appFootprint(app, tier)));
-  reservations.forEach(count);
+  // eslint-disable-next-line no-restricted-syntax
+  for (const app of apps) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const spec = await resolveSpec(app);
+      const deployment = DeploymentSpec.fromSpec(spec, appConstants.appsFolder);
+      const { cpu, memory, storage } = deployment.totalResources();
+      const componentCount = deployment.componentCount();
+      appsCpusLocked += cpu;
+      appsRamLocked += memory;
+      appsHddLocked += storage + (config.fluxapps.hddFileSystemMinimum + config.fluxapps.defaultSwap) * componentCount;
+    } catch (err) {
+      log.error(`Failed to compute resources for ${app.name}: ${err.message}`);
+      unreadable.push(app);
+    }
+  }
   const appsUsage = {
     appsCpusLocked,
     appsRamLocked,
