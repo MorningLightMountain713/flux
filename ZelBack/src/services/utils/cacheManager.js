@@ -200,11 +200,6 @@ class FluxCacheManager {
       max: 150,
       ttl: FluxCacheManager.oneHour,
     },
-    // appQueryService
-    enterpriseAppDecryptionCache: {
-      max: 100,
-      ttl: 7 * FluxCacheManager.oneDay,
-    },
     // Pending app updates queue - stores update messages that arrived before registration.
     // An update leaving it other than by being handed to its replay (expired, evicted,
     // cleared) gives back the place it holds in its sender's allowance. An app's list is
