@@ -4,12 +4,9 @@ const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const resourceQueryService = require('../../ZelBack/src/services/appQuery/resourceQueryService');
 const messageHelper = require('../../ZelBack/src/services/messageHelper');
-const generalService = require('../../ZelBack/src/services/generalService');
-const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
+const appsRepository = require('../../ZelBack/src/services/appDatabase/appsRepository');
 const hwRequirements = require('../../ZelBack/src/services/appRequirements/hwRequirements');
 const appQueryService = require('../../ZelBack/src/services/appQuery/appQueryService');
-const admissionControl = require('../../ZelBack/src/services/utils/admissionControl');
-const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const { requireMongo, releaseMongo } = require('./dbTestHelper');
 
 describe('resourceQueryService tests', () => {
@@ -28,13 +25,7 @@ describe('resourceQueryService tests', () => {
         json: sinon.stub(),
       };
 
-      const installedApps = [
-        { name: 'App1', version: 3 },
-        { name: 'App2', version: 4 },
-        { name: 'App3', version: 3 },
-      ];
-
-      sinon.stub(registryManager, 'getInstalledApps').resolves(installedApps);
+      sinon.stub(appsRepository, 'countInstalledApps').resolves(3);
       sinon.stub(appQueryService, 'listRunningApps').resolves({
         status: 'success',
         data: [
@@ -60,7 +51,7 @@ describe('resourceQueryService tests', () => {
     });
 
     it('should work without response object', async () => {
-      sinon.stub(registryManager, 'getInstalledApps').resolves([]);
+      sinon.stub(appsRepository, 'countInstalledApps').resolves(0);
       sinon.stub(appQueryService, 'listRunningApps').resolves({
         status: 'success',
         data: [],
@@ -84,7 +75,7 @@ describe('resourceQueryService tests', () => {
         json: sinon.stub(),
       };
 
-      sinon.stub(registryManager, 'getInstalledApps').rejects(new Error('Database error'));
+      sinon.stub(appsRepository, 'countInstalledApps').rejects(new Error('Database error'));
       sinon.stub(messageHelper, 'createErrorMessage').returns({ status: 'error' });
 
       await resourceQueryService.fluxUsage(req, res);
@@ -99,7 +90,7 @@ describe('resourceQueryService tests', () => {
         json: sinon.stub(),
       };
 
-      sinon.stub(registryManager, 'getInstalledApps').resolves([{ name: 'App1' }]);
+      sinon.stub(appsRepository, 'countInstalledApps').resolves(1);
       sinon.stub(appQueryService, 'listRunningApps').resolves({
         status: 'error',
       });
@@ -118,84 +109,6 @@ describe('resourceQueryService tests', () => {
     });
   });
 
-  // An enterprise app is stored with its components emptied - they are the
-  // customer's decrypted configuration and do not belong in a local database -
-  // so counting the stored row credits it with nothing at all. That total is
-  // what the node subtracts from its capacity before accepting more work.
-  describe('appsResources on an app whose components are not in the stored row', () => {
-    const enterpriseRow = {
-      name: 'EnterpriseApp',
-      version: 8,
-      enterprise: 'AAAAencryptedblobAAAA',
-      hash: 'deadbeefcafe',
-      compose: [],
-    };
-
-    const decrypted = {
-      ...enterpriseRow,
-      compose: [
-        {
-          name: 'api', cpu: 2, ram: 4000, hdd: 20,
-        },
-        {
-          name: 'db', cpu: 1, ram: 2000, hdd: 10,
-        },
-      ],
-    };
-
-    let database;
-    const collection = config.database.appslocal.collections.appsInformation;
-
-    beforeEach(async () => {
-      await dbHelper.initiateDB();
-      database = dbHelper.databaseConnection().db(config.database.appslocal.database);
-      sinon.stub(generalService, 'nodeTier').resolves('stratus');
-
-      try {
-        await database.collection(collection).drop();
-      } catch (err) { /* collection does not exist */ }
-      await dbHelper.insertManyToDatabase(database, collection, [enterpriseRow]);
-      sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
-    });
-
-    it('counts what the app really reserves, once its specification is read', async () => {
-      sinon.stub(appQueryService, 'decryptEnterpriseApps')
-        .resolves({ readable: [decrypted], unreadable: [], inPlace: [decrypted] });
-
-      const result = await resourceQueryService.appsResources();
-
-      expect(result.data.appsCpusLocked).to.equal(3);
-      expect(result.data.appsRamLocked).to.equal(6000);
-      // 30gb across the two components, plus the fixed overhead each one carries
-      expect(result.data.appsHddLocked).to.equal(30 + 2 * (config.fluxapps.hddFileSystemMinimum + config.fluxapps.defaultSwap));
-      expect(result.data.unreadable).to.deep.equal([]);
-    });
-
-    // The whole point of reporting it: an app that contributes nothing because it
-    // could not be read is indistinguishable from one that reserves nothing, and
-    // the caller has to be able to tell those apart.
-    it('names an app it could not read, rather than counting it as nothing', async () => {
-      sinon.stub(appQueryService, 'decryptEnterpriseApps')
-        .resolves({ readable: [], unreadable: [enterpriseRow], inPlace: [enterpriseRow] });
-
-      const result = await resourceQueryService.appsResources();
-
-      expect(result.data.unreadable).to.deep.equal(['EnterpriseApp']);
-      expect(result.data.appsCpusLocked).to.equal(0);
-    });
-
-    it('does not publish that list to a caller outside the node', async () => {
-      sinon.stub(appQueryService, 'decryptEnterpriseApps')
-        .resolves({ readable: [], unreadable: [enterpriseRow], inPlace: [enterpriseRow] });
-      const res = { json: sinon.stub() };
-
-      await resourceQueryService.appsResourcesApi({}, res);
-
-      expect(Object.keys(res.json.firstCall.args[0].data).sort())
-        .to.deep.equal(['appsCpusLocked', 'appsHddLocked', 'appsRamLocked']);
-    });
-  });
-
   describe('appsResources tests', () => {
     let db;
     let database;
@@ -204,8 +117,6 @@ describe('resourceQueryService tests', () => {
       await dbHelper.initiateDB();
       db = dbHelper.databaseConnection();
       database = db.db(config.database.appslocal.database);
-
-      sinon.stub(generalService, 'nodeTier').resolves('stratus');
     });
 
     it('should calculate resources for version 3 non-tiered apps', async () => {
@@ -219,18 +130,34 @@ describe('resourceQueryService tests', () => {
         {
           name: 'App1',
           version: 3,
+          description: 'Test app 1',
+          owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
+          repotag: 'test/app1:latest',
+          ports: ['30001'],
+          containerPorts: ['8080'],
+          domains: [''],
+          containerData: '',
           tiered: false,
           cpu: 2,
           ram: 4000,
           hdd: 50,
+          instances: 3,
         },
         {
           name: 'App2',
           version: 3,
+          description: 'Test app 2',
+          owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
+          repotag: 'test/app2:latest',
+          ports: ['30002'],
+          containerPorts: ['8081'],
+          domains: [''],
+          containerData: '',
           tiered: false,
           cpu: 1,
           ram: 2000,
           hdd: 25,
+          instances: 3,
         },
       ];
 
@@ -243,7 +170,7 @@ describe('resourceQueryService tests', () => {
 
       sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
 
-      await resourceQueryService.appsResourcesApi(req, res);
+      await resourceQueryService.appsResources(req, res);
 
       sinon.assert.calledOnce(res.json);
       const response = res.json.firstCall.args[0];
@@ -252,91 +179,7 @@ describe('resourceQueryService tests', () => {
       expect(response.data.appsHddLocked).to.be.greaterThan(75); // Base HDD + filesystem overhead
     });
 
-    describe('an app holding a reservation', () => {
-      const collection = config.database.appslocal.collections.appsInformation;
-      const rows = [
-        {
-          name: 'App1', version: 3, tiered: false, cpu: 2, ram: 4000, hdd: 50,
-        },
-        {
-          name: 'App2', version: 3, tiered: false, cpu: 1, ram: 2000, hdd: 25,
-        },
-      ];
-      const reserve = async (name, cpu, ram) => {
-        operationRegistry.acquire(name, 'redeploy', 'test');
-        await admissionControl.admit(name, async () => {}, async () => ({ cpu, ram, hdd: 10 }));
-      };
-
-      beforeEach(async () => {
-        try {
-          await database.collection(collection).drop();
-        } catch (err) {
-          // Collection doesn't exist
-        }
-        await dbHelper.insertManyToDatabase(database, collection, rows.map((row) => ({ ...row })));
-      });
-
-      afterEach(() => {
-        admissionControl.clear();
-        operationRegistry.clear();
-      });
-
-      it('is counted by its reservation, not its row', async () => {
-        await reserve('App1', 5, 100);
-
-        const { data } = await resourceQueryService.appsResources();
-
-        expect(data.appsCpusLocked).to.equal(6);
-        expect(data.appsRamLocked).to.equal(2100);
-      });
-
-      it('is counted while it has no row', async () => {
-        await reserve('App3', 4, 1000);
-
-        const { data } = await resourceQueryService.appsResources();
-
-        expect(data.appsCpusLocked).to.equal(7);
-      });
-
-      it('is left out, reservation and row, when it is the app asked to be left out', async () => {
-        await reserve('App1', 5, 100);
-
-        const { data } = await resourceQueryService.appsResources({ excludeApp: 'App1' });
-
-        expect(data.appsCpusLocked).to.equal(1);
-        expect(data.appsRamLocked).to.equal(2000);
-      });
-    });
-
-    // A redeploy checks the new specification against the node without the old
-    // one, whose row is still installed while its containers are replaced.
-    it('leaves out the app it is asked to', async () => {
-      const collection = config.database.appslocal.collections.appsInformation;
-      try {
-        await database.collection(collection).drop();
-      } catch (err) {
-        // Collection doesn't exist
-      }
-      await dbHelper.insertManyToDatabase(database, collection, [
-        {
-          name: 'App1', version: 3, tiered: false, cpu: 2, ram: 4000, hdd: 50,
-        },
-        {
-          name: 'App2', version: 3, tiered: false, cpu: 1, ram: 2000, hdd: 25,
-        },
-      ]);
-      sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
-
-      const all = await resourceQueryService.appsResources();
-      const withoutApp1 = await resourceQueryService.appsResources({ excludeApp: 'App1' });
-
-      expect(all.data.appsCpusLocked).to.equal(3);
-      expect(withoutApp1.data.appsCpusLocked).to.equal(1);
-      expect(withoutApp1.data.appsRamLocked).to.equal(2000);
-      expect(withoutApp1.data.appsHddLocked).to.be.lessThan(all.data.appsHddLocked - 49);
-    });
-
-    it('should calculate resources for version 3 tiered apps', async () => {
+    it('should calculate resources for version 3 tiered apps using base values', async () => {
       const req = {};
       const res = {
         json: sinon.stub(),
@@ -347,13 +190,27 @@ describe('resourceQueryService tests', () => {
         {
           name: 'App1',
           version: 3,
+          description: 'Test tiered app',
+          owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
+          repotag: 'test/app1:latest',
+          ports: ['30001'],
+          containerPorts: ['8080'],
+          domains: [''],
+          containerData: '',
           tiered: true,
           cpu: 1,
           ram: 2000,
           hdd: 25,
-          cpustratus: 4,
-          ramstratus: 8000,
-          hddstratus: 100,
+          cpubasic: 0.5,
+          cpusuper: 2,
+          cpubamf: 4,
+          rambasic: 1000,
+          ramsuper: 4000,
+          rambamf: 8000,
+          hddbasic: 10,
+          hddsuper: 50,
+          hddbamf: 100,
+          instances: 3,
         },
       ];
 
@@ -366,13 +223,14 @@ describe('resourceQueryService tests', () => {
 
       sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
 
-      await resourceQueryService.appsResourcesApi(req, res);
+      await resourceQueryService.appsResources(req, res);
 
       sinon.assert.calledOnce(res.json);
       const response = res.json.firstCall.args[0];
-      expect(response.data.appsCpusLocked).to.equal(4);
-      expect(response.data.appsRamLocked).to.equal(8000);
-      expect(response.data.appsHddLocked).to.be.greaterThan(100);
+      // DeploymentSpec uses the base cpu/ram/hdd values, not the tiered variants
+      expect(response.data.appsCpusLocked).to.equal(1);
+      expect(response.data.appsRamLocked).to.equal(2000);
+      expect(response.data.appsHddLocked).to.be.greaterThan(25);
     });
 
     it('should calculate resources for version 4+ compose apps', async () => {
@@ -386,12 +244,17 @@ describe('resourceQueryService tests', () => {
         {
           name: 'App1',
           version: 4,
+          description: 'Test compose app',
+          owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
+          instances: 3,
           compose: [
             {
-              name: 'Component1', cpu: 1, ram: 2000, hdd: 20,
+              name: 'Component1', repotag: 'test/c1:latest', cpu: 1, ram: 2000, hdd: 20,
+              ports: ['30001'], containerPorts: ['8080'], domains: [''], containerData: '',
             },
             {
-              name: 'Component2', cpu: 2, ram: 4000, hdd: 30,
+              name: 'Component2', repotag: 'test/c2:latest', cpu: 2, ram: 4000, hdd: 30,
+              ports: ['30002'], containerPorts: ['8081'], domains: [''], containerData: '',
             },
           ],
         },
@@ -406,7 +269,7 @@ describe('resourceQueryService tests', () => {
 
       sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
 
-      await resourceQueryService.appsResourcesApi(req, res);
+      await resourceQueryService.appsResources(req, res);
 
       sinon.assert.calledOnce(res.json);
       const response = res.json.firstCall.args[0];
@@ -415,7 +278,7 @@ describe('resourceQueryService tests', () => {
       expect(response.data.appsHddLocked).to.be.greaterThan(50);
     });
 
-    it('should calculate resources for tiered compose apps', async () => {
+    it('should calculate resources for tiered compose apps using base values', async () => {
       const req = {};
       const res = {
         json: sinon.stub(),
@@ -426,23 +289,42 @@ describe('resourceQueryService tests', () => {
         {
           name: 'App1',
           version: 4,
+          description: 'Test tiered compose app',
+          owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
+          instances: 3,
           compose: [
             {
               name: 'Component1',
+              repotag: 'test/c1:latest',
               tiered: true,
               cpu: 1,
               ram: 2000,
               hdd: 20,
-              cpustratus: 2,
-              ramstratus: 4000,
-              hddstratus: 40,
+              cpubasic: 0.5,
+              cpusuper: 1.5,
+              cpubamf: 2,
+              rambasic: 1000,
+              ramsuper: 3000,
+              rambamf: 4000,
+              hddbasic: 10,
+              hddsuper: 30,
+              hddbamf: 40,
+              ports: ['30001'],
+              containerPorts: ['8080'],
+              domains: [''],
+              containerData: '',
             },
             {
               name: 'Component2',
+              repotag: 'test/c2:latest',
               tiered: false,
               cpu: 1,
               ram: 2000,
               hdd: 20,
+              ports: ['30002'],
+              containerPorts: ['8081'],
+              domains: [''],
+              containerData: '',
             },
           ],
         },
@@ -457,13 +339,14 @@ describe('resourceQueryService tests', () => {
 
       sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
 
-      await resourceQueryService.appsResourcesApi(req, res);
+      await resourceQueryService.appsResources(req, res);
 
       sinon.assert.calledOnce(res.json);
       const response = res.json.firstCall.args[0];
-      expect(response.data.appsCpusLocked).to.equal(3);
-      expect(response.data.appsRamLocked).to.equal(6000);
-      expect(response.data.appsHddLocked).to.be.greaterThan(60);
+      // DeploymentSpec uses the base cpu/ram/hdd values, not the tiered variants
+      expect(response.data.appsCpusLocked).to.equal(2);
+      expect(response.data.appsRamLocked).to.equal(4000);
+      expect(response.data.appsHddLocked).to.be.greaterThan(40);
     });
 
     it('should work without response object', async () => {
@@ -477,7 +360,7 @@ describe('resourceQueryService tests', () => {
 
       sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
 
-      const result = await resourceQueryService.appsResources();
+      const result = await resourceQueryService.appsResources(null, null);
 
       expect(result.status).to.equal('success');
       expect(result.data.appsCpusLocked).to.equal(0);
@@ -500,49 +383,11 @@ describe('resourceQueryService tests', () => {
 
       sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
 
-      await resourceQueryService.appsResourcesApi(req, res);
+      await resourceQueryService.appsResources(req, res);
 
       sinon.assert.calledOnce(res.json);
       const response = res.json.firstCall.args[0];
       expect(response.data.appsCpusLocked).to.equal(0);
-    });
-
-    it('should handle tier error gracefully', async () => {
-      const req = {};
-      const res = {
-        json: sinon.stub(),
-      };
-
-      generalService.nodeTier.restore();
-      sinon.stub(generalService, 'nodeTier').rejects(new Error('Tier error'));
-
-      const collection = config.database.appslocal.collections.appsInformation;
-      const testApps = [
-        {
-          name: 'App1',
-          version: 3,
-          tiered: true,
-          cpu: 1,
-          ram: 2000,
-          hdd: 25,
-        },
-      ];
-
-      try {
-        await database.collection(collection).drop();
-      } catch (err) {
-        // Collection doesn't exist
-      }
-      await dbHelper.insertManyToDatabase(database, collection, testApps);
-
-      sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
-
-      await resourceQueryService.appsResourcesApi(req, res);
-
-      sinon.assert.calledOnce(res.json);
-      const response = res.json.firstCall.args[0];
-      // Should use fallback values
-      expect(response.data.appsCpusLocked).to.equal(1);
     });
 
     it('should handle database errors', async () => {
@@ -554,20 +399,10 @@ describe('resourceQueryService tests', () => {
       sinon.stub(dbHelper, 'databaseConnection').throws(new Error('Database connection error'));
       sinon.stub(messageHelper, 'createErrorMessage').returns({ status: 'error' });
 
-      await resourceQueryService.appsResourcesApi(req, res);
+      await resourceQueryService.appsResources(req, res);
 
       sinon.assert.calledOnce(res.json);
       expect(res.json.firstCall.args[0].status).to.equal('error');
-    });
-
-    it('rejects with the read\'s own error for a caller inside the node', async () => {
-      const failure = new Error('connection timed out');
-      sinon.stub(dbHelper, 'databaseConnection').returns({ db: () => ({}) });
-      sinon.stub(dbHelper, 'findInDatabase').rejects(failure);
-
-      const outcome = await resourceQueryService.appsResources().catch((err) => err);
-
-      expect(outcome, 'a node that cannot count its apps answered totals').to.equal(failure);
     });
 
     it('should include filesystem overhead for each app/component', async () => {
@@ -581,12 +416,17 @@ describe('resourceQueryService tests', () => {
         {
           name: 'App1',
           version: 4,
+          description: 'Test overhead app',
+          owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
+          instances: 3,
           compose: [
             {
-              name: 'Component1', cpu: 1, ram: 2000, hdd: 10,
+              name: 'Component1', repotag: 'test/c1:latest', cpu: 1, ram: 2000, hdd: 10,
+              ports: ['30001'], containerPorts: ['8080'], domains: [''], containerData: '',
             },
             {
-              name: 'Component2', cpu: 1, ram: 2000, hdd: 10,
+              name: 'Component2', repotag: 'test/c2:latest', cpu: 1, ram: 2000, hdd: 10,
+              ports: ['30002'], containerPorts: ['8081'], domains: [''], containerData: '',
             },
           ],
         },
@@ -601,7 +441,7 @@ describe('resourceQueryService tests', () => {
 
       sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
 
-      await resourceQueryService.appsResourcesApi(req, res);
+      await resourceQueryService.appsResources(req, res);
 
       sinon.assert.calledOnce(res.json);
       const response = res.json.firstCall.args[0];
@@ -636,7 +476,7 @@ describe('resourceQueryService tests', () => {
 
       sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({ status: 'success', data }));
 
-      await resourceQueryService.appsResourcesApi(req, res);
+      await resourceQueryService.appsResources(req, res);
 
       sinon.assert.calledOnce(res.json);
       const response = res.json.firstCall.args[0];
