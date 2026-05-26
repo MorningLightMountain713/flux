@@ -4,20 +4,21 @@ const tar = require('tar');
 const Docker = require('dockerode');
 const path = require('path');
 const serviceHelper = require('./serviceHelper');
-const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSender');
 const pgpService = require('./pgpService');
+const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSender');
 const deviceHelper = require('./deviceHelper');
 const generalService = require('./generalService');
 const fluxNetworkHelper = require('./fluxNetworkHelper');
+const log = require('../lib/log');
 const { extractIp } = require('./utils/socketAddressUtils');
 const { isFluxStorageUrl, storageLinkOf } = require('./utils/fluxStorage');
-const log = require('../lib/log');
 const fluxEventBus = require('./utils/fluxEventBus');
 const cpuBurstHelper = require('./utils/cpuBurstHelper');
 const LogFrameDecoder = require('./utils/logFrameDecoder');
 const appSlice = require('./appLifecycle/appSlice');
 const { requirePlainMountSources } = require('./utils/plainPaths');
 const { appsFolder } = require('./utils/appConstants');
+const appVolumeService = require('./appLifecycle/appVolumeService');
 
 const globalState = require('./utils/globalState');
 
@@ -1259,114 +1260,31 @@ async function expandStorageAndNodeEnv(env, cmd, appName, identifier) {
  * @param {bool} isComponent
  * @returns {object}
  */
-async function appDockerCreate(appSpecifications, appName, isComponent, fullAppSpecs) {
-  const identifier = isComponent ? `${appSpecifications.name}_${appName}` : appName;
-  const nanoCpus = cpuLimit(Math.round(appSpecifications.cpu * 1e9));
-  let exposedPorts = {};
-  let portBindings = {};
-  if (appSpecifications.version === 1) {
-    portBindings = {
-      [`${appSpecifications.containerPort.toString()}/tcp`]: [
-        {
-          HostPort: appSpecifications.port.toString(),
-        },
-      ],
-      [`${appSpecifications.containerPort.toString()}/udp`]: [
-        {
-          HostPort: appSpecifications.port.toString(),
-        },
-      ],
-    };
-    exposedPorts = {
-      [`${appSpecifications.port.toString()}/tcp`]: {},
-      [`${appSpecifications.containerPort.toString()}/tcp`]: {},
-      [`${appSpecifications.port.toString()}/udp`]: {},
-      [`${appSpecifications.containerPort.toString()}/udp`]: {},
-    };
-  } else {
-    appSpecifications.ports.forEach((port) => {
-      exposedPorts[[`${port.toString()}/tcp`]] = {};
-      exposedPorts[[`${port.toString()}/udp`]] = {};
-    });
-    appSpecifications.containerPorts.forEach((port) => {
-      exposedPorts[[`${port.toString()}/tcp`]] = {};
-      exposedPorts[[`${port.toString()}/udp`]] = {};
-    });
-    for (let i = 0; i < appSpecifications.containerPorts.length; i += 1) {
-      portBindings[[`${appSpecifications.containerPorts[i].toString()}/tcp`]] = [
-        {
-          HostPort: appSpecifications.ports[i].toString(),
-        },
-      ];
-      portBindings[[`${appSpecifications.containerPorts[i].toString()}/udp`]] = [
-        {
-          HostPort: appSpecifications.ports[i].toString(),
-        },
-      ];
-    }
-  }
-  // containerData can have flags eg. s (s:/data) for synthing enabled container data
-  // multiple data volumes can be attached, if containerData contains more paths separated by |
-  // Syntax supports:
-  //   - Primary mount: [flags]:<path>  (e.g., r:/data)
-  //   - Component ref: <number>:<path>  (e.g., 0:/shared)
-  //   - Directory mount: m:<subdir>:<path>  (e.g., m:logs:/var/log)
-  //   - File mount: f:<filename>:<path>  (e.g., f:config.yaml:/etc/config.yaml)
-  //   - Component dir: c:<number>:<subdir>:<path>  (e.g., c:0:backups:/backups)
-  //   - Component file: cf:<number>:<filename>:<path>  (e.g., cf:0:cert.pem:/etc/ssl/cert.pem)
-  // Note: Components can only reference components with lower indices (ordering restriction)
+async function appDockerCreate(deployComp, options = {}) {
+  const test = options.test || false;
+  const burstEligible = options.burstEligible || false;
+  const restartPolicyOverride = options.restartPolicy || null;
+  const extraEnv = options.extraEnv || [];
+  const syslogTarget = options.syslogTarget || null;
 
-  // Import mount parsing utilities
-  // eslint-disable-next-line global-require
-  const mountParser = require('./utils/mountParser');
-  // eslint-disable-next-line global-require
-  const volumeConstructor = require('./utils/volumeConstructor');
+  const { appName } = deployComp;
+  const identifier = deployComp.identifier;
 
-  // Parse containerData using new enhanced parser
-  let parsedMounts;
-  try {
-    parsedMounts = mountParser.parseContainerData(appSpecifications.containerData);
-    log.info(`Parsed ${parsedMounts.allMounts.length} mount(s) for ${identifier}`);
-  } catch (error) {
-    log.error(`Failed to parse containerData for ${identifier}: ${error.message}`);
-    throw error;
-  }
+  const effectiveCpu = test ? 0.2 : deployComp.cpu;
+  const effectiveMemoryMb = test ? 300 : deployComp.memory;
 
-  // Validate mount configuration
-  try {
-    volumeConstructor.validateMountConfiguration(parsedMounts, fullAppSpecs, appSpecifications);
-  } catch (error) {
-    log.error(`Mount configuration validation failed for ${identifier}: ${error.message}`);
-    throw error;
-  }
+  const portBindings = deployComp.toDockerPortBindings();
+  const exposedPorts = deployComp.toDockerExposedPorts();
 
-  // Construct Docker bind mounts
-  let constructedVolumes;
-  try {
-    constructedVolumes = volumeConstructor.constructVolumes(
-      parsedMounts,
-      identifier,
-      appName,
-      fullAppSpecs,
-      appSpecifications,
-    );
-    log.info(`Constructed ${constructedVolumes.length} volume bind(s) for ${identifier}`);
-    await requirePlainMountSources(constructedVolumes.map((volume) => volume.Source));
-  } catch (error) {
-    log.error(`Failed to construct volumes for ${identifier}: ${error.message}`);
-    throw error;
-  }
-  const { envParams, adjustedCommands } = await declaredEnvAndCmd(appSpecifications);
+  const envParams = deployComp.toDockerEnv();
+  envParams.push(...extraEnv);
 
-  const isSender = envParams?.some((env) => env.startsWith('LOG=SEND'));
-  const isCollector = envParams?.some((env) => env.startsWith('LOG=COLLECT'));
+  const adjustedCommands = (deployComp.cmd || []).filter((c) => c !== '--privileged');
 
-  let syslogTarget = null;
+  const isSender = envParams.some((env) => env.startsWith('LOG=SEND'));
+  const isCollector = envParams.some((env) => env.startsWith('LOG=COLLECT'));
+
   let syslogIP = null;
-
-  if (fullAppSpecs && fullAppSpecs?.compose) {
-    syslogTarget = fullAppSpecs.compose.find((app) => app.environmentParameters?.some((env) => env.startsWith('LOG=COLLECT')))?.name;
-  }
 
   if (syslogTarget && isSender) {
     syslogIP = await getContainerIP(`flux${syslogTarget}_${appName}`);
@@ -1422,55 +1340,44 @@ async function appDockerCreate(appSpecifications, appName, isComponent, fullAppS
       Config: {
         'gelf-address': `udp://${syslogIP}:514`,
         'gelf-compression-type': 'none',
-        tag: `${appSpecifications.name}`,
+        tag: deployComp.name,
         labels: 'app_name,host_id,host_ip',
       },
     }
     : {
       Type: 'json-file',
       Config: {
-        // Same 20MB of disk as one 20MB file, and a floor instead of none. Docker
-        // does not trim a full log file, it discards it: with one file the history
-        // an operator can read swings between 20MB and NOTHING, and the wipe takes
-        // everything with it. Split into four, only the oldest quarter is dropped
-        // per rotation, so at least 15MB is always readable. `docker logs` reads
-        // across the set, so nothing that reads logs needs to know.
-        'max-file': `${LOG_MAX_FILES}`,
-        'max-size': `${LOG_MAX_FILE_MB}m`,
+        'max-file': '1',
+        'max-size': '20m',
       },
     };
   const autoAssignedIP = await getNextAvailableIPForApp(appName);
 
-  // CPU burst eligibility is decided once here, where the full app spec is in
-  // scope, and stamped onto the container as docker labels. Every subsequent
-  // start of this container (initial start, restart, recovery) reads the
-  // labels in appDockerStart and reapplies burst — no per-caller plumbing.
-  const appOwner = fullAppSpecs?.owner || null;
-  const burstEligible = appOwner
-    && cpuBurstHelper.isEnterpriseOwner(appOwner)
-    && cpuBurstHelper.isCpuBurstEnabled();
   const burstLabels = burstEligible
     ? {
       'flux.burst.eligible': 'true',
-      'flux.burst.cores': String(appSpecifications.cpu),
+      'flux.burst.cores': String(effectiveCpu),
     }
     : null;
-  const identityLabels = componentIdentityLabels(
-    appName,
-    isComponent ? appSpecifications.name : appName,
-    appOwner,
-  );
-  const containerLabels = {
-    ...identityLabels, ...(labels || {}), ...(burstLabels || {}),
-  };
+  const containerLabels = (labels || burstLabels)
+    ? { ...(labels || {}), ...(burstLabels || {}) }
+    : null;
   if (burstEligible) {
-    log.info(`CPU burst: marking ${identifier} as burst-eligible (cores=${appSpecifications.cpu})`);
+    log.info(`CPU burst: marking ${identifier} as burst-eligible (cores=${effectiveCpu})`);
   }
 
-  const options = {
-    Image: appSpecifications.repotag,
+  const restartPolicy = restartPolicyOverride || 'no';
+
+  const nanoCpus = cpuLimit(test ? Math.round(0.2 * 1e9) : deployComp.toDockerNanoCpus());
+  const memoryBytes = test ? Math.round(300 * 1024 * 1024) : deployComp.toDockerMemoryBytes();
+  const memorySwapBytes = test
+    ? Math.round(300 * 1024 * 1024)
+    : deployComp.toDockerMemorySwapBytes();
+
+  const containerConfig = {
+    Image: deployComp.image,
     name: getAppIdentifier(identifier),
-    Hostname: appSpecifications.name,
+    Hostname: deployComp.name,
     AttachStdin: true,
     AttachStdout: true,
     AttachStderr: true,
@@ -1478,29 +1385,27 @@ async function appDockerCreate(appSpecifications, appName, isComponent, fullAppS
     Env: envParams,
     Tty: false,
     ExposedPorts: exposedPorts,
-    Labels: containerLabels,
+    ...(containerLabels && { Labels: containerLabels }),
     HostConfig: {
       NanoCPUs: nanoCpus,
-      Memory: Math.round(appSpecifications.ram * 1024 * 1024),
-      MemorySwap: Math.round((appSpecifications.ram + (config.fluxapps.defaultSwap * 1000)) * 1024 * 1024), // default 2GB swap
-      // StorageOpt: { size: '5G' }, // root fs has max default 5G size, v8 is 5G + specified as per config.fluxapps.hddFileSystemMinimum
-      Mounts: constructedVolumes, // Using modern Mount objects instead of legacy Binds
+      Memory: memoryBytes,
+      MemorySwap: memorySwapBytes,
+      Mounts: deployComp.mounts,
       Ulimits: [
         {
           Name: 'nofile',
           Soft: 100000,
-          Hard: 100000, // 1048576
+          Hard: 100000,
         },
       ],
       PortBindings: portBindings,
       RestartPolicy: {
-        Name: 'no',
+        Name: restartPolicy,
       },
       NetworkMode: `fluxDockerNetwork_${appName}`,
       LogConfig: logConfig,
       ExtraHosts: [`fluxnode.service:${config.server.fluxNodeServiceAddress}`],
     },
-    // Conditionally include NetworkingConfig only if a static IP was determined.
     ...(autoAssignedIP && {
       NetworkingConfig: {
         EndpointsConfig: {
@@ -1514,29 +1419,85 @@ async function appDockerCreate(appSpecifications, appName, isComponent, fullAppS
     }),
   };
 
-  // get docker info about Backing Filesystem
+  // XFS quota: apply StorageOpt if the backing filesystem supports it.
   // eslint-disable-next-line no-use-before-define
   const dockerInfoResp = await dockerInfo();
   log.info(dockerInfoResp);
   const slice = appSlice.sliceName(appName);
   if (slice) options.HostConfig.CgroupParent = slice;
   const driverStatus = dockerInfoResp.DriverStatus;
-  const backingFs = driverStatus.find((status) => status[0] === 'Backing Filesystem'); // d_type must be true for overlay, docker would not work if not
+  const backingFs = driverStatus.find((status) => status[0] === 'Backing Filesystem');
   if (backingFs && backingFs[1] === 'xfs') {
-    // check that we have quota
-
     const mountTarget = isArcane ? '/dat/var/lib/docker' : '/var/lib/docker';
-
     const hasQuotaPossibility = await deviceHelper.hasQuotaOptionForMountTarget(mountTarget);
-
     if (hasQuotaPossibility) {
-      options.HostConfig.StorageOpt = { size: `${config.fluxapps.hddFileSystemMinimum}G` }; // must also have 'pquota' mount option
+      containerConfig.HostConfig.StorageOpt = { size: `${config.fluxapps.hddFileSystemMinimum}G` };
     }
   }
 
-  await expandStorageAndNodeEnv(options.Env, options.Cmd, appName, identifier);
+  if (containerConfig.Env.length) {
+    const fluxStorageEnv = containerConfig.Env.find((env) => env.startsWith('F_S_ENV='));
+    if (fluxStorageEnv) {
+      const index = containerConfig.Env.indexOf(fluxStorageEnv);
+      if (index > -1) {
+        containerConfig.Env.splice(index, 1);
+      }
+      const url = storageLinkOf(fluxStorageEnv);
+      const envVars = await obtainPayloadFromStorage(url, appName);
+      if (Array.isArray(envVars) && envVars.length < 200) {
+        envVars.forEach((parameter) => {
+          if (typeof parameter !== 'string' || parameter.length > 5000000) {
+            throw new Error(`Environment parameters from Flux Storage ${fluxStorageEnv} are invalid`);
+          } else if (parameter !== '--privileged') {
+            containerConfig.Env.push(parameter);
+          }
+        });
+      } else {
+        throw new Error(`Environment parameters from Flux Storage ${fluxStorageEnv} are invalid`);
+      }
+    }
+  }
 
-  const app = await docker.createContainer({ ...options, abortSignal: deadline(REQUEST_TIMEOUT_MS) }).catch((error) => {
+  if (containerConfig.Cmd.length) {
+    const fluxStorageCmd = containerConfig.Cmd.find((cmd) => cmd.startsWith('F_S_CMD='));
+    if (fluxStorageCmd) {
+      const index = containerConfig.Cmd.indexOf(fluxStorageCmd);
+      if (index > -1) {
+        containerConfig.Cmd.splice(index, 1);
+      }
+      const url = storageLinkOf(fluxStorageCmd);
+      const cmdVars = await obtainPayloadFromStorage(url, appName);
+      if (Array.isArray(cmdVars) && cmdVars.length < 200) {
+        cmdVars.forEach((parameter) => {
+          if (typeof parameter !== 'string' || parameter.length > 5000000) {
+            throw new Error(`Commands parameters from Flux Storage ${fluxStorageCmd} are invalid`);
+          } else if (parameter !== '--privileged') {
+            containerConfig.Cmd.push(parameter);
+          }
+        });
+      } else {
+        throw new Error(`Commands parameters from Flux Storage ${fluxStorageCmd} are invalid`);
+      }
+    }
+  }
+
+  const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
+  const nodeHostIp = localSocketAddr ? extractIp(localSocketAddr) : null;
+  if (nodeHostIp) {
+    containerConfig.Env.push(`FLUX_NODE_HOST_IP=${nodeHostIp}`);
+  } else {
+    log.warn(`FLUX_NODE_HOST_IP not injected for ${identifier}: node IP not available`);
+  }
+  containerConfig.Env.push(`FLUX_APP_NAME=${appName}`);
+
+  try {
+    await appVolumeService.ensureMountSourcesExist(deployComp);
+  } catch (error) {
+    log.error(`Failed to ensure mount paths exist for ${identifier}: ${error.message}`);
+    throw error;
+  }
+
+  const app = await docker.createContainer(containerConfig).catch((error) => {
     log.error(error);
     throw error;
   });
@@ -2664,6 +2625,7 @@ async function getAppNameByContainerIp(ip) {
 
   return appName;
 }
+
 
 async function migrateContainerRestartPolicies() {
   try {
