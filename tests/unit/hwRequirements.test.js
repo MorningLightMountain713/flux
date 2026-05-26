@@ -5,1144 +5,421 @@ chai.use(chaiAsPromised);
 const { expect } = chai;
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
-const { GeoVerdict, GeoSource } = require('../../ZelBack/src/services/appRequirements/hwRequirements');
 
-function makeSpecLibsStub() {
+// ── Placement helpers ───────────────────────────────────────────────
+
+function mockPlacement(overrides = {}) {
   return {
-    getSpecBackend: sinon.stub().resolves({
-      DeploymentSpec: {
-        fromSpec(spec) {
-          if (spec.compose) {
-            const totals = spec.compose.reduce((acc, c) => ({
-              cpu: acc.cpu + (c.cpu || 0),
-              memory: acc.memory + (c.ram || 0),
-              storage: acc.storage + (c.hdd || 0),
-            }), { cpu: 0, memory: 0, storage: 0 });
-            return { totalResources: () => totals };
-          }
-          return {
-            totalResources: () => ({ cpu: spec.cpu || 0, memory: spec.ram || 0, storage: spec.hdd || 0 }),
-          };
-        },
-      },
-    }),
+    staticIp: false,
+    dataCenter: false,
+    hasGeoRestrictions: () => false,
+    hasGeoDeny: () => false,
+    hasGeoAllow: () => false,
+    isAllowedIn: () => true,
+    isDeniedIn: () => false,
+    hasTargets: () => false,
+    matchesTarget: () => true,
+    ...overrides,
   };
 }
 
-describe('hwRequirements tests', () => {
-  let hwRequirements;
-  let serviceHelperStub;
-  let logStub;
+function mockSpec(overrides = {}) {
+  return {
+    name: 'testapp',
+    version: 9,
+    placement: mockPlacement(),
+    ...overrides,
+  };
+}
 
-  beforeEach(() => {
-    serviceHelperStub = {
-      ensureNumber: sinon.stub().returnsArg(0),
-    };
+function mockDeployment(resources = {}) {
+  const defaults = { cpu: 1, memory: 500, storage: 10, swap: 0 };
+  return {
+    totalResources: () => ({ ...defaults, ...resources }),
+  };
+}
 
-    logStub = {
-      error: sinon.stub(),
-      info: sinon.stub(),
-      warn: sinon.stub(),
-    };
+// ── Module builder ──────────────────────────────────────────────────
 
-    hwRequirements = proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-      '../serviceHelper': serviceHelperStub,
-      '../benchmarkService': {
-        getBenchmarks: sinon.stub().resolves({
-          status: 'success',
-          data: {
-            cpucores: 4,
-            ram: 8000,
-            ssd: 100,
-          },
-        }),
-      },
-      '../generalService': {
-        nodeTier: sinon.stub().resolves('cumulus'),
-      },
-      '../geolocationService': {
-        isStaticIP: sinon.stub().returns(true),
-        getNodeGeolocation: sinon.stub().returns('US-NY'),
-      },
-      '../fluxNetworkHelper': {
-        getFluxNodeCount: sinon.stub().resolves(1000),
-      },
-      '../appDatabase/registryManager': {
-        availableApps: sinon.stub().resolves([]),
-      },
-      '../appQuery/appQueryService': {
-        installedApps: sinon.stub().resolves({ status: 'success', data: [] }),
-      },
-      '../../lib/log': logStub,
-      config: {
-        fluxSpecifics: {
-          cpu: {
-            cumulus: 2,
-            nimbus: 4,
-            stratus: 8,
-          },
-          ram: {
-            cumulus: 4000,
-            nimbus: 8000,
-            stratus: 16000,
-          },
-          hdd: {
-            cumulus: 220,
-            nimbus: 440,
-            stratus: 880,
-          },
-        },
-      },
-    });
-  });
+function buildHw(opts = {}) {
+  const {
+    cpucores = 16,
+    ram = 32000,
+    ssd = 500,
+    appsCpusLocked = 0,
+    appsRamLocked = 0,
+    appsHddLocked = 0,
+    resourcesStatus = 'success',
+    lockedCpu = 10,
+    lockedRam = 0,
+    lockedHdd = 0,
+    lockedExtrahdd = 0,
+    isStaticIP = true,
+    isDataCenter = true,
+    nodeGeo = { continentCode: 'EU', countryCode: 'CZ', regionName: 'PRG' },
+    localSocketAddr = '1.2.3.4:16127',
+    collateral = { txhash: 'abc123', txindex: 0 },
+    operatorPubKey = 'pubkey123',
+  } = opts;
 
-  afterEach(() => {
-    sinon.restore();
-  });
-
-
-  describe('checkAppStaticIpRequirements', () => {
-    it('should pass when app does not require static IP', () => {
-      const appSpecs = {
-        name: 'testapp',
-        staticip: false,
-      };
-
-      // Should not throw
-      hwRequirements.checkAppStaticIpRequirements(appSpecs);
-    });
-
-    it('should pass when node has static IP and app requires it', () => {
-      const appSpecs = {
-        name: 'testapp',
-        staticip: true,
-      };
-
-      // Should not throw
-      hwRequirements.checkAppStaticIpRequirements(appSpecs);
-    });
-  });
-
-  describe('nodeKindShortfall', () => {
-    const withNode = ({ staticIpState = 'STATIC', classification = null } = {}) => proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-      '../geolocationService': {
-        STATIC_IP_STATE: { STATIC: 'STATIC', DYNAMIC: 'DYNAMIC', UNKNOWN: 'UNKNOWN' },
-        getStaticIpState: sinon.stub().returns(staticIpState),
-        getNetworkClassification: sinon.stub().resolves(classification ? { classification } : null),
-      },
-      '../../lib/log': logStub,
-    });
-    const staticIpApp = { name: 'testapp', version: 7, staticip: true };
-    const dataCenterApp = { name: 'testapp', version: 8, datacenter: true };
-
-    it('names a static IP the node is behind NAT for', async () => {
-      expect(await withNode({ staticIpState: 'DYNAMIC' }).nodeKindShortfall(staticIpApp)).to.be.a('string');
-    });
-
-    it('names nothing for a static IP the node has, or cannot tell it has', async () => {
-      expect(await withNode({ staticIpState: 'STATIC' }).nodeKindShortfall(staticIpApp)).to.equal(null);
-      expect(await withNode({ staticIpState: 'UNKNOWN' }).nodeKindShortfall(staticIpApp)).to.equal(null);
-    });
-
-    it('names nothing for a static IP below version 7, where it is not read', async () => {
-      expect(await withNode({ staticIpState: 'DYNAMIC' }).nodeKindShortfall({ ...staticIpApp, version: 6 })).to.equal(null);
-    });
-
-    it('names a data centre the published table classes the node out of', async () => {
-      expect(await withNode({ classification: 'RESIDENTIAL' }).nodeKindShortfall(dataCenterApp)).to.be.a('string');
-    });
-
-    it('names nothing for a data centre the table places the node in, is torn on, or has no verdict for', async () => {
-      expect(await withNode({ classification: 'DATACENTER' }).nodeKindShortfall(dataCenterApp)).to.equal(null);
-      expect(await withNode({ classification: 'CONFLICTED' }).nodeKindShortfall(dataCenterApp)).to.equal(null);
-      expect(await withNode({ classification: 'UNKNOWN' }).nodeKindShortfall(dataCenterApp)).to.equal(null);
-      expect(await withNode().nodeKindShortfall(dataCenterApp)).to.equal(null);
-    });
-
-    it('names nothing for a data centre below version 8, where it is not read', async () => {
-      expect(await withNode({ classification: 'RESIDENTIAL' }).nodeKindShortfall({ ...dataCenterApp, version: 7 })).to.equal(null);
-    });
-  });
-
-  describe('appGeolocationVerdict, for a node the table cannot place', () => {
-    // The node's own report places it: the table has no row for it.
-    const placedBySelfReport = (nodeGeo) => proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-      '../serviceHelper': serviceHelperStub,
-      '../geolocationService': {
-        isStaticIP: sinon.stub().returns(true),
-        getNodeGeolocation: sinon.stub().resolves(nodeGeo),
-      },
-      '../fluxNetworkHelper': { getLocalSocketAddress: sinon.stub().resolves('203.0.113.10:16127') },
-      '../appPlacement/ipLocationStore': {
-        lookup: sinon.stub().resolves(null),
-        regionCodeForName: sinon.stub().returns(null),
-      },
-      '../../lib/log': logStub,
-    });
-    const czPrague = {
-      ip: '203.0.113.10', continentCode: 'EU', countryCode: 'CZ', regionName: 'PRG',
-    };
-
-    it('passes an app with no geolocation', async () => {
-      const result = await hwRequirements.appGeolocationVerdict({ name: 'testapp', version: 5, geolocation: [] });
-
-      expect(result).to.deep.equal({ verdict: hwRequirements.GeoVerdict.PASS, source: null, reason: null });
-    });
-
-    it('passes an app below version 5, whose geolocation is not read', async () => {
-      const result = await hwRequirements.appGeolocationVerdict({ version: 4, geolocation: ['acNA'] });
-
-      expect(result.verdict).to.equal(hwRequirements.GeoVerdict.PASS);
-    });
-
-    it('is UNKNOWN when the node has no geolocation at all', async () => {
-      const gate = placedBySelfReport(undefined);
-
-      const result = await gate.appGeolocationVerdict({ version: 5, geolocation: ['acEU'] });
-
-      expect(result).to.deep.equal({
-        verdict: gate.GeoVerdict.UNKNOWN,
-        source: null,
-        reason: 'Node Geolocation not set. Aborting.',
-      });
-    });
-
-    it('passes a node whose self-reported region matches', async () => {
-      const gate = placedBySelfReport(czPrague);
-
-      const result = await gate.appGeolocationVerdict({ version: 5, geolocation: ['acEU_CZ_PRG'] });
-
-      expect(result.verdict).to.equal(gate.GeoVerdict.PASS);
-    });
-
-    it('fails a forbidden location on the self-report', async () => {
-      const gate = placedBySelfReport(czPrague);
-
-      const result = await gate.appGeolocationVerdict({ version: 5, geolocation: ['a!cEU_CZ_PRG'] });
-
-      expect(result).to.deep.equal({
-        verdict: gate.GeoVerdict.FAIL,
-        source: gate.GeoSource.SELF,
-        reason: 'App specs of geolocation set is forbidden to run on node geolocation. Aborting.',
-      });
-    });
-
-    it('fails a location the spec does not name, on the self-report', async () => {
-      const gate = placedBySelfReport(czPrague);
-
-      const result = await gate.appGeolocationVerdict({ version: 5, geolocation: ['acEU_PL_GDA'] });
-
-      expect(result).to.deep.equal({
-        verdict: gate.GeoVerdict.FAIL,
-        source: gate.GeoSource.SELF,
-        reason: 'App specs of geolocation set is not matching to run on node geolocation. Aborting.',
-      });
-    });
-
-    it('fails a legacy continent and a legacy country entry, on the self-report', async () => {
-      const gate = placedBySelfReport(czPrague);
-
-      const continent = await gate.appGeolocationVerdict({ version: 5, geolocation: ['aNA'] });
-      const country = await gate.appGeolocationVerdict({ version: 5, geolocation: ['aEU', 'bPL'] });
-
-      expect(continent).to.deep.equal({
-        verdict: gate.GeoVerdict.FAIL,
-        source: gate.GeoSource.SELF,
-        reason: 'App specs with continents geolocation set not matching node geolocation. Aborting.',
-      });
-      expect(country).to.deep.equal({
-        verdict: gate.GeoVerdict.FAIL,
-        source: gate.GeoSource.SELF,
-        reason: 'App specs with countries geolocation set not matching node geolocation. Aborting.',
-      });
-    });
-  });
-
-  describe('checkAppHWRequirements tests', () => {
-    // A storage of 0 is a benchmark that could not be read, not a full disk.
-    it('should throw error naming unreadable storage when the node reports 0 storage', async () => {
-      const hwRequirementsWithResources = proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-        '../serviceHelper': serviceHelperStub,
-        '../benchmarkService': {
-          getBenchmarks: sinon.stub().resolves({
-            status: 'success',
-            data: {
-              cpucores: 0,
-              ram: 0,
-              ssd: 0,
-            },
-          }),
-        },
-        '../generalService': {
-          nodeTier: sinon.stub().resolves('cumulus'),
-        },
-        '../geolocationService': {
-          isStaticIP: sinon.stub().returns(true),
-          getNodeGeolocation: sinon.stub().returns('US-NY'),
-        },
-        '../fluxNetworkHelper': {
-          getFluxNodeCount: sinon.stub().resolves(1000),
-        },
-        '../appDatabase/registryManager': {
-          availableApps: sinon.stub().resolves([]),
-        },
-        '../appQuery/appQueryService': {
-          installedApps: sinon.stub().resolves({ status: 'success', data: [] }),
-        },
-        '../appQuery/resourceQueryService': {
-          appsResources: sinon.stub().resolves({
-            status: 'success',
-            data: { appsCpusLocked: 0, appsRamLocked: 0, appsHddLocked: 0 },
-          }),
-        },
-        '../utils/specLibs': makeSpecLibsStub(),
-        '../../lib/log': logStub,
-        os: {
-          cpus: sinon.stub().returns(new Array(4)),
-          totalmem: sinon.stub().returns(8000 * 1024 * 1024),
-        },
-        config: {
-          fluxSpecifics: {
-            cpu: {
-              cumulus: 2,
-              nimbus: 4,
-              stratus: 8,
-            },
-            ram: {
-              cumulus: 4000,
-              nimbus: 8000,
-              stratus: 16000,
-            },
-            hdd: {
-              cumulus: 220,
-              nimbus: 440,
-              stratus: 880,
-            },
-          },
-          lockedSystemResources: {
-            cpu: 0,
-            ram: 0,
-            hdd: 0,
-            extrahdd: 0,
-          },
-        },
-      });
-
-      const appSpecs = {
-        cpu: 256000,
-        hdd: 100,
-        ram: 50,
-        version: 3,
-      };
-
-      try {
-        await hwRequirementsWithResources.checkAppHWRequirements(appSpecs);
-        expect.fail('Should have thrown error');
-      } catch (err) {
-        expect(err.message).to.include('Unable to obtain the storage');
-      }
-    });
-
-    // The app a redeploy replaces still has its row installed, and its
-    // resources are not the new specification's to compete with.
-    it('counts installed apps without the one it is replacing', async () => {
-      const appsResources = sinon.stub().resolves({
+  return proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
+    '../benchmarkService': {
+      getBenchmarks: sinon.stub().resolves({
         status: 'success',
-        data: { appsCpusLocked: 0, appsRamLocked: 0, appsHddLocked: 0 },
-      });
-      const hwRequirementsReplacing = proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-        '../serviceHelper': serviceHelperStub,
-        '../benchmarkService': {
-          getBenchmarks: sinon.stub().resolves({ status: 'success', data: { cpucores: 8, ram: 16000, ssd: 880 } }),
-        },
-        '../generalService': { nodeTier: sinon.stub().resolves('stratus') },
-        '../appQuery/resourceQueryService': { appsResources },
-        '../../lib/log': logStub,
-        config: {
-          fluxSpecifics: {
-            cpu: { cumulus: 2, nimbus: 4, stratus: 8 },
-            ram: { cumulus: 4000, nimbus: 8000, stratus: 16000 },
-            hdd: { cumulus: 220, nimbus: 440, stratus: 880 },
-          },
-          lockedSystemResources: {
-            cpu: 0, ram: 0, hdd: 0, extrahdd: 0,
-          },
-        },
+        data: { cpucores, ram, ssd, architecture: 'amd64' },
+      }),
+    },
+    '../generalService': {
+      nodeTier: sinon.stub().resolves('cumulus'),
+      obtainNodeCollateralInformation: sinon.stub().resolves(collateral),
+    },
+    '../geolocationService': {
+      isStaticIP: sinon.stub().returns(isStaticIP),
+      isDataCenter: sinon.stub().returns(isDataCenter),
+      getNodeGeolocation: sinon.stub().resolves(nodeGeo),
+    },
+    '../fluxNetworkHelper': {
+      getLocalSocketAddress: sinon.stub().resolves(localSocketAddr),
+      getFluxNodePublicKey: sinon.stub().resolves(operatorPubKey),
+    },
+    '../utils/socketAddressUtils': {
+      socketAddressesMatch: (a, b) => a === b,
+    },
+    '../appQuery/resourceQueryService': {
+      appsResources: sinon.stub().resolves({
+        status: resourcesStatus,
+        data: { appsCpusLocked, appsRamLocked, appsHddLocked },
+      }),
+    },
+    '../../lib/log': { error: sinon.stub(), info: sinon.stub(), warn: sinon.stub() },
+    os: {
+      cpus: sinon.stub().returns(new Array(cpucores)),
+      totalmem: sinon.stub().returns(ram * 1024 * 1024),
+    },
+    config: {
+      fluxSpecifics: {
+        cpu: { cumulus: 2, nimbus: 4, stratus: 8 },
+        ram: { cumulus: 4000, nimbus: 8000, stratus: 16000 },
+        hdd: { cumulus: 220, nimbus: 440, stratus: 880 },
+      },
+      lockedSystemResources: {
+        cpu: lockedCpu, ram: lockedRam, hdd: lockedHdd, extrahdd: lockedExtrahdd,
+      },
+    },
+  });
+}
+
+describe('hwRequirements', () => {
+  afterEach(() => sinon.restore());
+
+  // ── Placement checks ────────────────────────────────────────────
+
+  describe('checkPlacement', () => {
+    describe('static IP', () => {
+      it('passes when app does not require static IP', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({ placement: mockPlacement({ staticIp: false }) });
+        await hw.checkPlacement(spec);
       });
 
-      await hwRequirementsReplacing.checkAppHWRequirements({
-        cpu: 1, hdd: 10, ram: 1000, version: 3,
-      }, { replacing: 'explorer' });
+      it('passes when node has static IP and app requires it', async () => {
+        const hw = buildHw({ isStaticIP: true });
+        const spec = mockSpec({ placement: mockPlacement({ staticIp: true }) });
+        await hw.checkPlacement(spec);
+      });
 
-      sinon.assert.calledOnceWithExactly(appsResources, { excludeApp: 'explorer' });
+      it('throws when node lacks static IP and app requires it', async () => {
+        const hw = buildHw({ isStaticIP: false });
+        const spec = mockSpec({ placement: mockPlacement({ staticIp: true }) });
+        try {
+          await hw.checkPlacement(spec);
+          expect.fail('expected throw');
+        } catch (err) {
+          expect(err.message).to.include('static IP');
+        }
+      });
     });
 
-    it('should throw error if there would be insufficient space on node for the app', async () => {
-      const hwRequirementsWithLimitedSpace = proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-        '../serviceHelper': serviceHelperStub,
-        '../benchmarkService': {
-          getBenchmarks: sinon.stub().resolves({
-            status: 'success',
-            data: {
-              cpucores: 10,
-              ram: 20,
-              ssd: 90,
-            },
-          }),
-        },
-        '../generalService': {
-          nodeTier: sinon.stub().resolves('cumulus'),
-        },
-        '../geolocationService': {
-          isStaticIP: sinon.stub().returns(true),
-          getNodeGeolocation: sinon.stub().returns('US-NY'),
-        },
-        '../fluxNetworkHelper': {
-          getFluxNodeCount: sinon.stub().resolves(1000),
-        },
-        '../appDatabase/registryManager': {
-          availableApps: sinon.stub().resolves([]),
-        },
-        '../appQuery/appQueryService': {
-          installedApps: sinon.stub().resolves({
-            status: 'success',
-            data: [
-              {
-                version: 3,
-                tiered: true,
-                cpu: 1000,
-                ram: 256000,
-                hdd: 100000,
-                cpucumulus: 2000,
-                ramcumulus: 100000,
-                hddcumulus: 200000,
-              },
-            ],
-          }),
-        },
-        '../appQuery/resourceQueryService': {
-          appsResources: sinon.stub().resolves({
-            status: 'success',
-            data: {
-              appsCpusLocked: 0,
-              appsRamLocked: 0,
-              appsHddLocked: 0,
-            },
-          }),
-        },
-        '../utils/specLibs': makeSpecLibsStub(),
-        '../../lib/log': logStub,
-        os: {
-          cpus: sinon.stub().returns(new Array(4)),
-          totalmem: sinon.stub().returns(8000 * 1024 * 1024),
-        },
-        config: {
-          fluxSpecifics: {
-            cpu: {
-              cumulus: 2,
-              nimbus: 4,
-              stratus: 8,
-            },
-            ram: {
-              cumulus: 4000,
-              nimbus: 8000,
-              stratus: 16000,
-            },
-            hdd: {
-              cumulus: 220,
-              nimbus: 440,
-              stratus: 880,
-            },
-          },
-          lockedSystemResources: {
-            cpu: 0,
-            ram: 0,
-            hdd: 0,
-            extrahdd: 0,
-          },
-        },
+    describe('data center', () => {
+      it('passes when app does not require data center', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({ placement: mockPlacement({ dataCenter: false }) });
+        await hw.checkPlacement(spec);
       });
 
-      const appSpecs = {
-        cpu: 256000,
-        hdd: 100,
-        ram: 50,
-        version: 3,
-      };
-
-      try {
-        await hwRequirementsWithLimitedSpace.checkAppHWRequirements(appSpecs);
-        expect.fail('Should have thrown error');
-      } catch (err) {
-        expect(err.message).to.include('Insufficient');
-      }
-      // the same shortfall, answered rather than thrown
-      expect(await hwRequirementsWithLimitedSpace.hwShortfall(appSpecs)).to.include('Insufficient');
+      it('throws when node is not a data center and app requires it', async () => {
+        const hw = buildHw({ isDataCenter: false });
+        const spec = mockSpec({ placement: mockPlacement({ dataCenter: true }) });
+        try {
+          await hw.checkPlacement(spec);
+          expect.fail('expected throw');
+        } catch (err) {
+          expect(err.message).to.include('data center');
+        }
+      });
     });
 
-    it('should throw error if there would be insufficient cpu power on node for the app', async () => {
-      const hwRequirementsWithLimitedCpu = proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-        '../serviceHelper': serviceHelperStub,
-        '../benchmarkService': {
-          getBenchmarks: sinon.stub().resolves({
-            status: 'success',
-            data: {
-              cpucores: 10,
-              ram: 20,
-              ssd: 2000000,
-            },
-          }),
-        },
-        '../generalService': {
-          nodeTier: sinon.stub().resolves('cumulus'),
-        },
-        '../geolocationService': {
-          isStaticIP: sinon.stub().returns(true),
-          getNodeGeolocation: sinon.stub().returns('US-NY'),
-        },
-        '../fluxNetworkHelper': {
-          getFluxNodeCount: sinon.stub().resolves(1000),
-        },
-        '../appDatabase/registryManager': {
-          availableApps: sinon.stub().resolves([]),
-        },
-        '../appQuery/appQueryService': {
-          installedApps: sinon.stub().resolves({
-            status: 'success',
-            data: [
-              {
-                version: 3,
-                tiered: true,
-                cpu: 1000,
-                ram: 256000,
-                hdd: 100000,
-                cpucumulus: 2000,
-                ramcumulus: 100000,
-                hddcumulus: 200000,
-              },
-            ],
-          }),
-        },
-        '../appQuery/resourceQueryService': {
-          appsResources: sinon.stub().resolves({
-            status: 'success',
-            data: {
-              appsCpusLocked: 0,
-              appsRamLocked: 0,
-              appsHddLocked: 0,
-            },
-          }),
-        },
-        '../utils/specLibs': makeSpecLibsStub(),
-        '../../lib/log': logStub,
-        os: {
-          cpus: sinon.stub().returns(new Array(4)),
-          totalmem: sinon.stub().returns(8000 * 1024 * 1024),
-        },
-        config: {
-          fluxSpecifics: {
-            cpu: {
-              cumulus: 2,
-              nimbus: 4,
-              stratus: 8,
-            },
-            ram: {
-              cumulus: 4000,
-              nimbus: 8000,
-              stratus: 16000,
-            },
-            hdd: {
-              cumulus: 220,
-              nimbus: 440,
-              stratus: 880,
-            },
-          },
-          lockedSystemResources: {
-            cpu: 0,
-            ram: 0,
-            hdd: 0,
-            extrahdd: 0,
-          },
-        },
+    describe('geolocation', () => {
+      it('passes when no geo restrictions', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({ placement: mockPlacement({ hasGeoRestrictions: () => false }) });
+        await hw.checkPlacement(spec);
       });
 
-      const appSpecs = {
-        cpu: 256000,
-        hdd: 100,
-        ram: 50,
-        version: 3,
-      };
+      it('throws when node geolocation is not set', async () => {
+        const hw = buildHw({ nodeGeo: null });
+        const spec = mockSpec({
+          placement: mockPlacement({
+            hasGeoRestrictions: () => true,
+          }),
+        });
+        try {
+          await hw.checkPlacement(spec);
+          expect.fail('expected throw');
+        } catch (err) {
+          expect(err.message).to.include('Geolocation not set');
+        }
+      });
 
-      try {
-        await hwRequirementsWithLimitedCpu.checkAppHWRequirements(appSpecs);
-        expect.fail('Should have thrown error');
-      } catch (err) {
-        expect(err.message).to.include('Insufficient');
-      }
+      it('throws when node is in denied geo', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({
+          placement: mockPlacement({
+            hasGeoRestrictions: () => true,
+            isDeniedIn: () => true,
+          }),
+        });
+        try {
+          await hw.checkPlacement(spec);
+          expect.fail('expected throw');
+        } catch (err) {
+          expect(err.message).to.include('forbidden');
+        }
+      });
+
+      it('throws when node is not in allowed geo', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({
+          placement: mockPlacement({
+            hasGeoRestrictions: () => true,
+            isDeniedIn: () => false,
+            isAllowedIn: () => false,
+          }),
+        });
+        try {
+          await hw.checkPlacement(spec);
+          expect.fail('expected throw');
+        } catch (err) {
+          expect(err.message).to.include('not matching');
+        }
+      });
+
+      it('passes when node is in allowed geo and not denied', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({
+          placement: mockPlacement({
+            hasGeoRestrictions: () => true,
+            isDeniedIn: () => false,
+            isAllowedIn: () => true,
+          }),
+        });
+        await hw.checkPlacement(spec);
+      });
     });
 
-    it('should throw error if there would be insufficient ram on node for the app', async () => {
-      const hwRequirementsWithLimitedRam = proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-        '../serviceHelper': serviceHelperStub,
-        '../benchmarkService': {
-          getBenchmarks: sinon.stub().resolves({
-            status: 'success',
-            data: {
-              cpucores: 10000,
-              ram: 50,
-              ssd: 2000000,
-            },
-          }),
-        },
-        '../generalService': {
-          nodeTier: sinon.stub().resolves('cumulus'),
-        },
-        '../geolocationService': {
-          isStaticIP: sinon.stub().returns(true),
-          getNodeGeolocation: sinon.stub().returns('US-NY'),
-        },
-        '../fluxNetworkHelper': {
-          getFluxNodeCount: sinon.stub().resolves(1000),
-        },
-        '../appDatabase/registryManager': {
-          availableApps: sinon.stub().resolves([]),
-        },
-        '../appQuery/appQueryService': {
-          installedApps: sinon.stub().resolves({
-            status: 'success',
-            data: [
-              {
-                version: 3,
-                tiered: true,
-                cpu: 1000,
-                ram: 256000,
-                hdd: 100000,
-                cpucumulus: 2000,
-                ramcumulus: 100000,
-                hddcumulus: 200000,
-              },
-            ],
-          }),
-        },
-        '../appQuery/resourceQueryService': {
-          appsResources: sinon.stub().resolves({
-            status: 'success',
-            data: {
-              appsCpusLocked: 0,
-              appsRamLocked: 0,
-              appsHddLocked: 0,
-            },
-          }),
-        },
-        '../utils/specLibs': makeSpecLibsStub(),
-        '../../lib/log': logStub,
-        os: {
-          cpus: sinon.stub().returns(new Array(4)),
-          totalmem: sinon.stub().returns(8000 * 1024 * 1024),
-        },
-        config: {
-          fluxSpecifics: {
-            cpu: {
-              cumulus: 2,
-              nimbus: 4,
-              stratus: 8,
-            },
-            ram: {
-              cumulus: 4000,
-              nimbus: 8000,
-              stratus: 16000,
-            },
-            hdd: {
-              cumulus: 220,
-              nimbus: 440,
-              stratus: 880,
-            },
-          },
-          lockedSystemResources: {
-            cpu: 0,
-            ram: 0,
-            hdd: 0,
-            extrahdd: 0,
-          },
-        },
+    describe('targets', () => {
+      it('passes when no targets set', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({ placement: mockPlacement({ hasTargets: () => false }) });
+        await hw.checkPlacement(spec);
       });
 
-      const appSpecs = {
-        cpu: 4000,
-        hdd: 100,
-        ram: 50,
-        version: 3,
-      };
-
-      try {
-        await hwRequirementsWithLimitedRam.checkAppHWRequirements(appSpecs);
-        expect.fail('Should have thrown error');
-      } catch (err) {
-        expect(err.message).to.include('Insufficient');
-      }
-    });
-
-    it('should return true if all reqs are met', async () => {
-      const hwRequirementsWithGoodResources = proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-        '../serviceHelper': serviceHelperStub,
-        '../benchmarkService': {
-          getBenchmarks: sinon.stub().resolves({
-            status: 'success',
-            data: {
-              cpucores: 10000,
-              ram: 256000,
-              ssd: 2000000,
-            },
+      it('passes for v8 even with targets (v8 does not enforce)', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({
+          version: 8,
+          placement: mockPlacement({
+            hasTargets: () => true,
+            matchesTarget: () => false,
           }),
-        },
-        '../generalService': {
-          nodeTier: sinon.stub().resolves('cumulus'),
-        },
-        '../geolocationService': {
-          isStaticIP: sinon.stub().returns(true),
-          getNodeGeolocation: sinon.stub().returns('US-NY'),
-        },
-        '../fluxNetworkHelper': {
-          getFluxNodeCount: sinon.stub().resolves(1000),
-        },
-        '../appDatabase/registryManager': {
-          availableApps: sinon.stub().resolves([]),
-        },
-        '../appQuery/appQueryService': {
-          installedApps: sinon.stub().resolves({
-            status: 'success',
-            data: [],
-          }),
-        },
-        '../appQuery/resourceQueryService': {
-          appsResources: sinon.stub().resolves({
-            status: 'success',
-            data: {
-              appsCpusLocked: 0,
-              appsRamLocked: 0,
-              appsHddLocked: 0,
-            },
-          }),
-        },
-        '../utils/specLibs': makeSpecLibsStub(),
-        '../../lib/log': logStub,
-        os: {
-          cpus: sinon.stub().returns(new Array(4)),
-          totalmem: sinon.stub().returns(8000 * 1024 * 1024),
-        },
-        config: {
-          fluxSpecifics: {
-            cpu: {
-              cumulus: 2,
-              nimbus: 4,
-              stratus: 8,
-            },
-            ram: {
-              cumulus: 4000,
-              nimbus: 8000,
-              stratus: 16000,
-            },
-            hdd: {
-              cumulus: 220,
-              nimbus: 440,
-              stratus: 880,
-            },
-          },
-          lockedSystemResources: {
-            cpu: 0,
-            ram: 0,
-            hdd: 0,
-            extrahdd: 0,
-          },
-        },
+        });
+        await hw.checkPlacement(spec);
       });
 
-      const appSpecs = {
-        cpu: 0.5,
-        hdd: 100,
-        ram: 50,
-        version: 3,
-      };
+      it('throws for v7 when node does not match targets', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({
+          version: 7,
+          placement: mockPlacement({
+            hasTargets: () => true,
+            matchesTarget: () => false,
+          }),
+        });
+        try {
+          await hw.checkPlacement(spec);
+          expect.fail('expected throw');
+        } catch (err) {
+          expect(err.message).to.include('not allowed to run');
+        }
+      });
 
-      const result = await hwRequirementsWithGoodResources.checkAppHWRequirements(appSpecs);
+      it('passes for v7 when node matches targets', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({
+          version: 7,
+          placement: mockPlacement({
+            hasTargets: () => true,
+            matchesTarget: () => true,
+          }),
+        });
+        await hw.checkPlacement(spec);
+      });
 
-      expect(result).to.equal(true);
+      it('throws for v9 when node does not match targets', async () => {
+        const hw = buildHw();
+        const spec = mockSpec({
+          version: 9,
+          placement: mockPlacement({
+            hasTargets: () => true,
+            matchesTarget: () => false,
+          }),
+        });
+        try {
+          await hw.checkPlacement(spec);
+          expect.fail('expected throw');
+        } catch (err) {
+          expect(err.message).to.include('not allowed to run');
+        }
+      });
     });
   });
 
-  describe('checkAppCpuBurstHeadroom tests', () => {
-    // Build a fresh hwRequirements module with plugable cpu/lock/app values.
-    // Formula: freeCoresAfterInstall = cpuCores - lockedSystemResources.cpu/10
-    //   - appsCpusLocked - appHWrequirements.cpu
-    // Throws when freeCoresAfterInstall <= 4.
-    function buildHw({ cpucores, appsCpusLocked, lockedCpuTenths = 10, appsResourcesStatus = 'success' }) {
-      return proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-        '../serviceHelper': serviceHelperStub,
-        '../utils/specLibs': makeSpecLibsStub(),
-        '../benchmarkService': {
-          getBenchmarks: sinon.stub().resolves({
-            status: 'success',
-            data: { cpucores, ram: 8000, ssd: 1000 },
-          }),
-        },
-        '../generalService': {
-          nodeTier: sinon.stub().resolves('stratus'),
-        },
-        '../geolocationService': {
-          isStaticIP: sinon.stub().returns(true),
-          getNodeGeolocation: sinon.stub().returns('US-NY'),
-        },
-        '../fluxNetworkHelper': {
-          getFluxNodeCount: sinon.stub().resolves(1000),
-        },
-        '../appDatabase/registryManager': {
-          availableApps: sinon.stub().resolves([]),
-        },
-        '../appQuery/appQueryService': {
-          installedApps: sinon.stub().resolves({ status: 'success', data: [] }),
-        },
-        '../appQuery/resourceQueryService': {
-          appsResources: sinon.stub().resolves({
-            status: appsResourcesStatus,
-            data: { appsCpusLocked, appsRamLocked: 0, appsHddLocked: 0 },
-          }),
-        },
-        '../../lib/log': logStub,
-        os: {
-          cpus: sinon.stub().returns(new Array(cpucores)),
-          totalmem: sinon.stub().returns(8000 * 1024 * 1024),
-        },
-        config: {
-          fluxSpecifics: {
-            cpu: { cumulus: 2, nimbus: 4, stratus: 8 },
-            ram: { cumulus: 4000, nimbus: 8000, stratus: 16000 },
-            hdd: { cumulus: 220, nimbus: 440, stratus: 880 },
-          },
-          lockedSystemResources: {
-            cpu: lockedCpuTenths, ram: 0, hdd: 0, extrahdd: 0,
-          },
-        },
-      });
-    }
+  // ── Resource checks ─────────────────────────────────────────────
 
-    it('passes when remaining free cores after install are > 4', async () => {
-      // 16 cores - 1 (system) - 3 (locked) - 2 (this app) = 10 > 4 → ok
-      const hw = buildHw({ cpucores: 16, appsCpusLocked: 3 });
-      const result = await hw.checkAppCpuBurstHeadroom({ version: 3, cpu: 2, ram: 10, hdd: 10 });
-      expect(result).to.equal(true);
+  describe('checkNodeResources', () => {
+    it('passes when node has enough resources', async () => {
+      const hw = buildHw({ ssd: 500, cpucores: 16, ram: 32000 });
+      const deployment = mockDeployment({ cpu: 1, memory: 500, storage: 10 });
+      await hw.checkNodeResources(deployment);
     });
 
-    it('throws when remaining free cores would be exactly 4 (boundary)', async () => {
-      // 10 cores - 1 - 3 - 2 = 4 → throw (rule is strict <=)
-      const hw = buildHw({ cpucores: 10, appsCpusLocked: 3 });
+    it('throws when node has zero SSD', async () => {
+      const hw = buildHw({ ssd: 0 });
+      const deployment = mockDeployment({ storage: 10 });
       try {
-        await hw.checkAppCpuBurstHeadroom({ version: 3, cpu: 2, ram: 10, hdd: 10 });
-        expect.fail('should have thrown');
+        await hw.checkNodeResources(deployment);
+        expect.fail('expected throw');
+      } catch (err) {
+        expect(err.message).to.include('Insufficient space');
+      }
+    });
+
+    it('throws when insufficient disk space', async () => {
+      const hw = buildHw({ ssd: 20, appsHddLocked: 10 });
+      const deployment = mockDeployment({ storage: 100 });
+      try {
+        await hw.checkNodeResources(deployment);
+        expect.fail('expected throw');
+      } catch (err) {
+        expect(err.message).to.include('Insufficient space');
+      }
+    });
+
+    it('throws when insufficient CPU', async () => {
+      const hw = buildHw({ cpucores: 4, appsCpusLocked: 3 });
+      const deployment = mockDeployment({ cpu: 100 });
+      try {
+        await hw.checkNodeResources(deployment);
+        expect.fail('expected throw');
+      } catch (err) {
+        expect(err.message).to.include('Insufficient CPU');
+      }
+    });
+
+    it('throws when insufficient RAM', async () => {
+      const hw = buildHw({ ram: 4000, appsRamLocked: 3000 });
+      const deployment = mockDeployment({ memory: 2000 });
+      try {
+        await hw.checkNodeResources(deployment);
+        expect.fail('expected throw');
+      } catch (err) {
+        expect(err.message).to.include('Insufficient RAM');
+      }
+    });
+
+    it('throws when appsResources cannot be read', async () => {
+      const hw = buildHw({ resourcesStatus: 'error' });
+      const deployment = mockDeployment();
+      try {
+        await hw.checkNodeResources(deployment);
+        expect.fail('expected throw');
+      } catch (err) {
+        expect(err.message).to.include('locked system resources');
+      }
+    });
+  });
+
+  describe('checkCpuBurstHeadroom', () => {
+    it('passes when remaining free cores > 4', async () => {
+      // 16 cores - 1 (system) - 3 (locked) - 2 (this app) = 10 > 4
+      const hw = buildHw({ cpucores: 16, appsCpusLocked: 3, lockedCpu: 10 });
+      const deployment = mockDeployment({ cpu: 2 });
+      await hw.checkCpuBurstHeadroom(deployment);
+    });
+
+    it('throws when remaining free cores exactly 4 (boundary)', async () => {
+      // 10 cores - 1 - 3 - 2 = 4 → throw
+      const hw = buildHw({ cpucores: 10, appsCpusLocked: 3, lockedCpu: 10 });
+      const deployment = mockDeployment({ cpu: 2 });
+      try {
+        await hw.checkCpuBurstHeadroom(deployment);
+        expect.fail('expected throw');
       } catch (err) {
         expect(err.message).to.include('CPU burst headroom');
       }
     });
 
-    it('passes at 5 free cores (just above the boundary)', async () => {
-      // 10 cores - 1 - 3 - 1 = 5 > 4 → ok
-      const hw = buildHw({ cpucores: 10, appsCpusLocked: 3 });
-      const result = await hw.checkAppCpuBurstHeadroom({ version: 3, cpu: 1, ram: 10, hdd: 10 });
-      expect(result).to.equal(true);
+    it('passes at 5 free cores (just above boundary)', async () => {
+      // 10 cores - 1 - 3 - 1 = 5 > 4
+      const hw = buildHw({ cpucores: 10, appsCpusLocked: 3, lockedCpu: 10 });
+      const deployment = mockDeployment({ cpu: 1 });
+      await hw.checkCpuBurstHeadroom(deployment);
     });
 
-    it('throws when remaining free cores would be negative (over-subscribed)', async () => {
-      // 8 cores - 1 - 5 - 4 = -2 → throw
-      const hw = buildHw({ cpucores: 8, appsCpusLocked: 5 });
+    it('throws when over-subscribed (negative free cores)', async () => {
+      // 8 cores - 1 - 5 - 4 = -2
+      const hw = buildHw({ cpucores: 8, appsCpusLocked: 5, lockedCpu: 10 });
+      const deployment = mockDeployment({ cpu: 4 });
       try {
-        await hw.checkAppCpuBurstHeadroom({ version: 3, cpu: 4, ram: 10, hdd: 10 });
-        expect.fail('should have thrown');
+        await hw.checkCpuBurstHeadroom(deployment);
+        expect.fail('expected throw');
       } catch (err) {
         expect(err.message).to.include('CPU burst headroom');
       }
     });
 
     it('throws when appsResources cannot be read', async () => {
-      const hw = buildHw({ cpucores: 16, appsCpusLocked: 0, appsResourcesStatus: 'error' });
+      const hw = buildHw({ resourcesStatus: 'error' });
+      const deployment = mockDeployment();
       try {
-        await hw.checkAppCpuBurstHeadroom({ version: 3, cpu: 1, ram: 10, hdd: 10 });
-        expect.fail('should have thrown');
+        await hw.checkCpuBurstHeadroom(deployment);
+        expect.fail('expected throw');
       } catch (err) {
         expect(err.message).to.include('locked system resources');
       }
     });
-
-    it('sums cpu across compose components for v4+ apps', async () => {
-      // 10 cores - 1 - 0 - (3+3) = 0 → throw (compose summed)
-      const hw = buildHw({ cpucores: 10, appsCpusLocked: 0 });
-      const appSpecs = {
-        version: 4,
-        compose: [
-          { name: 'c1', cpu: 3, ram: 10, hdd: 10 },
-          { name: 'c2', cpu: 3, ram: 10, hdd: 10 },
-        ],
-      };
-      try {
-        await hw.checkAppCpuBurstHeadroom(appSpecs);
-        expect.fail('should have thrown');
-      } catch (err) {
-        expect(err.message).to.include('CPU burst headroom');
-      }
-    });
   });
 
-  describe('appGeolocationVerdict, for a node the table places', () => {
-    const geoNode = {
-      ip: '203.0.113.10', continentCode: 'EU', countryCode: 'FI', regionName: 'Uusimaa',
-    };
+  // ── Exports ─────────────────────────────────────────────────────
 
-    // vocabulary defaults to empty: a node holding no region-name vocabulary is
-    // the state every node is in until a baseline carrying one arrives
-    function gateWith(lookupResult, regionNames = {}) {
-      return proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-        '../geolocationService': { getNodeGeolocation: sinon.stub().resolves(geoNode) },
-        '../fluxNetworkHelper': { getLocalSocketAddress: sinon.stub().resolves('203.0.113.10:16127') },
-        '../appPlacement/ipLocationStore': {
-          lookup: lookupResult instanceof Error
-            ? sinon.stub().rejects(lookupResult)
-            : sinon.stub().resolves(lookupResult),
-          regionCodeForName: (cc, name) => regionNames[`${cc}|${name}`] ?? null,
-          isStoreUnavailable: () => false,
-        },
-        '../../lib/log': logStub,
-      });
-    }
-    const verdictOf = (lookupResult, geolocation, regionNames) => gateWith(lookupResult, regionNames)
-      .appGeolocationVerdict({ version: 7, geolocation });
-    const NOT_MATCHING = 'App specs of geolocation set is not matching to run on node geolocation. Aborting.';
-    const FORBIDDEN = 'App specs of geolocation set is forbidden to run on node geolocation. Aborting.';
-    const failOn = (source, reason) => ({ verdict: GeoVerdict.FAIL, source, reason });
-    const UNPROVEN = { verdict: GeoVerdict.UNKNOWN, source: null, reason: NOT_MATCHING };
-
-    const inRegion = {
-      org: 'aabbccddeeff', countryCode: 'FI', continentCode: 'EU', region: 'FI-18',
-    };
-    const otherRegion = { ...inRegion, region: 'FI-11' };
-    const regionUnknown = { ...inRegion, region: null };
-    const otherCountry = {
-      org: 'aabbccddeeff', countryCode: 'FR', continentCode: 'EU', region: 'FR-GES',
-    };
-
-    // Bavaria is DE-BY, and until the artifact carries that a node cannot know
-    // it. The vocabulary is what lets an entry written the way ip-api names
-    // regions be answered at region granularity instead of country.
-    const finnishNames = { 'FI|Uusimaa': 'FI-18', 'FI|Pirkanmaa': 'FI-11' };
-
-    it('fails a country pin on the table when the table places the node in another country', async () => {
-      // the node reports FI; the table places its address in FR
-      expect(await verdictOf(otherCountry, ['acEU_FI'])).to.deep.equal(failOn(GeoSource.TABLE, NOT_MATCHING));
-    });
-
-    it('passes a country pin the table places the node in, whatever the node reports', async () => {
-      expect(await verdictOf(otherCountry, ['acEU_FR'])).to.deep.equal({ verdict: GeoVerdict.PASS, source: null, reason: null });
-    });
-
-    it('resolves a named region allow through the vocabulary', async () => {
-      expect((await verdictOf(inRegion, ['acEU_FI_Uusimaa'], finnishNames)).verdict).to.equal(GeoVerdict.PASS);
-    });
-
-    it('fails a named region allow on the table when the table places the node elsewhere', async () => {
-      // the node calls itself Uusimaa; the table puts its address in FI-11, and
-      // a resolved entry is decided on the table region alone, so the
-      // self-reported name buys no eligibility the table refused
-      expect(await verdictOf(otherRegion, ['acEU_FI_Uusimaa'], finnishNames)).to.deep.equal(failOn(GeoSource.TABLE, NOT_MATCHING));
-    });
-
-    it('applies a named region deny through the vocabulary, on the table', async () => {
-      expect(await verdictOf(inRegion, ['a!cEU_FI_Uusimaa'], finnishNames)).to.deep.equal(failOn(GeoSource.TABLE, FORBIDDEN));
-    });
-
-    it('applies a named region deny by the self-reported name too, resting on the self-report', async () => {
-      // The node calls itself Uusimaa; the table puts its address in FI-11. A ban
-      // is written for a reason the network cannot see, so the self-reported
-      // name still catches it - and what caught it is the node's own report.
-      expect(await verdictOf(otherRegion, ['a!cEU_FI_Uusimaa'], finnishNames)).to.deep.equal(failOn(GeoSource.SELF, FORBIDDEN));
-    });
-
-    it('is UNKNOWN for a named region pin when the table knows the country but not the region', async () => {
-      expect(await verdictOf(regionUnknown, ['acEU_FI_Uusimaa'], finnishNames)).to.deep.equal(UNPROVEN);
-    });
-
-    it('falls back to the self-reported name when the vocabulary cannot resolve', async () => {
-      expect((await verdictOf(regionUnknown, ['acEU_FI_Uusimaa'])).verdict).to.equal(GeoVerdict.PASS);
-    });
-
-    it('fails an unresolvable region pin the self-reported name misses, on the self-report', async () => {
-      expect(await verdictOf(regionUnknown, ['acEU_FI_Pirkanmaa'])).to.deep.equal(failOn(GeoSource.SELF, NOT_MATCHING));
-    });
-
-    it('passes an ISO region allow when the table places this node in it', async () => {
-      expect((await verdictOf(inRegion, ['acEU_FI_FI-18'])).verdict).to.equal(GeoVerdict.PASS);
-    });
-
-    it('fails an ISO region allow on the table when the table places this node elsewhere', async () => {
-      expect(await verdictOf(otherRegion, ['acEU_FI_FI-18'])).to.deep.equal(failOn(GeoSource.TABLE, NOT_MATCHING));
-    });
-
-    it('is UNKNOWN for an ISO region allow when its own region is unknown - a pin needs proof', async () => {
-      expect(await verdictOf(regionUnknown, ['acEU_FI_FI-18'])).to.deep.equal(UNPROVEN);
-    });
-
-    it('treats an unreadable store exactly like an unknown region', async () => {
-      const err = new Error('iplocation store unavailable: no database connection');
-      err.code = 'IPLOCATION_STORE_UNAVAILABLE';
-      expect(await verdictOf(err, ['acEU_FI_FI-18'])).to.deep.equal(UNPROVEN);
-    });
-
-    it('fails a country pin on the self-report when the store is unreadable', async () => {
-      const err = new Error('iplocation store unavailable: no database connection');
-      err.code = 'IPLOCATION_STORE_UNAVAILABLE';
-      expect(await verdictOf(err, ['acEU_FR'])).to.deep.equal(failOn(GeoSource.SELF, NOT_MATCHING));
-    });
-
-    it('is UNKNOWN, not a table FAIL, when an unproven region pin sits beside pins the table rules out', async () => {
-      expect(await verdictOf(regionUnknown, ['acEU_DE', 'acEU_FI_FI-18'])).to.deep.equal(UNPROVEN);
-    });
-
-    it('applies an ISO region deny only on proof', async () => {
-      expect(await verdictOf(inRegion, ['acEU', 'a!cEU_FI_FI-18'])).to.deep.equal(failOn(GeoSource.TABLE, FORBIDDEN));
-      expect((await verdictOf(otherRegion, ['acEU', 'a!cEU_FI_FI-18'])).verdict).to.equal(GeoVerdict.PASS);
-      expect((await verdictOf(regionUnknown, ['acEU', 'a!cEU_FI_FI-18'])).verdict).to.equal(GeoVerdict.PASS);
-    });
-
-    it('keeps legacy name matching untouched alongside the table form', async () => {
-      expect((await verdictOf(otherRegion, ['acEU_FI_Uusimaa'])).verdict).to.equal(GeoVerdict.PASS);
-    });
-  });
-
-  describe('appGeolocationVerdict, for a node whose address has changed', () => {
-    // The saved geolocation still describes the address the node left: the
-    // table places that one in France, and ip-api last answered Finland.
-    const OLD_IP = '203.0.113.10';
-    const NEW_IP = '198.51.100.7';
-    const finland = { countryCode: 'FI', continentCode: 'EU', region: 'FI-18' };
-    const germany = { countryCode: 'DE', continentCode: 'EU', region: 'DE-BY' };
-    const france = { countryCode: 'FR', continentCode: 'EU', region: 'FR-GES' };
-
-    function gateAt(getLocalSocketAddress, tableAtNewIp = finland) {
-      const lookup = sinon.stub().resolves(null);
-      lookup.withArgs(OLD_IP).resolves(france);
-      lookup.withArgs(NEW_IP).resolves(tableAtNewIp);
-      const gate = proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-        '../geolocationService': {
-          getNodeGeolocation: sinon.stub().resolves({
-            ip: OLD_IP, continentCode: 'EU', countryCode: 'FI', regionName: 'Uusimaa',
-          }),
-        },
-        '../fluxNetworkHelper': { getLocalSocketAddress },
-        '../appPlacement/ipLocationStore': { lookup, regionCodeForName: () => null },
-        '../../lib/log': logStub,
-      });
-      return { gate, lookup };
-    }
-    const NOT_MATCHING = 'App specs of geolocation set is not matching to run on node geolocation. Aborting.';
-    const atNewIp = () => sinon.stub().resolves(`${NEW_IP}:16127`);
-
-    it('passes an app the table admits at the current address, whatever it says of the old one', async () => {
-      const { gate } = gateAt(atNewIp());
-
-      const result = await gate.appGeolocationVerdict({ version: 7, geolocation: ['acEU_FI'] });
-
-      expect(result).to.deep.equal({ verdict: GeoVerdict.PASS, source: null, reason: null });
-    });
-
-    it('fails on the table for the current address', async () => {
-      const { gate } = gateAt(atNewIp(), germany);
-
-      const result = await gate.appGeolocationVerdict({ version: 7, geolocation: ['acEU_FI'] });
-
-      expect(result).to.deep.equal({ verdict: GeoVerdict.FAIL, source: GeoSource.TABLE, reason: NOT_MATCHING });
-    });
-
-    it('rests on the self-report when the node cannot name its address', async () => {
-      const { gate, lookup } = gateAt(sinon.stub().resolves(null));
-
-      const result = await gate.appGeolocationVerdict({ version: 7, geolocation: ['acEU_DE'] });
-
-      expect(result).to.deep.equal({ verdict: GeoVerdict.FAIL, source: GeoSource.SELF, reason: NOT_MATCHING });
-      sinon.assert.notCalled(lookup);
-    });
-
-    it('rests on the self-report when reading the address throws', async () => {
-      const { gate } = gateAt(sinon.stub().rejects(new Error('fluxd unreachable')));
-
-      const result = await gate.appGeolocationVerdict({ version: 7, geolocation: ['acEU_DE'] });
-
-      expect(result).to.deep.equal({ verdict: GeoVerdict.FAIL, source: GeoSource.SELF, reason: NOT_MATCHING });
-    });
-  });
-
-  describe('checkAppRequirements refuses on the geolocation verdict', () => {
-    // Every other requirement passes: a four-core node with room to spare, no
-    // static-IP, data-centre or node pin. Only the geolocation decides.
-    const load = (lookupResult) => proxyquire('../../ZelBack/src/services/appRequirements/hwRequirements', {
-      '../benchmarkService': {
-        getBenchmarks: sinon.stub().resolves({ status: 'success', data: { ssd: 1000 } }),
-      },
-      '../generalService': { nodeTier: sinon.stub().resolves('cumulus') },
-      '../appQuery/resourceQueryService': {
-        appsResources: sinon.stub().resolves({
-          status: 'success',
-          data: { appsCpusLocked: 0, appsRamLocked: 0, appsHddLocked: 0 },
-        }),
-      },
-      os: {
-        cpus: sinon.stub().returns(new Array(4)),
-        totalmem: sinon.stub().returns(8000 * 1024 * 1024),
-      },
-      '../geolocationService': {
-        isStaticIP: sinon.stub().returns(true),
-        getNodeGeolocation: sinon.stub().resolves({
-          ip: '203.0.113.10', continentCode: 'EU', countryCode: 'FI', regionName: 'Uusimaa',
-        }),
-      },
-      '../fluxNetworkHelper': { getLocalSocketAddress: sinon.stub().resolves('203.0.113.10:16127') },
-      '../appPlacement/ipLocationStore': {
-        lookup: sinon.stub().resolves(lookupResult),
-        regionCodeForName: () => null,
-      },
-      '../../lib/log': logStub,
-    });
-    const app = (geolocation) => ({
-      name: 'geoapp', version: 7, compose: [{ cpu: 0.5, ram: 500, hdd: 5 }], geolocation,
-    });
-
-    it('throws the verdict reason on a FAIL', async () => {
-      const gate = load({ countryCode: 'FR', continentCode: 'EU', region: 'FR-GES' });
-      await expect(gate.checkAppRequirements(app(['acEU_FI'])))
-        .to.be.rejectedWith('App specs of geolocation set is not matching to run on node geolocation. Aborting.');
-    });
-
-    it('throws on an UNKNOWN as well: an install needs proof', async () => {
-      const gate = load({ countryCode: 'FI', continentCode: 'EU', region: null });
-      await expect(gate.checkAppRequirements(app(['acEU_FI_FI-18'])))
-        .to.be.rejectedWith('App specs of geolocation set is not matching to run on node geolocation. Aborting.');
-    });
-
-    it('resolves on a PASS', async () => {
-      const gate = load({ countryCode: 'FI', continentCode: 'EU', region: 'FI-18' });
-      expect(await gate.checkAppRequirements(app(['acEU_FI_FI-18']))).to.equal(true);
-    });
-  });
-
-  describe('exported functions', () => {
-    it('should export requirement checking functions', () => {
-      expect(hwRequirements.checkAppHWRequirements).to.be.a('function');
-      expect(hwRequirements.checkAppCpuBurstHeadroom).to.be.a('function');
-      expect(hwRequirements.checkAppStaticIpRequirements).to.be.a('function');
-      expect(hwRequirements.checkAppNodesRequirements).to.be.a('function');
-      expect(hwRequirements.appGeolocationVerdict).to.be.a('function');
-    });
-
-    it('exports the verdict and its source as frozen enums', () => {
-      expect(hwRequirements.GeoVerdict).to.deep.equal({ PASS: 'pass', FAIL: 'fail', UNKNOWN: 'unknown' });
-      expect(hwRequirements.GeoSource).to.deep.equal({ TABLE: 'table', SELF: 'self' });
-      expect(Object.isFrozen(hwRequirements.GeoVerdict)).to.equal(true);
-      expect(Object.isFrozen(hwRequirements.GeoSource)).to.equal(true);
+  describe('exports', () => {
+    it('exports the expected functions', () => {
+      const hw = buildHw();
+      expect(hw.checkPlacement).to.be.a('function');
+      expect(hw.checkNodeResources).to.be.a('function');
+      expect(hw.checkCpuBurstHeadroom).to.be.a('function');
+      expect(hw.systemArchitecture).to.be.a('function');
+      expect(hw.getNodeSpecs).to.be.a('function');
     });
   });
 

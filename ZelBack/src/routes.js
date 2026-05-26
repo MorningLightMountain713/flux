@@ -53,7 +53,6 @@ const messageVerifier = require('./services/appMessaging/messageVerifier');
 const appHashSyncService = require('./services/appMessaging/appHashSyncService');
 const permanentMessageLog = require('./services/appMessaging/permanentMessageLog');
 const monitoringOrchestrator = require('./services/appMonitoring/monitoringOrchestrator');
-const systemIntegration = require('./services/appSystem/systemIntegration');
 
 const explorerService = require('./services/explorerService');
 const generalService = require('./services/generalService');
@@ -1063,7 +1062,7 @@ module.exports = (app) => {
     return appInstaller.testInstallApplicationAPI(req, res);
   }));
   app.get('/apps/createfluxnetwork', asyncRoute((req, res) => {
-    return systemIntegration.createFluxNetworkAPI(req, res);
+    return appController.createFluxNetworkAPI(req, res);
   }));
   app.get('/apps/rescanglobalappsinformation/:blockheight?/:removelastinformation?', asyncRoute((req, res) => {
     return registryManager.rescanGlobalAppsInformationAPI(req, res);
