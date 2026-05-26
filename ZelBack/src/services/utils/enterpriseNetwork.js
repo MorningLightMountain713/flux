@@ -259,7 +259,7 @@ async function cleanupOwnershipViolations() {
   log.warn(`enterpriseNetwork: ${role} node has ${offenders.length} locally-installed app(s) with disallowed owner, uninstalling`);
   const settled = await Promise.allSettled(offenders.map((app) => {
     log.warn(`REMOVAL REASON: ${role} node, app ${app.name} owner ${app.owner} disallowed by enterprise network split (enterpriseNetwork)`);
-    return appUninstaller.removeAppLocally(app.name, null, true, true, true);
+    return appUninstaller.uninstallApplication(app.name, { forceKill: true, skipGuard: true, broadcastRemoval: true });
   }));
   // A removal that threw is thrown on, once every removal has ended, so the
   // scheduler runs the sweep again on its next tick; each run reads the apps again.
