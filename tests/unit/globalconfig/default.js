@@ -126,8 +126,13 @@ module.exports = {
     chainparams: {
       database: 'chainparamstest',
       collections: {
-        chainMessages: 'chainmessages', // soft fork messages occuring on chain, Messages have immediate activation from its occurance blockheight (next blockheight mined are already new specs enforced)
-        // height, txid, message, version (version X_ determines the value of adjustment p_ specifies new price structure as per fluxapps.price array values)
+        chainMessages: 'chainmessages',
+        priceMessages: 'pricemessages',
+        rateMessages: 'ratemessages',
+        priceModifierMessages: 'pricemodifiermessages',
+        oracleKeyMessages: 'oraclekeymessages',
+        marketplacePricingMessages: 'marketplacepricingmessages',
+        policyGroupMessages: 'policygroupmessages',
       },
     },
   },
@@ -272,6 +277,7 @@ module.exports = {
     address: 't1LUs6quf7TB2zVZmexqPQdnqmrFMGZGjV6',
     addressMultisig: 't3aGJvdtd8NR6GrnqnRuVEzH6MbrXuJFLUX',
     addressMultisigB: 't3NryfAQLGeFs9jEoeqsxmBN2QLRaRKFLUX',
+    oracleAddress: 't1KRvTTXmaYZmjpgEVbk7cAfu83uYJDoAn4',
     multisigAddressChange: 1670000,
     epochstart: 694000,
     publicepochstart: 705000,

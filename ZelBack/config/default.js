@@ -150,8 +150,13 @@ module.exports = {
     chainparams: {
       database: `${dbPrefix}chainparams`,
       collections: {
-        chainMessages: 'chainmessages', // soft fork messages occuring on chain, Messages have immediate activation from its occurance blockheight (next blockheight mined are already new specs enforced)
-        // height, txid, message, version (version X_ determines the value of adjustment p_ specifies new price structure as per fluxapps.price array values)
+        chainMessages: 'chainmessages',
+        priceMessages: 'pricemessages',
+        rateMessages: 'ratemessages',
+        priceModifierMessages: 'pricemodifiermessages',
+        oracleKeyMessages: 'oraclekeymessages',
+        marketplacePricingMessages: 'marketplacepricingmessages',
+        policyGroupMessages: 'policygroupmessages',
       },
     },
   },
@@ -394,6 +399,7 @@ module.exports = {
     epochstart: net.fluxapps.epochstart,
     publicepochstart: net.fluxapps.publicepochstart,
     explorerInsightSkipRanges: net.fluxapps.explorerInsightSkipRanges,
+    oracleAddress: 't1KRvTTXmaYZmjpgEVbk7cAfu83uYJDoAn4',
     portMinLegacy: 31000, // ports 30000 - 30999 are reserved for local applications
     portMaxLegacy: 39999,
     portBlockheightChange: net.fluxapps.portBlockheightChange,
