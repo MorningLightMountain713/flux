@@ -5,9 +5,10 @@ const WebSocket = require('ws');
 const log = require('../lib/log');
 const { callerAddress } = require('./utils/apiSocket');
 const serviceHelper = require('./serviceHelper');
+const dbHelper = require('./dbHelper');
 const messageStore = require('./appMessaging/messageStore');
-const messageVerifier = require('./appMessaging/messageVerifier');
 const admissionQuorum = require('./appMessaging/admissionQuorum');
+const messageVerifier = require('./appMessaging/messageVerifier');
 const verificationHelper = require('./verificationHelper');
 const daemonServiceMiscRpcs = require('./daemonService/daemonServiceMiscRpcs');
 const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSender');
@@ -60,7 +61,6 @@ const { signedBroadcast } = require('./utils/fluxBroadcastHelper');
 const { wellFormed } = require('./utils/broadcastShape');
 const globalState = require('./utils/globalState');
 const verifyPool = require('./utils/verifyPool');
-const tempMessageHold = require('./appMessaging/tempMessageHold');
 const { Privilege, authOf } = require('./utils/privileges');
 
 // The random peers discovery keeps beyond the deterministic ring (fluxapps).
@@ -95,20 +95,23 @@ const SYNC_EVENTS_PER_SLICE = 250;
  */
 async function handleAppMessages(message, fromIP, port) {
   try {
-    const authenticated = arrivedAuthenticated(message);
-    if (admissionQuorum.takeRelay(message.data?.hash, authenticated)) return;
-    if (await tempMessageHold.isPaidAndMissing(message.data?.hash)) {
-      await messageStore.storeAppTemporaryMessage(message.data, { frame: message, authenticated });
-      return;
+    // check if we have it in database and if not add
+    // if not in database, rebroadcast to all connections
+    // do furtherVerification of message
+    const storeResult = await messageStore.storeAppTemporaryMessage(message.data);
+    if (storeResult.promotion) {
+      setImmediate(() => {
+        const p = storeResult.promotion;
+        messageVerifier.checkAndRequestApp(p.hash, p.txid, p.height, p.value, 2)
+          .catch((err) => log.error(`Immediate promotion failed for ${p.hash}: ${err.message}`));
+      });
     }
-    await tempMessageHold.hold([{ message: message.data, authenticated, relay: { message, from: `${fromIP}:${port}` } }]);
+    if (storeResult.rebroadcast) {
+      fluxEventBus.publish('network:appmessage', { hash: message.data.hash, type: message.data.type, name: message.data.appSpecifications?.name });
+      announceToPeers(message, `${fromIP}:${port}`);
+    }
   } catch (error) {
-    // Not kept, so a copy from another peer has to be let through.
-    announcementSeen.delete(hash(message.data));
     log.error(error);
-    fluxEventBus.publish('network:appmessageRefused', {
-      hash: message.data?.hash, type: message.data?.type, name: message.data?.appSpecifications?.name, reason: error.message,
-    });
   }
 }
 
@@ -264,16 +267,30 @@ async function handleTempSyncResponse(message, peerSocket) {
     }
     if (!Array.isArray(messages) || messages.length > 2500) return;
     log.info(`handleTempSyncResponse - Received ${messages.length} temp messages from ${peerKey} (done: ${!!done})`);
-    const authenticated = arrivedAuthenticated(message);
-    try {
-      await tempMessageHold.hold(messages.map((msg) => ({ message: msg, authenticated })));
-    } catch (err) {
-      // What this peer sent is not all kept, so its request ends here and another
-      // peer is asked; the rest of its answer is not read.
-      log.warn(`handleTempSyncResponse - a write failed, ending ${peerKey}'s request: ${err.message}`);
+    let stored = 0;
+    let writeFailed = false;
+    for (const msg of messages) {
+      try {
+        const result = await messageStore.storeAppTemporaryMessage(msg, { furtherVerification: true });
+        if (result && typeof result === 'object' && 'rebroadcast' in result) stored += 1;
+      } catch (err) {
+        log.error(`Temp sync message failed: ${err.message}`);
+        // A message this node's database could not record leaves the answer
+        // incomplete; one that fails its own checks is the peer's, and is skipped.
+        if (dbHelper.isDatabaseError(err)) {
+          writeFailed = true;
+          break;
+        }
+      }
+    }
+    if (writeFailed) {
+      // What this peer sent is not all recorded, so its request ends here and
+      // another peer is asked; the rest of its answer is not read.
+      log.warn(`handleTempSyncResponse - a write failed, ending ${peerKey}'s request`);
       appSyncEvents.emit(SYNC_EVENTS.EPHEMERAL_SYNC_WRITE_FAILED, peerKey);
       return;
     }
+    log.info(`handleTempSyncResponse - Processed ${stored} of ${messages.length} messages`);
     // COUNTED LIKE THE REST. A peer is credited once it has delivered every
     // stream it was asked for, so the record that admits its responses stays
     // open until this one has ended too - the three surveys finishing first no
