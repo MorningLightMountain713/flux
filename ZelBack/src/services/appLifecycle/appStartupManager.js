@@ -525,6 +525,11 @@ async function manageAppsOnBoot(bootContext) {
       return;
     }
 
+    if (nodeDosState.isStickyDosHeldBy(nodeDosState.StickyDosOwner.HOST_STALL)) {
+      log.error('appStartupManager - Node is out of service for a host stall; its own removal unloads the apps');
+      return;
+    }
+
     if (nodeDosState.isNodeDos()) {
       log.error('appStartupManager - Node is in DOS state, removing all apps');
       await removeAllApps('Node DOS');

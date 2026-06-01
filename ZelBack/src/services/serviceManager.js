@@ -15,6 +15,7 @@ const nodeDosState = require('./nodeDosState');
 const databaseHealthService = require('./databaseHealthService');
 const hostStallService = require('./hostStallService');
 const appKill = require('./appLifecycle/appKill');
+const nodeDosState = require('./nodeDosState');
 // App modular services - replacing appsService
 const appInstaller = require('./appLifecycle/appInstaller');
 const appTestRun = require('./appLifecycle/appTestRun');

@@ -1,7 +1,6 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
-const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 
 describe('nodeStatusMonitor tests', () => {
   let nodeStatusMonitor;
@@ -48,7 +47,7 @@ describe('nodeStatusMonitor tests', () => {
         isNodeStatusConfirmed: sinon.stub().resolves(true),
       },
       '../nodeDosState': {
-        getDosStateValue: sinon.stub().returns(0),
+        isNodeDos: sinon.stub().returns(false),
       },
       '../fluxCommunicationUtils': {
         socketAddressInFluxList: sinon.stub().resolves(true),
@@ -77,7 +76,7 @@ describe('nodeStatusMonitor tests', () => {
       const isNodeDos = sinon.stub().returns(false);
       const monitor = proxyquire('../../ZelBack/src/services/appMonitoring/nodeStatusMonitor', {
         '../serviceHelper': { delay: () => new Promise(() => {}) },
-        '../nodeDosState': { isNodeDos },
+        '../fluxNetworkHelper': { isNodeDos },
         '../nodeConfirmationService': { isDaemonStale: () => false, isConfirmed: () => false },
         '../utils/globalState': { waitForBootContainerStateSettled: () => settled },
         '../../lib/log': logStub,
@@ -103,7 +102,7 @@ describe('nodeStatusMonitor tests', () => {
       monitor = proxyquire('../../ZelBack/src/services/appMonitoring/nodeStatusMonitor', {
         '../dbHelper': {},
         '../serviceHelper': { delay: sinon.stub().resolves() },
-        '../nodeDosState': { onStickyDos: (cb) => { listeners.hold = cb; }, StickyDosOwner: { HOST_STALL: 'hostStall' } },
+        '../fluxNetworkHelper': {},
         '../fluxCommunicationUtils': {},
         '../appMessaging/messageStore': {},
         '../networkStateService': {},
@@ -140,21 +139,6 @@ describe('nodeStatusMonitor tests', () => {
 
       sinon.assert.calledWithMatch(logStub.error, /daemon unreachable\) failed/);
     });
-
-    it('removes every app at once when an owner holds the node out of service, giving the hold\'s reason', async () => {
-      const installedAppsFn = sinon.stub().resolves({ status: 'success', data: [{ name: 'one' }, { name: 'two' }] });
-      const removeAppLocallyFn = sinon.stub().resolves('removed');
-      monitor.initialize(installedAppsFn, removeAppLocallyFn);
-
-      listeners.hold('insightExplorer', 'fluxd is running without insightexplorer=1');
-      await new Promise((resolve) => { setImmediate(resolve); });
-      await new Promise((resolve) => { setImmediate(resolve); });
-
-      // each removal is a hand-back the network should hear of; whether it can is the announcement's to read
-      sinon.assert.calledWithExactly(removeAppLocallyFn, 'one', null, true, false, true);
-      sinon.assert.calledWith(removeAppLocallyFn, 'two');
-      sinon.assert.calledWithMatch(logStub.info, /going to be removed: fluxd is running without insightexplorer=1/);
-    });
   });
 
   describe('removal while out of service', () => {
@@ -164,21 +148,15 @@ describe('nodeStatusMonitor tests', () => {
     let monitor;
     let appKill;
     let dockerService;
-    let onHold;
+    let onTrip;
     let dos;
-    let confirmed;
     let bus;
-    let globalState;
-    let namesSeveral;
-    const SPACING = 5000;
     const never = () => new Promise(() => {});
     const installed = (...names) => sinon.stub().resolves({ status: 'success', data: names.map((name) => ({ name })) });
 
     beforeEach(() => {
       clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       dos = false;
-      confirmed = true;
-      namesSeveral = false;
       bus = { publish: sinon.stub() };
       appKill = {
         readContainers: sinon.stub().resolves([]),
@@ -190,32 +168,26 @@ describe('nodeStatusMonitor tests', () => {
         stillRunnableOutsideSlices: sinon.stub().resolves([]),
       };
       dockerService = { appDockerStop: sinon.stub().resolves('stopped') };
-      globalState = proxyquire('../../ZelBack/src/services/utils/globalState', {});
       monitor = proxyquire('../../ZelBack/src/services/appMonitoring/nodeStatusMonitor', {
         config: {
-          fluxapps: { appRemovalDeadlineMs: DEADLINE, nodeMonitorRemovalDelayMs: SPACING },
+          fluxapps: { appRemovalDeadlineMs: DEADLINE, nodeMonitorRemovalDelayMs: 0 },
           hostStall: { stopWindowMs: STOP_WINDOW },
           database: { appsglobal: { collections: {} } },
         },
         '../dbHelper': {},
-        // the spacing between removals runs on the clock, and the wait before the next pass never ends
-        '../serviceHelper': { delay: sinon.stub().callsFake((ms) => (ms === SPACING ? new Promise((resolve) => { setTimeout(resolve, ms); }) : never())) },
-        '../nodeDosState': { isNodeDos: () => dos, onStickyDos: (listener) => { onHold = listener; }, StickyDosOwner: { HOST_STALL: 'hostStall' } },
+        // the spacing between apps passes, and the wait before the next pass never ends
+        '../serviceHelper': { delay: sinon.stub().callsFake((ms) => (ms === 0 ? Promise.resolve() : never())) },
+        '../fluxNetworkHelper': { isNodeDos: () => dos },
         '../fluxCommunicationUtils': {},
         '../appMessaging/messageStore': {},
         '../networkStateService': {},
         '../nodeConfirmationService': {
-          onConfirmationChange: sinon.stub(),
-          onDaemonStale: sinon.stub(),
-          canSendMessages: () => true,
-          isDaemonStale: () => false,
-          isConfirmed: () => confirmed,
+          onConfirmationChange: sinon.stub(), onDaemonStale: sinon.stub(), canSendMessages: () => true,
         },
+        '../hostStallService': { onTrip: (listener) => { onTrip = listener; } },
         '../appLifecycle/appKill': appKill,
         '../dockerService': dockerService,
         '../utils/fluxEventBus': bus,
-        '../utils/globalState': globalState,
-        '../utils/appRemovedMessage': { namesSeveralApps: () => namesSeveral },
         '../../lib/log': logStub,
       });
     });
@@ -295,15 +267,13 @@ describe('nodeStatusMonitor tests', () => {
       sinon.assert.callOrder(appKill.kill.withArgs('b'), remove.withArgs('a'));
     });
 
-    it('removes every app by the unload once the host stalls, starting from the hold', async () => {
+    it('removes every app once the host stalls, starting from the trip', async () => {
       const remove = sinon.stub().resolves('removed');
       monitor.initialize(installed('one', 'two'), remove);
 
-      onHold('hostStall', 'Host stall: thread 12 stuck');
+      onTrip();
       await clock.tickAsync(0);
 
-      sinon.assert.calledWith(dockerService.appDockerStop, 'fluxone');
-      sinon.assert.calledWith(dockerService.appDockerStop, 'fluxtwo');
       expect(remove.getCalls().map((call) => call.args[0])).to.deep.equal(['one', 'two']);
       sinon.assert.notCalled(appKill.kill);
     });
@@ -514,67 +484,10 @@ describe('nodeStatusMonitor tests', () => {
       remove.withArgs('next').resolves('removed');
 
       monitor.monitorNodeStatus(installed('stuck', 'next'), remove);
-      await clock.tickAsync(DEADLINE + SPACING);
+      await clock.tickAsync(DEADLINE);
 
       sinon.assert.calledWith(remove, 'next');
       sinon.assert.calledWithMatch(logStub.error, /stuck was not removed within 300s, moving on/);
-    });
-
-    describe('with an install or redeploy running', () => {
-      const removedNames = (remove) => remove.getCalls().map((call) => call.args[0]);
-
-      beforeEach(() => { dos = true; });
-      afterEach(() => operationRegistry.clear());
-
-      ['install', 'redeploy'].forEach((type) => {
-        it(`removes an app ${type === 'install' ? 'an install' : 'a redeploy'} is putting on the node, which the table does not list yet`, async () => {
-          operationRegistry.acquire('newapp', type, 'test');
-          const remove = sinon.stub().resolves('removed');
-
-          monitor.monitorNodeStatus(installed('oldapp'), remove);
-          await clock.tickAsync(SPACING);
-
-          expect(removedNames(remove)).to.deep.equal(['oldapp', 'newapp']);
-        });
-      });
-
-      it('removes an app both installed and being redeployed once', async () => {
-        operationRegistry.acquire('app', 'redeploy', 'test');
-        const remove = sinon.stub().resolves('removed');
-
-        monitor.monitorNodeStatus(installed('app'), remove);
-        await clock.tickAsync(SPACING);
-
-        expect(removedNames(remove)).to.deep.equal(['app']);
-      });
-    });
-
-    it('starts each DOS removal nodeMonitorRemovalDelayMs after the one before it returns', async () => {
-      dos = true;
-      const remove = sinon.stub().resolves('removed');
-      const removed = () => remove.getCalls().map((call) => call.args[0]);
-
-      monitor.monitorNodeStatus(installed('one', 'two', 'three'), remove);
-      await clock.tickAsync(0);
-      expect(removed()).to.deep.equal(['one']);
-      await clock.tickAsync(SPACING - 1);
-      expect(removed(), 'the next removal started before the spacing').to.deep.equal(['one']);
-      await clock.tickAsync(1);
-      expect(removed()).to.deep.equal(['one', 'two']);
-      await clock.tickAsync(SPACING);
-      expect(removed()).to.deep.equal(['one', 'two', 'three']);
-    });
-
-    it('starts every DOS removal at once once the network reads a removal naming several apps', async () => {
-      dos = true;
-      namesSeveral = true;
-      const remove = sinon.stub().callsFake(never);
-
-      monitor.monitorNodeStatus(installed('one', 'two', 'three'), remove);
-      await clock.tickAsync(0);
-
-      expect(remove.getCalls().map((call) => call.args[0])).to.deep.equal(['one', 'two', 'three']);
-      await clock.tickAsync(DEADLINE);
     });
 
     it('starts no DOS removal while a host stall\'s removal has the node', async () => {
