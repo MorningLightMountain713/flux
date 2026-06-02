@@ -20,8 +20,6 @@ const { Privilege, authOf } = require('../utils/privileges');
 const { verifyEncryptedSpec } = require('../utils/enterpriseSpec');
 const bodyLimit = require('../utils/bodyLimit');
 
-const isArcane = Boolean(process.env.FLUXOS_PATH);
-
 /**
  * Resolve + validate a submission spec, class-first, across all v8/v9
  * cleartext and encrypted forms:
@@ -312,7 +310,6 @@ async function registerAppGlobalyApi(req, res) {
         timestamp,
         extend,
         signature,
-        arcaneSender: isArcane,
         arcaneAttestation,
       };
       await fluxCommunicationMessagesSender.broadcastTemporaryAppMessage(temporaryAppMessage);
