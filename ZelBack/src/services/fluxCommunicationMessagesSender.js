@@ -124,6 +124,7 @@ async function respondWithAppMessage(msgObj, peer) {
             ...(Number.isInteger(appMessage.clientTagCap) && { clientTagCap: appMessage.clientTagCap }),
             origin: appMessage.origin,
           }),
+          arcaneAttestation: appMessage.arcaneAttestation,
         };
         sendSignedMessage(temporaryAppMessage, peer);
         found += 1;
@@ -553,6 +554,7 @@ async function respondWithTempMessages(peer, sinceTimestamp = 0) {
           ...(Number.isInteger(msg.clientTagCap) && { clientTagCap: msg.clientTagCap }),
           origin: msg.origin,
         }),
+        arcaneAttestation: msg.arcaneAttestation,
       });
     }
     await answer.finish();
