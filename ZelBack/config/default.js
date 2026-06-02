@@ -399,7 +399,14 @@ module.exports = {
     epochstart: net.fluxapps.epochstart,
     publicepochstart: net.fluxapps.publicepochstart,
     explorerInsightSkipRanges: net.fluxapps.explorerInsightSkipRanges,
-    oracleAddress: 't1KRvTTXmaYZmjpgEVbk7cAfu83uYJDoAn4',
+    // Authority for the v9 foundation soft-fork messages (PriceMessage,
+    // PriceModifierMessage, OracleKeyMessage, MarketplacePricingMessage,
+    // PolicyGroupMessage). Deliberately separate from the payment-collection
+    // multisig above. Empty = fail-closed (those messages are rejected).
+    // TEST VALUE (a key we control on the dev oracle server) — MUST be changed
+    // to the production foundation authority address before mainnet.
+    // See fluxModels PRICING_ORACLE / ROLLOUT docs.
+    messageAuthorityAddress: 't1eW962yoqbfCYKzFYaZJVYzeopSmhaKL4f',
     portMinLegacy: 31000, // ports 30000 - 30999 are reserved for local applications
     portMaxLegacy: 39999,
     portBlockheightChange: net.fluxapps.portBlockheightChange,
