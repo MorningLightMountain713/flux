@@ -601,29 +601,8 @@ async function recreateMissing(identifier, op) {
     if (appTamperingDetectionService.isNetworkMissingError(err.message)) {
       await appTamperingDetectionService.recordEvent(mainAppName, 'network_pruned', `Docker network missing during recreation: ${err.message}`);
     }
-    // An app with a component that has run here is kept, the failed component down
-    // and its recreate retried on the ladder: a recreate that fails (an image that
-    // cannot be pulled, a bad update) is no reason to delete an established app and
-    // its data. An app none of whose components has run here is a failed install,
-    // and is removed. A record that cannot be read decides nothing.
-    let ranHere;
-    try {
-      ranHere = await appHasRunHere(mainAppName, identifier);
-    } catch (stateError) {
-      log.warn(`appReconciler - whether ${mainAppName} has run here could not be read (${stateError.message}); retrying, not removing`);
-      scheduleRetry(identifier, MANAGED_RETRY_MS);
-      return;
-    }
-    if (ranHere) {
-      await appsRuntimeState.recordRestart(identifier);
-      const keptWait = Math.max(await appsRuntimeState.restartWaitMs(identifier).catch(() => 0), MANAGED_RETRY_MS);
-      log.warn(`appReconciler - ${identifier} could not be recreated but ${mainAppName} has run here; kept down, retrying in ${Math.round(keptWait / 1000)}s`);
-      fluxEventBus.publish('reconciler:actuated', { identifier, action: 'recreateFailedKept', waitMs: keptWait });
-      scheduleRetry(identifier, keptWait);
-      return;
-    }
-    log.warn(`REMOVAL REASON: Container recreation failure, never ran here - ${mainAppName} (appReconciler)`);
-    await appUninstaller.removeAppLocally(mainAppName, null, false, true, true, { parent: op });
+    log.warn(`REMOVAL REASON: Container recreation failure - ${mainAppName} (appReconciler)`);
+    await appUninstaller.uninstallApplication(mainAppName, { broadcastRemoval: true });
   }
 }
 
