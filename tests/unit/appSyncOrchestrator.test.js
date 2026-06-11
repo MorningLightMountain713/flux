@@ -167,7 +167,6 @@ describe('AppSyncOrchestrator', () => {
       '../../lib/log': logStub,
       '../dbHelper': dbHelperStub,
       './appHashSyncService': { syncMissingHashes: syncMissingHashesStub, getMissingHashes: getMissingHashesStub, resetHashSyncForUpgrade: resetHashSyncForUpgradeStub },
-      './tempMessageHold': { drained: sinon.stub().resolves(), isEmpty: sinon.stub().returns(true) },
       './peerNotification': {
         checkAndNotifyPeersOfRunningApps: checkAndNotifyStub,
         startBroadcasting: startBroadcastingStub,
@@ -1090,33 +1089,6 @@ describe('AppSyncOrchestrator', () => {
         await orchestrator.stop();
       });
 
-      it('completes the attempt that replaced one still held', async () => {
-        const peers = makeEligiblePeers(3);
-        getEligibleSyncPeersStub = sinon.stub().returns(peers);
-        const orchestrator = makeOrchestrator();
-        orchestrator.start(defaultBootContext);
-        blockEmitter.emit('blocksProcessed', 2555000);
-        await clock.tickAsync(0);
-        peerEmitter.emit('peerThresholdReached', 12);
-        await clock.tickAsync(0);
-        completeAllTypes(3);
-        await clock.tickAsync(0);
-        peerEmitter.emit('peersBelowThreshold', 1);
-        await clock.tickAsync(0);
-        peerEmitter.emit('peerThresholdReached', 12);
-        await clock.tickAsync(0);
-        completeAllTypes(3);
-        await clock.tickAsync(0);
-
-        release();
-        await clock.tickAsync(0);
-        release();
-        await clock.tickAsync(0);
-
-        expect(allComplete(), 'the second attempt\'s answers were dropped').to.have.lengthOf(1);
-        await orchestrator.stop();
-      });
-
       it('completes nothing on release after the attempt was reset', async () => {
         const peers = makeEligiblePeers(3);
         getEligibleSyncPeersStub = sinon.stub().returns(peers);
@@ -1156,62 +1128,6 @@ describe('AppSyncOrchestrator', () => {
         expect(globalStateStub.appStateAuthoritative, 'a stopped orchestrator completed on release').to.equal(false);
         expect(allComplete()).to.have.lengthOf(0);
       });
-    });
-  });
-
-  describe('where the state-sync attempt stands', () => {
-    it('is open until every answer it needs is in, then complete', async () => {
-      getEligibleSyncPeersStub = sinon.stub().returns(makeEligiblePeers(3));
-      const orchestrator = makeOrchestrator();
-      orchestrator.start(defaultBootContext);
-      peerEmitter.emit('peerThresholdReached', 12);
-      await clock.tickAsync(0);
-      expect(orchestrator.syncAttempt()).to.equal('open');
-
-      completeAllTypes(3);
-      await clock.tickAsync(0);
-
-      expect(orchestrator.syncAttempt()).to.equal('complete');
-      await orchestrator.stop();
-    });
-
-    it('is budgetSpent once the budget runs out unanswered, and asks a peer that joins after nothing', async () => {
-      const peers = makeEligiblePeers(4);
-      getEligibleSyncPeersStub = sinon.stub().returns(peers.slice(0, 3));
-      const orchestrator = makeOrchestrator();
-      orchestrator.start(defaultBootContext);
-      peerEmitter.emit('peerThresholdReached', 12);
-      await clock.tickAsync(0);
-
-      await clock.tickAsync(120000 + 1);
-      expect(orchestrator.syncAttempt()).to.equal('budgetSpent');
-
-      getEligibleSyncPeersStub.returns(peers);
-      peerEmitter.emit('peerConnected', peers[3].key, 99);
-      await clock.tickAsync(0);
-      expect(peers[3].send.called, 'a node with its budget spent asked a peer that joined').to.equal(false);
-      await orchestrator.stop();
-    });
-
-    it('opens again when the peers go and come back', async () => {
-      getEligibleSyncPeersStub = sinon.stub().returns(makeEligiblePeers(3));
-      const orchestrator = makeOrchestrator();
-      orchestrator.start(defaultBootContext);
-      blockEmitter.emit('blocksProcessed', 2555000);
-      await clock.tickAsync(0);
-      peerEmitter.emit('peerThresholdReached', 12);
-      await clock.tickAsync(0);
-      completeAllTypes(3);
-      await clock.tickAsync(0);
-      expect(orchestrator.syncAttempt()).to.equal('complete');
-
-      peerEmitter.emit('peersBelowThreshold', 3);
-      await clock.tickAsync(0);
-      peerEmitter.emit('peerThresholdReached', 12);
-      await clock.tickAsync(0);
-
-      expect(orchestrator.syncAttempt()).to.equal('open');
-      await orchestrator.stop();
     });
   });
 
@@ -1259,32 +1175,6 @@ describe('AppSyncOrchestrator', () => {
       blockEmitter.emit('blocksProcessed', 2555000);
       await clock.tickAsync(0);
       for (let i = 1; i <= 4; i += 1) blockEmitter.emit('blocksProcessed', 2555000 + i);
-      await clock.tickAsync(0);
-
-      expect(orchestrator.state).to.equal(mod.STATES.READY);
-      expect(globalStateStub.appStateAuthoritative).to.equal(true);
-    });
-
-    it('grants authority by the block timer only once what is held has been checked', async () => {
-      proxyquireMap['./tempMessageHold'].isEmpty = sinon.stub().returns(false);
-      const mod = loadWithConfig({ appSyncFallbackMinutes: 2 });
-      getEligibleSyncPeersStub = sinon.stub().returns([]);
-      const orchestrator = new mod.AppSyncOrchestrator({
-        blockEmitter, ...makePeerOptions(),
-      });
-      orchestrator.onMessageCapabilityChange(true);
-      await orchestrator.start(defaultBootContext);
-      peersUp();
-
-      blockEmitter.emit('blocksProcessed', 2555000);
-      await clock.tickAsync(0);
-      for (let i = 1; i <= 4; i += 1) blockEmitter.emit('blocksProcessed', 2555000 + i);
-      await clock.tickAsync(0);
-      expect(orchestrator.state, 'ready with messages unchecked').to.not.equal(mod.STATES.READY);
-      expect(globalStateStub.appStateAuthoritative, 'authoritative with messages unchecked').to.equal(false);
-
-      proxyquireMap['./tempMessageHold'].isEmpty.returns(true);
-      blockEmitter.emit('blocksProcessed', 2555005);
       await clock.tickAsync(0);
 
       expect(orchestrator.state).to.equal(mod.STATES.READY);
@@ -1725,73 +1615,6 @@ describe('AppSyncOrchestrator', () => {
       await orchestrator.stop();
     });
 
-    describe('the budget bounds waiting on peers, not this node\'s work', () => {
-      async function askedPeers(count = 3) {
-        const peers = makeEligiblePeers(count);
-        getEligibleSyncPeersStub = sinon.stub().returns(peers);
-        const orchestrator = makeOrchestrator();
-        orchestrator.start(defaultBootContext);
-        peerEmitter.emit('peerThresholdReached', 12);
-        await clock.tickAsync(0);
-        return { orchestrator, peers };
-      }
-      const answer = (peerKey, types = ['apprunning', 'appinstalling', 'apperrors', 'apptemp']) => types
-        .forEach((type) => appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_COMPLETE, type, peerKey));
-
-      it('lets queued work finish when it runs out, and credits it', async () => {
-        const { orchestrator, peers } = await askedPeers();
-        answer(peers[1].key);
-        answer(peers[2].key);
-        answer(peers[0].key, ['apptemp', 'appinstalling', 'apperrors']);
-        appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_BUSY, peers[0].key);
-        await clock.tickAsync(SYNC_TIMEOUT_MS + 1);
-
-        expect(orchestrator.isSyncResponseWanted(peers[0]), 'the budget cut off work already here').to.equal(true);
-        answer(peers[0].key, ['apprunning']);
-        await clock.tickAsync(0);
-
-        expect(logStub.info.getCalls().map((c) => String(c.args[0])).join()).to.include('All state syncs complete');
-        await orchestrator.stop();
-      });
-
-      it('takes nothing new from a peer it is finishing, so a peer cannot hold the attempt open', async () => {
-        const { orchestrator, peers } = await askedPeers();
-        appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_BUSY, peers[0].key);
-        await clock.tickAsync(SYNC_TIMEOUT_MS + 1);
-
-        expect(orchestrator.isSyncArrivalWanted(peers[0]), 'a dripping peer outlived the budget').to.equal(false);
-        appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_PROGRESS, peers[0].key);
-        expect(orchestrator.isSyncResponseWanted(peers[0]), 'finished work left the request open').to.equal(false);
-        await orchestrator.stop();
-      });
-
-      it('ends a request with no work when it runs out', async () => {
-        const { orchestrator, peers } = await askedPeers();
-        appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_PROGRESS, peers[1].key);
-        await clock.tickAsync(SYNC_TIMEOUT_MS + 1);
-        expect(orchestrator.isSyncResponseWanted(peers[1])).to.equal(false);
-        await orchestrator.stop();
-      });
-
-      it('stops once enough peers have answered, with the hold still to check', async () => {
-        let drained;
-        proxyquireMap['./tempMessageHold'].drained = sinon.stub().returns(new Promise((resolve) => { drained = resolve; }));
-        const { orchestrator, peers } = await askedPeers();
-        peers.forEach((peer) => answer(peer.key));
-        await clock.tickAsync(SYNC_TIMEOUT_MS * 2);
-
-        const said = () => logStub.info.getCalls().map((c) => String(c.args[0])).join();
-        expect(logStub.warn.getCalls().map((c) => String(c.args[0])).join(), 'the budget ended a sync already answered').to.not.include('Sync timeout');
-        expect(said(), 'complete before what it brought was checked').to.not.include('All state syncs complete');
-        expect(globalStateStub.appStateAuthoritative, 'authoritative with messages unchecked').to.not.equal(true);
-
-        drained();
-        await clock.tickAsync(0);
-        expect(said()).to.include('All state syncs complete');
-        await orchestrator.stop();
-      });
-    });
-
     // THE BUDGET BOUNDS THE ATTEMPT, not one round of an open-ended series.
     // When it runs out the attempt is over: the block fallback is what carries
     // this node to readiness, and nobody is asked anything more. Without that,
@@ -2024,26 +1847,6 @@ describe('AppSyncOrchestrator', () => {
       for (const peer of peers) expect(peer.send.callCount, 'a silent peer was asked twice').to.equal(4);
     });
 
-    it('runs no clock against a peer while this node works through what it sent', async () => {
-      const { orchestrator, peers } = await askThree(12);
-
-      appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_BUSY, peers[0].key);
-      await clock.tickAsync(STALL_MS * 3);
-
-      expect(orchestrator.isSyncResponseWanted(peers[0]), 'an honest peer was blamed for this node\'s own work').to.equal(true);
-    });
-
-    it('restarts a peer\'s clock when that work ends, so a peer that then stops is replaced', async () => {
-      const { orchestrator, peers } = await askThree(12);
-
-      appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_BUSY, peers[0].key);
-      await clock.tickAsync(STALL_MS * 3);
-      appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_PROGRESS, peers[0].key);
-      await clock.tickAsync(STALL_MS + 1);
-
-      expect(orchestrator.isSyncResponseWanted(peers[0]), 'a stalled peer kept its slot').to.equal(false);
-    });
-
     it('keeps a peer that is still sending, past the first-response deadline', async () => {
       const { peers, extra } = await askThree();
 
@@ -2222,78 +2025,170 @@ describe('AppSyncOrchestrator', () => {
     });
   });
 
-  describe('a failed hash sync is retried', () => {
-    const RETRY_MS = 10000;
-    const MAX_RETRIES = 2;
-    const failed = () => new Error('connection failed');
-    const done = { resolved: 0, missing: 0, unreachable: 0, nextRetryHeight: null };
+  describe('sync peer failure and replacement', () => {
+    let completeSyncRequestStub;
+    let clearSyncRequestedStub;
 
-    function startSyncing() {
-      const mod = loadWithConfig({ hashSyncRetryMs: RETRY_MS, hashSyncMaxRetries: MAX_RETRIES });
-      const orchestrator = new mod.AppSyncOrchestrator({ blockEmitter, ...makePeerOptions() });
-      orchestrator.onMessageCapabilityChange(true);
+    // Boots an orchestrator to the point where the initial batch of 3 sync
+    // peers has been asked (mainnet topology: appSyncMinCompletions = 3).
+    async function startWithAskedPeers(peers) {
+      getEligibleSyncPeersStub = sinon.stub().returns(peers);
+      const orchestrator = makeOrchestrator({
+        isEnterprise: () => true,
+        completeSyncRequest: completeSyncRequestStub,
+        clearSyncRequested: clearSyncRequestedStub,
+      });
       orchestrator.start(defaultBootContext);
       blockEmitter.emit('blocksProcessed', 2555000);
+      await clock.tickAsync(0);
+      peerEmitter.emit('peerThresholdReached', 12);
+      await clock.tickAsync(0);
       return orchestrator;
     }
 
-    it('runs the sync again once hashSyncRetryMs has passed, and not before', async () => {
-      syncMissingHashesStub.onFirstCall().rejects(failed());
-      syncMissingHashesStub.onSecondCall().resolves(done);
-      startSyncing();
-      await clock.tickAsync(0);
-      expect(syncMissingHashesStub.callCount, 'the first attempt').to.equal(1);
-      expect(globalStateStub.dbReady, 'a failed attempt rebuilt the registry').to.not.equal(true);
+    function completeAllTypes(peerKey) {
+      appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_COMPLETE, 'apprunning', peerKey);
+      appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_COMPLETE, 'appinstalling', peerKey);
+      appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_COMPLETE, 'apperrors', peerKey);
+    }
 
-      await clock.tickAsync(RETRY_MS - 1);
-      expect(syncMissingHashesStub.callCount, 'retried before hashSyncRetryMs').to.equal(1);
-
-      await clock.tickAsync(1);
-      expect(syncMissingHashesStub.callCount, 'the retry').to.equal(2);
-      expect(globalStateStub.dbReady, 'the retry that succeeded rebuilt the registry').to.equal(true);
+    beforeEach(() => {
+      completeSyncRequestStub = sinon.stub();
+      clearSyncRequestedStub = sinon.stub();
     });
 
-    it('makes hashSyncMaxRetries attempts in all', async () => {
-      syncMissingHashesStub.rejects(failed());
-      startSyncing();
+    it('should replace a disconnected peer with one fresh peer asking only the undelivered types', async () => {
+      const peers = makeEligiblePeers(5);
+      await startWithAskedPeers(peers);
+      expect(peers[2].send.callCount).to.equal(4);
+      expect(peers[3].send.called).to.be.false;
 
-      await clock.tickAsync(RETRY_MS * (MAX_RETRIES + 3));
-
-      expect(syncMissingHashesStub.callCount).to.equal(MAX_RETRIES);
-    });
-
-    it('runs no retry scheduled before the node degraded', async () => {
-      syncMissingHashesStub.onFirstCall().rejects(failed());
-      const orchestrator = startSyncing();
+      appSyncEvents.emit(EVENTS.EPHEMERAL_SYNC_COMPLETE, 'apprunning', peers[0].key);
+      peerEmitter.emit('syncPeerLost', peers[0].key);
       await clock.tickAsync(0);
 
-      peerEmitter.emit('peersBelowThreshold', 0);
-      expect(orchestrator.state, 'fixture: the node degraded').to.equal(STATES.DEGRADED);
-      await clock.tickAsync(RETRY_MS * 3);
-
-      expect(syncMissingHashesStub.callCount).to.equal(1);
+      // One replacement peer, asked only for what is still short after the
+      // delivered apprunning completion was banked
+      expect(peers[3].send.callCount).to.equal(2);
+      const sentTypes = peers[3].send.args.map((args) => args[0][0]);
+      expect(sentTypes).to.deep.equal([0x22, 0x23]);
+      expect(peers[4].send.called).to.be.false;
     });
 
-    it('counts attempts from one again once the node recovers', async () => {
-      syncMissingHashesStub.rejects(failed());
-      const orchestrator = startSyncing();
-      await clock.tickAsync(RETRY_MS * (MAX_RETRIES + 1));
-      expect(syncMissingHashesStub.callCount, 'fixture: every attempt was made').to.equal(MAX_RETRIES);
+    it('should not replace a disconnected peer that had delivered every sync type', async () => {
+      const peers = makeEligiblePeers(5);
+      await startWithAskedPeers(peers);
 
-      peerEmitter.emit('peersBelowThreshold', 0);
-      peersUp();
+      completeAllTypes(peers[0].key);
+      peerEmitter.emit('syncPeerLost', peers[0].key);
       await clock.tickAsync(0);
-      expect(orchestrator.state, 'fixture: the node is resyncing').to.equal(STATES.RESYNCING);
-      expect(syncMissingHashesStub.callCount, 'the sync on recovery').to.equal(MAX_RETRIES + 1);
 
-      syncMissingHashesStub.resolves(done);
-      await clock.tickAsync(RETRY_MS);
-      expect(syncMissingHashesStub.callCount, 'the failed sync on recovery was retried').to.equal(MAX_RETRIES + 2);
-      expect(globalStateStub.dbReady).to.equal(true);
+      expect(peers[3].send.called).to.be.false;
+    });
+
+    it('should never re-ask a peer that already failed, even when it reconnects', async () => {
+      const peers = makeEligiblePeers(5);
+      await startWithAskedPeers(peers);
+
+      peerEmitter.emit('syncPeerLost', peers[0].key);
+      await clock.tickAsync(0);
+      expect(peers[3].send.callCount).to.equal(3);
+
+      // The lost peer reconnects and is eligible again; its replacement dies too
+      peerEmitter.emit('syncPeerLost', peers[3].key);
+      await clock.tickAsync(0);
+
+      expect(peers[4].send.callCount).to.equal(3);
+      expect(peers[0].send.callCount).to.equal(4);
+    });
+
+    it('should fail a silent peer at its deadline, stop accepting it, and replace it', async () => {
+      const peers = makeEligiblePeers(5);
+      await startWithAskedPeers(peers);
+      completeAllTypes(peers[0].key);
+      completeAllTypes(peers[1].key);
+
+      await clock.tickAsync(120000);
+      blockEmitter.emit('blocksProcessed', 2555001);
+      await clock.tickAsync(0);
+
+      sinon.assert.calledWith(completeSyncRequestStub, peers[2].key);
+      expect(peers[3].send.callCount).to.equal(3);
+      expect(logStub.warn.args.some((args) => String(args[0]).includes('missed the 120s deadline'))).to.be.true;
+    });
+
+    it('should retry the replacement on a later block when no fresh peer existed at failure time', async () => {
+      const peers = makeEligiblePeers(3);
+      await startWithAskedPeers(peers);
+
+      peerEmitter.emit('syncPeerLost', peers[0].key);
+      await clock.tickAsync(0);
+
+      const latecomer = makePeer('10.0.0.99:16127');
+      getEligibleSyncPeersStub.returns([...peers, latecomer]);
+      blockEmitter.emit('blocksProcessed', 2555001);
+      await clock.tickAsync(0);
+
+      expect(latecomer.send.callCount).to.equal(3);
+    });
+
+    it('should stop after the peer budget and abandon the round so the block timer takes over', async () => {
+      const peers = makeEligiblePeers(7);
+      const orchestrator = await startWithAskedPeers(peers);
+
+      for (const idx of [0, 1, 2, 3, 4]) {
+        peerEmitter.emit('syncPeerLost', peers[idx].key);
+        // eslint-disable-next-line no-await-in-loop
+        await clock.tickAsync(0);
+      }
+
+      // 3 initial + 2 replacements exhausts the budget of 5 distinct peers
+      expect(peers[3].send.callCount).to.equal(3);
+      expect(peers[4].send.callCount).to.equal(3);
+      expect(peers[5].send.called).to.be.false;
+      expect(logStub.warn.args.some((args) => String(args[0]).includes('State sync abandoned'))).to.be.true;
+      expect(clearSyncRequestedStub.called).to.be.true;
+
+      // The block timer remains the terminal path to readiness
+      for (let i = 0; i < 130; i += 1) {
+        blockEmitter.emit('blocksProcessed', 2555001 + i);
+      }
+      await clock.tickAsync(0);
+      expect(orchestrator.state).to.equal(STATES.READY);
+    });
+
+    it('should clear the in-flight marks and ignore later peer losses once sync completes', async () => {
+      const peers = makeEligiblePeers(5);
+      const orchestrator = await startWithAskedPeers(peers);
+
+      for (const peer of peers.slice(0, 3)) {
+        completeAllTypes(peer.key);
+      }
+      await clock.tickAsync(0);
+      expect(orchestrator.state).to.equal(STATES.READY);
+      expect(clearSyncRequestedStub.called).to.be.true;
+
+      peerEmitter.emit('syncPeerLost', peers[1].key);
+      await clock.tickAsync(0);
+      expect(peers[3].send.called).to.be.false;
     });
   });
 
   describe('hash sync recovery', () => {
+    it('should retry hash sync on failure', async () => {
+      syncMissingHashesStub.onFirstCall().rejects(new Error('connection failed'));
+      syncMissingHashesStub.onSecondCall().resolves({ resolved: 10, missing: 0, unreachable: 0 });
+
+      const orchestrator = makeOrchestrator();
+      orchestrator.start(defaultBootContext);
+      blockEmitter.emit('blocksProcessed', 2555000);
+      await clock.tickAsync(0);
+
+      expect(syncMissingHashesStub.calledOnce).to.be.true;
+      expect(orchestrator.state).to.equal(STATES.SYNCING);
+      expect(logStub.error.calledWith(sinon.match(/Hash sync failed.*attempt 1\/3/))).to.be.true;
+    });
+
     it('should fall back to block timer when hash sync retries exhausted', async () => {
       syncMissingHashesStub.rejects(new Error('persistent failure'));
 

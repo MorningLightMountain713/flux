@@ -712,5 +712,32 @@ export function dbClient(nodeNum) {
       const localDb = await db('local');
       await localDb.collection('policydocuments').deleteOne({ _id: 'networkPolicy' });
     },
+
+    async dropAndReseed(ip, height) {
+      const client = await getClient();
+      for (const name of Object.values(dbNames)) {
+        await client.db(name).dropDatabase();
+      }
+      await this.seedScannedHeight(height);
+      await this.seedGeolocation(ip);
+    },
+
+    async failpointFind(collection, { times = 1, always = false, errorCode = 50, db: dbKey = 'explorer' } = {}) {
+      const client = await getClient();
+      const namespace = `${dbNames[dbKey]}.${collection}`;
+      await client.db('admin').command({
+        configureFailPoint: 'failCommand',
+        mode: always ? 'alwaysOn' : { times },
+        data: { failCommands: ['find'], errorCode, namespace },
+      });
+    },
+
+    async failpointClear() {
+      const client = await getClient();
+      await client.db('admin').command({
+        configureFailPoint: 'failCommand',
+        mode: 'off',
+      });
+    },
   };
 }
