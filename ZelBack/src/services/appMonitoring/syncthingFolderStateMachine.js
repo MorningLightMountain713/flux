@@ -5,8 +5,8 @@ const log = require('../../lib/log');
 const dockerService = require('../dockerService');
 const appReconciler = require('./appReconciler');
 const appUninstaller = require('../appLifecycle/appUninstaller');
+const messageHelper = require('../messageHelper');
 const syncthingService = require('../syncthingService');
-const appQueryService = require('../appQuery/appQueryService');
 const serviceHelper = require('../serviceHelper');
 const { appsFolder } = require('../utils/appConstants');
 const appTamperingDetectionService = require('../appTamperingDetectionService');
@@ -15,7 +15,6 @@ const fluxEventBus = require('../utils/fluxEventBus');
 const { silenceVerdict, SilenceVerdict } = require('./peerFolderLiveness');
 const {
   LEADER_CONFIRM_COUNT,
-  MONITOR_INTERVAL_MS,
   SYNC_COMPLETE_PERCENTAGE,
   OPERATION_DELAY_MS,
   STALL_NUDGE_AFTER_MS,
@@ -25,17 +24,10 @@ const {
   ACTIVE_FOLDER_STATES,
 } = require('./syncthingMonitorConstants');
 
-const { isPathMounted } = require('../utils/volumeService');
+const volumeService = require('../utils/volumeService');
+const { isPathMounted } = volumeService;
 const globalState = require('../utils/globalState');
-const folderStates = require('./folderStates');
-const localChangeCheck = require('./localChangeCheck');
-const syncthingFolderWrites = require('./syncthingFolderWrites');
-const messageHelper = require('../messageHelper');
-const appsRuntimeState = require('../appManagement/appsRuntimeState');
-const operationRegistry = require('../utils/operationRegistry');
 const { isSyncedRootName } = require('../appSystem/volumeReservedNames');
-const primaryRole = require('../appLifecycle/primaryRole');
-const { componentStateOnOtherHolders, PeerComponent } = require('./peerComponent');
 
 const monotonicMs = () => Number(process.hrtime.bigint() / 1000000n);
 
@@ -47,18 +39,6 @@ const monotonicMs = () => Number(process.hrtime.bigint() / 1000000n);
 // appId -> { observation, lastLoggedMs }
 const mountSafetyObservations = new Map();
 const OBSERVATION_RELOG_MS = 5 * 60 * 1000;
-
-/**
- * Sets the type of an r: folder. A g: folder's type is its primary role's
- * (primaryRole.js), and this state machine decides only whether it is ready.
- * @param {Object} syncthingFolder
- * @param {string} containerDataFlags
- * @param {string} type
- */
-function decideType(syncthingFolder, containerDataFlags, type) {
-  // eslint-disable-next-line no-param-reassign
-  if (!containerDataFlags.includes('g')) syncthingFolder.type = type;
-}
 
 /**
  * Logs a mount-safety observation only when it changes for the folder (with a
@@ -111,22 +91,21 @@ function noteSafetyObservation(appId, observation, logFn, message) {
  * @param {string} dirPath - Directory to scan
  * @param {number} limit - Stop counting once this many entries are found
  * @param {{excludeNames?: string[], excludeDirs?: string[],
- *   excludeRoot?: (name: string) => boolean, countDirs?: boolean, bytesOnly?: boolean}} options
- *   Skips, whether a (non-excluded) directory counts as content in its own right rather
- *   than only as a subtree to descend into, and whether only a file with bytes counts,
- *   at any depth, with a file that cannot be stat'd counting as one.
+ *   excludeRoot?: (name: string) => boolean, countDirs?: boolean}} options - Skips, and
+ *   whether a (non-excluded) directory counts as content in its own right rather than
+ *   only as a subtree to descend into.
  * @returns {Promise<{count: number, unreadable: string[]}>} Entries found (capped at
  *   limit), and the absolute paths of the directories that could not be read
  */
 async function countFilesUpTo(dirPath, limit, {
-  excludeNames = [], excludeDirs = [], excludeRoot = null, countDirs = false, bytesOnly = false,
+  excludeNames = [], excludeDirs = [], excludeRoot = null, countDirs = false,
 } = {}) {
   // A file that cannot be stat'd is not shown to hold anything. It counts as empty
   // rather than as content, so a read this process is refused cannot be what keeps a
   // wiped volume looking occupied; the unreadable list above is what carries that case.
   const hasBytes = async (filePath) => fs.promises.stat(filePath)
     .then((stats) => stats.size > 0)
-    .catch(() => bytesOnly);
+    .catch(() => false);
   let count = 0;
   const unreadable = [];
   const pending = [{ dir: dirPath, isRoot: true }];
@@ -174,7 +153,7 @@ async function countFilesUpTo(dirPath, limit, {
         // the owner's own tree, where an empty file is theirs and a payload of them is
         // a payload; skipping those would read a volume of empty files as a wiped one.
         // eslint-disable-next-line no-await-in-loop
-        if ((current.isRoot || bytesOnly) && !(await hasBytes(path.join(current.dir, entry.name)))) {
+        if (current.isRoot && !(await hasBytes(path.join(current.dir, entry.name)))) {
           // eslint-disable-next-line no-continue
           continue;
         }
@@ -240,10 +219,9 @@ const PRIVILEGED_PROBE_LIMIT = 8;
  *   regular file only
  * @returns {Promise<'found'|'none'|'unknown'>}
  */
-async function privilegedSubtreeHoldsContent(dirPath, countDirs, bytesOnly = false) {
+async function privilegedSubtreeHoldsContent(dirPath, countDirs) {
   if (!path.isAbsolute(dirPath)) return PrivilegedProbe.UNKNOWN;
-  const files = bytesOnly ? ['-type', 'f', '-size', '+0c'] : ['-type', 'f'];
-  const scope = countDirs ? ['-mindepth', '1'] : files;
+  const scope = countDirs ? ['-mindepth', '1'] : ['-type', 'f'];
   const probe = await serviceHelper.runCommand('find', {
     runAsRoot: true,
     logError: false,
@@ -299,19 +277,17 @@ function isSyncedPayloadName(name, unsyncedSubdirs = []) {
  * index over emptied data is never caught.
  * @param {string} dirPath - Directory path to check
  * @param {string[]} unsyncedSubdirs - volume-root names the spec declared with ml:
- * @param {{countDirs?: boolean, limit?: number, bytesOnly?: boolean}} options - whether a
- *   directory is content in its own right, which the caller decides from what the index
- *   claims, how many entries end the walk, and whether only a file with bytes is content
+ * @param {{countDirs?: boolean}} options - whether a directory is content in its own
+ *   right, which the caller decides from what the index claims
  * @returns {Promise<{hasContent: boolean, fileCount: number, readable: boolean}>}
  *   whether the scope holds the owner's data, how many entries this process counted
  *   itself (a privileged probe answers the question, never with a number), and
  *   whether the answer was established at all
  */
-async function checkDirectoryHasSyncScopedContent(dirPath, unsyncedSubdirs = [], { countDirs = true, limit = 100, bytesOnly = false } = {}) {
-  const { count, unreadable } = await countFilesUpTo(dirPath, limit, {
+async function checkDirectoryHasSyncScopedContent(dirPath, unsyncedSubdirs = [], { countDirs = true } = {}) {
+  const { count, unreadable } = await countFilesUpTo(dirPath, 100, {
     excludeRoot: (name) => !isSyncedPayloadName(name, unsyncedSubdirs),
     countDirs,
-    bytesOnly,
   });
   if (count > 0 || unreadable.length === 0) {
     return { hasContent: count > 0, fileCount: count, readable: true };
@@ -325,7 +301,7 @@ async function checkDirectoryHasSyncScopedContent(dirPath, unsyncedSubdirs = [],
   // eslint-disable-next-line no-restricted-syntax
   for (const subtree of subtrees) {
     // eslint-disable-next-line no-await-in-loop
-    const verdict = await privilegedSubtreeHoldsContent(subtree, countDirs, bytesOnly);
+    const verdict = await privilegedSubtreeHoldsContent(subtree, countDirs);
     if (verdict === PrivilegedProbe.FOUND) {
       return { hasContent: true, fileCount: count, readable: true };
     }
@@ -415,40 +391,6 @@ async function localHoldings(folderId, skipNames = []) {
 }
 
 /**
- * Whether this node's copy of a folder holds nothing of the owner's: nothing a removal
- * could lose, and nothing a promotion could publish.
- *
- * Each read is the proof of a different failure, and they run cheapest first. The index
- * says what syncthing has seen, the local changes what this node holds that the cluster
- * does not, and the disk what neither has scanned. A file only the disk shows is handed
- * to syncthing, so the next pass answers it from the index without walking. Nothing here
- * is bytes-free data: an empty file holds none, and a peer holds the ones the index lists.
- *
- * Anything that cannot be established answers false.
- * @param {string} folderId
- * @param {string[]} [unsyncedSubdirs] volume-root names the spec declared with ml:
- * @param {object} [options]
- * @param {object} [options.status] The sync status the caller decided on.
- * @param {object} [options.holdings] The local holdings the caller read.
- * @returns {Promise<boolean>}
- */
-async function folderHoldsNothing(folderId, unsyncedSubdirs = [], options = {}) {
-  const status = options.status === undefined ? await getFolderSyncCompletion(folderId) : options.status;
-  if (!status || status.globalBytes !== 0 || status.state !== 'idle') return false;
-  const holdings = options.holdings === undefined ? await localHoldings(folderId, unsyncedSubdirs) : options.holdings;
-  if (!holdings || holdings.bytes !== 0) return false;
-  const volume = `${appsFolder}${folderId}`;
-  if (!(await isPathMounted(volume))) return false;
-  const disk = await checkDirectoryHasSyncScopedContent(volume, unsyncedSubdirs, { countDirs: false, limit: 1, bytesOnly: true });
-  if (disk.hasContent) {
-    await syncthingService.scanFolder(folderId)
-      .catch((error) => log.warn(`folderHoldsNothing - ${folderId}: could not ask syncthing to scan: ${error.message}`));
-    return false;
-  }
-  return disk.readable;
-}
-
-/**
  * Verify that a Syncthing folder's mount is properly initialized
  * This is CRITICAL to prevent data loss when mounts are not ready after reboot
  * @param {string} appId - App ID (e.g., fluxwp_myapp)
@@ -526,29 +468,24 @@ async function verifyFolderMountSafety(appId, folderPath) {
  * broadcasts them, gutting the healthy peers (the deletion-propagation
  * failure mode observed live 2026-07-01). A legitimately empty folder
  * (globalBytes 0, e.g. a cold-start seed) does not trip this.
- *
- * A caller deciding on a sync status passes the status it decided on, and the
- * disk is judged against that one: read again, a status that changed or failed
- * in between would pair one reading's "synced" with another's "nothing to
- * check". Read here only when the caller has none.
  * @param {string} appId - App ID (also the syncthing folder id)
  * @param {string} folderPath - Syncthing folder path
- * @param {string[]} [unsyncedSubdirs]
- * @param {object} [options]
- * @param {object} [options.syncStatus] The status the caller decided on.
  * @returns {Promise<{isSafe: boolean, reason: string, isMounted: boolean, hasContent: boolean}>}
  */
-async function verifySendReceiveFolderSafety(appId, folderPath, unsyncedSubdirs = [], { syncStatus: decidedOn } = {}) {
+async function verifySendReceiveFolderSafety(appId, folderPath, unsyncedSubdirs = []) {
   const result = await verifyFolderMountSafety(appId, folderPath);
   if (!result.isSafe) return result;
 
-  const syncStatus = decidedOn === undefined ? await getFolderSyncCompletion(appId) : decidedOn;
+  const syncStatus = await getFolderSyncCompletion(appId);
   if (!syncStatus || syncStatus.globalBytes === 0) return result;
 
-  // The index claims bytes held in files, so it is answered by files with bytes on
-  // disk. The directories and empty files FluxOS builds the volume from survive a
-  // wipe, so counting them would answer every volume the same way and decide nothing.
-  const dataCheck = await checkDirectoryHasSyncScopedContent(folderPath, unsyncedSubdirs, { countDirs: false });
+  // The index says which kind of claim it is making, and the disk is read on those
+  // terms. Claiming FILES is answered by files on disk: the directories FluxOS builds
+  // the volume from survive a wipe, so counting them answers every volume the same
+  // way and the check decides nothing. Claiming bytes and NO files is a folder of
+  // empty directories, where directories are the payload and the only honest count.
+  const claimsFiles = syncStatus.globalFiles > 0;
+  const dataCheck = await checkDirectoryHasSyncScopedContent(folderPath, unsyncedSubdirs, { countDirs: !claimsFiles });
   // An empty reading is acted on only where it is an answer. A volume no process on
   // this node could read says nothing about what it holds, and demoting on it stops a
   // running app over the node's own blindness - so it is reported as the fault it is,
@@ -564,6 +501,40 @@ async function verifySendReceiveFolderSafety(appId, folderPath, unsyncedSubdirs 
     log.error(`verifySendReceiveFolderSafety - CRITICAL: ${appId} index claims ${syncStatus.globalBytes} bytes in ${syncStatus.globalFiles} files but the disk holds none of them - stale index over an empty volume; sendreceive would broadcast deletions.`);
   }
   return result;
+}
+
+/**
+ * Fix permissions on all mount directories for containers
+ * Critical for synced data that may have wrong ownership
+ * Fixes permissions on appdata and all additional mount points
+ * @param {string} appId - App ID
+ * @returns {Promise<void>}
+ */
+async function fixAppdataPermissions(appId) {
+  try {
+    // Fix permissions on entire app directory to cover appdata and all additional mounts
+    // (appdata, logs, config, file mounts, etc.)
+    const appPath = `${appsFolder}${appId}`;
+
+    // ONE ARGUMENT, AND IT IS THE DIRECTORY FLUXOS CREATED. chmod resolves a
+    // symbolic link given as an argument and ignores one met inside a traversal,
+    // so a path named here that something else can replace with a link has that
+    // link's TARGET widened, as root, at a path of that writer's choosing. Every
+    // name inside the volume is such a path: the owner's file API copies and moves
+    // a link as a link, and syncthing replicates one into this very folder. The
+    // volume root is the only path FluxOS owns, so it is the only one named.
+    //
+    // The executor's staging directory is widened with the rest. Root owns it and
+    // the executor runs as root in the container, so the mode buys nothing there;
+    // reaching it needs a path to the volume root, which no app container is given
+    // and the owner's file API refuses.
+    const chmod = await serviceHelper.runCommand('chmod', { runAsRoot: true, params: ['-R', '777', appPath] });
+    if (chmod.error) throw chmod.error;
+    log.info(`fixAppdataPermissions - Fixed permissions on ${appPath} (includes appdata and all mount points)`);
+  } catch (error) {
+    log.warn(`fixAppdataPermissions - Could not fix permissions for ${appId}: ${error.message}`);
+    // Continue anyway - container might still work
+  }
 }
 
 /**
@@ -587,35 +558,25 @@ async function verifySendReceiveFolderSafety(appId, folderPath, unsyncedSubdirs 
  */
 async function probeFolderSyncCompletion(folderId) {
   try {
-    // Bytes in FILES: before syncthing v2.1.2 every directory adds a synthetic 128,
-    // so a folder of empty directories would read as holding data.
     const {
-      globalFileBytes: globalBytes = 0, globalFiles = 0, inSyncFileBytes: inSyncBytes = 0, state,
-      receiveOnlyChangedFiles = 0, receiveOnlyChangedDirectories = 0, receiveOnlyChangedSymlinks = 0,
-      receiveOnlyChangedDeletes = 0, receiveOnlyChangedBytes = 0,
-    } = await syncthingService.getDbStatusInFileBytes(folderId);
+      globalBytes = 0, globalFiles = 0, inSyncBytes = 0, state, receiveOnlyChangedFiles = 0,
+    } = await syncthingService.getDbStatus(folderId);
 
     const syncPercentage = globalBytes > 0 ? (inSyncBytes / globalBytes) * 100 : 100;
 
     const status = {
       syncPercentage,
-      // What the global index holds in files, in bytes.
       globalBytes,
-      // How many of the indexed entries are FILES, empty ones included.
+      // How many of the indexed entries are FILES. It is what says which kind of
+      // claim globalBytes is: a folder whose payload is empty directories has bytes
+      // and no files, and one holding the owner's data has both. A daemon too old to
+      // report it reads 0, which is the reading that changes nothing.
       globalFiles,
       inSyncBytes,
       state,
       // local additions/modifications in a receiveonly folder; invisible to the
       // completion metrics above (they only count cluster data)
       receiveOnlyChangedFiles,
-      // Directories are counted apart from files. A directory whose owner or mode
-      // differs from the cluster's is a local change like any other.
-      receiveOnlyChangedDirectories,
-      // The rest of what syncthing counts of this node's changes, which with the two
-      // above is what a check of them is stamped with: a pull moves none of them.
-      receiveOnlyChangedSymlinks,
-      receiveOnlyChangedDeletes,
-      receiveOnlyChangedBytes,
       // An EMPTY global index (globalBytes 0) means "unknown / not yet synced",
       // never "done": a node holding the only copy before its peers reconnect
       // reads globalBytes 0, and syncPercentage defaults to 100 there (vacuous).
@@ -849,13 +810,8 @@ async function holderIsGone(appId, holderIp, liveness) {
     return false;
   }
   if (verdict === SilenceVerdict.NO_EVIDENCE) {
-    log.info(`holderIsGone - ${extractIp(holderIp)} is unreachable, but this node's own syncthing has never been connected to it or cannot be asked, for ${appId}; gone requires evidence, keeping it`);
+    log.info(`holderIsGone - ${extractIp(holderIp)} is unreachable, but this node cannot ask its own syncthing about it for ${appId}; gone requires evidence, keeping it`);
     fluxEventBus.publish('syncthing:holderRetained', { folder: appId, holder: holderIp, reason: 'noEvidence' });
-    return false;
-  }
-  if (verdict === SilenceVerdict.RESTARTING) {
-    log.info(`holderIsGone - ${extractIp(holderIp)} is unreachable, but it announced a shutdown and may still come back from it, for ${appId}; keeping it`);
-    fluxEventBus.publish('syncthing:holderRetained', { folder: appId, holder: holderIp, reason: 'restarting' });
     return false;
   }
   if (verdict === SilenceVerdict.LOCALLY_ISOLATED) {
@@ -890,9 +846,7 @@ async function holderListExcludingDead(appId, allPeersList, localSocketAddr, liv
 }
 
 /**
- * The peer that keeps this elected node from seeding a folder this pass, or null.
- * A peer that already holds the writable copy never gets this far: it ends the
- * cold start, and the election names no seed.
+ * The first peer found already holding a writable copy of this folder, or null.
  *
  * Two answers block, for different reasons, and the difference is the whole point
  * of asking:
@@ -936,7 +890,7 @@ async function holderListExcludingDead(appId, allPeersList, localSocketAddr, liv
  * @param {Array} peers App location entries
  * @param {string} localSocketAddr This node's socket address
  * @param {Object} liveness This pass's peer view
- * @returns {Promise<{ip: string, reason: string}|null>} The blocking peer, or null.
+ * @returns {Promise<{ip: string, reason: string}|null>} The blocking peer, or null
  */
 async function findPeerBlockingPromotion(appId, peers, localSocketAddr, liveness) {
   const others = (peers || []).filter((peer) => peer?.ip && !socketAddressesMatch(peer.ip, localSocketAddr));
@@ -946,16 +900,10 @@ async function findPeerBlockingPromotion(appId, peers, localSocketAddr, liveness
     async (peer) => ({ ip: peer.ip, ...await liveness.read(peer.ip) }),
   ));
 
+  const holder = answers.find((answer) => answer.reachable && answer.ready && answer.folders.includes(appId));
+  if (holder) return { ip: holder.ip, reason: 'already holds the writable copy' };
   const unready = answers.find((answer) => answer.reachable && answer.answerable && !answer.ready);
   if (unready) return { ip: unready.ip, reason: 'has not determined its folder state yet' };
-  // Unlike an old peer, whose silence on this question is its version, a call
-  // another node answered, or a reply that cannot show it is this peer's, says
-  // nothing about the peer at all - and that peer may be the one holding the
-  // copy.
-  const misrouted = answers.find((answer) => answer.misrouted);
-  if (misrouted) return { ip: misrouted.ip, reason: 'is answered by a different node when this node calls it' };
-  const unproven = answers.find((answer) => answer.unproven);
-  if (unproven) return { ip: unproven.ip, reason: 'answered without proving it is that node' };
 
   // Recorded, not blocked - see UNANSWERABLE above. Worth a line of its own so a
   // promotion made without full cover is visible as that, and so the remedy reads
@@ -982,84 +930,91 @@ async function findPeerBlockingPromotion(appId, peers, localSocketAddr, liveness
   return null;
 }
 
-// How long a seed decision may take, from this node's read of its peers to it
-// recording that it seeds. A rival this read missed marked its intent after the read
-// began, and reads a full pass after that intent - so it sees this node's decision
-// unless the decision took longer than a pass. Past the budget this node decides
-// nothing and tries again on the next pass.
-const SEED_DECISION_BUDGET_MS = MONITOR_INTERVAL_MS;
-
 /**
- * This node's place in deciding which holder seeds a folder, published to its peers
- * through /apps/promotedfolders (globalState.seedMarks).
- * @param {string} appId Folder id
- * @param {string} stage 'intent' | 'deciding' | 'decided'
- * @param {{bytes: number, newestModified: number}|null} holdings What this node holds
+ * Handle first run scenario for an app/component
+ * @param {Object} params - Parameters
+ * @returns {Promise<Object>} Updated folder config and cache
  */
-function markSeed(appId, stage, holdings) {
-  globalState.seedMarks.set(appId, {
-    stage,
-    bytes: holdings?.bytes ?? null,
-    newestModified: holdings?.newestModified ?? null,
-  });
+async function handleFirstRun(params) {
+  const {
+    appId,
+    syncFolder,
+    syncthingFolder,
+    receiveOnlySyncthingAppsCache,
+  } = params;
+
+  if (!syncFolder) {
+    // No sync folder exists - clean install. Declare the stop + local appdata clear
+    // to the reconciler (the sole container/data actuator) so the wipe runs inside
+    // its per-key single-flight and a start can never race it (the S1 data-loss
+    // window the old imperative stop+rm-rf left open).
+    log.info(`handleFirstRun - First run, no sync folder - requesting stop + clean of ${appId}`);
+    syncthingFolder.type = 'receiveonly';
+    const cache = { numberOfExecutions: 1 };
+
+    // Set cache BEFORE requesting the reset to prevent re-processing as "new"
+    receiveOnlySyncthingAppsCache.set(appId, cache);
+
+    appReconciler.requestStopAndClearData(appId, 'syncthing first-run clean install');
+
+    return { syncthingFolder, cache };
+  }
+
+  // Sync folder exists - check container status
+  log.info('handleFirstRun - First run, sync folder exists - checking container status');
+  let containerRunning = false;
+
+  try {
+    const containerInspect = await dockerService.dockerContainerInspect(appId);
+    containerRunning = containerInspect.State.Running;
+    log.info(`handleFirstRun - ${appId} running status: ${containerRunning}`);
+  } catch (error) {
+    log.warn(`handleFirstRun - Could not inspect ${appId}: ${error.message}`);
+  }
+
+  if (containerRunning) {
+    // App is running - this means FluxOS restart, not computer restart
+    // Skip processing - keep existing state
+    log.info(`handleFirstRun - ${appId} is running, FluxOS restart detected, keeping existing state`);
+    const cache = { restarted: true };
+    return { syncthingFolder, cache };
+  }
+
+  // Container is stopped - computer was restarted
+  // Set to receiveonly mode to wait for sync before starting
+  log.info(`handleFirstRun - ${appId} is stopped, computer restart detected, setting to receiveonly mode`);
+  syncthingFolder.type = 'receiveonly';
+  const cache = {
+    restarted: false,
+    numberOfExecutions: 1,
+  };
+
+  return { syncthingFolder, cache };
 }
 
 /**
- * Whether claim `a` ranks before claim `b` to seed a folder: most bytes, then most
- * recently written, then lowest address - bestHolder's order. Both rivals compare the
- * same two claims, each as its owner published it, so they reach the same answer. A
- * claim that is not a finite number ranks below every one that is.
- * @param {{address: string, bytes: *, newestModified: *}} a
- * @param {{address: string, bytes: *, newestModified: *}} b
- * @returns {boolean}
+ * Handle skipped app on second encounter
+ * @param {Object} params - Parameters
+ * @returns {Promise<Object>} Updated folder config and cache
  */
-function seedClaimRanksFirst(a, b) {
-  const number = (value) => (Number.isFinite(value) ? value : -1);
-  if (number(a.bytes) !== number(b.bytes)) return number(a.bytes) > number(b.bytes);
-  if (number(a.newestModified) !== number(b.newestModified)) return number(a.newestModified) > number(b.newestModified);
-  return a.address < b.address;
-}
+async function handleSkippedAppSecondEncounter(params) {
+  const {
+    appId,
+    syncthingFolder,
+    receiveOnlySyncthingAppsCache,
+  } = params;
 
-/**
- * The peer that stops this node seeding a folder now, read fresh from every holder
- * that answers: one that has decided to seed it, or one that also intends to and
- * ranks first. Null when none does.
- *
- * Two holders can each be elected to seed - each decides from its own view of the
- * claims - and confirm on the same pass. Each marks itself deciding before this read,
- * so the one that marks first is seen by the other's read; two that see each other
- * compare the same two claims and agree. A holder that cannot be read is not counted
- * here: two holders that cannot reach each other is a partition, which only an
- * election agreed across the fleet can settle.
- * @param {string} appId Folder id
- * @param {Array} peers App location entries
- * @param {string} localSocketAddr This node's socket address
- * @param {Object} liveness This pass's peer view
- * @param {{address: string, bytes: *, newestModified: *}} own This node's claim
- * @param {object} [options]
- * @param {boolean} [options.writer] This node writes the app's other g:
- *   components. Only a peer whose folder already sends stops it then: a seed mark
- *   is an intent to seed, and a node that does not write the app cannot act on
- *   one - it never starts the component, so its folder never sends.
- * @returns {Promise<{ip: string, reason: string, outcome: string}|null>}
- */
-async function findSeedRival(appId, peers, localSocketAddr, liveness, own, { writer = false } = {}) {
-  const others = (peers || []).filter((peer) => peer?.ip && !socketAddressesMatch(peer.ip, localSocketAddr));
-  const answers = await Promise.all(others.map(
-    async (peer) => ({ ip: peer.ip, ...await liveness.reread(peer.ip) }),
-  ));
-  const answered = answers.filter((answer) => answer.reachable && answer.answerable);
-  const decided = answered.find((answer) => (!writer && answer.seeding?.[appId]?.stage === 'decided')
-    || (answer.ready && answer.folders.includes(appId)));
-  if (decided) return { ip: decided.ip, reason: 'has already decided to seed it', outcome: 'yieldedToDecided' };
-  if (writer) return null;
-  const rival = answered.find((answer) => {
-    const mark = answer.seeding?.[appId];
-    return (mark?.stage === 'intent' || mark?.stage === 'deciding')
-      && seedClaimRanksFirst({ address: answer.ip, bytes: mark.bytes, newestModified: mark.newestModified }, own);
-  });
-  if (rival) return { ip: rival.ip, reason: 'also intends to seed it and ranks first', outcome: 'yieldedToRank' };
-  return null;
+  log.info(`handleSkippedAppSecondEncounter - ${appId} was skipped on first encounter, now processing as new app`);
+  syncthingFolder.type = 'receiveonly';
+  const cache = { numberOfExecutions: 1 };
+
+  // Set cache BEFORE requesting the reset to prevent re-processing as "new"
+  receiveOnlySyncthingAppsCache.set(appId, cache);
+
+  // stop + local appdata clear is declared to the reconciler (the sole actuator)
+  appReconciler.requestStopAndClearData(appId, 'syncthing skipped-app second encounter');
+
+  return { syncthingFolder, cache };
 }
 
 /**
@@ -1100,7 +1055,7 @@ async function checkIfPeersAreSynced(folderId) {
  * @returns {Promise<{deviceID: string, globalBytes: number}|null>} The peer, or
  *   null when no peer can be shown to hold this folder.
  */
-async function findSyncedPeer(folderId, { exclude = new Set() } = {}) {
+async function findSyncedPeer(folderId) {
   try {
     // getConfig takes no request and answers with the config itself, not a
     // {status, data} envelope - the same call its sibling checkIfPeersAreSynced
@@ -1118,19 +1073,6 @@ async function findSyncedPeer(folderId, { exclude = new Set() } = {}) {
 
     const { devices = [] } = folder;
     if (devices.length === 0) {
-      return null;
-    }
-
-    // What the folder holds is one figure for the whole cluster, the same
-    // whichever peer is asked about, so it is read once. Syncthing reports
-    // completion 100 for an empty folder, so a peer of a folder with no file
-    // bytes is never a source: one that synced empty or wrong data from a bad
-    // seed would otherwise count as holding it, and the caller would remove the
-    // good local copy in its favour. Bytes in FILES: before syncthing v2.1.2 a
-    // folder of empty directories carries bytes of its own.
-    const { globalFileBytes: globalBytes = 0 } = await syncthingService.getDbStatusInFileBytes(folderId);
-    if (globalBytes <= 0) {
-      log.warn(`findSyncedPeer - ${folderId}: the folder holds no file bytes; no peer is a synced source`);
       return null;
     }
 
@@ -1158,31 +1100,31 @@ async function findSyncedPeer(folderId, { exclude = new Set() } = {}) {
         // eslint-disable-next-line no-continue
         continue;
       }
-      // A peer the caller has ruled out - one that is shutting down holds the data
-      // only until its syncthing stops, seconds from now.
-      if (exclude.has(device.deviceID)) {
-        // eslint-disable-next-line no-continue
-        continue;
-      }
       try {
         // eslint-disable-next-line no-await-in-loop
-        const { completion = 0, remoteState = 'unknown' } = await syncthingService.getDbCompletion({
+        const { completion = 0, globalBytes = 0, remoteState = 'unknown' } = await syncthingService.getDbCompletion({
           folder: folderId,
           device: device.deviceID,
         });
-        // A peer is a safe source only if it is CONNECTED (remoteState 'valid') and
-        // reports 100%. db/completion is computed from the peer's last-known index,
-        // so a dead or offline peer still reports completion 100. Trusting that
-        // stale figure turns a source-node reboot into followers deleting their
-        // partial copies. remoteState is the connectivity discriminator ('valid' iff
-        // connected); when absent, there is no evidence and the peer must not be
-        // trusted.
-        if (remoteState === 'valid' && completion === 100) {
+        // A peer is a safe source only if it is CONNECTED (remoteState 'valid'),
+        // reports 100%, AND actually holds data:
+        // - db/completion is computed from the peer's last-known index, so a dead or
+        //   offline peer still reports completion 100. Trusting that stale figure
+        //   turns a source-node reboot into followers deleting their partial copies.
+        //   remoteState is the connectivity discriminator ('valid' iff connected);
+        //   when absent, there is no evidence and the peer must not be trusted.
+        // - Syncthing reports completion 100 for an empty folder (globalBytes 0) too,
+        //   so without the globalBytes check a peer that synced empty/wrong data from
+        //   a bad seed would falsely satisfy "peers are synced" and we would remove
+        //   the good local copy in favour of an empty one (data loss).
+        if (remoteState === 'valid' && completion === 100 && globalBytes > 0) {
           log.info(`findSyncedPeer - Found synced peer for ${folderId}: device ${device.deviceID.substring(0, 7)}... at ${completion}% (${globalBytes} bytes, connected)`);
           return { deviceID: device.deviceID, globalBytes };
         }
-        if (completion === 100) {
+        if (completion === 100 && remoteState !== 'valid') {
           log.warn(`findSyncedPeer - ${folderId}: device ${device.deviceID.substring(0, 7)}... reports 100% but is not connected (remoteState ${remoteState}); stale index, not a synced source`);
+        } else if (completion === 100) {
+          log.warn(`findSyncedPeer - ${folderId}: device ${device.deviceID.substring(0, 7)}... reports 100% but 0 bytes (empty); not treating it as a synced source`);
         }
       } catch (deviceError) {
         // a failed completion read silently skipping the device would read as
@@ -1244,278 +1186,9 @@ async function nudgeFolderDevices(folderId) {
   }
 }
 
-// How long a scan asked for a held folder may take. Syncthing has scanned the folder
-// once already as it was unpaused, so this one checks files rather than reads them.
-const HELD_SCAN_TIMEOUT_MS = 10 * 60 * 1000;
-// folder id -> the record time a scan asked for that folder is running for
-const heldScans = new Map();
-
-/**
- * Syncthing's status of a held folder once it describes the disk as the restore left
- * it, else null. Syncthing counts local changes only in a receiving folder and only
- * once it has scanned it, and it scans no paused folder; the restore wrote with the
- * folder paused, after its record was set. So the counts hold once a scan asked for
- * with the folder receiving and unpaused has finished: the first pass that finds it so
- * asks syncthing for one and returns, syncthing's answer marks the record scanned, and
- * the status is read after the record says so. A read that fails, or a record that
- * carries no time, says null.
- * @param {string} appId Folder id.
- * @returns {Promise<object|null>} getFolderSyncCompletion's answer, idle
- */
-async function statusScannedSinceRestore(appId) {
-  let folder;
-  let record;
-  try {
-    [folder, record] = await Promise.all([
-      syncthingService.getConfigFolders(appId),
-      appsRuntimeState.unfinishedRestore(appId),
-    ]);
-  } catch (error) {
-    log.warn(`healHeldFolder - ${appId}: whether syncthing has scanned it since the restore could not be read: ${error.message}`);
-    return null;
-  }
-  if (folder?.type !== 'receiveonly' || folder.paused === true || record?.at == null) return null;
-  if (!record.scanned) {
-    if (!heldScans.has(appId)) {
-      heldScans.set(appId, record.at);
-      syncthingService.scanFolder(appId, { timeoutMs: HELD_SCAN_TIMEOUT_MS })
-        .then(() => appsRuntimeState.setRestoreScanned(appId, record.at))
-        .catch((error) => log.warn(`healHeldFolder - ${appId}: the scan asked for since the restore did not finish: ${error.message}`))
-        .finally(() => heldScans.delete(appId));
-    }
-    return null;
-  }
-  const status = await getFolderSyncCompletion(appId);
-  return status?.state === 'idle' ? status : null;
-}
-
-/**
- * healHeldFolder's pass, run holding the app.
- * @param {string} appId Folder id.
- * @returns {Promise<boolean>} true once the record is cleared
- */
-async function healHolding(appId) {
-  const syncStatus = await statusScannedSinceRestore(appId);
-  if (!syncStatus) {
-    fluxEventBus.count('syncthing:restoreUnfinished', appId, 'held');
-    return false;
-  }
-  const localChanges = receiveOnlyChanges(syncStatus);
-  const aPeerHasData = Boolean(await findSyncedPeer(appId));
-  if (aPeerHasData === true && localChanges > 0) {
-    log.warn(`healHeldFolder - ${appId} holds ${localChanges} local changes an unfinished restore left; reverting to the copy its peers hold`);
-    try {
-      await syncthingFolderWrites.exclusive([appId], async () => messageHelper.dataOrThrow(await syncthingService.dbRevert(appId)));
-    } catch (error) {
-      log.error(`healHeldFolder - ${appId}: reverting what an unfinished restore left failed: ${error.message}`);
-    }
-  }
-  if (!(syncStatus?.isSynced && aPeerHasData === true && localChanges === 0)) {
-    fluxEventBus.count('syncthing:restoreUnfinished', appId, 'held');
-    return false;
-  }
-  try {
-    await appsRuntimeState.setRestoreUnfinished(appId, false);
-  } catch (error) {
-    log.error(`healHeldFolder - ${appId} has healed, but its restore record could not be cleared: ${error.message}; it stays held`);
-    return false;
-  }
-  fluxEventBus.count('syncthing:restoreUnfinished', appId, 'healed');
-  log.info(`healHeldFolder - ${appId} has synced from a peer that holds the data; the unfinished restore no longer holds it`);
-  return true;
-}
-
-/**
- * One pass over a folder an unfinished restore holds. Every local change in it is
- * that restore's damage: when a peer holds the data they are reverted to the
- * peers' copy, and once the folder is synced, a peer holds the data and no local
- * change is left, the record is cleared. With no such peer nothing heals it: a
- * restore that finishes, or its owner's start, releases it. Nothing is reverted
- * or cleared on counts syncthing has not scanned since the restore.
- *
- * The peer is one findSyncedPeer shows holds the data, never this node: a folder
- * sending here says nothing about where else its data is.
- *
- * The heal is an operation on the app: it holds the app from its first read to the
- * clear, so no restore sets a record it then clears. While another operation holds
- * the app it does not run, and the folder stays held. It holds the app under the
- * app's name, as a backup or restore does: a v1-3 app's folder id is the app's
- * docker name.
- * @param {string} appId Folder id.
- * @returns {Promise<boolean>} true once the record is cleared
- */
-async function healHeldFolder(appId) {
-  const appName = appId.includes('_') ? appId.split('_')[1] : dockerService.getBaseAppName(appId);
-  const lease = operationRegistry.acquire(appName, 'heal', 'healHeldFolder');
-  if (!lease) {
-    fluxEventBus.count('syncthing:restoreUnfinished', appId, 'held');
-    return false;
-  }
-  try {
-    return await healHolding(appId);
-  } finally {
-    operationRegistry.release(appName, lease);
-  }
-}
-
-/**
- * @param {object} syncStatus getFolderSyncCompletion's answer
- * @returns {number} every receive-only local change the folder holds: files,
- *   directories, symlinks and deletions
- */
-function receiveOnlyChanges(syncStatus) {
-  return (syncStatus.receiveOnlyChangedFiles || 0) + (syncStatus.receiveOnlyChangedDirectories || 0)
-    + (syncStatus.receiveOnlyChangedSymlinks || 0) + (syncStatus.receiveOnlyChangedDeletes || 0);
-}
-
-/**
- * Reverts a synced receiveonly folder's local changes to the cluster's version.
- *
- * A receiveonly folder never overwrites its own deviations: a file or directory
- * whose content, owner or mode differs locally stays that way, and every peer
- * keeps listing it as needed by this node. db/revert applies the cluster's
- * version and deletes local-only items that are not ignored, so it runs only
- * against a complete global index (isSynced).
- *
- * db/revert takes the whole folder, and deletes every change no other device holds.
- * A folder is reverted only when both say its changes are not the app's data:
- *  - none of them is the only copy of data another device wrote, and
- *  - another holder runs the app, when any of them is a change this node made itself.
- *    A holder running the app is authoritative, and a change it does not have is
- *    this node's alone. No holder running it, this node holds the app's data, its
- *    earlier writes as primary included, and a revert has nothing to restore them
- *    from. Whether a holder runs it is asked on every pass that would revert, so a
- *    folder kept while none did is reverted once one does.
- * A kept folder's changes do not hold the node back from taking over: promoted, it
- * publishes them. Which changes the folder holds comes from localChangeCheck, and is
- * acted on only while the folder is still the one it was checked against. Until then,
- * and while whether another holder runs the app cannot be said, the folder is neither
- * reverted nor promoted. The revert is localChangeCheck's, of the changes checked and
- * no others.
- *
- * @param {string} appId - The Syncthing folder ID
- * @param {Object|null} syncStatus - A probeFolderSyncCompletion status
- * @param {Object} folderCache - The folder's entry in receiveOnlySyncthingAppsCache: it
- *   carries the check's answer, and `keepingChanges` marks a folder already said to be
- *   keeping its changes, so that is said once, when it starts
- * @param {Object} options
- * @param {Function} options.isCurrent - Whether `folderCache` is still the folder's entry
- * @param {Function|null} options.othersRunTheApp - What the app's other holders are doing
- *   with it, as a PeerComponent state; null when every holder runs it
- * @returns {Promise<boolean>} True when the folder has local changes it does not
- *   keep: a revert was asked for, or whether to revert cannot be said yet
- */
-async function revertLocalChangesIfSynced(appId, syncStatus, folderCache, { isCurrent, othersRunTheApp }) {
-  const cache = folderCache;
-  if (!syncStatus?.isSynced) return false;
-  // a receive-only folder whose only local changes are deletions reads as synced
-  if (receiveOnlyChanges(syncStatus) === 0) {
-    delete cache.keepingChanges;
-    delete cache.localChangeCheck;
-    return false;
-  }
-  const files = syncStatus.receiveOnlyChangedFiles || 0;
-  const directories = syncStatus.receiveOnlyChangedDirectories || 0;
-  const deletes = syncStatus.receiveOnlyChangedDeletes || 0;
-  const devices = (await syncthingService.getConfigFolders(appId).catch(() => null))?.devices;
-  if (!Array.isArray(devices)) {
-    log.warn(`revertLocalChangesIfSynced - ${appId}: could not read which devices share the folder; neither reverting nor promoting this pass`);
-    return true;
-  }
-  const stamp = localChangeCheck.stampOf(syncStatus, devices);
-  const answer = localChangeCheck.answerFor(cache, stamp);
-  if (!answer) {
-    localChangeCheck.request(appId, cache, stamp, isCurrent);
-    return true;
-  }
-  const keep = (reason, why) => {
-    if (cache.keepingChanges === reason) return false;
-    cache.keepingChanges = reason;
-    log.warn(`revertLocalChangesIfSynced - ${appId} ${why} (${files} files, ${directories} directories changed, ${deletes} deleted); keeping its changes, a revert would delete them`);
-    fluxEventBus.publish('syncthing:localChangesKept', {
-      folder: appId, files, directories, deletes, reason,
-    });
-    return false;
-  };
-  if (answer.onlyCopy) {
-    delete cache.waitingOnHolders;
-    return keep('onlyCopy', `holds a local change to data from another device that no other device holds (${answer.onlyCopy})`);
-  }
-  if (answer.madeHere && othersRunTheApp) {
-    const elsewhere = await othersRunTheApp();
-    if (elsewhere === PeerComponent.NOT_RUNNING) {
-      delete cache.waitingOnHolders;
-      return keep('noHolderRunsTheApp', 'holds changes it made itself while no other holder runs the app');
-    }
-    if (elsewhere !== PeerComponent.RUNNING) {
-      if (!cache.waitingOnHolders) log.info(`revertLocalChangesIfSynced - ${appId}: whether another holder runs the app cannot be said; neither reverting nor promoting until it can`);
-      cache.waitingOnHolders = true;
-      return true;
-    }
-  }
-  delete cache.waitingOnHolders;
-  delete cache.keepingChanges;
-  localChangeCheck.revert(appId, cache, answer, isCurrent, { files, directories, deletes });
-  return true;
-}
-
-/**
- * What a candidate holds of an app's g: components, for ranking the seed of one
- * of their folders: the bytes of all of them, and the newest write to any.
- *
- * An app whose g: components are seeded on different nodes cannot start: its
- * primary runs them all, and no node holds every copy. Ranked on the whole app,
- * every folder of it names the same node. A candidate missing a figure for any
- * of the folders has not answered.
- * @param {object|null|undefined} folderClaim What it holds of this folder.
- * @param {Array<object|null|undefined>} siblingClaims What it holds of each other g: folder.
- * @returns {object|null|undefined} The claim to rank; this folder's alone when the app has one g: component.
- */
-function electedAppClaim(folderClaim, siblingClaims) {
-  if (!siblingClaims.length) return folderClaim;
-  const parts = [folderClaim, ...siblingClaims];
-  if (!parts.every(isRankableClaim)) return null;
-  return {
-    bytes: parts.reduce((total, part) => total + part.bytes, 0),
-    newestModified: Math.max(...parts.map((part) => part.newestModified)),
-  };
-}
-
-/**
- * Which node writes an app's other g: components: this one, a peer whose folder
- * for one of them sends, or none.
- *
- * The app's primary runs all of its g: components, so a folder of one of them
- * that nothing has seeded - a component the spec has just added - is the
- * writer's to seed, wherever the address order falls. Seeded anywhere else, the
- * writer never holds a copy it may run it on, and the node that does is not the
- * primary.
- * @param {string[]} siblings Folder ids of the app's other g: components.
- * @param {object[]} electionList The holders in the election.
- * @param {string} localSocketAddr
- * @param {object} liveness Peer folder liveness.
- * @returns {Promise<{here: boolean, ip?: string}|null>}
- */
-async function electedAppWriter(siblings, electionList, localSocketAddr, liveness) {
-  const heldHere = await Promise.all(siblings.map((sibling) => appQueryService.holdsComponent(sibling)));
-  if (heldHere.includes(true)) return { here: true };
-  const others = electionList.filter((peer) => peer?.ip && !socketAddressesMatch(peer.ip, localSocketAddr));
-  const answers = await Promise.all(others.map(
-    async (peer) => ({ ip: peer.ip, ...await liveness.read(peer.ip) }),
-  ));
-  const writer = answers.find((answer) => answer.reachable && answer.ready
-    && siblings.some((sibling) => (answer.folders || []).includes(sibling)));
-  return writer ? { here: false, ip: writer.ip } : null;
-}
-
 /**
  * Handle receive-only to send-receive transition
  * @param {Object} params - Parameters
- * @param {string[]} [params.electedSiblings] Folder ids of the app's other g:
- *   components, for a g: folder; empty for any other.
- * @param {boolean} params.restoreHeld Whether an unfinished restore holds the
- *   folder's component, as read for this pass.
- * @param {Function} [params.onHealed] Called once this pass clears that record.
  * @returns {Promise<Object>} Updated folder config and cache
  */
 async function handleReceiveOnlyTransition(params) {
@@ -1524,19 +1197,13 @@ async function handleReceiveOnlyTransition(params) {
     cache,
     runningAppList,
     localSocketAddr,
-    containerDataFlags,
+    requiresSyncBeforeStart,
     unsyncedSubdirs,
     syncthingFolder,
     liveness,
-    electedSiblings = [],
-    receiveOnlySyncthingAppsCache,
-    othersRunTheApp = null,
-    restoreHeld,
-    onHealed = () => {},
   } = params;
 
   const folderPath = syncthingFolder.path || `${appsFolder}${appId}/appdata`;
-  await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SYNCTHING_BEFORE_HOLDINGS, appId);
 
   // Whether any CONNECTED peer genuinely holds the data. Gates the election (a true
   // cold start - nobody serving - must still elect one seed instead of standing off)
@@ -1564,27 +1231,14 @@ async function handleReceiveOnlyTransition(params) {
   // not a smaller claim, it is no claim - and standDownOnUnknown below refuses to lead
   // on exactly that. Left up, the last good figure says 5.8 GB to every peer while this
   // node refuses to act on it: they rank it first and defer, it defers to its own
-  // unknown, and nobody seeds for as long as the read keeps failing. Recorded as no
-  // claim, it drops the field to the address order - the case that already exists for
-  // a peer too old to answer at all - and the folder is not one this node has yet to
-  // look at.
-  folderStates.measured(appId, holdings);
-  // A restore that stopped part way left this folder neither copy, and every local
-  // change in it - deletions included - is that damage. It is ready only once it
-  // has synced from a peer that holds the data and keeps no local change of its
-  // own; until then it stays receiveonly and not ready, whatever else this cycle
-  // would decide. With no such peer nothing heals it: a restore that finishes, or
-  // its owner's start, releases it.
-  if (restoreHeld) {
-    if (!(await healHeldFolder(appId))) {
-      // a held folder seeds nothing: it claims no holdings, so no peer defers to it,
-      // and a mark it made before the restore goes too
-      folderStates.measured(appId, null);
-      globalState.seedMarks.delete(appId);
-      decideType(syncthingFolder, containerDataFlags, 'receiveonly');
-      return { syncthingFolder, cache };
-    }
-    onHealed();
+  // unknown, and nobody seeds for as long as the read keeps failing. Removed, a peer
+  // reads it as not having answered, which drops the field to the address order - the
+  // case that already exists for a peer too old to answer at all.
+  if (holdings) {
+    if (!globalState.folderHoldings) globalState.folderHoldings = new Map();
+    globalState.folderHoldings.set(appId, holdings);
+  } else {
+    globalState.folderHoldings?.delete(appId);
   }
   // Designated-leader election, debounced: require leadership to hold for
   // LEADER_CONFIRM_COUNT consecutive cycles, so a single transient peer-visibility blip
@@ -1611,10 +1265,8 @@ async function handleReceiveOnlyTransition(params) {
   // expires - 125 minutes with the app down. Dropped from the list here, before the
   // pick, when this node can show the holder is gone rather than merely silent to it.
   const electionList = await holderListExcludingDead(appId, runningAppList, localSocketAddr, liveness);
-  // What each candidate says it holds for THIS folder - and for an app with more
-  // than one g: component, for all of their folders (electedAppClaim) - from the
-  // probe the pass has already paid for. This node answers for itself rather than
-  // asking itself.
+  // What each candidate says it holds for THIS folder, from the probe the pass has
+  // already paid for. This node answers for itself rather than asking itself.
   //
   // Every claim is filed under the candidate's own address as the election list
   // carries it, because that is the string bestHolder looks it up by, and an object
@@ -1622,49 +1274,13 @@ async function handleReceiveOnlyTransition(params) {
   // decides where the answer comes from and nothing else - keyed from anywhere but
   // the list, a node stops finding its own claim the moment the two spellings of
   // its address differ, and the ranking degrades to the address order silently.
-  const ownClaim = electedAppClaim(holdings, electedSiblings.map((sibling) => folderStates.claimOf(sibling)));
   const claims = {};
-  // Candidates that hold this app and have not yet measured what they hold of it - an
-  // install their monitor has not reached. Ranked now, one would read as holding
-  // nothing and the field would fall to the address order over a holder that may hold
-  // the owner's data, so nobody seeds this pass.
-  const notLookedAt = [];
-  // Candidates that cannot seed this app because a volume of theirs will not mount,
-  // and so are left out of the choice. One whose volume image is still on it may hold
-  // the owner's data, so nobody seeds over it unless another candidate holds data; one
-  // whose image is gone holds nothing.
-  const volumeHeldOut = [];
-  const volumeGone = [];
-  // Candidates that already hold this folder's writable copy. One is enough to end
-  // the cold start: there is nothing left to seed, so the election names no seed
-  // and this node goes on as a standby, receiveonly until it has synced and then
-  // writable like every other holder. Each node decides from its own view of the
-  // holder list and those views fill in at different moments, so the first-placed
-  // node may already have seeded on a smaller view when this node's view names it.
-  const writableHolders = [];
   await Promise.all(electionList.map(async (peer) => {
     if (socketAddressesMatch(peer.ip, localSocketAddr)) {
-      if (ownClaim) claims[peer.ip] = ownClaim;
+      if (holdings) claims[peer.ip] = holdings;
       return;
     }
     const answer = await liveness.read(peer.ip);
-    if (answer?.reachable && answer.ready && (answer.folders ?? []).includes(appId)) {
-      writableHolders.push(peer.ip);
-      return;
-    }
-    const listed = (field) => answer?.ready && [appId, ...electedSiblings].some((folder) => (answer[field] ?? []).includes(folder));
-    if (listed('notLookedAt')) {
-      notLookedAt.push(peer.ip);
-      return;
-    }
-    if (listed('heldOut')) {
-      volumeHeldOut.push(peer.ip);
-      return;
-    }
-    if (listed('volumeGone')) {
-      volumeGone.push(peer.ip);
-      return;
-    }
     // Only a READY peer's claim counts - before its first monitor pass a node cannot
     // tell "I hold nothing" from "I have not looked". Defence in depth rather than
     // the thing that enforces it: a peer that has not determined its folder state
@@ -1672,8 +1288,7 @@ async function handleReceiveOnlyTransition(params) {
     // an outcome. Deliberately untested for that reason - a test would pass whether
     // this condition were here or not.
     if (answer?.ready && answer.holding && answer.holding[appId]) {
-      const claim = electedAppClaim(answer.holding[appId], electedSiblings.map((sibling) => answer.holding[sibling]));
-      if (claim) claims[peer.ip] = claim;
+      claims[peer.ip] = answer.holding[appId];
     }
   }));
   // A node that cannot read its OWN holdings must not outrank a peer that can show it
@@ -1684,31 +1299,8 @@ async function handleReceiveOnlyTransition(params) {
   const someoneElseHolds = Object.entries(claims)
     .some(([ip, claim]) => !socketAddressesMatch(ip, localSocketAddr) && (claim?.bytes || 0) > 0);
   const standDownOnUnknown = ownHoldingsUnknown && someoneElseHolds;
-  // The writer of the app's other g: components seeds this folder when no peer
-  // serves it, and no other node does. What a standby holds in it and never sent
-  // is a local change against the app's primary, reverted as any standby's is.
-  const appWriter = electedSiblings.length
-    ? await electedAppWriter(electedSiblings, electionList, localSocketAddr, liveness)
-    : null;
-  if (notLookedAt.length) {
-    fluxEventBus.count('syncthing:seedDecision', appId, 'holderNotLookedAt');
-    if (!cache.waitingOnLook) log.info(`handleReceiveOnlyTransition - ${appId}: ${notLookedAt.join(', ')} has not yet measured what it holds; nobody seeds until it has`);
-  }
-  cache.waitingOnLook = notLookedAt.length > 0;
-  const leftOut = [...volumeHeldOut, ...volumeGone];
-  const candidates = electionList.filter((peer) => !leftOut.some((ip) => socketAddressesMatch(ip, peer.ip)));
-  const candidateHolds = candidates.some((peer) => (claims[peer.ip]?.bytes || 0) > 0);
-  const waitingOnVolume = volumeHeldOut.length > 0 && !candidateHolds;
-  if (leftOut.length) fluxEventBus.count('syncthing:seedDecision', appId, 'holderCannotSeed');
-  if (waitingOnVolume) {
-    fluxEventBus.count('syncthing:seedDecision', appId, 'holderVolumeHeldOut');
-    if (!cache.waitingOnVolume) log.info(`handleReceiveOnlyTransition - ${appId}: ${volumeHeldOut.join(', ')} cannot mount a volume that may hold the app's data and no other holder has data; nobody seeds until it mounts`);
-  }
-  cache.waitingOnVolume = waitingOnVolume;
-  const electedLeader = !writableHolders.length && (appWriter
-    ? appWriter.here && !aPeerHasData
-    : !standDownOnUnknown && !notLookedAt.length && !waitingOnVolume
-      && isDesignatedLeader(candidates, localSocketAddr, aPeerHasData, claims));
+  const electedLeader = !standDownOnUnknown
+    && isDesignatedLeader(electionList, localSocketAddr, aPeerHasData, claims);
   // The floor holderIsGone asks of a silent holder, asked of this node before
   // its own win can count: a node whose peers have gone quiet is the one that
   // fell over, and a win it confirms in that state seeds the app on a
@@ -1718,16 +1310,6 @@ async function handleReceiveOnlyTransition(params) {
   const { connected } = liveness.localConnectivity();
   cache.leaderStreak = electedLeader && connected ? (cache.leaderStreak || 0) + 1 : 0;
   const isLeader = electedLeader && cache.leaderStreak >= LEADER_CONFIRM_COUNT;
-  // Announced on the pass this node is elected, so a rival that confirms on the same
-  // pass as it can see it - see findSeedRival.
-  const seedHoldings = electedSiblings.length ? ownClaim : holdings;
-  const ownSeedClaim = {
-    address: (runningAppList || []).find((peer) => socketAddressesMatch(peer?.ip, localSocketAddr))?.ip ?? localSocketAddr,
-    bytes: seedHoldings?.bytes ?? null,
-    newestModified: seedHoldings?.newestModified ?? null,
-  };
-  if (electedLeader && connected) markSeed(appId, 'intent', seedHoldings);
-  else globalState.seedMarks.delete(appId);
   // Withdrawn on every unpromoted pass, so a lost election drops the claim
   // and the intent behind it. It is raised again only where the promotion is
   // APPLIED - the state machine records intent at the last gate, and the
@@ -1753,24 +1335,7 @@ async function handleReceiveOnlyTransition(params) {
   // alone. Properly closing it needs a consensus-grounded election (a deterministic
   // candidate over the on-chain confirmed node set + a data-aware quorum lease that
   // subsumes the data-version check) - a separate, proposed redesign, out of scope here.
-  const blocker = isLeader ? await findPeerBlockingPromotion(appId, runningAppList, localSocketAddr, liveness) : null;
   if (isLeader) {
-    // Marked before the peers are read, so a rival deciding at the same moment
-    // sees this node. Every way out below that does not seed goes back to intent.
-    markSeed(appId, 'deciding', seedHoldings);
-    const notSeeding = () => {
-      markSeed(appId, 'intent', seedHoldings);
-      decideType(syncthingFolder, containerDataFlags, 'receiveonly');
-      return { syncthingFolder, cache };
-    };
-    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SYNCTHING_BEFORE_SEED_DECISION, appId);
-    const decisionStartedAt = monotonicMs();
-    const rival = await findSeedRival(appId, runningAppList, localSocketAddr, liveness, ownSeedClaim, { writer: appWriter?.here === true });
-    if (rival) {
-      fluxEventBus.count('syncthing:seedDecision', appId, rival.outcome);
-      log.info(`handleReceiveOnlyTransition - ${appId} is elected to seed but ${rival.ip} ${rival.reason}; going on as a standby`);
-      return notSeeding();
-    }
     // The seed flip below runs WITHOUT a sync check, and that is only sound when
     // there is nothing to lose: an empty folder (the cold start this election
     // exists for) or a fully synced copy (a survivor taking over). A node can
@@ -1794,13 +1359,24 @@ async function handleReceiveOnlyTransition(params) {
       || (syncStatus.globalBytes > 0 && !syncStatus.isSynced);
     if (holdsPartialOfAKnownGlobal) {
       log.info(`handleReceiveOnlyTransition - ${appId} is the confirmed designated leader but holds a partial copy (${syncStatus ? `${syncStatus.syncPercentage.toFixed(2)}% synced` : 'sync status unreadable'}); staying receiveonly until synced`);
-      return notSeeding();
+      syncthingFolder.type = 'receiveonly';
+      return { syncthingFolder, cache };
     }
     log.info(`handleReceiveOnlyTransition - ${appId} is the designated leader (elected from ${runningAppList.length} peers, confirmed ${cache.leaderStreak}x), starting immediately`);
 
+    // Winning the election is not the same as being the first to win it. Each node
+    // decides from its own view of the holder list, and those views fill in at
+    // different moments: the first-placed node is briefly the only holder it knows
+    // of and seeds on that basis, which is correct - somebody has to seed an empty
+    // folder or the app never starts. A node that can see further then wins the
+    // tiebreak among the holders it can see and seeds too, and neither revisits it,
+    // because a promoted folder never re-enters this election. So the last check
+    // before promoting is whether somebody already has.
+    const blocker = await findPeerBlockingPromotion(appId, runningAppList, localSocketAddr, liveness);
     if (blocker) {
       log.info(`handleReceiveOnlyTransition - ${appId} won the election but ${blocker.ip} ${blocker.reason}; staying receiveonly`);
-      return notSeeding();
+      syncthingFolder.type = 'receiveonly';
+      return { syncthingFolder, cache };
     }
 
     // A folder must pass the sendreceive safety verification BEFORE it ever
@@ -1808,25 +1384,12 @@ async function handleReceiveOnlyTransition(params) {
     // over an empty disk); an unmounted dir, or a stale index claiming bytes
     // over an empty volume, must never seed: sendreceive would broadcast the
     // missing files as deletions.
-    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SYNCTHING_BEFORE_SEED_CHECK, appId);
-    const seedSafety = await verifySendReceiveFolderSafety(appId, folderPath, unsyncedSubdirs || [], { syncStatus });
+    const seedSafety = await verifySendReceiveFolderSafety(appId, folderPath, unsyncedSubdirs || []);
     if (!seedSafety.isSafe) {
       log.warn(`handleReceiveOnlyTransition - ${appId} elected leader but not safe to seed (${seedSafety.reason}); staying receiveonly`);
-      fluxEventBus.count('syncthing:seedRefused', appId, seedSafety.reason);
-      return notSeeding();
+      syncthingFolder.type = 'receiveonly';
+      return { syncthingFolder, cache };
     }
-
-    // A decision that took longer than a pass may have missed a rival that
-    // marked its intent after this node's read - see SEED_DECISION_BUDGET_MS.
-    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SYNCTHING_BEFORE_SEED_RECORD, appId);
-    const decisionMs = monotonicMs() - decisionStartedAt;
-    if (decisionMs > SEED_DECISION_BUDGET_MS) {
-      fluxEventBus.count('syncthing:seedDecision', appId, 'overBudget');
-      log.info(`handleReceiveOnlyTransition - ${appId}: deciding to seed took ${decisionMs}ms, longer than a pass (${SEED_DECISION_BUDGET_MS}ms); deciding again on the next pass`);
-      return notSeeding();
-    }
-    markSeed(appId, 'decided', seedHoldings);
-    fluxEventBus.count('syncthing:seedDecision', appId, 'seeded');
 
     // Every gate passed - but deciding the promotion is not applying it. The
     // designation masterSlaveApps reads has to mean "the folder IS writable",
@@ -1837,13 +1400,14 @@ async function handleReceiveOnlyTransition(params) {
     // long as the apply takes.
     cache.designationPending = true;
 
-    // A g: seed's folder sends once the election makes it primary; this pass
-    // only names the seed.
-    decideType(syncthingFolder, containerDataFlags, 'sendreceive');
+    // Fix permissions before changing to sendreceive - ensures correct ownership for synced data
+    await fixAppdataPermissions(appId);
 
-    if (containerDataFlags.includes('r')) {
+    syncthingFolder.type = 'sendreceive';
+
+    if (requiresSyncBeforeStart) {
       log.info(`handleReceiveOnlyTransition - requesting start of ${appId} (leader)`);
-      requestStart(appId, 'syncthing leader start');
+      appReconciler.setControllerDesired(appId, 'running', 'syncthing leader start');
     }
 
     cache.restarted = true;
@@ -1870,50 +1434,14 @@ async function handleReceiveOnlyTransition(params) {
   const reason = `candidates=${electionList.length} self=${selfInElection} `
     + `elected=${electedLeader} connected=${connected} `
     + `streak=${cache.leaderStreak}/${LEADER_CONFIRM_COUNT} `
-    + `peerHasData=${aPeerHasData}`
-    + (writableHolders.length ? ` writableAt=${writableHolders.join(',')}` : '')
-    + (electedSiblings.length ? ` appWriter=${appWriter ? (appWriter.here ? 'here' : appWriter.ip) : 'none'}` : '');
+    + `peerHasData=${aPeerHasData}`;
   if (reason !== cache.lastNotPromotedReason) {
     log.info(`handleReceiveOnlyTransition - ${appId} not promoted: ${reason}`);
     cache.lastNotPromotedReason = reason;
   }
 
-  // A folder the cluster's index holds nothing of has no sync to wait for, so a holder
-  // of a writable copy ends the wait rather than a sync. Every holder this node can
-  // read has to show it: one answer that a peer published nothing says nothing about
-  // the next peer, whose index may not have arrived.
-  if (syncStatus?.globalBytes === 0 && syncStatus.state === 'idle' && holdings
-    && writableHolders.length && !notLookedAt.length && !leftOut.length) {
-    const publishedNothing = await Promise.all(electionList
-      .filter((peer) => !socketAddressesMatch(peer.ip, localSocketAddr))
-      .map(async (peer) => {
-        const answer = await liveness.read(peer.ip);
-        if (!answer.reachable || !answer.answerable || !answer.ready) return false;
-        return !writableHolders.includes(peer.ip) || answer.published?.[appId] === 0;
-      }));
-    if (publishedNothing.every(Boolean)) {
-      // What this node holds is everything the cluster knows of. A receive-only folder
-      // publishes it with a zeroed version, so no peer can take it until it sends. A g:
-      // folder sends only from its primary, which the election decides.
-      const holdsData = holdings.bytes > 0;
-      const joins = holdsData
-        ? !containerDataFlags.includes('g')
-        : await folderHoldsNothing(appId, unsyncedSubdirs || [], { status: syncStatus, holdings });
-      if (joins) {
-        log.info(`handleReceiveOnlyTransition - ${appId} joins a cluster whose index is empty, ${holdsData ? `publishing ${holdings.bytes} bytes` : 'holding nothing'}`);
-        fluxEventBus.count('syncthing:emptyClusterJoin', appId, holdsData ? 'holdsData' : 'holdsNothing');
-        decideType(syncthingFolder, containerDataFlags, 'sendreceive');
-        if (containerDataFlags.includes('r')) {
-          requestStart(appId, 'syncthing empty cluster join');
-        }
-        cache.restarted = true;
-        return { syncthingFolder, cache };
-      }
-    }
-  }
-
   // Not the leader - syncStatus already read above
-  decideType(syncthingFolder, containerDataFlags, 'receiveonly');
+  syncthingFolder.type = 'receiveonly';
   cache.numberOfExecutions = (cache.numberOfExecutions || 0) + 1;
 
   if (syncStatus) {
@@ -1938,33 +1466,34 @@ async function handleReceiveOnlyTransition(params) {
     // data: local additions in a receiveonly folder leave needBytes 0 / completion 100,
     // and promoting would broadcast those local changes cluster-wide. Verify the folder
     // is clean first; if not, revert the local changes (db/revert undoes local edits in
-    // a receiveonly folder) and promote on a later cycle once verifiably clean. Changes
-    // no other device holds are kept, and promoted with the rest of this node's data.
-    // The leader path above is exempt by design - the leader's local data IS the seed.
-    if (await revertLocalChangesIfSynced(appId, syncStatus, cache, {
-      isCurrent: () => receiveOnlySyncthingAppsCache.get(appId) === cache, othersRunTheApp,
-    })) {
+    // a receiveonly folder) and promote on a later cycle once verifiably clean. The
+    // leader path above is exempt by design - the leader's local data IS the seed.
+    if (syncStatus.isSynced && syncStatus.receiveOnlyChangedFiles > 0) {
+      log.warn(`handleReceiveOnlyTransition - ${appId} is synced but the receive-only folder has ${syncStatus.receiveOnlyChangedFiles} locally changed item(s); reverting local changes instead of promoting (promotion would propagate them to the cluster)`);
+      try {
+        // dataOrThrow: dbRevert answers in-band; without it this catch is
+        // dead code and a failed revert reads as reverted
+        messageHelper.dataOrThrow(await syncthingService.dbRevert(appId));
+      } catch (error) {
+        log.error(`handleReceiveOnlyTransition - revert of local changes for ${appId} failed: ${error.message}`);
+      }
       return { syncthingFolder, cache };
     }
     if (syncStatus.isSynced) {
       // Same pre-flip verification as the seed above: completion metrics come
       // from the index, and an index can be stale - promotion requires the disk
       // to actually hold the data the index claims.
-      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SYNCTHING_BEFORE_PROMOTION_CHECK, appId);
-      const promoteSafety = await verifySendReceiveFolderSafety(appId, folderPath, unsyncedSubdirs || [], { syncStatus });
+      const promoteSafety = await verifySendReceiveFolderSafety(appId, folderPath, unsyncedSubdirs || []);
       if (!promoteSafety.isSafe) {
         log.warn(`handleReceiveOnlyTransition - ${appId} is synced but not safe to promote (${promoteSafety.reason}); staying receiveonly`);
-        fluxEventBus.count('syncthing:promotionRefused', appId, promoteSafety.reason);
         return { syncthingFolder, cache };
       }
-      // A g: folder sends once the election makes this node primary; this pass
-      // only records that the copy is whole.
-      const singleWriter = containerDataFlags.includes('g');
-      log.info(`handleReceiveOnlyTransition - ${appId} is synced (${syncStatus.syncPercentage.toFixed(2)}%), ${singleWriter ? 'ready to take over' : 'switching to sendreceive'}`);
-      decideType(syncthingFolder, containerDataFlags, 'sendreceive');
-      if (containerDataFlags.includes('r')) {
+      log.info(`handleReceiveOnlyTransition - ${appId} is synced (${syncStatus.syncPercentage.toFixed(2)}%), switching to sendreceive`);
+      await fixAppdataPermissions(appId);
+      syncthingFolder.type = 'sendreceive';
+      if (requiresSyncBeforeStart) {
         log.info(`handleReceiveOnlyTransition - requesting start of ${appId} (synced)`);
-        requestStart(appId, 'syncthing synced start');
+        appReconciler.setControllerDesired(appId, 'running', 'syncthing synced start');
       }
       cache.restarted = true;
       return { syncthingFolder, cache };
@@ -2056,74 +1585,44 @@ async function handleReceiveOnlyTransition(params) {
 }
 
 /**
- * A copy with no recorded progress, or an r: copy whose folder syncthing does not
- * have. An r: copy has caught up only while its folder sends, so it catches up
- * before it runs: its folder receives and its container is stopped. Whether a g:
- * component runs is its election's: running here, it is the primary and its copy
- * is the source, so it is ready; stopped, it is a standby, ready once it shows it
- * has caught up.
+ * Handle new app that was never processed
  * @param {Object} params - Parameters
  * @returns {Promise<Object>} Updated folder config and cache
  */
 async function handleNewApp(params) {
   const {
     appId,
-    containerDataFlags,
     syncthingFolder,
     receiveOnlySyncthingAppsCache,
   } = params;
 
-  decideType(syncthingFolder, containerDataFlags, 'receiveonly');
-  if (containerDataFlags.includes('g')) {
-    const running = await dockerService.dockerContainerInspect(appId)
-      .then((inspect) => inspect?.State?.Running === true)
-      .catch((error) => {
-        log.warn(`handleNewApp - ${appId} could not be inspected, so it is taken as a standby: ${error.message}`);
-        return false;
-      });
-    log.info(`handleNewApp - ${appId} has no recorded progress and ${running ? 'runs here as its primary, so it is ready' : 'is a standby, ready once it has caught up'}`);
-    return { syncthingFolder, cache: running ? { restarted: true } : { restarted: false, numberOfExecutions: 1 } };
-  }
-
-  log.info(`handleNewApp - ${appId} has no recorded progress, receiving its data before it runs`);
+  log.info(`handleNewApp - ${appId} NOT in cache. requesting stop + clean of ${appId}`);
+  syncthingFolder.type = 'receiveonly';
   const cache = { numberOfExecutions: 1 };
 
-  // Set before the stop, so the next pass does not process it as new again
+  // Set cache BEFORE requesting the reset so subsequent monitoring cycles don't
+  // re-process this app as "new"
   receiveOnlySyncthingAppsCache.set(appId, cache);
 
-  appReconciler.setControllerDesired(appId, 'stopped', 'syncthing: receives its data before it runs');
+  // stop + local appdata clear is declared to the reconciler (the sole actuator)
+  appReconciler.requestStopAndClearData(appId, 'syncthing new app clean install');
 
   return { syncthingFolder, cache };
 }
 
 /**
- * Asks the reconciler to run a component.
+ * Ensure container is running if needed
  * @param {string} appId - App ID
- * @param {string} reason - Why, for the log and the event
- * @returns {void}
- */
-function requestStart(appId, reason) {
-  appReconciler.setControllerDesired(appId, 'running', reason);
-}
-
-/**
- * Ensure an r: component whose folder is syncing is desired running: requested
- * when it is not running, adopted when it already is and this process holds no
- * opinion.
- * @param {string} appId - App ID
- * @param {string} containerDataFlags - Container flags
+ * @param {boolean} requiresSyncBeforeStart - True if the component must finish syncing before its first start (SyncMode.SYNC_FIRST)
  * @returns {Promise<void>}
  */
-async function ensureContainerRunning(appId, containerDataFlags) {
+async function ensureContainerRunning(appId, requiresSyncBeforeStart) {
   try {
-    if (!containerDataFlags.includes('r')) return;
     const containerInspect = await dockerService.dockerContainerInspect(appId);
 
-    if (!containerInspect.State.Running) {
+    if (!containerInspect.State.Running && requiresSyncBeforeStart) {
       log.info(`ensureContainerRunning - ${appId} is not running, requesting start`);
-      requestStart(appId, 'syncthing r: ensure-running');
-    } else if (!appReconciler.hasControllerOpinion(appId)) {
-      await appReconciler.adoptControllerDesired(appId, 'running', 'syncthing r: running');
+      appReconciler.setControllerDesired(appId, 'running', 'syncthing syncFirst: ensure-running');
     }
   } catch (error) {
     log.error(`ensureContainerRunning - Error checking/starting ${appId}: ${error.message}`);
@@ -2135,137 +1634,103 @@ async function ensureContainerRunning(appId, containerDataFlags) {
  * Manages the transition from receiveonly to sendreceive mode
  *
  * @param {Object} params - All required parameters
- * @param {boolean} params.restoreHeld Whether an unfinished restore holds the
- *   folder's component, as the caller read it for this pass.
- * @returns {Promise<Object>} Updated folder config and cache, and `restoreHeld`:
- *   whether the record still holds it once this pass is done
+ * @returns {Promise<Object>} Updated folder config and cache
  */
 async function manageFolderSyncState(params) {
-  let restoreHeld = params.restoreHeld === true;
-  const result = await decideFolderSyncState({ ...params, restoreHeld, onHealed: () => { restoreHeld = false; } });
-  return { ...result, restoreHeld };
-}
-
-async function decideFolderSyncState(params) {
   const {
     appId,
-    identifier,
     syncFolder,
-    containerDataFlags,
+    requiresSyncBeforeStart,
     unsyncedSubdirs,
     syncthingAppsFirstRun,
+    mountVerifyNeeded = true,
     receiveOnlySyncthingAppsCache,
     appLocation,
-    readAppLocation,
     localSocketAddr,
     syncthingFolder,
     installedAppName,
     liveness,
-    electedSiblings = [],
-    restoreHeld,
-    onHealed,
   } = params;
 
-  // One per pass per folder, whatever the pass decides: a harness suite counts
-  // passes from an event to know every holder has decided since it.
-  fluxEventBus.count('syncthing:folderPass', appId, 'evaluated');
-
-  // What the app's other holders are doing with its g: components. Every one of
-  // them is asked about: a holder running any of them is its primary.
-  const othersHold = () => componentStateOnOtherHolders(readAppLocation, localSocketAddr, {
-    appIds: [appId, ...electedSiblings], identifier, appName: installedAppName, liveness, logPrefix: 'manageFolderSyncState',
-  });
-  // Whether a change only this node made, and no other device holds, is reverted
-  // turns on whether another holder runs the app. Every holder of an r: folder runs it.
-  const othersRunTheApp = containerDataFlags.includes('g') ? othersHold : null;
-
-  // A folder an unfinished restore holds takes the transition on every pass,
-  // whatever state it is in - sending, settled, just started - so only healing
-  // from a peer that holds the data, a restore that finishes, or its owner's
-  // start releases it; until then it receives.
-  if (restoreHeld) {
-    const existing = receiveOnlySyncthingAppsCache.get(appId);
-    const cache = existing?.restarted === false ? existing : { restarted: false, numberOfExecutions: 0 };
-    return handleReceiveOnlyTransition({
-      appId,
-      cache,
-      runningAppList: await appLocation(installedAppName),
-      localSocketAddr,
-      containerDataFlags,
-      unsyncedSubdirs,
-      syncthingFolder,
-      liveness,
-      electedSiblings,
-      receiveOnlySyncthingAppsCache,
-      othersRunTheApp,
-      restoreHeld,
-      onHealed,
-    });
-  }
-
+  // Check if folder already exists and is in sendreceive mode
   const folderAlreadySyncing = syncFolder && syncFolder.type === 'sendreceive';
-  const sendingSingleWriter = folderAlreadySyncing && containerDataFlags.includes('g');
-  const held = sendingSingleWriter ? await appQueryService.holdsComponent(appId) : null;
-  if (sendingSingleWriter && held !== true) {
-    // Whether a sending folder this node does not hold may go out is its primary
-    // role's decision; this pass's write leaves its pause as it is.
-    delete syncthingFolder.paused;
-  }
-  if (sendingSingleWriter && held === false) {
-    // A single-writer folder sends only from the node that holds the primary:
-    // running it, committed to start it, or stopped by its owner to work on its
-    // data. Found sendreceive with none of those, this is a primary that lost
-    // its process, and what it holds must not go out until the election says
-    // it is primary again.
-    log.info(`manageFolderSyncState - ${appId} is sendreceive and not held here, demoting until the election decides`);
-    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SYNCTHING_BEFORE_STANDBY_HOLD, appId);
-    await primaryRole.holdAsStandby(identifier, appId, { othersHold });
-    return { syncthingFolder, cache: { restarted: false, numberOfExecutions: 0 } };
-  }
 
   // If already syncing in sendreceive mode, ensure container is running
   if (folderAlreadySyncing) {
-    // The mount is sound by the time this runs: the pass verifies every folder
-    // it is going to act on before it acts, and holds out the ones that fail.
-    // Re-deriving that verdict here would cost a syncthing round trip and a
-    // directory walk per folder to answer a question already answered.
-    await ensureContainerRunning(appId, containerDataFlags);
-    // A joining copy decides on this figure this pass, so it stays a pass old where it
-    // decides anything: a folder publishing nothing. One publishing bytes keeps a joiner
-    // waiting whatever the exact figure, and is left to the slower sync state pass.
-    if (!folderStates.publishesBytes(appId)) {
-      folderStates.published(appId, (await getFolderSyncCompletion(appId))?.globalBytes ?? null);
+    // Mount safety of a live sendreceive folder is verified at decision points
+    // (startup, FolderErrors from syncthing) - not per pass: the .stfolder
+    // marker inside the volume turns storage loss into FolderErrors, and the
+    // caller flags exactly those folders here
+    if (mountVerifyNeeded) {
+      const folderPath = syncFolder.path || `${appsFolder}${appId}/appdata`;
+      let mountSafety = await verifySendReceiveFolderSafety(appId, folderPath);
+
+      if (!mountSafety.isSafe && !mountSafety.isMounted) {
+        // The detection is actionable: the backing image normally still exists,
+        // and FluxOS owns the mount - repair instead of just blocking. The
+        // re-verify still holds the folder back (receiveonly) if the freshly
+        // mounted volume disagrees with the index (phantom-index case).
+        const mountAttempt = await volumeService.ensureAppVolumeMounted(appId);
+        if (mountAttempt.mounted) {
+          log.info(`manageFolderSyncState - ${appId} volume was not mounted; mounted it, re-verifying folder safety`);
+          mountSafety = await verifySendReceiveFolderSafety(appId, folderPath);
+        }
+      }
+
+      if (!mountSafety.isSafe) {
+        // DANGER: Mount not ready! Switch to receiveonly to prevent data propagation
+        log.error(`manageFolderSyncState - SAFETY BLOCK: ${appId} mount not safe (${mountSafety.reason}). Switching to receiveonly mode to prevent data loss.`);
+        log.error(`manageFolderSyncState - Mount status: mounted=${mountSafety.isMounted}, hasContent=${mountSafety.hasContent}, files=${mountSafety.fileCount}`);
+
+        // Update folder to receiveonly mode to prevent this node from sending "empty" state to peers
+        syncthingFolder.type = 'receiveonly';
+        const cache = {
+          numberOfExecutions: 0,
+          mountSafetyBlocked: true,
+          blockedReason: mountSafety.reason,
+          blockedAt: Date.now(),
+        };
+        receiveOnlySyncthingAppsCache.set(appId, cache);
+
+        // Hold the container too: its binds point at the same unsafe dir. The
+        // reconciler is the actuator; the receiveonly machinery flips the
+        // verdict back to running once the folder is verifiably synced.
+        appReconciler.setControllerDesired(appId, 'stopped', `mount safety block: ${mountSafety.reason}`);
+
+        // Return with skipUpdate=false so the folder config gets updated to receiveonly
+        return { syncthingFolder, cache, skipUpdate: false };
+      }
     }
-    decideType(syncthingFolder, containerDataFlags, 'sendreceive');
+
+    // Mount is safe, proceed normally
+    await ensureContainerRunning(appId, requiresSyncBeforeStart);
     // Ensure cache entry exists so health monitor can track this folder
     const existingCache = receiveOnlySyncthingAppsCache.get(appId);
     const cache = existingCache || { restarted: true };
     return { syncthingFolder, cache };
   }
 
-  // With no folder, syncthing holds nothing that kept an r: copy in step, whatever
-  // this process recorded of it.
-  if (!syncFolder && !containerDataFlags.includes('g')) {
-    log.info(`manageFolderSyncState - ${appId} has no syncthing folder`);
-    return handleNewApp({
+  // First run scenario
+  if (syncthingAppsFirstRun) {
+    const result = await handleFirstRun({
       appId,
-      containerDataFlags,
+      syncFolder,
       syncthingFolder,
       receiveOnlySyncthingAppsCache,
     });
+    return result;
   }
 
   const cache = receiveOnlySyncthingAppsCache.get(appId);
 
   // Second encounter of a skipped app
   if (cache?.firstEncounterSkipped) {
-    log.info(`manageFolderSyncState - ${appId} was skipped on first encounter, now processing as new app`);
-    return handleNewApp({
+    const result = await handleSkippedAppSecondEncounter({
       appId,
-      containerDataFlags,
       syncthingFolder,
       receiveOnlySyncthingAppsCache,
     });
+    return result;
   }
 
   // App in cache but not yet restarted - handle transition
@@ -2276,67 +1741,51 @@ async function decideFolderSyncState(params) {
       cache,
       runningAppList,
       localSocketAddr,
-      containerDataFlags,
+      requiresSyncBeforeStart,
       unsyncedSubdirs,
       syncthingFolder,
       liveness,
-      electedSiblings,
-      receiveOnlySyncthingAppsCache,
-      othersRunTheApp,
-      restoreHeld,
-      onHealed,
     });
     return result;
   }
 
   // App not in cache at all
   if (!cache) {
-    // A folder that exists with no recorded progress, met after the first pass, is
-    // passed over once before it is processed.
-    if (syncFolder && !syncthingAppsFirstRun) {
+    // If syncFolder doesn't exist, this is a NEW app installation - process it immediately
+    // regardless of syncthingAppsFirstRun flag to prevent data loss
+    if (!syncFolder) {
+      log.info(`manageFolderSyncState - ${appId} NOT in cache but syncFolder doesn't exist, treating as new app installation`);
+      const result = await handleNewApp({
+        appId,
+        syncthingFolder,
+        receiveOnlySyncthingAppsCache,
+      });
+      return result;
+    }
+
+    // syncFolder exists but not in cache and not first run - skip on first encounter
+    // This handles apps that existed before monitoring but weren't tracked in cache
+    if (!syncthingAppsFirstRun) {
       log.info(`manageFolderSyncState - ${appId} NOT in cache and not first run, marking for skip on first encounter`);
       const skipCache = { firstEncounterSkipped: true };
       return { syncthingFolder, cache: skipCache, skipProcessing: true };
     }
-    return handleNewApp({
+
+    // First run and not in cache - clean install
+    const result = await handleNewApp({
       appId,
-      containerDataFlags,
       syncthingFolder,
       receiveOnlySyncthingAppsCache,
     });
+    return result;
   }
 
   // Default case - ensure container is running
-  folderStates.settled(appId);
-  await ensureContainerRunning(appId, containerDataFlags);
-  if (containerDataFlags.includes('g')) {
-    // The ready mark the election reads has to outlive this pass.
-    // A ready standby still has to converge on the primary's copy: a local
-    // deviation (an owner or mode included) is never overwritten by syncthing
-    // in a receiveonly folder, and the primary counts it as outstanding.
-    if (syncFolder?.type === 'receiveonly') {
-      await revertLocalChangesIfSynced(appId, await getFolderSyncCompletion(appId), cache, {
-        isCurrent: () => receiveOnlySyncthingAppsCache.get(appId) === cache, othersRunTheApp,
-      });
-    }
-    return { syncthingFolder, cache };
-  }
-  // An r: folder whose copy is whole sends.
-  decideType(syncthingFolder, containerDataFlags, 'sendreceive');
+  await ensureContainerRunning(appId, requiresSyncBeforeStart);
   return { syncthingFolder, cache: null };
 }
 
-/**
- * healHeldFolder for a folder the state machine does not run for (s:).
- * @param {string} appId Folder id.
- * @returns {Promise<boolean>} true once the record is cleared
- */
-async function healHeldSharedFolder(appId) {
-  return healHeldFolder(appId);
-}
-
 module.exports = {
-  healHeldSharedFolder,
   manageFolderSyncState,
   getFolderSyncCompletion,
   probeFolderSyncCompletion,
@@ -2346,7 +1795,6 @@ module.exports = {
   verifyFolderMountSafety,
   verifySendReceiveFolderSafety,
   findSyncedPeer,
-  folderHoldsNothing,
   isPathMounted,
   checkDirectoryHasContent,
   checkDirectoryHasSyncScopedContent,
