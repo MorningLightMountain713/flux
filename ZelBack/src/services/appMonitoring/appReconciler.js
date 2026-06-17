@@ -22,15 +22,15 @@ const { AsyncGate } = require('../utils/asyncGate');
 const telemetrySinkCache = require('../telemetrySinkCache');
 
 // The single, level-based actuator for app containers. Every trigger (docker
-// die event, stream reconnect, hourly tick, boot, post-install, and the
-// masterSlave/syncthing deciders) just enqueues a component identifier; one
-// reconcile per identifier drives the actual Docker state toward the desired
-// state. Backup and restore stop and release through it (holdStopped,
-// releaseHold); install, removal
-// and redeploy still actuate a container they are constructing, and the reconciler
-// stands aside while they hold it (isManagedElsewhere). It also force-removes and
-// recreates a container that came up detached from its own docker network (a
-// stale libnetwork endpoint), which a start alone cannot fix.
+// container events via containerEventBridge, stream reconnect, hourly tick, boot,
+// post-install, and the masterSlave/syncthing deciders) just enqueues a component
+// identifier; one reconcile per identifier drives the actual Docker state toward the
+// desired state. Backup and restore stop and release through it (holdStopped,
+// releaseHold); install, removal and redeploy still actuate a container they are
+// constructing, and the reconciler stands aside while they hold it
+// (isManagedElsewhere). It also force-removes and recreates a container that came up
+// detached from its own docker network (a stale libnetwork endpoint), which a start
+// alone cannot fix.
 //
 // Desired state inputs:
 //   operatorStopped (durable, appsRuntimeState) - user lock, wins over all.
