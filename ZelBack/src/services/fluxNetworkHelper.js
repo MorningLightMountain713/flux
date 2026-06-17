@@ -36,8 +36,7 @@ const {
   normalizeSocketAddress, socketAddressesMatch, parseSocketAddress, extractIp,
 } = require('./utils/socketAddressUtils');
 const bodyLimit = require('./utils/bodyLimit');
-
-const isArcane = Boolean(process.env.FLUXOS_PATH);
+const globalState = require('./utils/globalState');
 
 
 // Who may hold this node back from placement. An owner is an IDENTITY, not a
@@ -2120,7 +2119,7 @@ async function nodeFirewallRules() {
   const ports = [apiPort, +apiPort - 1, +apiPort + 1, +apiPort + 2, 80, 443, config.daemon.port, ...config.server.allowedPorts];
   const rules = [['delete', 'allow', 'in', 'proto', 'udp', 'to', 'any', 'port', '53']];
   // this should also be limit, but existing nodes use allow (needs to be updated)
-  if (isArcane) rules.push(['prepend', 'allow', 'to', 'any', 'app', 'FluxadmSSH']);
+  if (globalState.isArcane()) rules.push(['prepend', 'allow', 'to', 'any', 'app', 'FluxadmSSH']);
   // the OpenSSH profile exists only where openssh-server is installed
   rules.push(['prepend', 'limit', 'to', 'any', 'app', 'OpenSSH']);
 
@@ -2136,7 +2135,7 @@ async function nodeFirewallRules() {
   // by allowOnlyDockerNetworksToFluxNodeService, as ufw does not filter loopback
   rules.push(['allow', 'from', fluxAppDockerNetworks, 'proto', 'tcp', 'to', `${config.server.fluxNodeServiceAddress}/32`, 'port', '16101']);
   // and, on ArcaneOS, flux-shutdownd's termination API, where an app reads why it is stopped
-  if (isArcane) rules.push(['allow', 'from', fluxAppDockerNetworks, 'proto', 'tcp', 'to', `${config.server.fluxNodeServiceAddress}/32`, 'port', '16102']);
+  if (globalState.isArcane()) rules.push(['allow', 'from', fluxAppDockerNetworks, 'proto', 'tcp', 'to', `${config.server.fluxNodeServiceAddress}/32`, 'port', '16102']);
   return rules;
 }
 
@@ -2709,7 +2708,6 @@ module.exports = {
   allowOnlyDockerNetworksToFluxNodeService,
   addFluxNodeServiceIpToLoopback,
   keepUPNPPortsOpen,
-  isArcane,
   clockDrift,
   getClockDrift,
   initClockOffsetCache,
