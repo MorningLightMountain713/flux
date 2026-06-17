@@ -48,7 +48,7 @@ const { pipeline } = require('node:stream/promises');
 const { Privilege, authOf } = require('./utils/privileges');
 const fluxEventBus = require('./utils/fluxEventBus');
 
-const isArcane = Boolean(process.env.FLUXOS_PATH);
+const globalState = require('./utils/globalState');
 
 /**
  * What an endpoint that updates FluxOS's own code answers on this node type, or
@@ -80,7 +80,7 @@ function daemonControlRefusal() {
  * @returns {Promise<object>} Message.
  */
 function controlOffArcane(control, req, res) {
-  return isArcane ? res.json(daemonControlRefusal()) : control(req, res);
+  return globalState.isArcane() ? res.json(daemonControlRefusal()) : control(req, res);
 }
 
 const stopDaemon = (req, res) => controlOffArcane(daemonServiceControlRpcs.stop, req, res);
@@ -553,7 +553,7 @@ async function enterMasterApi(req, res) {
   if (authorized !== true) {
     return res.json(messageHelper.errUnauthorizedMessage());
   }
-  const refusal = selfUpdateRefusal(isArcane);
+  const refusal = selfUpdateRefusal(globalState.isArcane());
   if (refusal) return res.json(refusal);
 
   try {
@@ -590,7 +590,7 @@ async function enterDevelopmentApi(req, res) {
   if (authorized !== true) {
     return res.json(messageHelper.errUnauthorizedMessage());
   }
-  const refusal = selfUpdateRefusal(isArcane);
+  const refusal = selfUpdateRefusal(globalState.isArcane());
   if (refusal) return res.json(refusal);
 
   try {
@@ -617,7 +617,7 @@ async function updateFlux(req, res) {
     const errMessage = messageHelper.errUnauthorizedMessage();
     return res.json(errMessage);
   }
-  const refusal = selfUpdateRefusal(isArcane);
+  const refusal = selfUpdateRefusal(globalState.isArcane());
   if (refusal) return res.json(refusal);
 
   const before = await commitOrNull();
@@ -658,7 +658,7 @@ async function softUpdateFluxApi(req, res) {
   if (authorized !== true) {
     return res.json(messageHelper.errUnauthorizedMessage());
   }
-  const refusal = selfUpdateRefusal(isArcane);
+  const refusal = selfUpdateRefusal(globalState.isArcane());
   if (refusal) return res.json(refusal);
 
   try {
@@ -694,7 +694,7 @@ async function softUpdateFluxInstallApi(req, res) {
   if (authorized !== true) {
     return res.json(messageHelper.errUnauthorizedMessage());
   }
-  const refusal = selfUpdateRefusal(isArcane);
+  const refusal = selfUpdateRefusal(globalState.isArcane());
   if (refusal) return res.json(refusal);
 
   try {
@@ -718,7 +718,7 @@ async function hardUpdateFlux(req, res) {
     const errMessage = messageHelper.errUnauthorizedMessage();
     return res.json(errMessage);
   }
-  const refusal = selfUpdateRefusal(isArcane);
+  const refusal = selfUpdateRefusal(globalState.isArcane());
   if (refusal) return res ? res.json(refusal) : refusal;
 
   const { error } = await serviceHelper.runCommand('npm', { cwd: REPO_ROOT, params: ['run', 'hardupdateflux'] });
@@ -799,7 +799,7 @@ async function updateDaemon(req, res) {
     return res.json(errMessage);
   }
 
-  if (isArcane) return res.json(daemonControlRefusal());
+  if (globalState.isArcane()) return res.json(daemonControlRefusal());
 
   const cwd = path.join(__dirname, '../../../helpers');
   const scriptPath = path.join(cwd, 'updateDaemon.sh');
@@ -829,7 +829,7 @@ async function updateBenchmark(req, res) {
     return res.json(errMessage);
   }
 
-  if (isArcane) return res.json(daemonControlRefusal());
+  if (globalState.isArcane()) return res.json(daemonControlRefusal());
 
   const cwd = path.join(__dirname, '../../../helpers');
   const scriptPath = path.join(cwd, 'updateBenchmark.sh');
@@ -859,7 +859,7 @@ async function startBenchmark(req, res) {
     return res.json(errMessage);
   }
 
-  if (isArcane) return res.json(daemonControlRefusal());
+  if (globalState.isArcane()) return res.json(daemonControlRefusal());
 
   const bin = await fs
     .access('/usr/local/bin/fluxbenchd', fs.constants.F_OK)
@@ -891,7 +891,7 @@ async function restartBenchmark(req, res) {
     return res.json(errMessage);
   }
 
-  if (isArcane) return res.json(daemonControlRefusal());
+  if (globalState.isArcane()) return res.json(daemonControlRefusal());
 
   const cwd = path.join(__dirname, '../../../helpers');
   const scriptPath = path.join(cwd, 'restartBenchmark.sh');
@@ -921,7 +921,7 @@ async function startDaemon(req, res) {
     return res.json(errMessage);
   }
 
-  if (isArcane) return res.json(daemonControlRefusal());
+  if (globalState.isArcane()) return res.json(daemonControlRefusal());
 
   const bin = await fs
     .access('/usr/local/bin/fluxd', fs.constants.F_OK)
@@ -953,7 +953,7 @@ async function restartDaemon(req, res) {
     return res.json(errMessage);
   }
 
-  if (isArcane) return res.json(daemonControlRefusal());
+  if (globalState.isArcane()) return res.json(daemonControlRefusal());
 
   const cwd = path.join(__dirname, '../../../helpers');
   const scriptPath = path.join(cwd, 'restartDaemon.sh');
@@ -983,7 +983,7 @@ async function reindexDaemon(req, res) {
     return res.json(errMessage);
   }
 
-  if (isArcane) return res.json(daemonControlRefusal());
+  if (globalState.isArcane()) return res.json(daemonControlRefusal());
 
   const cwd = path.join(__dirname, '../../../helpers');
   const scriptPath = path.join(cwd, 'reindexDaemon.sh');
@@ -1781,7 +1781,7 @@ async function adjustRouterIP(req, res) {
   try {
     const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
     if (authorized === true) {
-      if (isArcane) {
+      if (globalState.isArcane()) {
         res.json(messageHelper.createErrorMessage('The router address is set in the node\'s configuration'));
         return;
       }
@@ -1812,7 +1812,7 @@ async function adjustAPIPort(req, res) {
   try {
     const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
     if (authorized === true) {
-      if (isArcane) {
+      if (globalState.isArcane()) {
         res.json(messageHelper.createErrorMessage('The API port is set in the node\'s configuration'));
         return;
       }
@@ -1873,7 +1873,7 @@ async function restartFluxOS(req, res) {
     return;
   }
 
-  if (isArcane) {
+  if (globalState.isArcane()) {
     res.json(messageHelper.createErrorMessage('FluxOS is managed by the system on ArcaneOS'));
     return;
   }
@@ -2039,7 +2039,7 @@ async function streamChainPreparation(req, res) {
     // node is running using zelcash or pm2 etc
 
     // stop services
-    if (isArcane) {
+    if (globalState.isArcane()) {
       await serviceHelper.runCommand('systemctl', { runAsRoot: false, params: ['stop', 'flux-watchdog.service', 'fluxd.service'] });
     } else {
       const { error: watchdogError } = await serviceHelper.runCommand('pm2', { runAsRoot: false, params: ['stop', 'watchdog'] });
@@ -2071,7 +2071,7 @@ async function streamChainPreparation(req, res) {
       if (!lock && daemonStartRequired) {
         daemonStartRequired = false;
         log.info('Stream chain prep timeout hit: restarting services');
-        if (isArcane) {
+        if (globalState.isArcane()) {
           serviceHelper.runCommand('systemctl', { runAsRoot: false, params: ['start', 'fluxd.service', 'flux-watchdog.service'] });
         } else {
           serviceHelper.runCommand('systemctl', { runAsRoot: true, params: ['start', 'zelcash.service'] });
@@ -2323,7 +2323,7 @@ async function streamChain(req, res) {
     if (daemonStartRequired) {
       daemonStartRequired = false;
 
-      if (isArcane) {
+      if (globalState.isArcane()) {
         await serviceHelper.runCommand('systemctl', { runAsRoot: false, params: ['start', 'fluxd.service', 'flux-watchdog.service'] });
       } else {
         await serviceHelper.runCommand('systemctl', { runAsRoot: true, params: ['start', 'zelcash.service'] });
@@ -2335,17 +2335,13 @@ async function streamChain(req, res) {
   }
 }
 
-async function isSystemSecure() {
-  return benchmarkService.isSystemSecure();
-}
-
 /**
  * Returns information if node is running ArcaneOS
  * @param {object} req Request.
  * @param {object} res Response.
  */
 async function isArcaneOs(req, res) {
-  const response = messageHelper.createDataMessage(await isSystemSecure());
+  const response = messageHelper.createDataMessage(globalState.isArcane());
   res.json(response);
 }
 
@@ -2427,5 +2423,4 @@ module.exports = {
   tailFluxLog,
   unlockStreamLock,
   isArcaneOs,
-  isSystemSecure,
 };

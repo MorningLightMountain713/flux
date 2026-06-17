@@ -4,6 +4,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const axios = require('axios');
 const log = require('../lib/log');
+const globalState = require('./utils/globalState');
 
 const REPO = 'RunOnFlux/fluxos-frontend';
 const RELEASE_API = `${config.github.apiBaseUrl}/repos/${REPO}/releases/latest`;
@@ -20,9 +21,6 @@ const MAX_OUTPUT_CHARS = 4000;
 
 // The script's exit status for a run started with --if-idle while another run holds its lock.
 const SCRIPT_BUSY = 75;
-
-// ArcaneOS nodes have watchdog handling CloudUI updates
-const isArcaneOS = Boolean(process.env.FLUXOS_PATH);
 
 // This process's run in progress, if there is one: a promise of its outcome, 'installed',
 // 'failed' or 'busy'. runUpdateScript joins it rather than starting another, and
@@ -141,7 +139,7 @@ async function getRemoteVersionInfo() {
  * @returns {boolean}
  */
 function watchdogManagesCloudUI() {
-  return isArcaneOS;
+  return globalState.isArcane();
 }
 
 /**
@@ -338,5 +336,4 @@ module.exports = {
   CLOUDUI_DIR,
   VERSION_FILE,
   TAG_FILE,
-  isArcaneOS,
 };
