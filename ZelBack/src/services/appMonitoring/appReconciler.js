@@ -1307,16 +1307,6 @@ async function reconcile(rawIdentifier) {
   }
 
   if (!actual.exists) {
-    // Defer (re)creation until the node-capability verdict is known: a create
-    // bakes in the node's mechanism (cgroup slice, swap, rootFs cap) and, for
-    // encrypted apps, its eligibility. The boot probe concludes within the boot
-    // budget; a node still unresolved past that budget is a failure state, so
-    // deferring is acceptable. Matches the existing transient-defer pattern, so
-    // runReconcile's finally still runs and the boot-drain pass is consumed.
-    if (globalState.capabilityVerdict === null) {
-      scheduleRetry(identifier, MANAGED_RETRY_MS);
-      return;
-    }
     // The recreate is an operation on the app, taken only while nothing else holds
     // it - a backup or restore included: a recreate that cannot find the volume
     // mounted rebuilds it, under the archive being read or the data being replaced.
