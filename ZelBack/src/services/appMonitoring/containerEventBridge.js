@@ -4,14 +4,18 @@ const globalState = require('../utils/globalState');
 const appsRuntimeState = require('../appManagement/appsRuntimeState');
 const appReconciler = require('./appReconciler');
 
-// Consumes Docker's container events for the reconciler. A 'die' becomes "this
-// component needs reconciling"; a 'stop' records that something asked Docker to
-// stop the container, which is how the reconciler tells a run that was stopped
-// from one that died (both can exit 137). All restart decisions (restart policy,
-// exit code, backoff, operator-stop, in-progress operations) live in
-// appReconciler. On stream reconnect every component is swept, to catch
-// containers orphaned while the stream was down (e.g. a dockerd restart
-// underneath a running FluxOS); a stop missed meanwhile is judged as a death.
+// Bridges the Docker container event stream into the reconcile workqueue. A thin
+// translator only: it turns "container X did Y" into the right reconciler call and
+// never decides anything itself (restart policy, backoff, dependsOn conditions all
+// live in appReconciler). On stream reconnect it sweeps every component to catch
+// containers orphaned while the stream was down (e.g. a dockerd restart underneath a
+// running FluxOS). It listens for:
+//   die           -> a flux container exited: enqueue it (the reconciler applies the
+//                    restart policy + backoff). A clean exit (0) can also satisfy a
+//                    dependsOn 'completed', so wake the dependents too.
+//   start         -> a container came up: can satisfy a dependsOn 'started' -> wake dependents.
+//   health_status -> unhealthy: enqueue it (the reconciler restarts running-but-unhealthy
+//                    containers); healthy: can satisfy a dependsOn 'healthy' -> wake dependents.
 
 let eventStream = null;
 let stopped = false;
@@ -25,10 +29,10 @@ const RESUBSCRIBE_DELAY_MS = 10000;
 // Every way a stream can die ('error', 'end', a raw 'close', or a failed
 // subscribe) funnels here, and the timer guard collapses them: one outage
 // produces exactly one new stream. Unguarded, error+end firing together
-// doubled the stream - and every die event was then handled twice.
+// doubled the stream - and every event was then handled twice.
 function scheduleResubscribe(reason) {
   if (stopped || resubscribeTimer || eventStream) return;
-  log.warn(`containerEventsConsumer - event stream ${reason}; resubscribing in ${RESUBSCRIBE_DELAY_MS / 1000}s`);
+  log.warn(`containerEventBridge - event stream ${reason}; resubscribing in ${RESUBSCRIBE_DELAY_MS / 1000}s`);
   resubscribeTimer = setTimeout(() => {
     resubscribeTimer = null;
     // eslint-disable-next-line no-use-before-define
@@ -38,6 +42,15 @@ function scheduleResubscribe(reason) {
 
 function isFluxContainer(name) {
   return name.startsWith('flux') || name.startsWith('zel');
+}
+
+// Wake the dependents of a container that just reached a dependsOn milestone.
+// Fire-and-forget with a guard: enqueueDependents already logs spec-read failures,
+// this only catches anything unexpected so a bad event can never crash the handler.
+function wakeDependents(containerName) {
+  appReconciler.enqueueDependents(containerName).catch((err) => {
+    log.error(`containerEventBridge - enqueueDependents ${containerName} failed: ${err.message}`);
+  });
 }
 
 async function handleContainerDie(event) {
@@ -54,28 +67,54 @@ async function handleContainerDie(event) {
     return;
   }
 
-  const exitCode = parseInt(event.Actor?.Attributes?.exitCode, 10);
+  const parsed = parseInt(event.Actor?.Attributes?.exitCode, 10);
+  const exitCode = Number.isNaN(parsed) ? null : parsed;
 
   // Pass the raw docker name; recordExit and enqueue both canonicalise to the bare
   // component id (single strip, one place), exactly like every other enqueue caller.
   // best-effort diagnostics; the reconciler reads the authoritative exit code
   // from Docker, so a failure here (e.g. DB not ready during boot) is harmless
-  await appsRuntimeState.recordExit(containerName, Number.isNaN(exitCode) ? null : exitCode);
+  await appsRuntimeState.recordExit(containerName, exitCode);
   appReconciler.enqueue(containerName);
+  // a clean exit can satisfy a dependsOn 'completed' (run-once init/migration) -
+  // wake the dependents so they re-evaluate their gate.
+  if (exitCode === 0) wakeDependents(containerName);
 }
 
-// Docker's own time for the request, so the reconciler compares it with the
-// container's StartedAt on one clock.
-async function handleContainerStop(event) {
+function handleContainerStart(event) {
   const containerName = event.Actor?.Attributes?.name;
   if (!containerName || !isFluxContainer(containerName)) return;
-  const atMs = event.timeNano ? Math.floor(Number(event.timeNano) / 1e6) : Number(event.time) * 1000;
-  if (!Number.isFinite(atMs) || atMs <= 0) return;
-  await appsRuntimeState.recordStopRequested(containerName, atMs);
+  wakeDependents(containerName);
+}
+
+// docker health events carry the status in the Action ("health_status: healthy" |
+// "health_status: unhealthy"); some daemons also surface it on Actor.Attributes.health.
+// Prefer the Action suffix, fall back to the attribute.
+function healthFromEvent(event) {
+  const action = event.Action || event.status || '';
+  const fromAction = action.includes(':') ? action.split(':').pop().trim() : '';
+  return fromAction || event.Actor?.Attributes?.health || '';
+}
+
+function handleContainerHealth(event) {
+  const containerName = event.Actor?.Attributes?.name;
+  if (!containerName || !isFluxContainer(containerName)) return;
+  const status = healthFromEvent(event);
+  if (status === 'unhealthy') {
+    // the reconciler decides whether to restart (paced by the backoff ladder); a
+    // deliberate stop in flight is handled by its isManagedElsewhere guard.
+    appReconciler.enqueue(containerName);
+  } else if (status === 'healthy') {
+    wakeDependents(containerName);
+  }
 }
 
 function handleContainerEvent(event) {
-  return event.Action === 'stop' ? handleContainerStop(event) : handleContainerDie(event);
+  const action = event.Action || event.status || '';
+  if (action === 'die') return handleContainerDie(event);
+  if (action === 'start') return handleContainerStart(event);
+  if (action.startsWith('health_status')) return handleContainerHealth(event);
+  return undefined;
 }
 
 async function subscribe() {
@@ -85,7 +124,7 @@ async function subscribe() {
 
   try {
     const stream = await dockerService.dockerGetEvents({
-      filters: { type: ['container'], event: ['die', 'stop'] },
+      filters: { type: ['container'], event: ['die', 'start', 'health_status'] },
     });
     eventStream = stream;
 
@@ -105,36 +144,36 @@ async function subscribe() {
         if (!line.trim()) continue;
         try {
           const event = JSON.parse(line);
-          handleContainerEvent(event).catch((err) => {
-            log.error(`containerEventsConsumer - event handler error: ${err.message}`);
+          Promise.resolve(handleContainerEvent(event)).catch((err) => {
+            log.error(`containerEventBridge - event handler error: ${err.message}`);
           });
         } catch (parseErr) {
-          log.error(`containerEventsConsumer - failed to parse docker event: ${parseErr.message}`);
+          log.error(`containerEventBridge - failed to parse docker event: ${parseErr.message}`);
         }
       }
     });
 
     stream.on('error', (err) => {
-      log.error(`containerEventsConsumer - event stream error: ${err.message}`);
+      log.error(`containerEventBridge - event stream error: ${err.message}`);
       onGone('errored');
     });
     stream.on('end', () => onGone('ended'));
     // a raw socket teardown can emit 'close' without 'error' or 'end'
     stream.on('close', () => onGone('closed'));
 
-    log.info('containerEventsConsumer - listening for container die and stop events');
+    log.info('containerEventBridge - listening for container lifecycle events');
 
-    // a re-established stream may have missed die events while it was down;
+    // a re-established stream may have missed events while it was down;
     // reconcile every component from actual state to catch orphans
     if (hasConnected && globalState.bootContainerStateSettled) {
-      log.info('containerEventsConsumer - stream reconnected, reconciling all components');
+      log.info('containerEventBridge - stream reconnected, reconciling all components');
       appReconciler.enqueueAll('reconnect').catch((err) => {
-        log.error(`containerEventsConsumer - reconnect reconcile failed: ${err.message}`);
+        log.error(`containerEventBridge - reconnect reconcile failed: ${err.message}`);
       });
     }
     hasConnected = true;
   } catch (err) {
-    log.error(`containerEventsConsumer - failed to subscribe to docker events: ${err.message}`);
+    log.error(`containerEventBridge - failed to subscribe to docker events: ${err.message}`);
     scheduleResubscribe('subscribe failed');
   } finally {
     subscribing = false;
@@ -163,7 +202,8 @@ module.exports = {
   start,
   stop,
   // exposed for tests
-  handleContainerDie,
-  handleContainerStop,
   handleContainerEvent,
+  handleContainerDie,
+  handleContainerStart,
+  handleContainerHealth,
 };
