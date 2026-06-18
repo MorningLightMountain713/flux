@@ -23,6 +23,7 @@ const { appsFolder } = require('./utils/appConstants');
 const shutdownPlan = require('./appLifecycle/shutdownPlan');
 
 const globalState = require('./utils/globalState');
+const operationRegistry = require('./utils/operationRegistry');
 
 const docker = new Docker();
 
@@ -1521,6 +1522,7 @@ async function appDockerStart(idOrName) {
     await requirePlainBindSources(await dockerContainer.inspect({ abortSignal: deadline(PROBE_TIMEOUT_MS) }));
 
     globalState.stoppingContainers.delete(getDockerName(idOrName));
+    operationRegistry.release(getDockerName(idOrName));
     await dockerContainer.start({ abortSignal: deadline(REQUEST_TIMEOUT_MS) }); // may throw
 
     // Apply CFS burst after start — cgroup paths only exist once the container
@@ -1577,6 +1579,11 @@ async function appDockerStop(idOrName, timeout) {
   // die event to clean up: a lost event (stream outage) would leak the flag
   // and permanently wedge the reconciler's actuation for this component.
   globalState.stoppingContainers.add(dockerName);
+  // Dual-write the registry's component-scoped 'stopping' lease alongside the Set
+  // (Stage 1: the Set is still authoritative; nothing reads the registry yet).
+  // Keyed on the docker name to mirror the Set exactly — the bare-vs-prefixed
+  // canonicalization is a later concern.
+  operationRegistry.acquire(dockerName, 'stopping', 'dockerService', `stop ${dockerName}`);
 
   try {
     const opts = timeout !== undefined ? { t: timeout } : {};
@@ -1584,6 +1591,7 @@ async function appDockerStop(idOrName, timeout) {
     await dockerContainer.stop(opts);
   } finally {
     globalState.stoppingContainers.delete(dockerName);
+    operationRegistry.release(dockerName);
   }
   return `Flux App ${idOrName} successfully stopped.`;
 }
@@ -1607,17 +1615,20 @@ async function appDockerRestart(idOrName) {
   if (!containerInfo.State.Running) {
     // If stopped, start it instead of restarting
     globalState.stoppingContainers.delete(getDockerName(idOrName));
+    operationRegistry.release(getDockerName(idOrName));
     await dockerContainer.start({ abortSignal: deadline(REQUEST_TIMEOUT_MS) });
     return `Flux App ${idOrName} was stopped, successfully started.`;
   }
 
   const dockerName = getDockerName(idOrName);
   globalState.stoppingContainers.add(dockerName);
+  operationRegistry.acquire(dockerName, 'stopping', 'dockerService', `restart ${dockerName}`);
   try {
     // a restart is a stop at docker's own deadline, then a start
     await dockerContainer.restart({ abortSignal: deadline(stopBudgetMs() + REQUEST_TIMEOUT_MS) });
   } finally {
     globalState.stoppingContainers.delete(dockerName);
+    operationRegistry.release(dockerName);
   }
   return `Flux App ${idOrName} successfully restarted.`;
 }
@@ -1636,11 +1647,13 @@ async function appDockerKill(idOrName) {
   const dockerName = getDockerName(idOrName);
   // same flag lifetime as appDockerStop: operation-scoped, never event-scoped
   globalState.stoppingContainers.add(dockerName);
+  operationRegistry.acquire(dockerName, 'stopping', 'dockerService', `kill ${dockerName}`);
 
   try {
     await dockerContainer.kill({ abortSignal: deadline(REQUEST_TIMEOUT_MS) });
   } finally {
     globalState.stoppingContainers.delete(dockerName);
+    operationRegistry.release(dockerName);
   }
   return `Flux App ${idOrName} successfully killed.`;
 }
@@ -1657,6 +1670,7 @@ async function appDockerRemove(idOrName) {
   if (!dockerContainer) throw new Error(`Container ${idOrName} not found`);
 
   globalState.stoppingContainers.delete(getDockerName(idOrName));
+  operationRegistry.release(getDockerName(idOrName));
   await dockerContainer.remove({ abortSignal: deadline(REQUEST_TIMEOUT_MS) });
   return `Flux App ${idOrName} successfully removed.`;
 }
@@ -1674,6 +1688,7 @@ async function appDockerForceRemove(idOrName, removeVolumes = true) {
   if (!dockerContainer) throw new Error(`Container ${idOrName} not found`);
 
   globalState.stoppingContainers.delete(getDockerName(idOrName));
+  operationRegistry.release(getDockerName(idOrName));
   await dockerContainer.remove({ force: true, v: removeVolumes, abortSignal: deadline(REQUEST_TIMEOUT_MS) });
   return `Flux App ${idOrName} successfully force removed.`;
 }
