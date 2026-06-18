@@ -490,7 +490,7 @@ operationRegistry.onReleased((mainAppName) => {
 /**
  * Whether another subsystem currently owns this container - an install, removal or
  * redeploy of its app, or the transient window of a deliberate stop/restart/kill
- * (tracked in stoppingContainers). The reconciler must not actuate while one of
+ * (the component's stop marker). The reconciler must not actuate while one of
  * these is in flight. A backup, restore or owner action is not one: it holds the
  * component through operationDesired or the operator lock, and the reconciler
  * keeps acting on it.
@@ -498,12 +498,13 @@ operationRegistry.onReleased((mainAppName) => {
 function isManagedElsewhere(identifier) {
   if (heldByConstruction(identifier)) return true;
   const mainAppName = appNameFromIdentifier(identifier);
-  if (globalState.stoppingContainers.has(dockerService.getAppIdentifier(identifier))) return true;
+  // the component's own stop/restart/kill window: its marker, keyed on the
+  // prefixed docker name as dockerService takes it
+  if (operationRegistry.isHeld(dockerService.getAppIdentifier(identifier))) return true;
   // an app being removed, including one whose removal is still cleaning up
   if (globalState.departingApps.has(mainAppName)) return true;
   // an app boot has not yet confirmed this node still holds
-  if (globalState.unconfirmedApps.has(mainAppName)) return true;
-  return false;
+  return globalState.unconfirmedApps.has(mainAppName);
 }
 
 /**
@@ -692,7 +693,7 @@ async function recreateMissing(identifier, op) {
     // Removal must be justified by the state of the world NOW, not at
     // classification time: a whole recreate attempt (image pull - up to
     // minutes) sits between them, during which a redeploy can legitimately
-    // create the container (isManagedElsewhere is only sampled at reconcile
+    // create the container (hasOperationLease is only sampled at reconcile
     // entry), or our own recreate can fail AFTER creating it (start/network
     // step). If the container exists, the failure is moot: no tamper events,
     // no removal - retry shortly and converge on the actual state.
@@ -2131,7 +2132,7 @@ async function start() {
   await globalState.waitForBootContainerStateSettled();
   // Warm the flux-spec-backend cache so the sync identifier->name helpers
   // (componentIdentifier -> specLibs.getSpecBackendSync) resolve before any
-  // reconcile runs — isManagedElsewhere cannot await an ESM import.
+  // reconcile runs — hasOperationLease cannot await an ESM import.
   await specLibs.getSpecBackend();
   // Provision + swapon the per-app swap pool before any app starts (no-op without
   // the new-mechanism host config). Best-effort: a failure must not wedge the boot
