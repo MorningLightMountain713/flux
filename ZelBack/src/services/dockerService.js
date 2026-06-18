@@ -22,8 +22,9 @@ const { requirePlainMountSources } = require('./utils/plainPaths');
 const { appsFolder } = require('./utils/appConstants');
 const shutdownPlan = require('./appLifecycle/shutdownPlan');
 
-const globalState = require('./utils/globalState');
+
 const operationRegistry = require('./utils/operationRegistry');
+const globalState = require('./utils/globalState');
 
 const docker = new Docker();
 
@@ -1520,8 +1521,6 @@ async function appDockerStart(idOrName) {
     if (!dockerContainer) throw new Error(`Container ${idOrName} not found`);
 
     await requirePlainBindSources(await dockerContainer.inspect({ abortSignal: deadline(PROBE_TIMEOUT_MS) }));
-
-    globalState.stoppingContainers.delete(getDockerName(idOrName));
     operationRegistry.release(getDockerName(idOrName));
     await dockerContainer.start({ abortSignal: deadline(REQUEST_TIMEOUT_MS) }); // may throw
 
@@ -1573,16 +1572,12 @@ async function appDockerStop(idOrName, timeout) {
   }
 
   const dockerName = getDockerName(idOrName);
-  // Held for the duration of the stop operation (legitimately hours under a
-  // graceful shutdown) so the die handler swallows the deliberate stop and the
-  // reconciler defers. Cleared when the operation settles - never left for the
-  // die event to clean up: a lost event (stream outage) would leak the flag
-  // and permanently wedge the reconciler's actuation for this component.
-  globalState.stoppingContainers.add(dockerName);
-  // Dual-write the registry's component-scoped 'stopping' lease alongside the Set
-  // (Stage 1: the Set is still authoritative; nothing reads the registry yet).
-  // Keyed on the docker name to mirror the Set exactly — the bare-vs-prefixed
-  // canonicalization is a later concern.
+  // The component-scoped 'stopping' lease is held for the duration of the stop
+  // (legitimately hours under a graceful shutdown) so the die handler swallows the
+  // deliberate stop and the reconciler defers. Keyed on the docker name. Released
+  // when the operation settles - never by the die event: a lost event (stream
+  // outage) would otherwise leak it and permanently wedge the reconciler's
+  // actuation for this component.
   operationRegistry.acquire(dockerName, 'stopping', 'dockerService', `stop ${dockerName}`);
 
   try {
@@ -1590,7 +1585,6 @@ async function appDockerStop(idOrName, timeout) {
     opts.abortSignal = deadline(stopBudgetMs(timeout));
     await dockerContainer.stop(opts);
   } finally {
-    globalState.stoppingContainers.delete(dockerName);
     operationRegistry.release(dockerName);
   }
   return `Flux App ${idOrName} successfully stopped.`;
@@ -1614,20 +1608,17 @@ async function appDockerRestart(idOrName) {
   await requirePlainBindSources(containerInfo);
   if (!containerInfo.State.Running) {
     // If stopped, start it instead of restarting
-    globalState.stoppingContainers.delete(getDockerName(idOrName));
     operationRegistry.release(getDockerName(idOrName));
     await dockerContainer.start({ abortSignal: deadline(REQUEST_TIMEOUT_MS) });
     return `Flux App ${idOrName} was stopped, successfully started.`;
   }
 
   const dockerName = getDockerName(idOrName);
-  globalState.stoppingContainers.add(dockerName);
   operationRegistry.acquire(dockerName, 'stopping', 'dockerService', `restart ${dockerName}`);
   try {
     // a restart is a stop at docker's own deadline, then a start
     await dockerContainer.restart({ abortSignal: deadline(stopBudgetMs() + REQUEST_TIMEOUT_MS) });
   } finally {
-    globalState.stoppingContainers.delete(dockerName);
     operationRegistry.release(dockerName);
   }
   return `Flux App ${idOrName} successfully restarted.`;
@@ -1645,14 +1636,12 @@ async function appDockerKill(idOrName) {
   if (!dockerContainer) throw new Error(`Container ${idOrName} not found`);
 
   const dockerName = getDockerName(idOrName);
-  // same flag lifetime as appDockerStop: operation-scoped, never event-scoped
-  globalState.stoppingContainers.add(dockerName);
+  // same lease lifetime as appDockerStop: operation-scoped, never event-scoped
   operationRegistry.acquire(dockerName, 'stopping', 'dockerService', `kill ${dockerName}`);
 
   try {
     await dockerContainer.kill({ abortSignal: deadline(REQUEST_TIMEOUT_MS) });
   } finally {
-    globalState.stoppingContainers.delete(dockerName);
     operationRegistry.release(dockerName);
   }
   return `Flux App ${idOrName} successfully killed.`;
@@ -1668,8 +1657,6 @@ async function appDockerRemove(idOrName) {
   // container ID or name
   const dockerContainer = await getDockerContainer(idOrName);
   if (!dockerContainer) throw new Error(`Container ${idOrName} not found`);
-
-  globalState.stoppingContainers.delete(getDockerName(idOrName));
   operationRegistry.release(getDockerName(idOrName));
   await dockerContainer.remove({ abortSignal: deadline(REQUEST_TIMEOUT_MS) });
   return `Flux App ${idOrName} successfully removed.`;
@@ -1686,8 +1673,6 @@ async function appDockerForceRemove(idOrName, removeVolumes = true) {
   // container ID or name
   const dockerContainer = await getDockerContainer(idOrName);
   if (!dockerContainer) throw new Error(`Container ${idOrName} not found`);
-
-  globalState.stoppingContainers.delete(getDockerName(idOrName));
   operationRegistry.release(getDockerName(idOrName));
   await dockerContainer.remove({ force: true, v: removeVolumes, abortSignal: deadline(REQUEST_TIMEOUT_MS) });
   return `Flux App ${idOrName} successfully force removed.`;
