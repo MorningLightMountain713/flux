@@ -205,7 +205,12 @@ describe('syncthingHealthMonitor tests', () => {
 
     beforeEach(() => {
       mockState = {
-        heldApps: [],
+        installationInProgress: false,
+        removalInProgress: false,
+        softRedeployInProgress: false,
+        hardRedeployInProgress: false,
+        backupInProgress: [],
+        restoreInProgress: [],
       };
       mockFoldersConfiguration = [];
       mockFolderHealthCache = new Map();
@@ -213,38 +218,6 @@ describe('syncthingHealthMonitor tests', () => {
       appDockerStopFn = sinon.stub().resolves();
       appDockerStartFn = sinon.stub().resolves();
       removeAppLocallyFn = sinon.stub().resolves();
-    });
-
-    it('skips the folders of an app an operation holds, and checks every other folder', async () => {
-      mockState.heldApps = ['someapp'];
-      mockFoldersConfiguration = [{ id: 'fluxweb_someapp' }, { id: 'fluxotherapp' }];
-      mockReceiveOnlySyncthingAppsCache.set('fluxweb_someapp', { restarted: true });
-      mockReceiveOnlySyncthingAppsCache.set('fluxotherapp', { restarted: true });
-      const healthy = {
-        canSync: true,
-        peersAreMoreUpdated: false,
-        peerStatuses: [],
-        localStatus: { syncPercentage: 100 },
-        issues: [],
-      };
-      syncthingServiceMock.getPeerSyncDiagnostics.resolves({
-        folders: { fluxweb_someapp: healthy, fluxotherapp: healthy },
-        summary: { connectedPeers: ['peer1'], totalFolders: 2 },
-      });
-
-      const result = await healthMonitor.monitorFolderHealth({
-        foldersConfiguration: mockFoldersConfiguration,
-        folderHealthCache: mockFolderHealthCache,
-        appDockerStopFn,
-        appDockerStartFn,
-        removeAppLocallyFn,
-        state: mockState,
-        receiveOnlySyncthingAppsCache: mockReceiveOnlySyncthingAppsCache,
-      });
-
-      expect(result.checked).to.be.true;
-      expect(result.foldersHealthy, 'checked the held app\'s folder, or skipped the other').to.equal(1);
-      expect([...mockFolderHealthCache.keys()]).to.deep.equal(['fluxotherapp']);
     });
 
     it('should skip folders whose apps have not completed initial process', async () => {

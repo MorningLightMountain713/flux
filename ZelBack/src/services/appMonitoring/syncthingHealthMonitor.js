@@ -10,6 +10,7 @@
 const log = require('../../lib/log');
 const syncthingService = require('../syncthingService');
 const dockerService = require('../dockerService');
+const operationRegistry = require('../utils/operationRegistry');
 const { isPathMounted, nudgeFolderDevices } = require('./syncthingFolderStateMachine');
 const { appsFolder } = require('../utils/appConstants');
 const {
@@ -98,7 +99,6 @@ function determineAction(issueSince, currentAction, nudgeable, lastNudgeAt) {
  * @param {Object} params - Parameters
  * @param {Array} params.foldersConfiguration - Array of folder configurations
  * @param {Map} params.folderHealthCache - Cache for health tracking
- * @param {Object} params.state - Global state object
  * @param {Map} params.receiveOnlySyncthingAppsCache - Cache tracking app initialization state
  * @returns {Promise<Object>} Health monitoring results
  */
@@ -106,7 +106,6 @@ async function monitorFolderHealth(params) {
   const {
     foldersConfiguration,
     folderHealthCache,
-    state,
     receiveOnlySyncthingAppsCache,
   } = params;
 
@@ -143,7 +142,7 @@ async function monitorFolderHealth(params) {
       // A held app's folders are its operation's: a nudge pauses and resumes a
       // folder a backup or restore holds paused.
       const base = dockerService.getBaseAppName(folderId);
-      if (state.heldApps.includes(base.includes('_') ? base.split('_')[1] : base)) {
+      if (operationRegistry.isHeld(base.includes('_') ? base.split('_')[1] : base)) {
         log.info(`monitorFolderHealth - Skipping ${folderId}, an operation holds its app`);
         // eslint-disable-next-line no-continue
         continue;
