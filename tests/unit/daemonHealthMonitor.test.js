@@ -3,9 +3,9 @@ process.env.NODE_CONFIG_DIR = `${process.cwd()}/tests/unit/globalconfig`;
 
 const { expect } = require('chai');
 const sinon = require('sinon');
-const { resetGlobalState } = require('./fixtures/globalState');
-const { installInFlight } = require('./fixtures/installInFlight');
 const proxyquire = require('proxyquire');
+// Real registry singleton - un-stubbed in proxyquire, so the module and the test share it.
+const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 
 describe('daemonHealthMonitor tests', () => {
   let daemonHealthMonitor;
@@ -26,8 +26,6 @@ describe('daemonHealthMonitor tests', () => {
     serviceHelperStub = {
       delay: sinon.stub().resolves(),
     };
-
-    resetGlobalState();
 
     logStub = {
       info: sinon.stub(),
@@ -58,6 +56,7 @@ describe('daemonHealthMonitor tests', () => {
   });
 
   afterEach(() => {
+    operationRegistry.clear();
     sinon.restore();
     if (clock) {
       clock.restore();
@@ -66,15 +65,22 @@ describe('daemonHealthMonitor tests', () => {
   });
 
   describe('checkDaemonHealthAndCleanup tests', () => {
-    it('checks the daemon while another app is being installed', async () => {
-      const install = await installInFlight('otherapp');
+    it('should skip checks while any operation is in flight', async () => {
+      operationRegistry.acquire('someapp', 'install', 'test');
       daemonServiceMiscRpcsStub.isDaemonSynced.returns({ data: { synced: false } });
 
       await daemonHealthMonitor.checkDaemonHealthAndCleanup();
-      await install.finish();
 
-      expect(daemonServiceMiscRpcsStub.isDaemonSynced.called, 'stood aside for another app\'s install').to.be.true;
-      expect(logStub.warn.calledWith('Daemon detected as unsynced, starting health monitoring')).to.be.true;
+      expect(daemonServiceMiscRpcsStub.isDaemonSynced.called).to.be.false;
+    });
+
+    it('should skip checks during a backup too (any lease counts for the node-wide mass-wipe)', async () => {
+      operationRegistry.acquire('someapp', 'backup', 'test');
+      daemonServiceMiscRpcsStub.isDaemonSynced.returns({ data: { synced: false } });
+
+      await daemonHealthMonitor.checkDaemonHealthAndCleanup();
+
+      expect(daemonServiceMiscRpcsStub.isDaemonSynced.called).to.be.false;
     });
 
     it('should reset state when daemon is synced after being unsynced', async () => {
