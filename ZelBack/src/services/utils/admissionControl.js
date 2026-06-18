@@ -1,74 +1,86 @@
-// Resource admission for operations that put an app on the node. Installs of
-// different apps run at once, so a check of the node's free cpu, ram and disk and
-// the claim on what it found free are one step: admit() runs the check and records
-// the app's footprint as a reservation under a node-wide lock, and every check
-// counts the reservations. An app holding a reservation is counted by it instead of
-// by its row, so an app is counted once whether or not its row exists at that
-// moment - a redeploy's row is gone between its teardown and its reinstall, and its
-// reservation keeps the room. A reservation lasts until the operation holding the
-// app ends; the lock is released when its check ends. Nothing is released on a
-// timer. In memory only: after a restart no operation is in progress.
+const { AsyncLock } = require('./asyncLock');
 
-const operationRegistry = require('./operationRegistry');
+// In-memory pending-admission accounting for the resource-admission race.
+//
+// resourceQueryService.appsResources() sums the resource footprint of only the
+// apps already in the DB (listInstalledDeployments). An install resource-checks
+// (hwRequirements.checkNodeResources) well before it lands in the DB
+// (appsRepository.insertInstalledApp), so the check->insert window is unaccounted:
+// two concurrent installs of DIFFERENT apps would each pass their check before
+// either is counted, and the node double-admits cpu/ram/hdd. (Today this is masked
+// because installationInProgress serializes installs node-wide; it appears the
+// moment that guard becomes per-app.)
+//
+// This records an admitted-but-not-yet-installed app's footprint so every resource
+// check sees in-flight admissions, and the mutex makes "check + reserve" one atomic
+// critical section so two installs cannot both pass before either reserves. This is
+// a RESOURCE concern, deliberately separate from the operation registry.
 
-// app name -> { cpu, ram, hdd }, in the units resourceQueryService.appsResources sums
-const reservations = new Map();
-// the end of the last admission queued, which the next one runs after
-let tail = Promise.resolve();
+// Single slot => a mutex over the check-and-reserve critical section.
+const admissionLock = new AsyncLock(1);
+
+// appName -> { cpu, memory, hdd } (same units appsResources sums:
+// cpu cores, memory MB, hdd GB)
+const pending = new Map();
 
 /**
- * Runs `fn` alone among admissions: the next one starts when this one settles.
- * @param {function(): Promise<*>} fn
- * @returns {Promise<*>} What `fn` returns.
+ * Run the check-and-reserve critical section under the admission mutex. The
+ * callback performs the resource check and, only if it passes, reserves — so a
+ * concurrent install cannot read the resource total between this caller's check
+ * and its reserve.
+ * @param {Function} fn
+ * @returns {Promise<*>} whatever fn returns
  */
-function withLock(fn) {
-  const run = tail.then(() => fn());
-  tail = run.catch(() => {});
-  return run;
+async function withLock(fn) {
+  await admissionLock.enable();
+  try {
+    return await fn();
+  } finally {
+    admissionLock.disable();
+  }
 }
 
 /**
- * Checks the node has room for an app and reserves it, as one step among
- * admissions. The check leaves the app's own row and reservation out, so an app
- * already counted is checked by what it will take, not what it takes now. Only an
- * operation holding the app reserves: called outside one, it checks alone.
+ * Record an admitted-but-not-yet-installed app's resource footprint so subsequent
+ * resource checks account for it. Idempotent per app (re-reserve overwrites).
  * @param {string} appName
- * @param {function(): Promise<void>} check The node's resource check for the app,
- *   leaving `appName` out; rejects when the app does not fit.
- * @param {function(): Promise<{cpu: number, ram: number, hdd: number}>} footprint
- *   What the app reserves.
- * @returns {Promise<void>} Rejects with the check's reason, reserving nothing.
+ * @param {object} deployment - a DeploymentSpec
  */
-function admit(appName, check, footprint) {
-  return withLock(async () => {
-    await check();
-    if (operationRegistry.isHeld(appName)) reservations.set(appName, await footprint());
-  });
+function reserve(appName, deployment) {
+  const { cpu, memory } = deployment.totalResources();
+  const hdd = deployment.reservableHostDiskGb();
+  pending.set(appName, { cpu, memory, hdd });
 }
 
 /**
- * @returns {Map<string, {cpu: number, ram: number, hdd: number}>} The apps holding a
- *   reservation and what each holds.
+ * Drop an app's pending reservation — once it is durably in the DB (and so counted
+ * by appsResources) or its install failed. Idempotent.
+ * @param {string} appName
+ * @returns {boolean} whether a reservation was dropped
  */
-function reserved() {
-  return new Map(reservations);
-}
-
 function release(appName) {
-  reservations.delete(appName);
+  return pending.delete(appName);
 }
 
-// Drops every reservation. For tests.
+/**
+ * The summed footprint of all pending admissions, in the same units appsResources
+ * reports. appsResources adds this to the installed total so every checkNodeResources
+ * sees in-flight admissions.
+ * @returns {{cpu: number, memory: number, hdd: number}}
+ */
+function pendingResources() {
+  let cpu = 0;
+  let memory = 0;
+  let hdd = 0;
+  pending.forEach((r) => { cpu += r.cpu; memory += r.memory; hdd += r.hdd; });
+  return { cpu, memory, hdd };
+}
+
+/** Drop all pending reservations. In-memory only, so this is for boot reset and tests. */
 function clear() {
-  reservations.clear();
-  tail = Promise.resolve();
+  pending.clear();
 }
-
-operationRegistry.onReleased(release);
 
 module.exports = {
-  admit,
-  reserved,
-  release,
-  clear,
+  withLock, reserve, release, pendingResources, clear,
 };
