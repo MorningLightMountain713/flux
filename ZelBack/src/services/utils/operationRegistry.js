@@ -53,7 +53,7 @@ class OperationRefusedError extends Error {
   }
 }
 
-// key -> { type, owner, token, controller }
+// key -> { type, owner, reason, sinceMs, token, controller }
 const leases = new Map();
 // key -> the operations waiting for the app, in the order they run
 const queues = new Map();
@@ -64,33 +64,37 @@ const releasedListeners = [];
 let nextToken = 0;
 
 /**
- * Takes the app's lease for an operation.
- * @param {string} key The app's name.
- * @param {string} type 'backup' | 'restore' | 'heal' | 'remove' | 'redeploy'.
+ * Takes the lease on a key for an operation.
+ * @param {string} key The app's name, or a component identifier.
+ * @param {string} type The operation, e.g. 'install', 'remove', 'backup'.
  * @param {string} owner The taking call site, for diagnostics.
- * @returns {string|null} A release token, or null when another operation holds the app.
+ * @param {string|null} [reason] What the operation is doing, for diagnostics.
+ * @returns {string|null} A release token, or null when an operation holds the key.
  */
-function acquire(key, type, owner) {
+function acquire(key, type, owner, reason = null) {
   if (leases.has(key)) return null;
   nextToken += 1;
   const token = `lease-${nextToken}`;
   leases.set(key, {
-    type, owner, token, controller: new AbortController(),
+    type, owner, reason, sinceMs: Date.now(), token, controller: new AbortController(),
   });
   return token;
 }
 
 /**
- * Releases the app's lease when `token` is the one that took it; any other token
- * releases nothing, so a call that never took the lease cannot drop another's.
+ * Releases the lease on a key when `token` is the one that took it; any other
+ * token, null included, releases nothing, so a call that never took the lease
+ * cannot drop another's. A release with no token (undefined) is unconditional,
+ * for a marker taken and released in different functions.
  * Publishes app:operationEnded.
  * @param {string} key
- * @param {string|null} token
+ * @param {string|null} [token]
  * @returns {boolean} Whether a lease was released.
  */
 function release(key, token) {
   const lease = leases.get(key);
-  if (!lease || !token || lease.token !== token) return false;
+  if (!lease) return false;
+  if (token !== undefined && (!token || lease.token !== token)) return false;
   leases.delete(key);
   fluxEventBus.publish('app:operationEnded', { appName: key, operation: lease.type });
   releasedListeners.forEach((listener) => listener(key));
@@ -110,11 +114,21 @@ function onReleased(listener) {
 
 /**
  * @param {string} key
- * @returns {{type: string, owner: string}|null} The operation holding the app, or null.
+ * @returns {{key: string, type: string, owner: string, reason: string|null, heldForMs: number}|null}
+ *   The operation holding the key, or null.
  */
 function get(key) {
   const lease = leases.get(key);
-  return lease ? { type: lease.type, owner: lease.owner } : null;
+  return lease ? {
+    key, type: lease.type, owner: lease.owner, reason: lease.reason, heldForMs: Date.now() - lease.sinceMs,
+  } : null;
+}
+
+/**
+ * @returns {object[]} Every lease held, as get() describes one.
+ */
+function list() {
+  return [...leases.keys()].map(get);
 }
 
 function isHeld(key) {
@@ -350,6 +364,7 @@ module.exports = {
   release,
   onReleased,
   get,
+  list,
   isHeld,
   isRemoving,
   listByType,
