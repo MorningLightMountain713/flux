@@ -195,7 +195,6 @@ module.exports = {
   // shutdown stops and drains stays stopped and drained.
   get shutdownInProgress() { return shutdownInProgress; },
   setShutdownInProgressTrue() { shutdownInProgress = true; },
-
   get masterSlaveAppsRunning() { return masterSlaveAppsRunning; },
   set masterSlaveAppsRunning(value) { masterSlaveAppsRunning = value; },
 
