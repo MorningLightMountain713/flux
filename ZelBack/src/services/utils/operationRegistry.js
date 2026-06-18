@@ -169,6 +169,16 @@ function listHeld() {
 }
 
 /**
+ * Whether any lease is held: the node-wide "is anything in flight" signal for the
+ * consumers that act on the whole node. Counts every lease, component markers
+ * included.
+ * @returns {boolean}
+ */
+function anyHeld() {
+  return leases.size > 0;
+}
+
+/**
  * @param {...string} types
  * @returns {boolean} Whether an operation of any of these types holds an app.
  */
@@ -370,6 +380,7 @@ module.exports = {
   listByType,
   listArriving,
   listHeld,
+  anyHeld,
   anyHeldOfType,
   preempt,
   signalOf,
