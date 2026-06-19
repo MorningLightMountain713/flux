@@ -445,8 +445,10 @@ async function dockerActual(identifier) {
   }
 }
 
-// The operations that build or tear down an app's containers.
-const CONSTRUCTING = new Set(['install', 'remove', 'redeploy', 'rebuild']);
+// The operations that build or tear down an app's containers. A backup or restore
+// is not one: it holds run-state through operationDesired and the reconciler keeps
+// actuating.
+const CONSTRUCTING = new Set(['install', 'remove', 'redeploy', 'rebuild', 'softRedeploy', 'hardRedeploy', 'reconcile']);
 
 // app -> its component identifiers whose pass waits for the operation holding the
 // app to end
