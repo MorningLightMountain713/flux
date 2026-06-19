@@ -53,6 +53,11 @@ class OperationRefusedError extends Error {
   }
 }
 
+// The reserved node-wide key: the active/standby election loop is a node
+// singleton, not an app operation, so it holds this fixed key. The '__'-bracketed
+// name never collides with an app name or a component identifier.
+const ACTIVE_STANDBY_COORDINATOR_KEY = '__activeStandbyCoordinator__';
+
 // key -> { type, owner, reason, sinceMs, token, controller }
 const leases = new Map();
 // key -> the operations waiting for the app, in the order they run
@@ -366,6 +371,7 @@ function clear() {
 }
 
 module.exports = {
+  ACTIVE_STANDBY_COORDINATOR_KEY,
   OPERATION_NAMES,
   OperationPreemptedError,
   OperationRefusedError,
