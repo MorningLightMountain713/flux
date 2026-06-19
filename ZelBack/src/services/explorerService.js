@@ -14,6 +14,7 @@ const chainUtilities = require('./utils/chainUtilities');
 const messageVerifier = require('./appMessaging/messageVerifier');
 const registryManager = require('./appDatabase/registryManager');
 const { appPaymentPositions } = require('./appPaymentPositions');
+const appUninstaller = require('./appLifecycle/appUninstaller');
 const appOperations = require('./appLifecycle/appOperations');
 const imageReaper = require('./appLifecycle/imageReaper');
 const benchmarkService = require('./benchmarkService');
@@ -703,7 +704,7 @@ async function processBlock(blockHeight) {
 
       if (globalState.dbReady && blockDataVerbose.height >= config.fluxapps.epochstart) {
         if (blockWorkDue('expireGlobalApplications', blockHeight, 2 * speedMultiplier)) {
-          await registryManager.expireGlobalApplications();
+          await appUninstaller.expireGlobalApplications();
         }
         if (blockWorkDue('reinstallOldApplications', blockHeight, updateFluxAppsPeriod * speedMultiplier)) {
           appOperations.reconcileInstalledApps();
@@ -725,7 +726,7 @@ async function processBlock(blockHeight) {
       await settleReplacedPayments(database, scannedHeight);
       fluxEventBus.publish('block:processed', { height: scannedHeight });
     } else if (blockDataVerbose.height % 500 === 0) {
-      await registryManager.expireGlobalApplications(); // in case node was shutdown for a while and it is started
+      await appUninstaller.expireGlobalApplications(); // in case node was shutdown for a while and it is started
       paymentsToRequest = [];
       await dbHelper.updateOneInDatabase(database, scannedHeightCollection, query, update, options);
       fluxEventBus.publish('block:processed', { height: scannedHeight });
