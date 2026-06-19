@@ -16,6 +16,8 @@
 const config = require('config');
 const log = require('../../lib/log');
 const dockerService = require('../dockerService');
+const globalState = require('../utils/globalState');
+const operationRegistry = require('../utils/operationRegistry');
 const mountParser = require('../utils/mountParser');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const { socketAddressesMatch, extractIp } = require('../utils/socketAddressUtils');
@@ -131,6 +133,13 @@ async function canSafelyRemoveApp(appName, deps) {
       || typeof shuttingDownDevices !== 'function' || typeof folderHoldsNothing !== 'function') {
       throw new Error('isElectedPrimary, isComponentRunningLocally, shuttingDownDevices and folderHoldsNothing are required');
     }
+    if (operationRegistry.listByType('backup').includes(appName)) {
+      return { safe: false, code: 'BACKUP_IN_PROGRESS', reason: 'backup in progress' };
+    }
+    if (operationRegistry.listByType('restore').includes(appName)) {
+      return { safe: false, code: 'RESTORE_IN_PROGRESS', reason: 'restore in progress' };
+    }
+
     const spec = await getApplicationGlobalSpecifications(appName);
     if (!spec) {
       // No spec means we cannot tell how many instances the app needs, nor

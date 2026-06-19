@@ -1,6 +1,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const { resetGlobalState } = require('./fixtures/globalState');
+const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const proxyquire = require('proxyquire').noCallThru();
 
 describe('appEvacuationSafety tests', () => {
@@ -60,10 +61,29 @@ describe('appEvacuationSafety tests', () => {
   });
 
   afterEach(() => {
+    operationRegistry.clear();
     sinon.restore();
   });
 
   describe('refuses on anything it cannot establish', () => {
+    it('refuses while a backup is running', async () => {
+      operationRegistry.acquire('plainapp', 'backup', 'test');
+
+      const result = await appEvacuationSafety.canSafelyRemoveApp('plainapp', deps);
+
+      expect(result.safe).to.equal(false);
+      expect(result.reason).to.contain('backup');
+    });
+
+    it('refuses while a restore is running', async () => {
+      operationRegistry.acquire('plainapp', 'restore', 'test');
+
+      const result = await appEvacuationSafety.canSafelyRemoveApp('plainapp', deps);
+
+      expect(result.safe).to.equal(false);
+      expect(result.reason).to.contain('restore');
+    });
+
     it('refuses when the global specification is unavailable', async () => {
       deps.getApplicationGlobalSpecifications.resolves(null);
 

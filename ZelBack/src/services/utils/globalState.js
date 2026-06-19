@@ -5,7 +5,6 @@ const operationRegistry = require('./operationRegistry');
 // Global state variables for apps service
 // These need to be shared across all modules to maintain the original business logic
 
-let masterSlaveAppsRunning = false;
 let shutdownInProgress = false;
 const daemonReadyGate = new AsyncGate();
 const bootContainerStateSettledGate = new AsyncGate();
@@ -112,7 +111,6 @@ const departingApps = {
     return departingCounts.size;
   },
 };
-
 // Apps boot found stopped and whose location records it could not read, so it cannot
 // tell whether this node still holds them or the network placed them elsewhere while
 // it was down. Until boot reads the records, an app here is not started, elected,
@@ -124,9 +122,6 @@ const departingApps = {
 //
 // In-memory deliberately: a restart runs the boot check again.
 const unconfirmedApps = new Map();
-
-// Containers intentionally stopped by FluxOS — containerEventsConsumer skips die events for these
-const stoppingContainers = new Set();
 
 // Containers a backup or restore took down, by docker name: running when the
 // operation's hold was set, and held stopped until it is lifted. The node is still
@@ -195,9 +190,6 @@ module.exports = {
   // shutdown stops and drains stays stopped and drained.
   get shutdownInProgress() { return shutdownInProgress; },
   setShutdownInProgressTrue() { shutdownInProgress = true; },
-  get masterSlaveAppsRunning() { return masterSlaveAppsRunning; },
-  set masterSlaveAppsRunning(value) { masterSlaveAppsRunning = value; },
-
   get daemonReady() { return daemonReadyGate.ready; },
   set daemonReady(value) { if (value) daemonReadyGate.open(); else daemonReadyGate.close(); },
   waitForDaemonReady() { return daemonReadyGate.wait(); },
@@ -266,9 +258,6 @@ module.exports = {
   // registry, which alone takes and releases an app (operationRegistry.js).
   get backupInProgress() { return Object.freeze(operationRegistry.listByType('backup')); },
   get restoreInProgress() { return Object.freeze(operationRegistry.listByType('restore')); },
-  // The apps any operation holds, as a frozen snapshot of the operation registry.
-  get heldApps() { return Object.freeze(operationRegistry.listHeld()); },
-
   get appsMonitored() { return appsMonitored; },
   set appsMonitored(value) { appsMonitored = value; },
 
@@ -299,7 +288,6 @@ module.exports = {
   get departingApps() { return departingApps; },
   get unconfirmedApps() { return unconfirmedApps; },
   get announceCycle() { return announceCycle; },
-  get stoppingContainers() { return stoppingContainers; },
   get operationStoppedContainers() { return operationStoppedContainers; },
 
   /**

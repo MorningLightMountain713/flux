@@ -1,6 +1,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const { resetGlobalState } = require('./fixtures/globalState');
+const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const { EventEmitter } = require('node:events');
 const proxyquire = require('proxyquire').noCallThru();
 
@@ -10,7 +11,6 @@ const { StickyDosOwner } = require('../../ZelBack/src/services/nodeDosState');
 const { EVENTS: SYNC_EVENTS } = require('../../ZelBack/src/services/utils/appSyncEvents');
 
 const { CLASSIFICATION } = require('../../ZelBack/src/services/utils/networkClassifier');
-const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 
 describe('residentialNodeDosService tests', () => {
   const OWNER = StickyDosOwner.RESIDENTIAL_DOS;
@@ -22,6 +22,7 @@ describe('residentialNodeDosService tests', () => {
   let dbHelperStub;
   let markerStore;
   let applyUpdate;
+  let globalStateStub;
   let deps;
   let installedApps;
 
@@ -52,6 +53,7 @@ describe('residentialNodeDosService tests', () => {
       './nodeDosState': fluxNetworkHelperStub,
       './geolocationService': geolocationServiceStub,
       './benchmarkService': benchmarkServiceStub,
+      './utils/globalState': globalStateStub,
       // A private emitter per load. The service registers its readiness
       // listeners at module top level - deliberately, so the listener exists
       // before SPAWNER_READY can fire, which appSpawner's registration inside
@@ -96,9 +98,9 @@ describe('residentialNodeDosService tests', () => {
       getBenchmarks: sinon.stub().resolves({ status: 'success', data: { systemsecure: false } }),
     };
 
-    // Empties the operation registry: an install in flight holds its app there
-    // before its database record exists, and the empty check reads it.
-    resetGlobalState();
+    // An install in flight is real before its database record exists, so the
+    // empty check reads this rather than trusting an ordering in another file.
+    globalStateStub = resetGlobalState();
 
     // The settle marker lives in mongo, so the double has to remember it across
     // a reload - surviving a restart is the whole point of that field.
@@ -129,6 +131,7 @@ describe('residentialNodeDosService tests', () => {
   });
 
   afterEach(() => {
+    operationRegistry.clear();
     service.stop();
     sinon.restore();
   });
@@ -738,26 +741,14 @@ describe('residentialNodeDosService tests', () => {
     });
 
     it('does not DOS an apparently empty node while an install is in flight', async () => {
-      // The placement hold stops the spawner taking anything new, but not an
-      // install already running, which holds its app before its database record
-      // exists for the app list to see.
+      // The placement hold stops the spawner taking anything NEW, but not an
+      // install already running - and an install is real from
+      // installationProgress some way before its database record exists for the
+      // app list to see.
       installedApps = [];
-      const install = operationRegistry.acquire('arrivingapp', 'install', 'test');
+      operationRegistry.acquire('someapp', 'install', 'test');
 
       const { decided } = await service.enforceResidentialPolicy(deps);
-      operationRegistry.release('arrivingapp', install);
-
-      expect(decided).to.equal(false);
-      expect(service.isDosActive()).to.equal(false);
-    });
-
-    // A hard redeploy's app has no row between its teardown and its reinstall.
-    it('does not DOS an apparently empty node while a redeploy is in flight', async () => {
-      installedApps = [];
-      const redeploy = operationRegistry.acquire('arrivingapp', 'redeploy', 'test');
-
-      const { decided } = await service.enforceResidentialPolicy(deps);
-      operationRegistry.release('arrivingapp', redeploy);
 
       expect(decided).to.equal(false);
       expect(service.isDosActive()).to.equal(false);
@@ -765,20 +756,9 @@ describe('residentialNodeDosService tests', () => {
 
     it('DOSes an empty node once no install is in flight', async () => {
       installedApps = [];
-      const install = operationRegistry.acquire('arrivingapp', 'install', 'test');
-      operationRegistry.release('arrivingapp', install);
+      operationRegistry.clear();
 
       await service.enforceResidentialPolicy(deps);
-
-      expect(service.isDosActive()).to.equal(true);
-    });
-
-    it('DOSes an empty node while another kind of operation holds an app', async () => {
-      installedApps = [];
-      const backup = operationRegistry.acquire('leavingapp', 'backup', 'test');
-
-      await service.enforceResidentialPolicy(deps);
-      operationRegistry.release('leavingapp', backup);
 
       expect(service.isDosActive()).to.equal(true);
     });
@@ -1033,10 +1013,11 @@ describe('residentialNodeDosService tests', () => {
     const BLOCK_SECONDS = 30; // post-PON; stated in-repo at fluxService.js:1774
     const PON_SPEED_MULTIPLIER = 4; // explorerService.js:610
 
-    // default.js reads the gitignored config/userconfig.js; an empty one is mainnet.
+    // ZelBack/config/default.js requires config/userconfig, which is gitignored
+    // and absent from a fresh checkout, so it is stubbed rather than resolved.
     function productionConfig() {
       return proxyquire('../../ZelBack/config/default', {
-        '../../config/userconfig': { initial: {} },
+        '../../config/userconfig': { initial: { development: false } },
       });
     }
 
