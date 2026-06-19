@@ -33,12 +33,16 @@ const { enqueue, scheduleRetry, canonical, applyIntent } = reconcilerQueue;
 // container events via containerEventBridge, stream reconnect, hourly tick, boot,
 // post-install, and the masterSlave/syncthing deciders) just enqueues a component
 // identifier; one reconcile per identifier drives the actual Docker state toward the
-// desired state. Backup and restore stop and release through it (holdStopped,
-// releaseHold); install, removal and redeploy still actuate a container they are
-// constructing, and the reconciler stands aside while they hold it
-// (isManagedElsewhere). It also force-removes and recreates a container that came up
-// detached from its own docker network (a stale libnetwork endpoint), which a start
-// alone cannot fix.
+// desired state. It is the sole authority for managed-app run-state: backup and
+// restore stop and release through it (holdStopped, releaseHold), and install,
+// removal and redeploy construct or destroy containers while the reconciler stands
+// aside (isManagedElsewhere). The only other Docker run-state mutations are named
+// exceptions: the uninstaller's terminal teardown (destruction), the test-install
+// inline start (componentProvisioner), the non-Flux janitor
+// (appController.stopAllNonFluxRunningApps), and the watchtower cleanup
+// (imageUpdateService). The set is grep-enforced by reconcilerRunAuthority.guard.test.js.
+// It also force-removes and recreates a container that came up detached from its own
+// docker network (a stale libnetwork endpoint), which a start alone cannot fix.
 //
 // Desired state inputs:
 //   operatorStopped (durable, appsRuntimeState) - user lock, wins over all.
