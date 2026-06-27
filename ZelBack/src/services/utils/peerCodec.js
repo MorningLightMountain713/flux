@@ -16,6 +16,7 @@
  * Type 0x30 — linkNonce           signed, see Link handshake below
  * Type 0x31 — linkConfirm         signed, see Link handshake below
  * Type 0x32 — linkNoConfirm       signed, see Link handshake below
+ * Type 0x24 — requestAppContentManifests [type:1][sinceTs:8] = 9 bytes
  */
 
 const { NONCE_TYPE, CONFIRM_TYPE, isHex32 } = require('./linkCrypto');
@@ -33,6 +34,7 @@ const MSG_TYPE = Object.freeze({
   LINK_NONCE: 0x30,
   LINK_CONFIRM: 0x31,
   LINK_NO_CONFIRM: 0x32,
+  REQUEST_APP_CONTENT_MANIFESTS: 0x24,
 });
 
 const NAK_REASON = Object.freeze({
@@ -331,6 +333,10 @@ function decodeLinkFrame(buf) {
   };
 }
 
+function encodeRequestAppContentManifests(sinceTimestamp, requestTimestamp, pubkey, signature) {
+  return encodeSignedSyncRequest(MSG_TYPE.REQUEST_APP_CONTENT_MANIFESTS, sinceTimestamp, requestTimestamp, pubkey, signature);
+}
+
 function decodeSyncTimestamp(buf) {
   if (buf.length < 9) return 0;
   return Number(buf.readBigUInt64BE(1));
@@ -362,5 +368,6 @@ module.exports = {
   isLinkFrame,
   encodeLinkFrame,
   decodeLinkFrame,
+  encodeRequestAppContentManifests,
   decodeSyncTimestamp,
 };
