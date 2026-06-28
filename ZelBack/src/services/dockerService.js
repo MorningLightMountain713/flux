@@ -5,7 +5,6 @@ const Docker = require('dockerode');
 const path = require('path');
 const serviceHelper = require('./serviceHelper');
 const pgpService = require('./pgpService');
-const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSender');
 const deviceHelper = require('./deviceHelper');
 const hostStorageCapability = require('./utils/hostStorageCapability');
 const generalService = require('./generalService');
@@ -369,7 +368,7 @@ async function dockerContainerChanges(idOrName) {
  */
 function dockerPullStream(pullConfig, res, callback) {
   const {
-    repoTag, provider, authToken, stallMs, signal,
+    repoTag, provider, authToken, stallMs, abortSignal: signal,
   } = pullConfig;
   const pullOptions = {};
 
@@ -1194,17 +1193,16 @@ async function appDockerCreate(deployComp, options = {}) {
   const burstEligible = options.burstEligible || false;
   const restartPolicyOverride = options.restartPolicy || null;
   const extraEnv = options.extraEnv || [];
-  const syslogTarget = options.syslogTarget || null;
+  let syslogTarget = options.syslogTarget || null;
   const crossAppLogCollector = options.crossAppLogCollector || null;
   const measuredImageSizeBytes = options.measuredImageSizeBytes || 0;
   // Managed-storage host (host-swap fence + flux-apps.slice + xfs/prjquota). Cached, local check.
   const managedStorage = await hostStorageCapability.supportsManagedStorage();
 
   const { appName } = deployComp;
-  const identifier = deployComp.identifier;
+  const { identifier } = deployComp;
 
   const effectiveCpu = test ? 0.2 : deployComp.cpu;
-  const effectiveMemoryMb = test ? 300 : deployComp.memory;
 
   const portBindings = deployComp.toDockerPortBindings();
   const exposedPorts = deployComp.toDockerExposedPorts();
