@@ -66,6 +66,7 @@ const queues = new Map();
 const removals = new Map();
 // told the key of every lease released
 const releasedListeners = [];
+// Monotonic, process-local source for the opaque release token.
 let nextToken = 0;
 
 /**
