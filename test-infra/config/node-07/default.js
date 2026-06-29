@@ -45,7 +45,8 @@ module.exports = {
             "appsHeldMessages": "zelappsheldmessages",
             "appsLocations": "zelappslocation",
             "appsInstallingLocations": "appsinstallinglocations",
-            "appsInstallingErrorsLocations": "appsInstallingErrorsLocations"
+            "appsInstallingErrorsLocations": "appsInstallingErrorsLocations",
+            "appContentManifests": "appcontentmanifests"
         }
     },
     "chainparams": {
