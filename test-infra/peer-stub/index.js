@@ -59,6 +59,9 @@ let syncAnswersSent = 0;
 // Each connection that has closed: the node's address and the close code it
 // arrived with, which is the code the closing side chose.
 const closes = [];
+// Live inbound sockets (real nodes dial out to this stub), so the control plane can
+// push an unsolicited gossip broadcast down them.
+const clients = new Set();
 
 let connectionsReceived = 0;
 let requestsReceived = 0;
@@ -482,7 +485,9 @@ function adoptConnection(ws, peerIp, capabilitiesHeader) {
     const link = links.get(ws);
     if (link) linkLog(link, `closed ${code} (${link.authenticated ? 'authenticated' : 'not authenticated'})`);
   });
+  clients.add(ws);
   ws.on('message', (data) => handleMessage(ws, data));
+  ws.on('close', () => clients.delete(ws));
   ws.on('error', () => {});
 }
 
