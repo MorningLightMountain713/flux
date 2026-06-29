@@ -208,6 +208,7 @@ const FDM_IP = subnet.fdm;
 // createTestEnv({ initialHeight }). See chain-start.cjs for why the default is
 // where it is.
 const { DEFAULT_INITIAL_HEIGHT } = chainStart;
+const FLUXDRIVE_IP = subnet.fluxDrive;
 
 // Per-run-all label. run-all.sh exports E2E_RUN_LABEL (unique per invocation) and
 // scopes its between-suite cleanup to it, so concurrent run-all invocations only
@@ -249,8 +250,8 @@ async function assertNodeImageStamped(tag) {
 // The FluxOS code of one built node image, copied into a running node: the
 // parts of the tree the process loads. Its data, its containers and its
 // database stay.
-const UPGRADE_DIRS = ['ZelBack/src', 'ZelBack/config/networks', 'helpers', 'lib'];
-const UPGRADE_FILES = ['package.json', 'ZelBack/pinEnvironment.js', 'ZelBack/runtimePaths.js', 'ZelBack/config/default.js', 'ZelBack/config/volumeToolsImage.json', 'app.js', 'apiServer.js', 'init.js'];
+const UPGRADE_DIRS = ['ZelBack/src', 'helpers', 'lib'];
+const UPGRADE_FILES = ['package.json', 'ZelBack/pinEnvironment.js', 'ZelBack/config/default.js', 'ZelBack/config/volumeToolsImage.json', 'app.js', 'apiServer.js', 'init.js'];
 // The new build's per-node config files and the script that writes the overlay from them.
 const UPGRADE_HARNESS = ['test-infra/config', 'test-infra/write-node-config.sh'];
 
@@ -357,9 +358,7 @@ function fdmExtraHosts(ip) {
 // attach, by path, to any /usr/sbin/sshd a node starts: the nodes run privileged,
 // so unconfined, and an unconfined exec takes the profile its path matches. A
 // legacy node never runs under it. On such a host every node runs under
-// flux-e2e-node (test-infra/apparmor), loaded into the kernel here once per process
-// and left loaded: the kernel holds one copy for every run on the host, and a run
-// that removed it would leave another run's next container unable to start.
+// flux-e2e-node (test-infra/apparmor), loaded into the kernel here once per process.
 const HOST_SSHD_PROFILE = '/etc/apparmor.d/usr.sbin.sshd';
 let nodeAppArmorProfile;
 function nodeAppArmor() {
@@ -372,6 +371,20 @@ function nodeAppArmor() {
     }
   }
   return nodeAppArmorProfile;
+}
+
+// Unloads the node profile this process loaded, so it does not outlive the run
+// in the host kernel, and resets the cache so a later env in the same process
+// reloads it. A no-op where none was loaded.
+function unloadNodeAppArmor() {
+  if (!nodeAppArmorProfile) return;
+  const profile = fileURLToPath(new URL('../../apparmor/flux-e2e-node', import.meta.url));
+  try {
+    execFileSync('sudo', ['-n', 'apparmor_parser', '-R', profile], { stdio: 'pipe' });
+  } catch {
+    // leaving a profile loaded does not fail the run; it is unloaded next time
+  }
+  nodeAppArmorProfile = undefined;
 }
 
 class StaticIpContainer extends GenericContainer {
@@ -699,9 +712,13 @@ function makeEnvShell(networkName) {
       setIpGroups({});
       env.stopSyncthingTrace?.();
       const warn = (label, err) => console.warn(`teardown [${networkName}] ${label}: ${err.message}`);
-      // Every step below is a docker round trip with no timeout of its own, so each reports
-      // its time as it COMPLETES: a teardown that does not finish is the step whose line is
-      // missing. The hook that calls this has no limit of its own (afterTeardown).
+      // Every step below is a docker round trip with no timeout of its own, and until
+      // now they printed only on THROW - and being slow is not throwing. The `after`
+      // hook that calls this fails the suite on its own budget: on the bc5d86154 gate
+      // seven suites (36, 45, 46, 47, 48, 51, 53) died on "after all hook: Timeout of
+      // 30000ms exceeded" with every one of their tests green, and nothing anywhere
+      // recorded which step had spent the 30 seconds. So each step reports as it
+      // COMPLETES: the step whose line is missing is the one that ran out of budget.
       const tStart = Date.now();
       let tPrev = tStart;
       const step = (name) => {
@@ -753,10 +770,15 @@ function makeEnvShell(networkName) {
         ).catch((e) => warn('immutable-flag sweep', e));
       }));
       step(`immutable-sweep(${clients.filter(Boolean).length} nodes)`);
-      // STOPPED CONCURRENTLY: this is where a teardown spends its time, sixteen containers
-      // at ~200-870ms each on a quiet box, and the docker daemon serialises stops across
-      // every concurrent suite whatever order this asks in, so asking one after another
-      // only adds latency.
+      // STOPPED CONCURRENTLY, because this is the step the budget is spent on.
+      // The per-step timing above put 3.6-13.9s of a 3.8-14.4s teardown in here
+      // on a quiet box, with every other step in milliseconds: sixteen
+      // containers at ~200-870ms each, one after another. That is work that
+      // scales with the fleet under an `after` hook budget that is a flat 30s in
+      // 123 of 137 suites, which is how seven suites lost a gate to it with
+      // every one of their tests green. The serial loop bought no politeness
+      // either - the docker daemon serialises stops across every concurrent
+      // suite regardless - only latency.
       //
       // The one ordering that means anything is kept: every node goes down
       // before any infra does, so a node is never left running against a
@@ -780,8 +802,10 @@ function makeEnvShell(networkName) {
       // has already marked the server Unknown and the call is skipped, but when it
       // has not, close() commits to an operation whose server goes Unknown
       // mid-flight, and waits out the full 30s serverSelectionTimeoutMS before
-      // squashError swallows the error: `db 32831ms`, against 0-2ms in every other
-      // teardown.
+      // squashError swallows the error. An `after all` budget that is a flat 30s
+      // cannot absorb that, so the suite fails with every one of its tests green -
+      // which is how suite 02 lost the f8fe3db1b gate: `db 32831ms`, against the
+      // other 145 teardowns in that same gate at 0-2ms.
       //
       // Measured on chud, six suite-02 runs at a time so the stops land together:
       // closing after the stop was slow in 27 of 30 runs at ~33s, the in-flight
@@ -837,6 +861,10 @@ function makeEnvShell(networkName) {
       for (const cfg of nodeConfigs) {
         if (cfg.bootIdDir) rmSync(cfg.bootIdDir, { recursive: true, force: true });
       }
+      // The nodes are down, so the profile they ran under is no longer needed;
+      // unload it rather than leave it in the host kernel after the run.
+      unloadNodeAppArmor();
+      step('apparmor-unload');
       http.globalAgent.destroy();
       console.log(`# teardown [${networkName}] complete ${Date.now() - tStart}ms`);
     },
@@ -1103,7 +1131,7 @@ export async function createTestEnv({
   confirmationIntervalBlocks = 1,
   rpcFailures = [], bootContext = 'running', initialHeight = DEFAULT_INITIAL_HEIGHT, syncthing = 'stub', aptSeeded = true, aptBadSource = false,
   geolocation = {}, locationTable = null, staticIp = true, policy = null, policySeeds = null,
-  awaitPolicy = true, pm2Nodes = {}, pausedSyncthingNodes = [], syncthingFaults = {}, sharedKeys = {}, collateralOf = {}, configuredIp = {}, nodeImageTags = {}, freezableDockerRoot = [], freezableContainerRoot = [], symlinkedAppsFolder = [], rejoinOnRestart = true, networkShapes = {}, globalIpv6 = [], dnsRecords = [],
+  awaitPolicy = true, pm2Nodes = {}, pausedSyncthingNodes = [], syncthingFaults = {}, sharedKeys = {}, collateralOf = {}, configuredIp = {}, nodeImageTags = {}, freezableDockerRoot = [], symlinkedAppsFolder = [], rejoinOnRestart = true, networkShapes = {}, globalIpv6 = [], dnsRecords = [],
   // Arcane nodes whose unit passes the node key as a credential, by node index:
   // no flux.conf, and fluxd reached with the cookie and port in fluxd's run files
   // (framework/fluxd-control.js).
@@ -1121,6 +1149,9 @@ export async function createTestEnv({
   // infra. FluxOS never dials a peer in its own /16 or a second in one it already
   // has a peer in, so this is how a fleet holds peers a node may dial at will.
   ipGroups = {},
+  // v9 content and encrypted apps need the arcane verdict; opt-in per suite so the
+  // legacy-verdict suites are unchanged.
+  arcane = false,
 } = {}) {
   for (const [index, group] of Object.entries(ipGroups)) {
     if (!Number.isInteger(Number(index)) || Number(index) < 0 || Number(index) >= nodes) {
@@ -1140,11 +1171,6 @@ export async function createTestEnv({
   // (framework/host-stall.js), by node index.
   for (const index of freezableDockerRoot) {
     if (!Number.isInteger(index) || index < 0 || index >= nodes) throw new Error(`createTestEnv: freezableDockerRoot names node ${index}, outside a fleet of ${nodes}`);
-  }
-  // Nodes whose docker keeps its container directories on a filesystem a suite can
-  // freeze (framework/host-stall.js freezeContainers), by node index.
-  for (const index of freezableContainerRoot) {
-    if (!Number.isInteger(index) || index < 0 || index >= nodes) throw new Error(`createTestEnv: freezableContainerRoot names node ${index}, outside a fleet of ${nodes}`);
   }
   for (const index of credentialNodes) {
     if (!Number.isInteger(index) || index < 0 || index >= nodes) throw new Error(`createTestEnv: credentialNodes names node ${index}, outside a fleet of ${nodes}`);
@@ -1405,7 +1431,7 @@ export async function createTestEnv({
     // boot's own.
     await startInfraDeathWatch(env);
     const tracePackages = syncthing === 'binary' ? tracedPackages() : [];
-    await _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, mergedNodeOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing, aptSeeded, aptBadSource, geolocation, locationTable, staticIp, policy, policySeeds, policyReachable, pm2Nodes, pausedSyncthingNodes, { ...sharedKeys, ...collateralOf }, networkShapes, globalIpv6, dnsRecords, firewall, collateralOf, syncthingFaults, configuredIp, nodeImageTags, freezableDockerRoot, freezableContainerRoot, symlinkedAppsFolder, arcaneStubPeers, confirmationIntervalBlocks, credentialNodes, fluxosHeldNodes);
+    await _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, mergedNodeOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing, aptSeeded, aptBadSource, geolocation, locationTable, staticIp, policy, policySeeds, policyReachable, pm2Nodes, pausedSyncthingNodes, { ...sharedKeys, ...collateralOf }, networkShapes, globalIpv6, dnsRecords, firewall, collateralOf, syncthingFaults, configuredIp, nodeImageTags, freezableDockerRoot, symlinkedAppsFolder, arcaneStubPeers, confirmationIntervalBlocks, credentialNodes, fluxosHeldNodes, arcane);
     env.stopSyncthingTrace = startSyncthingTrace(env.clients, tracePackages);
     return env;
   } catch (err) {
@@ -1443,7 +1469,7 @@ function releaseImageNodes(nodeImageTags) {
   return Object.entries(nodeImageTags).filter(([, tag]) => tag !== IMAGE_TAG).map(([index]) => Number(index));
 }
 
-async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, nodeConfigOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing = 'stub', aptSeeded = true, aptBadSource = false, geolocation, locationTable, staticIp = true, policy = null, policySeeds = null, policyReachable = false, pm2Nodes = {}, pausedSyncthingNodes = [], sharedKeys = {}, networkShapes = {}, globalIpv6 = [], dnsRecords = [], firewall = false, collateralOf = {}, syncthingFaults = {}, configuredIp = {}, nodeImageTags = {}, freezableDockerRoot = [], freezableContainerRoot = [], symlinkedAppsFolder = [], arcaneStubPeers = [], confirmationIntervalBlocks = 1, credentialNodes = [], fluxosHeldNodes = []) {
+async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, nodeConfigOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing = 'stub', aptSeeded = true, aptBadSource = false, geolocation, locationTable, staticIp = true, policy = null, policySeeds = null, policyReachable = false, pm2Nodes = {}, pausedSyncthingNodes = [], sharedKeys = {}, networkShapes = {}, globalIpv6 = [], dnsRecords = [], firewall = false, collateralOf = {}, syncthingFaults = {}, configuredIp = {}, nodeImageTags = {}, freezableDockerRoot = [], symlinkedAppsFolder = [], arcaneStubPeers = [], confirmationIntervalBlocks = 1, credentialNodes = [], fluxosHeldNodes = [], arcane = false) {
   // The dialing nodes no link authenticates with: legacy nodes, nodes not listed
   // at their own address because they run on another's collateral, and nodes on
   // a release that has no links.
@@ -1622,6 +1648,20 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
   started.push(fdmStub);
   containers.fdmStub = fdmStub;
   watchInfra(env, 'fdmStub', fdmStub);
+
+  const fluxDriveStub = await new StaticIpContainer('flux-e2e-fluxdrive-stub')
+    .withStaticIp(networkName, FLUXDRIVE_IP)
+    .withEnvironment({ FLUXDRIVE_PORT: '16140', CONTROL_PORT: '16141' })
+    .withWaitStrategy(new HttpPollWaitStrategy(`http://${FLUXDRIVE_IP}:16141/health`))
+    .withHealthCheck({
+      test: ['CMD', 'node', '-e', "require('http').get('http://localhost:16141/health', r => { r.on('data', () => {}); r.statusCode === 200 ? process.exit(0) : process.exit(1) })"],
+      interval: 3000,
+      timeout: 2000,
+      retries: 10,
+    })
+    .start();
+  started.push(fluxDriveStub);
+  containers.fluxDriveStub = fluxDriveStub;
 
   if (!dataCenter) {
     for (let i = 1; i <= nodes; i++) {
@@ -1841,7 +1881,6 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     if (fluxosHeldNodes.includes(i)) nodeEnv.FLUX_FLUXOS_HELD = '1';
     if (pausedSyncthingNodes.includes(i)) nodeEnv.FLUX_SYNCTHING_PAUSED = '1';
     if (freezableDockerRoot.includes(i)) nodeEnv.FLUX_FREEZABLE_DOCKER_ROOT = 'true';
-    if (freezableContainerRoot.includes(i)) nodeEnv.FLUX_FREEZABLE_CONTAINER_ROOT = 'true';
     if (fluxdLogins[i]) {
       // The key's fixture is where the entrypoint takes the credential from;
       // FLUXD_CONFIG_PATH names a file the node does not have.
@@ -1875,6 +1914,11 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     if (!aptSeeded && isLegacy) nodeEnv.FLUX_APT_SEEDED = 'false';
     if (aptBadSource && isLegacy) nodeEnv.FLUX_APT_BAD_SOURCE = 'true';
     if (firewall === true || (Array.isArray(firewall) && firewall.includes(i))) nodeEnv.FLUX_FIREWALL = 'true';
+    // v9 content and encrypted apps need the arcane verdict, which
+    // resolveNodeCapability gates on FLUX_ARCANE_NODE plus an 'arcane' getnodetype
+    // (the daemon stub answers arcane).
+    if (arcane && !isLegacy) nodeEnv.FLUX_ARCANE_NODE = 'true';
+    if (discoveryAutostart) nodeEnv.FLUX_DISCOVERY_AUTOSTART = 'true';
     // Point the node's config at the base-derived infra IPs. The mounted config
     // files carry the default slot's addresses; this is written into the node's
     // config directory as local.js, which node-config loads after them, so under
@@ -1961,6 +2005,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
         // started for the suites that asked for it.
         discoveryAutostart,
       },
+      fluxDrive: { blobApiUrl: `http://${FLUXDRIVE_IP}:16140` },
     };
     const nodeConfig = mergeConfigs(infraOverride, mergeConfigs(configOverrides, nodeConfigOverrides[i]));
     // The fleet's own registry serves the file operation image unless the suite

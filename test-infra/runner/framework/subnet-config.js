@@ -30,7 +30,7 @@
 // resolves the alias); the host pushes to the registry IP but verifies TLS against
 // the alias name.
 //
-// Within a slot's first /24: .1 gateway, .2-.7 infra services, nodes start at .10
+// Within a slot's first /24: .1 gateway, .2-.8 infra services, nodes start at .10
 // (so node N -> .N+9); a node placed in /16 group g has the same last two octets in
 // the slot's g-th /16.
 
@@ -91,7 +91,8 @@ export function getSubnetConfig(base = resolveBase()) {
     registry: `${base}.5`,
     externalStub: `${base}.6`,
     fdm: `${base}.7`,
-    // nodes occupy .10+ (gateway .1, services .2-.7); node number is 1-based
+    fluxDrive: `${base}.8`,
+    // nodes occupy .10+ (gateway .1, services .2-.8); node number is 1-based
     nodeIp: (num) => `${first}.${second + (ipGroups.get(num) ?? 0)}.0.${num + 9}`,
   };
 }

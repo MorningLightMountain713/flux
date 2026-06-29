@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const benchCrypto = require('./benchCrypto');
 
 const app = express();
 app.use(express.json());
@@ -676,6 +677,29 @@ const benchHandlers = {
     return JSON.stringify({ message, status: 'ok' });
   },
 
+  // v9 node-capability verdict — must be 'arcane' (and FLUX_ARCANE_NODE set on the
+  // node) or resolveNodeCapability polls forever / latches legacy. Read as
+  // response.data.nodetype, so this returns an object, not a JSON string.
+  getnodetype: () => ({ nodetype: 'arcane' }),
+
+  // v9 content/transport crypto. The node parses these (string or object); they
+  // mirror decryptrsamessage's { status:'ok', <field> } string convention.
+  bloblocator: (params) => JSON.stringify({ status: 'ok', locator: benchCrypto.locatorFor(JSON.parse(params[0])) }),
+  contentkey: (params) => JSON.stringify({ status: 'ok', key: benchCrypto.contentKeyFor(JSON.parse(params[0])) }),
+  signblobupload: (params) => JSON.stringify({ status: 'ok', signature: benchCrypto.signArcaneUpload(JSON.parse(params[0]).message) }),
+  attest: (params) => JSON.stringify({ status: 'ok', signature: benchCrypto.signAttestation(JSON.parse(params[0]).message) }),
+  appencrypt: (params) => JSON.stringify({ status: 'ok', ...benchCrypto.appEncrypt(JSON.parse(params[0])) }),
+  appdecrypt: (params) => JSON.stringify({ status: 'ok', ...benchCrypto.appDecrypt(JSON.parse(params[0])) }),
+  transportpublickey: async (params) => {
+    const q = new URLSearchParams(params[0]);
+    const res = await benchCrypto.transportPublicKey({ appName: q.get('appName'), fluxID: q.get('fluxID') });
+    return JSON.stringify({ status: 'ok', ...res });
+  },
+  transportdecap: async (params) => {
+    const res = await benchCrypto.transportDecap(JSON.parse(params[0]));
+    return JSON.stringify({ status: 'ok', ...res });
+  },
+
   help: () => 'Flux benchmark stub',
   stop: () => 'Flux benchmark stopping (stub)',
 };
@@ -720,7 +744,7 @@ async function answerRpc(handlers, request, sourceIp, port) {
   }
 
   try {
-    const result = typeof handler === 'function' ? handler.call(handlers, params || [], sourceIp) : handler;
+    const result = await (typeof handler === 'function' ? handler.call(handlers, params || [], sourceIp) : handler);
     return { body: { result, error: null, id } };
   } catch (e) {
     console.error(`RPC error for ${method} from ${sourceIp}:`, e.message);
