@@ -27,6 +27,7 @@ const {
 } = require('./utils/socketAddressUtils');
 const registryManager = require('./appDatabase/registryManager');
 const contentSlotService = require('./appLifecycle/contentSlotService');
+const contentManifestSyncService = require('./appMessaging/contentManifestSyncService');
 const fluxEventBus = require('./utils/fluxEventBus');
 const { appSyncEvents, EVENTS: SYNC_EVENTS } = require('./utils/appSyncEvents');
 const { INTENT } = require('./utils/messageIntent');
@@ -560,13 +561,31 @@ function announceToPeers(message, excludeKey) {
   peerManager.broadcastHash(messageHash, excludeKey, announcementPeers.get(messageHash));
 }
 
+// A peer's index of (appName, version) for every confirmed manifest — step 1 of the
+// two-step reconcile. Accepted only from a peer we asked this round (the reconcile
+// service owns the round, replacing the ephemeral isSyncRequested gate).
+async function handleContentManifestIndexResponse(message, peerKey) {
+  try {
+    if (!contentManifestSyncService.isPeerInActiveRound(peerKey)) return;
+    if (!message.data || message.data.type !== 'fluxappcontentmanifestindex') return;
+    const { index } = message.data;
+    if (!Array.isArray(index) || index.length > 100000) return;
+    contentManifestSyncService.depositIndex(peerKey, index);
+  } catch (error) {
+    log.error(error);
+  }
+}
+
+// The requested manifest bodies — step 2 of the two-step reconcile. Same active-round
+// gate; bodies get the full owner-sig + spec gate in storeBatchContentManifests (no
+// rebroadcast — this is a targeted backfill, not gossip).
 async function handleContentManifestSyncResponse(message, peerKey) {
   try {
-    if (!peerManager.isSyncRequested(peerKey)) return;
+    if (!contentManifestSyncService.isPeerInActiveRound(peerKey)) return;
     if (!message.data || message.data.type !== 'fluxappcontentmanifestsync') return;
-    const { messages, done } = message.data;
+    const { messages } = message.data;
     if (!Array.isArray(messages) || messages.length > 2500) return;
-    log.info(`handleContentManifestSyncResponse - Received ${messages.length} manifests from ${peerKey} (done: ${!!done})`);
+    log.info(`handleContentManifestSyncResponse - Received ${messages.length} manifests from ${peerKey}`);
     // batchVerifyBroadcasts verifies the relaying node's envelope; storeBatchContentManifests
     // then applies the manifest owner-sig + spec gate before storing (or quarantining) each.
     const verified = await batchVerifyBroadcasts(messages, 'handleContentManifestSyncResponse');
@@ -574,10 +593,6 @@ async function handleContentManifestSyncResponse(message, peerKey) {
       const { stored } = await contentSlotService.storeBatchContentManifests(verified);
       log.info(`handleContentManifestSyncResponse - Stored ${stored} of ${verified.length} verified manifests`);
       fluxEventBus.publish('sync:chunkVerified', { syncType: 'appcontentmanifest', peer: peerKey, verified: verified.length, stored });
-    }
-    if (done) {
-      appSyncEvents.emit(SYNC_EVENTS.EPHEMERAL_SYNC_COMPLETE, 'appcontentmanifest', peerKey);
-      log.info('handleContentManifestSyncResponse - Sync complete');
     }
   } catch (error) {
     log.error(error);
@@ -1448,7 +1463,12 @@ async function verifySyncEnvelope(msgObj) {
 async function dispatchSyncResponse(msgObj, peerSocket) {
   try {
     const peerKey = peerSocket.key;
-    if (!peerManager.isSyncArrivalWanted(peerSocket)) return;
+    // The two manifest-reconcile response types ride their own request/response and are
+    // gated by the reconcile service's active round (checked in their handlers), not the
+    // requester's record of the boot-sync types.
+    const type = msgObj.data?.type;
+    const isManifestReconcile = type === 'fluxappcontentmanifestindex' || type === 'fluxappcontentmanifestsync';
+    if (!isManifestReconcile && !peerManager.isSyncArrivalWanted(peerSocket)) return;
 
     // THE QUEUE IS THE ORDER, so nothing that can reorder may sit in front of
     // it. Chunks carry meaning by position: the sender sorts by timestamp and
@@ -1537,6 +1557,8 @@ register('fluxappcontentmanifest', (msg) => contentSlotService.handleIncomingMan
 // An ask delivered by broadcast. Delivery is not the classifier: it goes to every peer,
 // and it is still a question from one node that each of them answers separately.
 register('fluxapprequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithAppMessage(msg, peer), ROUTE.GOSSIP, INTENT.ASK);
+register('fluxappcontentmanifestindexrequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithManifestIndex(peer), ROUTE.GOSSIP, INTENT.ASK);
+register('fluxappcontentmanifestrequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithContentManifests(msg, peer), ROUTE.GOSSIP, INTENT.ASK);
 register('fluxpolicyrequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithPolicy(msg, peer), ROUTE.GOSSIP, INTENT.ASK);
 // The one type sent both ways: news when a node announces what it adopted, an answer when
 // it settles a peer's ask. Nothing relays it, which is what makes the marker safe to trust.
@@ -1562,6 +1584,7 @@ peerManager.linkHandshake = (peer) => arcaneLink.startLink(peer);
 register('fluxapptempsync', handleTempSyncResponse, ROUTE.ORDERED, INTENT.ANSWER);
 register('fluxapprunningsync', handleAppRunningSyncResponse, ROUTE.ORDERED, INTENT.ANSWER);
 register('fluxappinstallingsync', handleAppInstallingSyncResponse, ROUTE.ORDERED, INTENT.ANSWER);
+register('fluxappcontentmanifestindex', (msg, peer) => handleContentManifestIndexResponse(msg, peer.key), ROUTE.ORDERED, INTENT.ANSWER);
 register('fluxappcontentmanifestsync', (msg, peer) => handleContentManifestSyncResponse(msg, peer.key), ROUTE.ORDERED, INTENT.ANSWER);
 register('fluxappinstallingerrorssync', handleAppInstallingErrorsSyncResponse, ROUTE.ORDERED, INTENT.ANSWER);
 
@@ -1672,16 +1695,6 @@ peerManager.hashHandlers = {
     setImmediate(async () => {
       if (!await verifySyncRequest(peer, decoded)) return;
       fluxCommunicationMessagesSender.respondWithAppInstallingErrorsMessages(peer, decoded.sinceTimestamp);
-    });
-  },
-  handleAppContentManifestsRequest: (peer, decoded) => {
-    const now = Date.now();
-    const last = peer.lastAppContentManifestsSyncResponse || 0;
-    if (now - last < (config.fluxapps.syncResponseThrottleMs ?? 300000)) return;
-    peer.lastAppContentManifestsSyncResponse = now;
-    setImmediate(async () => {
-      if (!await verifySyncRequest(peer, decoded)) return;
-      fluxCommunicationMessagesSender.respondWithContentManifests(peer);
     });
   },
 };

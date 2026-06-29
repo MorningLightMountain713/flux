@@ -21,13 +21,14 @@ const GOSSIP_TYPES = [
   'zelappregister', 'zelappupdate', 'fluxappregister', 'fluxappupdate',
   'fluxapprunning', 'fluxipchanged', 'fluxappremoved', 'fluxappinstalling',
   'fluxappinstallingerror', 'fluxnodesigterm', 'fluxappcontentmanifest', 'fluxapprequest',
+  'fluxappcontentmanifestindexrequest', 'fluxappcontentmanifestrequest',
   'fluxpolicyrequest', 'fluxpolicyseq', 'fluxpolicy',
   'fluxlinknonce', 'fluxlinkconfirm',
 ];
 
 const ORDERED_TYPES = [
   'fluxapptempsync', 'fluxapprunningsync', 'fluxappinstallingsync',
-  'fluxappinstallingerrorssync', 'fluxappcontentmanifestsync',
+  'fluxappinstallingerrorssync', 'fluxappcontentmanifestindex', 'fluxappcontentmanifestsync',
 ];
 
 describe('messageRoutes tests', () => {
