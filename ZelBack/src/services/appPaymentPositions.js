@@ -3,11 +3,12 @@ const config = require('config');
 const daemonServiceUtils = require('./daemonService/daemonServiceUtils');
 
 /**
- * The addresses an app message's payment is made to.
+ * The addresses an app message's payment is made to: every payment-collection
+ * address (the development receiver is in the array only on a development node).
  * @returns {string[]}
  */
 function appPaymentAddresses() {
-  return [config.fluxapps.address, config.fluxapps.addressMultisig, config.fluxapps.addressMultisigB];
+  return config.fluxapps.appPaymentAddresses.map((entry) => entry.address);
 }
 
 /**
