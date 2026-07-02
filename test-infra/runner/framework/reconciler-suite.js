@@ -21,21 +21,23 @@ import { fluxTeamKey } from './keys.js';
 import {
   waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed, waitForAppInstalled, waitFor,
   waitForInstallSettled,
-  waitForFolderTakenOn, waitForBootSettled,
+  waitForReconcileActuated, waitForBootSettled,
 } from './wait.js';
 import { throwIfInfraDead, sleepUnlessInfraDead } from './infra-death.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from './subnet-config.js';
 import { dialerCount, expectedPeerTotal, ringPeerFloors } from './peer-topology.js';
 import { setSynced, setSyncState, setNoPeerData } from './syncthing-control.js';
 import { execInContainer } from './container.js';
+import { bootstrapPricing } from './price-helper.js';
 
 // A folder the suite pins "synced" (setSynced reports a non-zero global index)
 // must also HOLD data on disk, like any really-synced folder. Seeded apps write
 // nothing themselves, and an index that claims bytes over an empty disk is the
 // phantom-index state the mount-safety guard refuses to promote (and demotes) -
 // the stub never rescans, so the disagreement never converges and the app never
-// (re)starts. Call once the sync layer has taken the folder on
-// (waitForFolderTakenOn). seedSyncthingApp runs this ordering itself; only suites
+// (re)starts. Call AFTER the sync layer's first-run reset (the dataCleared
+// actuation): the reset clears local appdata at install and deletes anything
+// written earlier. seedSyncthingApp runs this ordering itself; only suites
 // installing through another path need to call it directly.
 export async function seedSyncScopedData(env, name, index) {
   const folder = `flux${name}_${name}`;
@@ -223,11 +225,12 @@ export async function placeGAppInOrder(env, app, {
     const installAfter = env.clients[i].getLastEventId();
     // eslint-disable-next-line no-await-in-loop
     await installOnNodes(env, app, [i]);
-    // Every holder enters the election empty, as a newborn app's holders do, and the
-    // sync layer has taken its folder on before the next holder is placed. A folder a
-    // suite pins synced later gets its bytes from the synced-data keeper.
+    // Every holder enters the election empty, as a newborn app's holders do: the
+    // sync layer's first-run reset has cleared the volume before the next holder is
+    // placed. A folder a suite pins synced later gets its bytes from the synced-data
+    // keeper.
     // eslint-disable-next-line no-await-in-loop
-    await waitForFolderTakenOn(env.clients[i], identifier, 60000, { afterId: installAfter });
+    await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 60000, { afterId: installAfter });
 
     // WAITED FOR, not slept past. The ordering these placements exist to create
     // is the runningSince stamps, and a fixed gap produces it only while every
@@ -282,21 +285,13 @@ export async function electionIndexOf(env, appName, holderIndex, { timeout = 900
   return position;
 }
 
-/**
- * Every node's app registry built (the orchestrator's dbReady): until then a node refuses
- * to admit an app message, and a peer it asks refuses it too, so an app registered before
- * every node is ready can be refused by the network.
- * @param {object[]} nodes Node clients.
- * @param {number} [timeout]
- */
-export async function waitForRegistriesBuilt(nodes, timeout = 180000) {
-  await waitFor(
-    async () => (await Promise.all(nodes.map((n) => n.getTestState('orchestrator')))).every((s) => s?.dbReady === true),
-    { timeout, interval: 1000, label: `the app registry built on each of ${nodes.length} nodes` },
-  );
-}
-
-export async function bootAndPeer(env, { minOutbound, minInbound } = {}) {
+// pricing: true bootstraps default v9 on-chain pricing once the fleet is ticking
+// (any suite confirming a v9 app through the real chain path needs it — a fresh
+// harness chain quotes no price and registrations are fail-closed rejected). Pass
+// an object to forward bootstrapPricing overrides ({ priceFields, fluxUsdPriceE4,
+// timestamp }) for suites exercising specific policy values; suites needing full
+// control of the message sequence leave it off and drive price-helper directly.
+export async function bootAndPeer(env, { minOutbound, minInbound, pricing = false } = {}) {
   // A stub peer holds an index with no client behind it. It is something for the
   // fleet to talk to, never a node this boots, confirms or reads a height from -
   // so the waits run over the real nodes while the peering ceiling below still
@@ -434,12 +429,9 @@ export async function bootAndPeer(env, { minOutbound, minInbound } = {}) {
   );
 
   await startTicker();
-  // A peer the quorum asks refuses to admit an app message until its own registry is
-  // built, so a suite registering an app straight after boot waits for every node's.
-  // Waited with blocks flowing, which a registry may need to finish. A node on a release
-  // image does not report it, and is not waited for.
-  const releaseImage = new Set(env.releaseImageNodes ?? []);
-  await waitForRegistriesBuilt(env.clients.filter((client, index) => client && !releaseImage.has(index)));
+  if (pricing) {
+    await bootstrapPricing(pricing === true ? {} : pricing);
+  }
 }
 
 // The location table never gates boot: the fetch starts at DB-ready and a
@@ -605,8 +597,8 @@ export async function waitForInstanceCount(env, appName, target, {
 // cold-start. Pinning the peer synced keeps it the stable running source the subject
 // must defer to.
 //
-// Every install here waits for the sync layer to take the folder on and then
-// writes sync-scoped disk data, so a folder any test later pins synced already
+// Every install here waits out the sync layer's first-run reset (dataCleared) and
+// then writes sync-scoped disk data, so a folder any test later pins synced already
 // holds the data its index claims (see seedSyncScopedData). Whether/when to pin the
 // SUBJECT synced stays the caller's choice.
 export async function seedSyncthingApp(env, {
@@ -626,7 +618,7 @@ export async function seedSyncthingApp(env, {
     const afterId = env.clients[index].getLastEventId();
     const peerInstallAfter = env.clients[peerIndex].getLastEventId();
     await installOnNodes(env, app, [peerIndex]);
-    await waitForFolderTakenOn(env.clients[peerIndex], identifier, 60000, { afterId: peerInstallAfter });
+    await waitForReconcileActuated(env.clients[peerIndex], identifier, 'dataCleared', 60000, { afterId: peerInstallAfter });
     await seedSyncScopedData(env, name, peerIndex);
     await setSynced({ ip: getSubnetConfig().nodeIp(peerIndex + 1), folder });
     await env.clients[index].waitForEvent(
@@ -636,7 +628,7 @@ export async function seedSyncthingApp(env, {
 
   const installAfter = env.clients[index].getLastEventId();
   await installOnNodes(env, app, [index]);
-  await waitForFolderTakenOn(env.clients[index], identifier, 60000, { afterId: installAfter });
+  await waitForReconcileActuated(env.clients[index], identifier, 'dataCleared', 60000, { afterId: installAfter });
   await seedSyncScopedData(env, name, index);
   return {
     app, index, peerIndex, folder, identifier,
