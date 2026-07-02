@@ -15,6 +15,8 @@ const { Privilege, authOf } = require('./utils/privileges');
 const { declaredIntent } = require('./utils/messageRoutes');
 const { INTENT } = require('./utils/messageIntent');
 const bodyLimit = require('./utils/bodyLimit');
+const appEventVerifier = require('./appMessaging/appEventVerifier');
+const appsRepository = require('./appDatabase/appsRepository');
 
 const myMessageCache = cacheManager.tempMessageCache;
 
@@ -52,8 +54,6 @@ async function sendSignedMessage(message, peer, options = {}) {
 async function respondWithAppMessage(msgObj, peer) {
   try {
     // check if we have it database of permanent appMessages
-    // eslint-disable-next-line global-require
-    const appsRepository = require('./appDatabase/appsRepository');
     const appsMessages = [];
     if (!msgObj.data) {
       throw new Error('Invalid Flux App Request message');
@@ -102,26 +102,27 @@ async function respondWithAppMessage(msgObj, peer) {
       // eslint-disable-next-line no-await-in-loop
       const appMessage = await appsRepository.getPermanentMessage(hash) || await appsRepository.getTempMessage(hash);
       if (appMessage) {
-        temporaryAppMessage = { // specification of temp message
-          type: appMessage.type,
-          version: appMessage.version,
-          appSpecifications: appMessage.appSpecifications,
-          hash: appMessage.hash,
-          timestamp: appMessage.timestamp,
-          signature: appMessage.signature,
-          // An unpaid message's client tag, the cap a submitter range granted its
-          // client, and the signature of the node that admitted it over the
-          // message. A permanent message has none of them.
-          ...(appMessage.origin && {
-            clientTag: appMessage.clientTag,
-            clientTagHeight: appMessage.clientTagHeight,
-            ...(Number.isInteger(appMessage.clientTagCap) && { clientTagCap: appMessage.clientTagCap }),
-            origin: appMessage.origin,
-          }),
-          arcaneAttestation: appMessage.arcaneAttestation,
-        };
-        sendSignedMessage(temporaryAppMessage, peer);
-        found += 1;
+        // The event class owns the wire shape: it round-trips every field the
+        // requester's deserialize needs and ignores the row's storage/chain extras.
+        // An unpaid message's client tag, the cap a submitter range granted its
+        // client, and the signature of the node that admitted it travel beside it.
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const appEvent = await appEventVerifier.deserializeTempMessage(appMessage);
+          temporaryAppMessage = {
+            ...appEvent.serialize(),
+            ...(appMessage.origin && {
+              clientTag: appMessage.clientTag,
+              clientTagHeight: appMessage.clientTagHeight,
+              ...(Number.isInteger(appMessage.clientTagCap) && { clientTagCap: appMessage.clientTagCap }),
+              origin: appMessage.origin,
+            }),
+          };
+          sendSignedMessage(temporaryAppMessage, peer);
+          found += 1;
+        } catch (error) {
+          log.warn(`respondWithAppMessage - stored message ${hash} failed to deserialize, not served: ${error.message}`);
+        }
       }
       myMessageCache.set(hash, temporaryAppMessage);
       // eslint-disable-next-line no-await-in-loop
@@ -534,21 +535,10 @@ async function respondWithTempMessages(peer, sinceTimestamp = 0) {
       'respondWithTempMessages',
     );
     for await (const msg of cursor) {
-      await answer.add({
-        type: msg.type,
-        version: msg.version,
-        appSpecifications: msg.appSpecifications,
-        hash: msg.hash,
-        timestamp: msg.timestamp,
-        signature: msg.signature,
-        ...(msg.origin && {
-          clientTag: msg.clientTag,
-          clientTagHeight: msg.clientTagHeight,
-          ...(Number.isInteger(msg.clientTagCap) && { clientTagCap: msg.clientTagCap }),
-          origin: msg.origin,
-        }),
-        arcaneAttestation: msg.arcaneAttestation,
-      });
+      // The row is served whole: messageStore writes it from the typed event's
+      // serialize() and the projection strips the storage-only fields, so the
+      // row IS the wire shape, with an unpaid message's admission fields.
+      await answer.add(msg);
     }
     await answer.finish();
   } catch (error) {
@@ -644,8 +634,6 @@ async function respondWithAppInstallingErrorsMessages(peer, sinceTimestamp = 0) 
  */
 async function respondWithManifestIndex(peer) {
   try {
-    // eslint-disable-next-line global-require
-    const appsRepository = require('./appDatabase/appsRepository');
     const index = await appsRepository.listConfirmedContentManifestVersions();
     await sendSignedMessage({ type: 'fluxappcontentmanifestindex', index, done: true }, peer, { awaitDrain: true });
   } catch (error) {
@@ -666,8 +654,6 @@ async function respondWithContentManifests(msgObj, peer) {
       await sendSignedMessage({ type: 'fluxappcontentmanifestsync', messages: [], done: true }, peer, { awaitDrain: true });
       return;
     }
-    // eslint-disable-next-line global-require
-    const appsRepository = require('./appDatabase/appsRepository');
     const broadcasts = await appsRepository.listConfirmedContentManifestBroadcasts(appNames);
 
     const batchSize = 2000;
