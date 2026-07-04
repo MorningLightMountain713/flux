@@ -53,6 +53,22 @@ class OperationRefusedError extends Error {
   }
 }
 
+// The component-scoped lease types: 'actuating' heads a container to running (a
+// create or start), 'stopping' heads it to stopped (a stop, kill or restart),
+// 'removing' holds it across a teardown. One holder per container, so a start, a
+// stop and a teardown of one component never overlap. A container that dies while
+// a stop-aligned lease is held was asked to; one that dies under 'actuating'
+// crashed.
+const STOP_ALIGNED_TYPES = new Set(['stopping', 'removing']);
+
+/**
+ * @param {string} type A lease type.
+ * @returns {boolean} Whether a container's death under this lease is expected.
+ */
+function isStopAligned(type) {
+  return STOP_ALIGNED_TYPES.has(type);
+}
+
 // The reserved node-wide key: the active/standby election loop is a node
 // singleton, not an app operation, so it holds this fixed key. The '__'-bracketed
 // name never collides with an app name or a component identifier.
@@ -373,6 +389,7 @@ function clear() {
 
 module.exports = {
   ACTIVE_STANDBY_COORDINATOR_KEY,
+  isStopAligned,
   OPERATION_NAMES,
   OperationPreemptedError,
   OperationRefusedError,
