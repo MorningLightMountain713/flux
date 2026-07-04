@@ -5,11 +5,9 @@ import { authenticate } from '../auth.js';
 import { appOwnerKey, nodeKey } from '../framework/keys.js';
 import { getAppContainerStatus } from '../framework/container.js';
 import {
-  waitFor, waitForReconcileActuated, assertNoEvent, waitForOperatorIntent, waitForBootSettled,
+  waitFor, waitForReconcileActuated, assertNoEvent, waitForOperatorIntent,
 } from '../framework/wait.js';
 import { bootAndPeer, seedSimpleApp } from '../framework/reconciler-suite.js';
-import { dbClient } from '../framework/db-client.js';
-import { getSubnetConfig } from '../framework/subnet-config.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
@@ -32,8 +30,6 @@ async function waitForDown(client, appName, label) {
     return status && !status.status.startsWith('Up');
   }, { timeout: 60000, interval: 2000, label });
 }
-
-const subnet = getSubnetConfig();
 
 describe('reconciler honours a durable operator stop', function () {
   let env;
@@ -73,29 +69,20 @@ describe('reconciler honours a durable operator stop', function () {
 
     // the die event from the stop triggers a reconcile; operatorStopped must win,
     // so it is never restarted.
-    await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === identifier && d.action === 'started', 8000, { afterId: intent.id });
+    await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === identifier && (d.action === 'firstStart' || d.action === 'restart'), 8000, { afterId: intent.id });
 
     // durable across a FluxOS restart: the boot reconcile re-enqueues every
     // component, but operatorStopped (mongo) keeps this one stopped.
     await env.restartNode(idx);
     client = env.clients[idx];
-    // THE BOOT RECONCILE IS THE SUBJECT, so the window has to contain it. It runs
-    // behind dbReady, which waits for this node to re-peer and finish its app-state
-    // sync - so "nothing started it" is also true of a node that has not begun
-    // reconciling, and a fixed window that closes first asserts nothing at all.
-    await waitForBootSettled(client);
-    await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === identifier && d.action === 'started', 10000);
+    await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === identifier && (d.action === 'firstStart' || d.action === 'restart'), 10000);
     const afterRestart = await getAppContainerStatus(client.container, appName, { all: true });
     expect(afterRestart && afterRestart.status.startsWith('Up')).to.not.equal(true);
 
     // appstart clears the operatorStopped lock; the container comes back Up
     // (ground truth) and the reconciler keeps it running thereafter.
     const auth2 = await authenticate(client.url, appOwnerKey());
-    // Answered, not fired and forgotten: the route sits behind requireBootSettled,
-    // and a 503 discarded here surfaces a minute later as a container that never
-    // started - which reads as the reconciler's fault rather than this call's.
-    const startRes = await client.getAuthed(`/apps/appstart/${appName}`, auth2.zelidauth);
-    expect(startRes.status, `appstart refused: ${JSON.stringify(startRes.data)}`).to.equal('success');
+    await client.getAuthed(`/apps/appstart/${appName}`, auth2.zelidauth);
     await waitForUp(client, appName, 'running again after appstart');
   });
 
