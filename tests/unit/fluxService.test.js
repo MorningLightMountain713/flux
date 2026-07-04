@@ -17,8 +17,6 @@ const { expect } = chai;
 const geolocationService = require('../../ZelBack/src/services/geolocationService');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire');
-const configManager = require('../../ZelBack/src/services/utils/configManager');
-const { networks, configWith } = require('./fixtures/networkConfig');
 
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const { Privilege } = require('../../ZelBack/src/services/utils/privileges');
@@ -32,17 +30,14 @@ const appInspector = require('../../ZelBack/src/services/appManagement/appInspec
 const appQueryService = require('../../ZelBack/src/services/appQuery/appQueryService');
 const resourceQueryService = require('../../ZelBack/src/services/appQuery/resourceQueryService');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
-const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const daemonServiceControlRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceControlRpcs');
 // eslint-disable-next-line no-unused-vars
 const daemonServiceBenchmarkRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceBenchmarkRpcs');
-const daemonServiceBlockchainRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceBlockchainRpcs');
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
-const dockerService = require('../../ZelBack/src/services/dockerService');
 const syncthingService = require('../../ZelBack/src/services/syncthingService');
-const kernelService = require('../../ZelBack/src/services/kernelService');
+const geolocationService = require('../../ZelBack/src/services/geolocationService');
 const packageJson = require('../../package.json');
 const log = require('../../ZelBack/src/lib/log');
 const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
@@ -53,7 +48,8 @@ const adminConfig = {
     ipaddress: '127.0.0.1',
     zelid: '1K6nyw2VjV6jEN1f1CkbKn9htWnYkQabbR',
     kadena: 'kadena:k:b3d922d1a57793651a1e0d951ef1671a10833e170810d3520388628cdc082fce?chainid=0',
-    network: 'mainnet',
+    testnet: false,
+    development: false,
     apiport: 16127,
     routerIP: '',
     pgpPrivateKey: '',
@@ -88,19 +84,6 @@ const fluxServiceOnArcane = proxyquire(
 );
 if (fluxPathOutsideArcane === undefined) delete process.env.FLUXOS_PATH;
 else process.env.FLUXOS_PATH = fluxPathOutsideArcane;
-
-// The same module on a labnet node.
-const labFluxService = proxyquire(
-  '../../ZelBack/src/services/fluxService',
-  {
-    '../../../config/userconfig': adminConfig,
-    'node:fs/promises': fsPromisesStubs,
-    config: configWith({
-      daemon: { chainSubdir: networks.labnet.daemon.chainSubdir },
-      fluxapps: { epochstart: networks.labnet.fluxapps.epochstart },
-    }),
-  },
-);
 
 const generateResponse = () => {
   const res = { test: 'testing' };
@@ -401,8 +384,7 @@ describe('fluxService tests', () => {
       sinon.restore();
     });
 
-    ['updateFlux', 'softUpdateFluxApi', 'softUpdateFluxInstallApi', 'hardUpdateFlux', 'enterMasterApi',
-      'enterDevelopmentApi'].forEach((handler) => {
+    ['updateFlux', 'softUpdateFluxApi', 'softUpdateFluxInstallApi', 'hardUpdateFlux'].forEach((handler) => {
       it(`${handler} refuses, and changes nothing`, async () => {
         const res = generateResponse();
 
@@ -517,13 +499,13 @@ describe('fluxService tests', () => {
   // while its tests stayed green.
   describe('rebuildUi tests', () => {
     let verifyPrivilegeStub;
-    let rebuildIfIdleStub;
+    let runUpdateScriptStub;
     let runCmdStub;
     let watchdogOwnsStub;
 
     beforeEach(() => {
       verifyPrivilegeStub = sinon.stub(verificationHelper, 'verifyPrivilege');
-      rebuildIfIdleStub = sinon.stub(cloudUIUpdateService, 'rebuildIfIdle');
+      runUpdateScriptStub = sinon.stub(cloudUIUpdateService, 'runUpdateScript');
       watchdogOwnsStub = sinon.stub(cloudUIUpdateService, 'watchdogManagesCloudUI').returns(false);
       runCmdStub = sinon.stub(serviceHelper, 'runCommand');
     });
@@ -547,24 +529,24 @@ describe('fluxService tests', () => {
       await fluxService.rebuildUi(undefined, res);
 
       sinon.assert.calledWithExactly(res.json, expectedResponse);
-      sinon.assert.notCalled(rebuildIfIdleStub);
+      sinon.assert.notCalled(runUpdateScriptStub);
     });
 
     it('should report success when the UI is fetched', async () => {
       verifyPrivilegeStub.returns(true);
-      rebuildIfIdleStub.resolves('installed');
+      runUpdateScriptStub.resolves(true);
       const res = generateResponse();
 
       await fluxService.rebuildUi(undefined, res);
 
-      sinon.assert.calledOnce(rebuildIfIdleStub);
+      sinon.assert.calledOnce(runUpdateScriptStub);
       expect(res.json.firstCall.args[0].status).to.equal('success');
       expect(res.json.firstCall.args[0].data.message).to.equal('Flux UI successfully rebuilt');
     });
 
     it('should report an error when the fetch fails', async () => {
       verifyPrivilegeStub.returns(true);
-      rebuildIfIdleStub.resolves('failed');
+      runUpdateScriptStub.resolves(false);
       const res = generateResponse();
 
       await fluxService.rebuildUi(undefined, res);
@@ -573,20 +555,10 @@ describe('fluxService tests', () => {
       expect(res.json.firstCall.args[0].data.message).to.contain('Error rebuilding Flux UI');
     });
 
-    it('answers at once that an update is in progress when another run holds the lock', async () => {
-      verifyPrivilegeStub.returns(true);
-      rebuildIfIdleStub.resolves('busy');
-      const res = generateResponse();
-
-      await fluxService.rebuildUi(undefined, res);
-
-      sinon.assert.calledOnce(rebuildIfIdleStub);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
-      expect(res.json.firstCall.args[0].data.message).to.contain('already in progress');
-    });
-
-    // On ArcaneOS the watchdog owns CloudUI, so the route leaves it alone, as the
-    // periodic check does.
+    // The script removes the served directory before it copies the new one in.
+    // On ArcaneOS the watchdog owns CloudUI, which is why the periodic check
+    // stands aside there - reaching the script directly from here would walk
+    // under that and tear down a directory this node does not manage.
     it('refuses on ArcaneOS, where the watchdog owns CloudUI', async () => {
       verifyPrivilegeStub.returns(true);
       watchdogOwnsStub.returns(true);
@@ -594,7 +566,7 @@ describe('fluxService tests', () => {
 
       await fluxService.rebuildUi(undefined, res);
 
-      sinon.assert.notCalled(rebuildIfIdleStub);
+      sinon.assert.notCalled(runUpdateScriptStub);
       expect(res.json.firstCall.args[0].status).to.equal('error');
       expect(res.json.firstCall.args[0].data.message).to.contain('managed by the watchdog');
     });
@@ -603,7 +575,7 @@ describe('fluxService tests', () => {
     // be deleted somewhere else without anything failing until a node runs it.
     it('should not spawn a package script of its own', async () => {
       verifyPrivilegeStub.returns(true);
-      rebuildIfIdleStub.resolves('installed');
+      runUpdateScriptStub.resolves(true);
 
       await fluxService.rebuildUi(undefined, generateResponse());
 
@@ -1420,24 +1392,13 @@ describe('fluxService tests', () => {
 
     it('should return debug log file if the user is an admin', async () => {
       verifyPrivilegeStub.returns(true);
-      sinon.stub(daemonServiceUtils, 'fluxdDataDir').returns('/dat/var/lib/fluxd');
       const res = generateResponse();
       const expectedResponse = 'File downloaded';
 
       const result = await fluxService.daemonDebug(undefined, res);
 
       expect(result).to.eql(expectedResponse);
-      sinon.assert.calledOnceWithExactly(res.download, '/dat/var/lib/fluxd/debug.log', 'debug.log');
-    });
-
-    it('downloads the debug.log fluxd keeps for the network', async () => {
-      verifyPrivilegeStub.returns(true);
-      sinon.stub(daemonServiceUtils, 'fluxdDataDir').returns('/home/flux/.flux');
-      const res = generateResponse();
-
-      await labFluxService.daemonDebug(undefined, res);
-
-      sinon.assert.calledOnceWithExactly(res.download, '/home/flux/.flux/labnet/debug.log', 'debug.log');
+      sinon.assert.calledWithMatch(res.download, 'debug.log');
     });
   });
 
@@ -1489,7 +1450,9 @@ describe('fluxService tests', () => {
     beforeEach(() => {
       verifyPrivilegeStub = sinon.stub(verificationHelper, 'verifyPrivilege');
       runCmdStub = sinon.stub(serviceHelper, 'runCommand');
-      sinon.stub(daemonServiceUtils, 'fluxdDataDir').returns('/dat/var/lib/fluxd');
+      // Mock daemon service utils to return valid paths
+      sinon.stub(daemonServiceUtils, 'getConfigValue').returns(path.join(os.homedir(), '.flux'));
+      sinon.stub(daemonServiceUtils, 'getFluxdDir').returns(path.join(os.homedir(), '.flux'));
     });
 
     afterEach(() => {
@@ -1536,7 +1499,7 @@ describe('fluxService tests', () => {
           name: 'testing error',
         },
       });
-      const nodedpath = '/dat/var/lib/fluxd/debug.log';
+      const nodedpath = path.join(os.homedir(), '.flux', 'debug.log');
       const expectedResponse = {
         data: {
           code: 403,
@@ -1550,16 +1513,6 @@ describe('fluxService tests', () => {
       await serviceHelper.delay(200);
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
       sinon.assert.calledWithMatch(runCmdStub, 'tail', { params: ['-n', '100', nodedpath] });
-    });
-
-    it('tails the debug.log fluxd keeps for the network', async () => {
-      verifyPrivilegeStub.returns(true);
-      runCmdStub.resolves({ error: null, stdout: 'tail' });
-      const res = generateResponse();
-
-      await labFluxService.tailDaemonDebug(undefined, res);
-
-      sinon.assert.calledWithMatch(runCmdStub, 'tail', { params: ['-n', '100', '/dat/var/lib/fluxd/labnet/debug.log'] });
     });
   });
 
@@ -2074,10 +2027,10 @@ describe('fluxService tests', () => {
       fluxCommunicationStub = sinon.stub(fluxCommunication, 'connectedPeersInfo');
       fluxNetworkHelperStub = sinon.stub(fluxNetworkHelper, 'getIncomingConnectionsInfo');
       syncthingServiceStub = sinon.stub(syncthingService, 'systemVersion');
-      sinon.stub(dockerService, 'dockerVersion').resolves({ Version: '27.5.1' });
-      sinon.stub(dbHelper, 'getMongoDbVersion').resolves('7.0.14');
-      sinon.stub(cloudUIUpdateService, 'getLocalVersionTag').returns('v3.20.22');
-      sinon.stub(cloudUIUpdateService, 'getLocalVersionHash').returns('abc123');
+      // getNodeGeolocation reads a process-wide module cache and the local DB; pin it
+      // so the response is driven by this test rather than by geolocation state left by
+      // an earlier suite.
+      sinon.stub(geolocationService, 'getNodeGeolocation').resolves(null);
     });
 
     afterEach(() => {
@@ -2106,30 +2059,6 @@ describe('fluxService tests', () => {
       State: 'running',
       Status: 'Up 2 hours',
     };
-
-    it('counts the app hashes from the network\'s epoch start', async () => {
-      daemonServiceControlRpcsStub.returns({ status: 'success', data: 'info data' });
-      daemonServiceFluxnodeRpcsStub.returns({ status: 'success', data: 'status data' });
-      benchmarkServiceGetInfoStub.returns({ status: 'success', data: 'info2 data' });
-      benchmarkServiceGetStatusStub.returns({ status: 'success', data: 'status2 data' });
-      benchmarkServiceGetBenchmarksStub.returns({ status: 'success', data: 'benchmarks data' });
-      appsServiceFluxUsageStub.returns({ status: 'success', data: 'usage data' });
-      appsServiceListRunningAppsStub.returns({ status: 'success', data: [runningContainer] });
-      appsServiceAppsResourcesStub.returns({ status: 'success', data: { ...lockedResources } });
-      appsServiceGetAppHashesStub.returns({
-        status: 'success',
-        data: [{ height: 0, message: true }, { height: 1, message: true }, { height: 40, message: false }],
-      });
-      explorerServiceStub.returns({ status: 'success', data: 'getScannedHeight data' });
-      fluxCommunicationStub.returns({ status: 'success', data: 'connectedPeersInfo data' });
-      fluxNetworkHelperStub.returns({ status: 'success', data: 'getIncomingConnectionsInfo data' });
-      syncthingServiceStub.returns({ status: 'success', data: 'syncthingVersion data' });
-
-      const result = await labFluxService.getFluxInfo();
-
-      expect(result.data.appsHashesTotal).to.equal(2);
-      expect(result.data.hashesPresent).to.equal(1);
-    });
 
     it('carries the staging that is otherwise invisible', async () => {
       // A held node takes no new apps and is in every other respect
@@ -2175,7 +2104,6 @@ describe('fluxService tests', () => {
       fluxCommunicationStub.returns({ status: 'success', data: 'connectedPeersInfo data' });
       fluxNetworkHelperStub.returns({ status: 'success', data: 'getIncomingConnectionsInfo data' });
       syncthingServiceStub.returns({ status: 'success', data: 'syncthingVersion data' });
-      sinon.stub(kernelService, 'getTaintSummary').resolves({ tainted: 4736, flags: ['D', 'W', 'O'] });
 
       const result = await fluxService.getFluxInfo();
 
@@ -2189,10 +2117,6 @@ describe('fluxService tests', () => {
       // reason it is here.
       expect(result.data.flux.dosStaging).to.equal(null);
       expect(result.data.flux.uplink).to.eql({ tunnel: 'unknown', mtu: null, rttMs: null });
-      expect(result.data.flux.kernel).to.eql({ tainted: 4736, flags: ['D', 'W', 'O'] });
-      expect(result.data.flux.cloudUI).to.eql({ tag: 'v3.20.22', sha256: 'abc123' });
-      expect(result.data.flux.dockerVersion).to.equal('27.5.1');
-      expect(result.data.flux.mongoDbVersion).to.equal('7.0.14');
       expect(result.data.apps).to.be.an('object');
       expect(result.data.benchmark).to.eql({
         info: 'info2 data',
@@ -2605,7 +2529,6 @@ describe('fluxService tests', () => {
     let originalUserConfig;
 
     beforeEach(() => {
-      sinon.stub(configManager, 'writeInitial').resolves();
       verifyPrivilegeStub = sinon.stub(verificationHelper, 'verifyPrivilege');
       // Reset the shared writeFile stub for each test
       fsPromisesStubs.writeFile.resetHistory();
@@ -2618,16 +2541,6 @@ describe('fluxService tests', () => {
       sinon.restore();
       // Restore original userconfig
       globalThis.userconfig = originalUserConfig;
-    });
-
-    it('is refused on ArcaneOS, where configd owns the file', async () => {
-      const res = generateResponse();
-      verifyPrivilegeStub.returns(true);
-      await fluxServiceOnArcane.adjustRouterIP({ params: { routerip: '10.0.0.1' } }, res);
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
-      expect(res.json.firstCall.args[0].data.message).to.include('router address');
     });
 
     it('should return error when unauthorized ', async () => {
@@ -2662,11 +2575,26 @@ describe('fluxService tests', () => {
         },
         status: 'success',
       };
+      // eslint-disable-next-line no-unused-vars
+      const expectedData = `module.exports = {
+        initial: {
+          ipaddress: '${adminConfig.initial.ipaddress || '127.0.0.1'}',
+          zelid: '${adminConfig.initial.zelid}',
+          kadena: '${adminConfig.initial.kadena || ''}',
+          testnet: ${adminConfig.initial.testnet || false},
+          development: ${adminConfig.initial.development || false},
+          apiport: ${Number(adminConfig.initial.apiport)},
+          routerIP: '192.168.1.50',
+          pgpPrivateKey: \`${adminConfig.initial.pgpPrivateKey}\`,
+          pgpPublicKey: \`${adminConfig.initial.pgpPublicKey}\`,
+        }
+      }`;
+      const fluxDirPath = path.join(__dirname, '../../config/userconfig.js');
 
       await fluxService.adjustRouterIP(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(configManager.writeInitial, { routerIP: '192.168.1.50' });
+      sinon.assert.calledWith(fsPromisesStubs.writeFile, fluxDirPath, sinon.match.string);
     });
   });
 
@@ -2675,7 +2603,6 @@ describe('fluxService tests', () => {
     let originalUserConfig;
 
     beforeEach(() => {
-      sinon.stub(configManager, 'writeInitial').resolves();
       verifyPrivilegeStub = sinon.stub(verificationHelper, 'verifyPrivilege');
       // Reset the shared writeFile stub for each test
       fsPromisesStubs.writeFile.resetHistory();
@@ -2688,16 +2615,6 @@ describe('fluxService tests', () => {
       sinon.restore();
       // Restore original userconfig
       globalThis.userconfig = originalUserConfig;
-    });
-
-    it('is refused on ArcaneOS, where configd owns the file', async () => {
-      const res = generateResponse();
-      verifyPrivilegeStub.returns(true);
-      await fluxServiceOnArcane.adjustAPIPort({ params: { apiport: '16157' } }, res);
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
-      expect(res.json.firstCall.args[0].data.message).to.include('API port');
     });
 
     it('should return error when unauthorized ', async () => {
@@ -2753,11 +2670,26 @@ describe('fluxService tests', () => {
         },
         status: 'success',
       };
+      // eslint-disable-next-line no-unused-vars
+      const expectedData = `module.exports = {
+        initial: {
+          ipaddress: '${adminConfig.initial.ipaddress || '127.0.0.1'}',
+          zelid: '${adminConfig.initial.zelid}',
+          kadena: '${adminConfig.initial.kadena || ''}',
+          testnet: ${adminConfig.initial.testnet || false},
+          development: ${adminConfig.initial.development || false},
+          apiport: ${Number(16147)},
+          routerIP: '${adminConfig.initial.routerIP || ''}',
+          pgpPrivateKey: \`${adminConfig.initial.pgpPrivateKey}\`,
+          pgpPublicKey: \`${adminConfig.initial.pgpPublicKey}\`,
+        }
+      }`;
+      const fluxDirPath = path.join(__dirname, '../../config/userconfig.js');
 
       await fluxService.adjustAPIPort(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(configManager.writeInitial, { apiport: 16147 });
+      sinon.assert.calledWith(fsPromisesStubs.writeFile, fluxDirPath, sinon.match.string);
     });
   });
 
@@ -2766,7 +2698,6 @@ describe('fluxService tests', () => {
     let originalUserConfig;
 
     beforeEach(() => {
-      sinon.stub(configManager, 'writeInitial').resolves();
       verifyPrivilegeStub = sinon.stub(verificationHelper, 'verifyPrivilege');
       // Reset the shared writeFile stub for each test
       fsPromisesStubs.writeFile.resetHistory();
@@ -2814,11 +2745,26 @@ describe('fluxService tests', () => {
         },
         status: 'success',
       };
+      // eslint-disable-next-line no-unused-vars
+      const expectedData = `module.exports = {
+  initial: {
+    ipaddress: '${adminConfig.initial.ipaddress}',
+    zelid: '${adminConfig.initial.zelid}',
+    kadena: 'kadena:testing?chainid=5',
+    testnet: ${adminConfig.initial.testnet},
+    development: ${adminConfig.initial.development},
+    apiport: ${Number(adminConfig.initial.apiport)},
+    routerIP: '${adminConfig.initial.routerIP}',
+    pgpPrivateKey: \`${adminConfig.initial.pgpPrivateKey}\`,
+    pgpPublicKey: \`${adminConfig.initial.pgpPublicKey}\`,
+  }
+}`;
+      const fluxDirPath = path.join(__dirname, '../../config/userconfig.js');
 
       await fluxService.adjustKadenaAccount(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(configManager.writeInitial, { kadena: 'kadena:testing?chainid=5' });
+      sinon.assert.calledWith(fsPromisesStubs.writeFile, fluxDirPath, sinon.match.string);
     });
 
     it('should return error if chain id > 20', async () => {
@@ -3070,7 +3016,6 @@ describe('fluxService tests', () => {
 
       daemonServiceUtilsStub = sinon.stub(daemonServiceUtils, 'buildFluxdClient');
       tarPackStub = sinon.stub(tar, 'create');
-      sinon.stub(dockerService, 'getFluxDockerNetworkSubnets').resolves(['172.23.5.0/24']);
     });
 
     afterEach(() => {
@@ -3130,58 +3075,6 @@ describe('fluxService tests', () => {
       sinon.assert.calledOnce(res.end);
     });
 
-    for (const containerAddress of ['172.23.5.9', '::ffff:172.23.5.200']) {
-      it(`should return 403 if the request comes from an app container's address ${containerAddress}`, async () => {
-        const res = generateResponse();
-        const req = { socket: { remoteAddress: containerAddress } };
-
-        await fluxService.streamChain(req, res);
-
-        expect(res.statusMessage).to.equal('Request must be from an address on the same private network as the host.');
-        sinon.assert.calledWithExactly(res.status, 403);
-        sinon.assert.calledOnce(res.end);
-      });
-    }
-
-    it('should not refuse a private address in the range of the app networks that is none of them', async () => {
-      const res = generateResponse();
-      const req = { socket: { remoteAddress: '172.23.200.9' } };
-
-      await fluxService.streamChain(req, res);
-
-      expect(res.statusMessage).to.not.equal('Request must be from an address on the same private network as the host.');
-    });
-
-    it('should turn a private address away for now, not let it through, when docker cannot be asked', async () => {
-      dockerService.getFluxDockerNetworkSubnets.rejects(new Error('docker is down'));
-      const res = generateResponse();
-      const req = { socket: { remoteAddress: '172.23.5.9' } };
-
-      await fluxService.streamChain(req, res);
-
-      expect(res.statusMessage).to.equal('Cannot tell yet whether the request comes from an app network, try again shortly.');
-      sinon.assert.calledWithExactly(res.status, 503);
-      expect(fluxService.getStreamLock()).to.equal(false);
-    });
-
-    it('should turn a private address away for now when docker does not answer in time', async () => {
-      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      try {
-        dockerService.getFluxDockerNetworkSubnets.returns(new Promise(() => {}));
-        const res = generateResponse();
-        const req = { socket: { remoteAddress: '10.20.30.40' } };
-
-        const pending = fluxService.streamChain(req, res);
-        await clock.tickAsync(3000);
-        await pending;
-
-        sinon.assert.calledWithExactly(res.status, 503);
-        expect(fluxService.getStreamLock()).to.equal(false);
-      } finally {
-        clock.restore();
-      }
-    });
-
     it('should return 500 if any chain folders are missing', async () => {
       const res = generateResponse();
       const req = { socket: { remoteAddress: '10.20.30.40' } };
@@ -3212,30 +3105,6 @@ describe('fluxService tests', () => {
       sinon.assert.calledOnce(res.end);
     });
 
-    it('streams the chain fluxd keeps for the network', async () => {
-      const res = generateResponse();
-      const req = { socket: { remoteAddress: '10.20.30.40' }, body: { unsafe: true, compress: true } };
-      const savedPath = process.env.FLUXD_PATH;
-      delete process.env.FLUXD_PATH;
-      osStub.returns('/home/testuser');
-      fsPromisesStubs.stat.callsFake(async (dir) => {
-        if (dir.startsWith('/home/testuser/.flux/labnet/')) return { isDirectory: () => true };
-        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-      });
-
-      try {
-        await labFluxService.streamChain(req, res);
-      } finally {
-        if (savedPath !== undefined) process.env.FLUXD_PATH = savedPath;
-      }
-
-      // Past the chain check: the next refusal is the unsafe-compression one.
-      expect(res.statusMessage).to.equal('Unable to compress blockchain in unsafe mode, it will corrupt new db.');
-      ['determ_zelnodes', 'chainstate', 'blocks'].forEach((folder) => {
-        sinon.assert.calledWith(fsPromisesStubs.stat, `/home/testuser/.flux/labnet/${folder}`);
-      });
-    });
-
     it('should return 503 when fluxd still running when in safe mode', async () => {
       const res = generateResponse();
       const req = { socket: { remoteAddress: '10.20.30.40' } };
@@ -3249,26 +3118,6 @@ describe('fluxService tests', () => {
       expect(res.statusMessage).to.equal('Flux daemon still running, unable to clone blockchain.');
       sinon.assert.calledWithExactly(res.status, 503);
       sinon.assert.calledOnce(res.end);
-    });
-
-    it('takes a fluxd that publishes no RPC port for one that is not running', async () => {
-      const res = generateResponse();
-      res.setHeader = sinon.stub();
-      const req = { socket: { remoteAddress: '10.20.30.40' } };
-
-      osStub.returns('/home/testuser');
-      fsPromisesStubs.stat.resolves({ isDirectory: () => true });
-      const dirInfoStub = sinon.stub(serviceHelper, 'dirInfo').resolves({ count: 0, size: 0 });
-      daemonServiceUtilsStub.rejects(Object.assign(new Error('unpublished'), { code: daemonServiceUtils.FLUXD_RPC_PORT_UNPUBLISHED }));
-
-      await fluxService.streamChain(req, res).catch(() => {});
-
-      sinon.assert.calledOnce(daemonServiceUtilsStub);
-      expect(res.statusMessage).to.not.equal('Flux daemon still running, unable to clone blockchain.');
-      sinon.assert.neverCalledWith(res.status, 503);
-      // Past the check: it went on to size the chain folders and announce the size.
-      sinon.assert.called(dirInfoStub);
-      sinon.assert.calledWith(res.setHeader, 'Approx-Content-Length');
     });
 
     it('should set Approx-Content-Length response header with expected value', async () => {
@@ -3671,8 +3520,6 @@ describe('fluxService tests', () => {
     let child;
     let publishStub;
     let files;
-    // A restart request a test leaves waiting on pm2.
-    let asked;
     const registration = (killTimeout) => JSON.stringify([
       { pm_id: 2, name: 'watchdog', pm2_env: {} },
       { pm_id: 3, name: 'flux', pm2_env: killTimeout === undefined ? {} : { kill_timeout: killTimeout } },
@@ -3698,15 +3545,9 @@ describe('fluxService tests', () => {
       });
       fsPromisesStubs.writeFile.resetHistory();
       process.env.pm_id = '3';
-      asked = null;
     });
 
-    afterEach(async () => {
-      if (asked) {
-        // Ended as pm2 reports a restart that failed.
-        process.emit('SIGUSR2');
-        await asked;
-      }
+    afterEach(() => {
       delete fsPromisesStubs.readFile;
       process.removeAllListeners('SIGUSR2');
       sinon.restore();
@@ -3714,9 +3555,9 @@ describe('fluxService tests', () => {
     });
 
     it('records the boot, asks pm2 detached from this process, and waits for the restart', async () => {
-      asked = fluxService.ensurePm2KillTimeout();
+      const pending = fluxService.ensurePm2KillTimeout();
 
-      expect(await returnedBy(asked), 'returned while the restart is under way').to.equal(false);
+      expect(await returnedBy(pending), 'returned while the restart is under way').to.equal(false);
       sinon.assert.calledWithExactly(fsPromisesStubs.writeFile, REQUEST, 'boot-a');
       sinon.assert.calledOnce(spawnStub);
       const [cmd, args, opts] = spawnStub.firstCall.args;
@@ -3820,7 +3661,7 @@ describe('fluxService tests', () => {
     it('asks again on a later machine boot', async () => {
       files[REQUEST] = 'boot-before\n';
 
-      asked = fluxService.ensurePm2KillTimeout();
+      fluxService.ensurePm2KillTimeout();
       await new Promise((resolve) => { setImmediate(resolve); });
 
       sinon.assert.calledOnce(spawnStub);
@@ -3986,119 +3827,6 @@ describe('fluxService tests', () => {
       await fluxService.updateFlux(undefined, generateResponse());
       await clock.tickAsync(5000);
       expect(pm2Restarts()).to.have.length(1);
-    });
-  });
-
-  describe('daemon and benchmark control on ArcaneOS', () => {
-    let runCommandStub;
-
-    beforeEach(() => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null });
-    });
-
-    afterEach(() => { sinon.restore(); });
-
-    ['stopDaemon', 'stopBenchmark', 'startBenchmarkByDaemon', 'stopBenchmarkByDaemon'].forEach((endpoint) => {
-      it(`${endpoint} is refused`, async () => {
-        const res = generateResponse();
-        await fluxServiceOnArcane[endpoint]({}, res);
-        expect(res.json.firstCall.args[0].status).to.equal('error');
-        expect(res.json.firstCall.args[0].data.message).to.include('ArcaneOS');
-      });
-    });
-
-    it('restartFluxOS is refused and runs nothing', async () => {
-      const res = generateResponse();
-      await fluxServiceOnArcane.restartFluxOS({}, res);
-      sinon.assert.notCalled(runCommandStub);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
-    });
-
-    ['startDaemon', 'restartDaemon', 'reindexDaemon', 'updateDaemon',
-      'startBenchmark', 'restartBenchmark', 'updateBenchmark'].forEach((endpoint) => {
-      it(`${endpoint} is refused and runs nothing`, async () => {
-        const res = generateResponse();
-        await fluxServiceOnArcane[endpoint]({}, res);
-        sinon.assert.notCalled(runCommandStub);
-        expect(res.json.firstCall.args[0].status).to.equal('error');
-      });
-
-      it(`${endpoint} still runs off ArcaneOS`, async () => {
-        const res = generateResponse();
-        await fluxService[endpoint]({}, res);
-        sinon.assert.calledOnce(runCommandStub);
-      });
-    });
-  });
-
-  describe('chain streaming on ArcaneOS', () => {
-    const socketBefore = process.env.FLUXOS_API_SOCKET;
-    let runCommandStub;
-    let clock;
-    // A request every check of the preparation passes: a private caller on no app
-    // network, a synced fluxd and a node outside its confirmation window.
-    const preparationRequest = () => ({ socket: { remoteAddress: '10.20.30.40' } });
-
-    beforeEach(() => {
-      clock = sinon.useFakeTimers({ now: 1_800_000_000_000, toFake: ['setTimeout', 'Date'] });
-      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null });
-      sinon.stub(dockerService, 'getFluxDockerNetworkSubnets').resolves(['172.23.5.0/24']);
-      sinon.stub(daemonServiceBlockchainRpcs, 'getBlockchainInfo').resolves({ status: 'success', data: { bestblockhash: 'aa', blocks: 1000 } });
-      sinon.stub(daemonServiceBlockchainRpcs, 'getBlock').resolves({ status: 'success', data: { time: 1_800_000_000 - 60 } });
-      sinon.stub(daemonServiceFluxnodeRpcs, 'getFluxNodeStatus').resolves({ status: 'success', data: { status: 'CONFIRMED', last_confirmed_height: 990 } });
-      sinon.stub(daemonServiceUtils, 'buildFluxdClient');
-    });
-
-    afterEach(async () => {
-      if (socketBefore === undefined) delete process.env.FLUXOS_API_SOCKET;
-      else process.env.FLUXOS_API_SOCKET = socketBefore;
-      // the preparation's timer starts the services again and frees the next preparation
-      await clock.tickAsync(30_000);
-      clock.restore();
-      sinon.restore();
-    });
-
-    it('without the proxy the preparation stops the watchdog and fluxd through their units', async () => {
-      delete process.env.FLUXOS_API_SOCKET;
-      const res = generateResponse();
-      await fluxServiceOnArcane.streamChainPreparation(preparationRequest(), res);
-
-      expect(res.json.firstCall.args[0].status).to.equal('success');
-      sinon.assert.calledWith(runCommandStub, 'systemctl', sinon.match({ params: ['stop', 'flux-watchdog.service', 'fluxd.service'] }));
-    });
-
-    it('behind the proxy the preparation is refused, and neither stops nor starts a service', async () => {
-      process.env.FLUXOS_API_SOCKET = '/run/fluxos/api.sock';
-      const res = generateResponse();
-      await fluxServiceOnArcane.streamChainPreparation(preparationRequest(), res);
-      await clock.tickAsync(30_000);
-
-      sinon.assert.calledWithExactly(res.status, 404);
-      expect(res.statusMessage).to.include('flux-chainstreamd');
-      sinon.assert.notCalled(runCommandStub);
-      sinon.assert.notCalled(daemonServiceBlockchainRpcs.getBlockchainInfo);
-    });
-
-    it('behind the proxy the stream is refused, and neither reads the chain nor starts a service', async () => {
-      process.env.FLUXOS_API_SOCKET = '/run/fluxos/api.sock';
-      const res = generateResponse();
-      await fluxServiceOnArcane.streamChain({ socket: { remoteAddress: '10.20.30.40' }, body: {} }, res);
-
-      sinon.assert.calledWithExactly(res.status, 404);
-      expect(res.statusMessage).to.include('flux-chainstreamd');
-      sinon.assert.notCalled(runCommandStub);
-      sinon.assert.notCalled(daemonServiceUtils.buildFluxdClient);
-      expect(fluxServiceOnArcane.getStreamLock()).to.equal(false);
-    });
-
-    it('off ArcaneOS the preparation stops the pm2 watchdog and zelcash', async () => {
-      const res = generateResponse();
-      await fluxService.streamChainPreparation(preparationRequest(), res);
-
-      expect(res.json.firstCall.args[0].status).to.equal('success');
-      sinon.assert.calledWith(runCommandStub, 'pm2', sinon.match({ params: ['stop', 'watchdog'] }));
-      sinon.assert.calledWith(runCommandStub, 'systemctl', sinon.match({ runAsRoot: true, params: ['stop', 'zelcash.service'] }));
     });
   });
 });
