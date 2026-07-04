@@ -828,6 +828,8 @@ module.exports = {
     // a reader of this node's permanent messages that takes nothing of the answer for this long has
     // its connection closed; a healthy reader pauses only to store each 1000 messages it receives
     messageReaderIdleMs: 30000,
+    manifestRefreshBlocks: 100, // steady-state content-manifest anti-entropy cadence (~50 min)
+    manifestRefreshPeers: 3, // peers sampled per steady-state manifest refresh
     syncResponseThrottleMs: 300000,
     wsHandshakeTimeoutMs: 10000,
     imageUpdateCheckIntervalMs: 21600000,
