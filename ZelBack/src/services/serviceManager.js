@@ -399,7 +399,9 @@ async function startFluxFunctions() {
     await fluxNetworkHelper.adjustFirewall();
     log.info('Firewalls checked');
 
-    // Check and update CloudUI if needed (for legacy nodes without watchdog)
+    // Check and update CloudUI if needed (for legacy nodes without watchdog; Arcane
+    // delegates to the watchdog). Detached: a UI-asset download must never gate boot —
+    // nothing downstream reads it, and a slow/unreachable GitHub would stall the node.
     log.info('Checking CloudUI installation...');
     cloudUIUpdateService.startCloudUIUpdateCheck();
     startRouterAddressUpkeep();
