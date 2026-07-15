@@ -185,6 +185,8 @@ module.exports = {
     // small so the hung-provision cap test observes the cap without a long wait;
     // only ever reached by a provision stub that deliberately never resolves
     recreateProvisionCapMs: 250,
+    // transient registry back-off mirror (prod value, so TTL tests assert prod math)
+    registryTransientBackoffMs: 120000,
     // in flux main chain per month (blocksLasting)
     price: [
       { // any price fork can be done by adjusting object similarily.
