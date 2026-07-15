@@ -1535,6 +1535,25 @@ function acquireTransitionLease(dockerName, type, reason) {
   return token;
 }
 
+// A container that vanishes between a caller's state read and its docker call (an
+// out-of-band `docker rm -f` mid-pass) is not a crash of the workload. Tagged
+// ENOCONTAINER so a caller pacing a crash ladder treats it as "the world changed"
+// (re-read actual state) instead of recording a failed run.
+function containerGoneError(idOrName) {
+  const error = new Error(`Container ${idOrName} not found`);
+  error.code = 'ENOCONTAINER';
+  return error;
+}
+
+// docker's own rejections from the same removal window: the container 404s (removal
+// just finished) or docker refuses the transition while its removal is in progress.
+function tagIfContainerGone(err) {
+  if (err.statusCode === 404 || /removal of container .* is already in progress|marked for removal|being removed/i.test(err.message || '')) {
+    err.code = 'ENOCONTAINER';
+  }
+  return err;
+}
+
 async function appDockerStart(idOrName) {
   if (globalState.shutdownInProgress) throw new Error(`Not starting ${idOrName}: this node is shutting down`);
   const dockerName = getDockerName(idOrName);
@@ -1544,10 +1563,14 @@ async function appDockerStart(idOrName) {
   try {
     // container ID or name
     const dockerContainer = await getDockerContainer(idOrName);
-    if (!dockerContainer) throw new Error(`Container ${idOrName} not found`);
+    if (!dockerContainer) throw containerGoneError(idOrName);
 
     await requirePlainBindSources(await dockerContainer.inspect({ abortSignal: deadline(PROBE_TIMEOUT_MS) }));
-    await dockerContainer.start({ abortSignal: deadline(REQUEST_TIMEOUT_MS) }); // may throw
+    try {
+      await dockerContainer.start({ abortSignal: deadline(REQUEST_TIMEOUT_MS) }); // may throw
+    } catch (err) {
+      throw tagIfContainerGone(err);
+    }
 
     // Apply CFS burst after start — cgroup paths only exist once the container
     // is running. Eligibility was decided at appDockerCreate time and stamped
@@ -1629,7 +1652,7 @@ async function appDockerRestart(idOrName) {
   if (globalState.shutdownInProgress) throw new Error(`Not restarting ${idOrName}: this node is shutting down`);
   // container ID or name
   const dockerContainer = await getDockerContainer(idOrName);
-  if (!dockerContainer) throw new Error(`Container ${idOrName} not found`);
+  if (!dockerContainer) throw containerGoneError(idOrName);
 
   const dockerName = getDockerName(idOrName);
   // Check if container is running
@@ -1641,6 +1664,8 @@ async function appDockerRestart(idOrName) {
     const startToken = acquireTransitionLease(dockerName, 'actuating', `restart(start) ${dockerName}`);
     try {
       await dockerContainer.start({ abortSignal: deadline(REQUEST_TIMEOUT_MS) });
+    } catch (err) {
+      throw tagIfContainerGone(err);
     } finally {
       operationRegistry.release(dockerName, startToken);
     }
@@ -1651,6 +1676,8 @@ async function appDockerRestart(idOrName) {
   try {
     // a restart is a stop at docker's own deadline, then a start
     await dockerContainer.restart({ abortSignal: deadline(stopBudgetMs() + REQUEST_TIMEOUT_MS) });
+  } catch (err) {
+    throw tagIfContainerGone(err);
   } finally {
     operationRegistry.release(dockerName, token);
   }
