@@ -849,24 +849,6 @@ async function recordExit(identifier, exitCode) {
 }
 
 /**
- * Marks that this component has run on this node: the reconciler saw it stay up
- * through the first-run proof window, or exit cleanly. Docker accepting a start
- * is not a run: a container that cannot work starts and dies within a second.
- * Durable, and cleared only by remove(). A component that has run here is kept,
- * down, when its container cannot be recreated; one that never has is a failed
- * install.
- *
- * @param {string} identifier
- */
-async function setSuccessfullyStarted(identifier) {
-  try {
-    await setFields(identifier, { hasSuccessfullyStarted: true });
-  } catch (err) {
-    log.error(`appsRuntimeState - failed to record that ${identifier} has run: ${err.message}`);
-  }
-}
-
-/**
  * Drops all runtime state for a component (on uninstall) — including the condemned
  * stamp. Returns whether the drop succeeded: the teardown worker clears its durable
  * owed-teardown record ONLY when every component's state dropped, so a swallowed DB
@@ -1070,7 +1052,6 @@ module.exports = {
   isRemovedByFluxOs,
   clearRemovedByFluxOs,
   recordExit,
-  setSuccessfullyStarted,
   clearRestartLadder,
   recordStopRequested,
   stopRequestedSince,

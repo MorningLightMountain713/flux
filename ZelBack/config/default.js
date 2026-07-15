@@ -386,9 +386,11 @@ module.exports = {
     convergeFailAttempts: 3,
     convergeBackstopMs: 300000, // 5 min
     // cap on a reconciler recreate's provisioning (registry verify + image pull): a
-    // black-holed registry must fail the recreate, not wedge the component's
-    // reconcile single-flight for the TCP stack's worst case
-    recreateProvisionCapMs: 180000,
+    // absolute ceiling on a recreate's provision - the stall detector owns the
+    // dead-registry case, so this only guards the residual non-pull steps (a
+    // sick disk mid volume-create, a hung docker create) from wedging the
+    // component's reconcile single-flight; generous so no live pull ever hits it
+    recreateProvisionCapMs: 900000,
     price: net.fluxapps.price,
     fluxUSDRate: 0.6,
     usdprice: {
@@ -1012,7 +1014,7 @@ module.exports = {
   },
   marketplace: {
     // v2 marketplace API (versioned v9 templates). Dev/prod switched by the development flag.
-    apiBaseUrl: isDevelopment ? 'https://api-dev.marketplace.runonflux.io' : 'https://api.marketplace.runonflux.io',
+    apiBaseUrl: 'https://api.marketplace.runonflux.io',
   },
   fluxDrive: {
     // FluxDrive blob API base for content delivery (upload + fetch-by-locator). Set

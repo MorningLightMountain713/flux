@@ -457,7 +457,6 @@ async function dockerActual(identifier) {
       // classified from THIS inspect so the running-branch network check needs no
       // second docker call (and no TOCTOU between two inspects).
       attachment: dockerService.classifyContainerNetworkAttachment(info),
-      startedAt,
       // docker HEALTHCHECK status from a v9 livenessProbe: healthy | unhealthy |
       // starting, or null when the component declares no probe.
       health: info.State?.Health?.Status ?? null,

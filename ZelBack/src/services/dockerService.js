@@ -409,8 +409,11 @@ function dockerPullStream(pullConfig, res, callback) {
   const armStallTimer = () => {
     clearTimeout(stallTimer);
     stallTimer = setTimeout(() => {
+      // A stall is the registry not delivering, a node-side condition: transient.
+      const stallError = new Error(`Pull of ${repoTag} stalled: no progress for ${Math.round(stallWindowMs / 1000)}s`);
+      stallError.registryErrorClass = 'transient';
       // Reported first: an error the abort surfaces afterwards lands on a settled callback.
-      done(new Error(`Pull of ${repoTag} stalled: no progress for ${Math.round(stallWindowMs / 1000)}s`));
+      done(stallError);
       stallController.abort();
       fluxEventBus.publish('image:pullStalled', { repoTag });
     }, stallWindowMs);

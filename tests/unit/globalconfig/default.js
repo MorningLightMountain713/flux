@@ -182,7 +182,6 @@ module.exports = {
     convergeFailAttempts: 3,
     convergeBackstopMs: 300000,
     convergeRetryMs: 10000,
-    firstRunProofMs: 60000,
     // small so the hung-provision cap test observes the cap without a long wait;
     // only ever reached by a provision stub that deliberately never resolves
     recreateProvisionCapMs: 250,
