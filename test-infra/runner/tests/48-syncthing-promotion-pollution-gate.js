@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { getAppContainerStatus } from '../framework/container.js';
@@ -8,8 +8,6 @@ import {
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import { waitFor } from '../framework/wait.js';
 import { bootAndPeer, seedSyncthingApp } from '../framework/reconciler-suite.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // MUST-PASS data-safety gate: a receiveonly follower whose folder carries LOCAL
 // foreign files must not be promoted to sendreceive - promotion broadcasts the
@@ -29,7 +27,6 @@ const subnet = getSubnetConfig();
 
 describe('syncthing promotion gate reverts local pollution before flipping to sendreceive', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   const appName = `e2epollute${Date.now()}`;
   let app;
 
@@ -45,7 +42,8 @@ describe('syncthing promotion gate reverts local pollution before flipping to se
     await setLocalChanges({ ip: subnet.nodeIp(1), folder: app.folder, files: 2 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await resetSyncState().catch(() => {});
     await env?.teardown();
   });

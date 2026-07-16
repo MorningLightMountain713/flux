@@ -1,4 +1,4 @@
-import { describe, it, before, afterEach } from 'mocha';
+import { describe, it, before, after, afterEach } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -12,43 +12,30 @@ import {
 } from '../framework/daemon-control.js';
 import { fluxTeamKey } from '../framework/keys.js';
 import { authenticate } from '../auth.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
+import { PRODUCTION } from '../framework/coupled-knobs.js';
 
 // Suite 1: Peer threshold boundaries
 
 describe('Boundary: peer thresholds', function () {
-  // Declared: the thresholds createTestEnv derives for a three-node fleet are
-  // 1 and 1, which leaves no boundary between them to test.
-  const PEER_THRESHOLD = 2;
-  const DEGRADED_THRESHOLD = 1;
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(180000);
-    env = await createTestEnv({
-      hookCtx: this,
-      nodes: 3,
-      tickerAutostart: false,
-      configOverrides: {
-        fluxapps: { appSyncPeerThreshold: PEER_THRESHOLD, appSyncDegradedThreshold: DEGRADED_THRESHOLD },
-      },
-    });
+    env = await createTestEnv({ hookCtx: this, nodes: 3, tickerAutostart: false });
     await Promise.all(env.clients.map((c) => waitForDaemonReady(c)));
     await Promise.all(env.clients.map((c) => waitForNodeStatus(c, (d) => d.confirmed === true, 30000)));
     await env.startDiscovery();
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
   it('should fire peers:thresholdReached at exactly threshold (2)', async function () {
     this.timeout(120000);
     const event = await waitForPeerThreshold(env.clients[0], 90000);
-    expect(event.data.count).to.be.greaterThanOrEqual(PEER_THRESHOLD);
+    expect(event.data.count).to.be.greaterThanOrEqual(2);
   });
 
   it('should NOT fire peers:belowThreshold at exactly degraded threshold (1 peer)', async function () {
@@ -86,7 +73,6 @@ describe('Boundary: peer thresholds', function () {
 
 describe('Boundary: DOS state', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let fluxTeamAuth;
 
   before(async function () {
@@ -102,7 +88,8 @@ describe('Boundary: DOS state', function () {
     await env.clients[0].setDOSState(0, null, fluxTeamAuth.zelidauth);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -127,15 +114,18 @@ describe('Boundary: DOS state', function () {
 
 describe('Boundary: block timer', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(180000);
     env = await createTestEnv({
       hookCtx: this,
-      // PEERED, because the budget this block measures only runs while the node
-      // holds appSyncPeerThreshold peers. A node short of it never advances the
-      // counter, and the 250th block arrives to a node still in SYNCING.
+      // THREE, AND PEERED, because the budget this block measures now only runs
+      // while the peer threshold is met. On two nodes each one holds a single
+      // peer, short of appSyncPeerThreshold, so the counter never advances and
+      // the 250th block arrives to a node still in SYNCING - which is the
+      // invariant working, not the boundary failing. Two nodes could only ever
+      // measure the old behaviour, where a node with nobody to learn from
+      // reached readiness on elapsed time alone.
       nodes: 3,
       // Nobody authoritative, so no state sync can complete and the block budget
       // is the only road to READY. Without this the fleet's own answerer would
@@ -166,7 +156,8 @@ describe('Boundary: block timer', function () {
     await waitForOrchestratorState(env.clients[0], 'SYNCING', 20000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -201,11 +192,12 @@ describe('Boundary: block timer', function () {
 // a boot only ever adds to it: a pin well inside the window stays inside it for
 // any boot a real node survives, and a pin past it stays past it whatever the
 // boot adds.
-const PRODUCTION_EXPIRIES = { fluxapps: PRODUCTION_LOCATION_EXPIRIES };
+const PRODUCTION_EXPIRIES = {
+  fluxapps: { sigtermExpiryS: PRODUCTION.sigtermExpiryS, locationTtlS: PRODUCTION.locationTtlS },
+};
 
 describe('Boundary: clean shutdown within SIGTERM_EXPIRY', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(120000);
@@ -220,7 +212,8 @@ describe('Boundary: clean shutdown within SIGTERM_EXPIRY', function () {
     await waitForDaemonReady(env.clients[0]);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -236,7 +229,6 @@ describe('Boundary: clean shutdown within SIGTERM_EXPIRY', function () {
 
 describe('Boundary: clean shutdown beyond SIGTERM_EXPIRY', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(120000);
@@ -255,7 +247,8 @@ describe('Boundary: clean shutdown beyond SIGTERM_EXPIRY', function () {
     });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

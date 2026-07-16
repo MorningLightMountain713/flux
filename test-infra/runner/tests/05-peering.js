@@ -1,14 +1,11 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { waitForDaemonReady, waitForNodeStatus } from '../framework/wait.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 let env;
 
 describe('Peering', function () {
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(180000);
@@ -20,7 +17,8 @@ describe('Peering', function () {
       c.waitForEvent('peers:added', (d) => d.outbound >= 1, 120000)));
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

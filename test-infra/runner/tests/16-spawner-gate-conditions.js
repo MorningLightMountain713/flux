@@ -1,11 +1,10 @@
-import { describe, it, before, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, before, after, afterEach } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import {
   waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed,
   waitForExplorerReady, waitForOrchestratorStarted, waitForOrchestratorState,
   waitForPeerThreshold,
-  waitForSpawnerPaused, waitForSpawnerResumed, waitForSpawnerBlocked,
+  waitForSpawnerPaused, waitForSpawnerResumed,
 } from '../framework/wait.js';
 import {
   advanceBlock, startTicker, stopTicker,
@@ -13,8 +12,6 @@ import {
 } from '../framework/daemon-control.js';
 import { fluxTeamKey } from '../framework/keys.js';
 import { authenticate } from '../auth.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 async function bootToReady(env) {
   await Promise.all(env.clients.map((c) => waitForDaemonReady(c)));
@@ -32,7 +29,6 @@ async function bootToReady(env) {
 
 describe('Spawner gate conditions', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let fluxTeamAuth;
 
   before(async function () {
@@ -48,7 +44,8 @@ describe('Spawner gate conditions', function () {
     await env.clients[0].setDOSState(0, null, fluxTeamAuth.zelidauth);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

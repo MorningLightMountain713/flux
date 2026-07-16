@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { nodeKey, fluxTeamKey } from '../framework/keys.js';
@@ -7,8 +7,6 @@ import { buildAppSpec, registerAndConfirm } from '../framework/app-helper.js';
 import { waitForDaemonReady, waitForBlockProcessed, waitFor, waitForNodeStatus } from '../framework/wait.js';
 import { advanceBlock, startTicker } from '../framework/daemon-control.js';
 import { dbClient } from '../framework/db-client.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 async function bootAndPeer(env) {
   for (const client of env.clients) {
@@ -46,15 +44,13 @@ async function waitForHashResolved(nodeNum, initialResolved, timeout = 120000) {
 
 describe('Hash sync: late-joining node', function () {
   let env;
-  dumpLogsOnFailure(() => env);
-  let appHash;
 
   before(async function () {
     this.timeout(300000);
     env = await createTestEnv({ hookCtx: this, nodes: 10, deferredNodes: 1, tickerAutostart: false });
     await bootAndPeer(env);
 
-    ({ appHash } = await registerApp(env));
+    await registerApp(env);
 
     await waitFor(async () => {
       const counts = await dbClient(1).hashCounts();
@@ -68,7 +64,8 @@ describe('Hash sync: late-joining node', function () {
     await env.startDiscovery();
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -99,8 +96,6 @@ describe('Hash sync: late-joining node', function () {
 
 describe('Hash sync: network partition', function () {
   let env;
-  dumpLogsOnFailure(() => env);
-  let appHash;
 
   before(async function () {
     this.timeout(300000);
@@ -109,7 +104,7 @@ describe('Hash sync: network partition', function () {
 
     await env.disconnectNode(env.lastNodeIndex);
 
-    ({ appHash } = await registerApp(env, { excludeNodes: [env.lastNodeIndex] }));
+    await registerApp(env, { excludeNodes: [env.lastNodeIndex] });
 
     await waitFor(async () => {
       const counts = await dbClient(1).hashCounts();
@@ -121,7 +116,8 @@ describe('Hash sync: network partition', function () {
     await waitForBlockProcessed(env.clients[env.lastNodeIndex], () => true, 60000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -150,7 +146,6 @@ describe('Hash sync: network partition', function () {
 // from the copy its temporary pool still holds.
 describe('Hash sync: stale state recovery', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let appHash;
   let db;
   let audit;
@@ -176,7 +171,8 @@ describe('Hash sync: stale state recovery', function () {
     audit = await node.reconstructHashes(auth.zelidauth);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

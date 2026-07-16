@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { deliverApp } from '../framework/app-delivery.js';
@@ -14,8 +14,6 @@ import {
   waitForAppInstalled,
 } from '../framework/wait.js';
 import { waitFor } from '../framework/wait.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 async function bootAndPeer(env) {
   for (const client of env.clients) await waitForDaemonReady(client);
@@ -66,7 +64,6 @@ async function seedAndWaitForInstall(env, appName) {
 
 describe('Confirmation loss removes installed apps', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let installedOnIndex;
   const appName = `e2econfirm${Date.now()}`;
 
@@ -77,7 +74,8 @@ describe('Confirmation loss removes installed apps', function () {
     installedOnIndex = await seedAndWaitForInstall(env, appName);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -98,7 +96,6 @@ describe('Confirmation loss removes installed apps', function () {
 
 describe('Daemon stale removes installed apps', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let installedOnIndex;
   const appName = `e2edaemonstale${Date.now()}`;
 
@@ -116,7 +113,8 @@ describe('Daemon stale removes installed apps', function () {
     installedOnIndex = await seedAndWaitForInstall(env, appName);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

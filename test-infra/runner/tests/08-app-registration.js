@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { nodeKey } from '../framework/keys.js';
@@ -7,14 +7,10 @@ import { buildAppSpec, registerApp, registerAndConfirm, checkPermanentSpec } fro
 import { startTicker, advanceBlock } from '../framework/daemon-control.js';
 import { waitForDaemonReady, waitFor, waitForBlockProcessed, waitForNodeStatus } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
-import { waitForRegistriesBuilt } from '../framework/reconciler-suite.js';
 
 let env;
 
 describe('App registration', function () {
-  dumpLogsOnFailure(() => env);
   before(async function () {
     this.timeout(300000);
     env = await createTestEnv({ hookCtx: this, nodes: 10, tickerAutostart: false });
@@ -26,10 +22,10 @@ describe('App registration', function () {
     await env.clients[0].waitForEvent('peers:added', (d) => d.outbound >= 4, 120000);
     await env.clients[0].waitForEvent('peers:added', (d) => d.inbound >= 2, 120000);
     await startTicker();
-    await waitForRegistriesBuilt(env.clients);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -110,7 +106,6 @@ describe('App registration', function () {
   });
 
   describe('blockchain confirmation', function () {
-    let appHash;
     const appName = `e2eConfirm${Date.now()}`;
 
     before(async function () {
@@ -118,7 +113,6 @@ describe('App registration', function () {
       const spec = buildAppSpec({ name: appName });
       const result = await registerAndConfirm(env.clients[0].url, nodeKey(1), spec, env.clients);
       expect(result.status).to.equal('success');
-      appHash = result.appHash;
       await waitForBlockProcessed(env.clients[0], (d) => d.height >= result.targetHeight, 60000);
     });
 

@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -16,8 +16,6 @@ import {
   waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed,
   waitForAppInstalled, waitForOrchestratorState, waitFor,
 } from '../framework/wait.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 async function bootAndPeer(env, nodeIndices) {
   const clients = nodeIndices.map((i) => env.clients[i]).filter(Boolean);
@@ -64,7 +62,8 @@ describe('Signed sync completes on late-joining node', function () {
     );
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -83,7 +82,6 @@ describe('Signed sync completes on late-joining node', function () {
 
 describe('Ephemeral connections resolve hashes via stub peers', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   const appName = `e2eephem${Date.now()}`;
   const stubIndices = [5, 7, 9, 11, 13];
   const realIndices = [0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 15];
@@ -112,7 +110,8 @@ describe('Ephemeral connections resolve hashes via stub peers', function () {
     await waitForOrchestratorState(env.clients[0], 'READY', 120000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -218,7 +217,8 @@ describe('a node cut off while an app registered resolves its message over tempo
       { afterId: marks[SUBJECT] })).data;
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

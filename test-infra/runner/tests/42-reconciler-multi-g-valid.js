@@ -1,11 +1,9 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableMultiSyncthingApp } from '../framework/seed-helper.js';
 import { assertNoEvent } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Classifier acceptance of a valid MULTI-g app — every component carries a g:
 // PRIMARY mount (like real SimpleXxFTP: xftp + onion, both g:). The
@@ -19,7 +17,6 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('install accepts a valid multi-g (every component g:) app', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   const appName = `e2emg${Date.now()}`;
   const id0 = `${appName}c0_${appName}`;
   const id1 = `${appName}c1_${appName}`;
@@ -31,7 +28,8 @@ describe('install accepts a valid multi-g (every component g:) app', function ()
     await pushImage(appName, 'v1');
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

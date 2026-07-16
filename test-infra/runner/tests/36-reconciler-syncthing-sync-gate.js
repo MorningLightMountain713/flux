@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { getAppContainerStatus } from '../framework/container.js';
@@ -9,8 +9,6 @@ import {
   waitFor, waitForReconcileActuated, waitForReconcilerDesiredChanged, assertNoEvent,
 } from '../framework/wait.js';
 import { bootAndPeer, seedSyncthingApp } from '../framework/reconciler-suite.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // An r: (receive-only sync) app must NOT start until its data is synced — starting
 // on un-synced data would propagate an inconsistent state to peers. The syncthing
@@ -27,7 +25,6 @@ async function isUp(client, appName) {
 
 describe('reconciler waits for syncthing r: sync before first start', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let idx; let folder; let identifier;
   const appName = `e2esync${Date.now()}`;
 
@@ -43,7 +40,8 @@ describe('reconciler waits for syncthing r: sync before first start', function (
     await setSyncing({ folder, percent: 40 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await resetSyncState().catch(() => {});
     await env?.teardown();
   });

@@ -1,11 +1,9 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import { getAppContainerStatus, killAppContainer, removeAppImage } from '../framework/container.js';
 import { waitFor, waitForReconcileActuated } from '../framework/wait.js';
 import { bootAndPeer, seedSimpleApp } from '../framework/reconciler-suite.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A vanished container (docker emits destroy; no die fires for absence) is recreated
 // by the reconciler when Docker is reachable. When the registry cannot be REACHED
@@ -27,7 +25,6 @@ async function waitForUp(client, appName, label) {
 
 describe('reconciler recreates a missing container', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let idx;
   const appName = `e2emissing${Date.now()}`;
   const identifier = `${appName}_${appName}`;
@@ -60,7 +57,8 @@ describe('reconciler recreates a missing container', function () {
     await waitForReconcileActuated(env.clients[idx], identifier, 'firstRunProven', 60000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

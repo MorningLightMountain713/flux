@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { getAppContainerStatus, restartDockerd } from '../framework/container.js';
@@ -8,8 +8,6 @@ import { bootAndPeer, seedSimpleApp } from '../framework/reconciler-suite.js';
 import {
   waitForUp, waitForDown, assertNoEvent, waitForOperatorIntent
 } from '../framework/wait.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // B6 end-to-end: a deliberate stop whose die event is LOST (docker event stream
 // down) must not wedge anything. The stoppingContainers flag is OPERATION-
@@ -24,7 +22,6 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('deliberate stop during an event-stream outage neither wedges nor flaps', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   const appName = `e2estreamout${Date.now()}`;
   const identifier = `${appName}_${appName}`;
   let idx;
@@ -36,7 +33,8 @@ describe('deliberate stop during an event-stream outage neither wedges nor flaps
     ({ index: idx } = await seedSimpleApp(env, appName));
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

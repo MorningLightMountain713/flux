@@ -5,7 +5,6 @@ import { getAppContainerStatus, restartFluxos, execInContainer } from '../framew
 import { setSynced, resetSyncState } from '../framework/syncthing-control.js';
 import { waitForReconcileActuated, waitForReconcilerDesiredChanged, waitFor } from '../framework/wait.js';
 import { bootAndPeer, seedSyncthingApp } from '../framework/reconciler-suite.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
@@ -38,7 +37,6 @@ async function startedAt(client, containerName) {
 
 describe('reconciler keeps a running syncthing app up across a FluxOS process restart', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let idx; let folder; let identifier;
   const appName = `e2efxrestart${Date.now()}`;
 

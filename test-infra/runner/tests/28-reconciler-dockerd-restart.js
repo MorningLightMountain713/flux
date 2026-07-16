@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { getAppContainerStatus, restartDockerd } from '../framework/container.js';
@@ -10,12 +10,10 @@ import {
   waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed,
   waitForAppInstalled, waitFor, waitForReconcileActuated,
 } from '../framework/wait.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Must-pass fleet gate. A dockerd restart underneath a running FluxOS leaves the
 // app containers exited with no die event reaching the watcher. When the docker
-// event stream reconnects, containerEventsConsumer sweeps every component
+// event stream reconnects, containerCrashRecovery sweeps every component
 // (enqueueAll('reconnect')) and the reconciler restarts the orphans. This is the
 // "container exited for 1h30m until the hourly monitor" regression.
 
@@ -68,7 +66,6 @@ async function seedAndWaitForInstall(env, appName) {
 
 describe('reconciler recovers orphaned containers after a dockerd restart', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let installedOnIndex;
   const appName = `e2edockerd${Date.now()}`;
   const identifier = `${appName}_${appName}`; // bare component id the reconciler uses
@@ -80,7 +77,8 @@ describe('reconciler recovers orphaned containers after a dockerd restart', func
     installedOnIndex = await seedAndWaitForInstall(env, appName);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

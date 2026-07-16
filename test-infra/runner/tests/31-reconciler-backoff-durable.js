@@ -1,12 +1,9 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { getAppContainerStatus, crashAppContainer } from '../framework/container.js';
 import { waitFor, waitForReconcileActuated } from '../framework/wait.js';
 import { bootAndPeer, seedSimpleApp } from '../framework/reconciler-suite.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The crash-recovery backoff escalates along the ladder [0, 30s, 5m, ...] and is
 // DURABLE: restartHistory lives in appsRuntimeState (mongo), so a FluxOS restart
@@ -26,22 +23,19 @@ async function waitForUp(client, appName, label) {
 
 describe('reconciler backoff escalates and survives a FluxOS restart', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   let idx;
   const appName = `e2ebackoff${Date.now()}`;
   const identifier = `${appName}_${appName}`;
 
   before(async function () {
     this.timeout(300000);
-    // The node's app must survive its restart, which the harness does not compress.
-    env = await createTestEnv({
-      hookCtx: this, nodes: 10, tickerAutostart: false, configOverrides: { fluxapps: PRODUCTION_LOCATION_EXPIRIES },
-    });
+    env = await createTestEnv({ hookCtx: this, nodes: 10, tickerAutostart: false });
     await bootAndPeer(env);
     ({ index: idx } = await seedSimpleApp(env, appName));
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

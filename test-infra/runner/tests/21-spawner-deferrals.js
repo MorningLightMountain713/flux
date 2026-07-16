@@ -11,7 +11,6 @@ import {
   waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed,
   waitForAppSpecStored, waitForAppInstalled, waitForSpawnerDeferred,
 } from '../framework/wait.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
@@ -102,7 +101,6 @@ function anyDeferralEvent(env, appName, reason) {
 
 describe('Arcane spawner deferrals', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(300000);
@@ -192,7 +190,6 @@ describe('Arcane spawner deferrals', function () {
 
 describe('Legacy spawner deferrals', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(300000);

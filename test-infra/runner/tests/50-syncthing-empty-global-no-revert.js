@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { getAppContainerStatus, restartFluxos } from '../framework/container.js';
@@ -9,9 +9,6 @@ import {
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import { waitFor } from '../framework/wait.js';
 import { bootAndPeer, seedSyncthingApp } from '../framework/reconciler-suite.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // MUST-PASS data-safety gate (B1). The promotion FSM's isSynced is percentage-
 // based, so an EMPTY global index (globalBytes 0) reads as a vacuous 100% even
@@ -25,8 +22,8 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // namespace-local to the node, so the syncthing stub (a separate container)
 // cannot reach or delete it. The decision IS the contract the fix changes, and
 // the state is reached the way production reaches it: restartFluxos clears the
-// in-memory cache, the copy with no recorded progress keeps its receive-only folder
-// and starts catching up, and handleReceiveOnlyTransition then evaluates against the (injected) empty
+// in-memory cache, handleFirstRun preserves the on-disk folder into receiveonly,
+// and handleReceiveOnlyTransition then evaluates against the (injected) empty
 // global. Issuing db/revert there is the bug; the fix must wait instead.
 //
 //  Leg 1 (empty global, a peer holding the writable copy): the gate must NOT revert,
@@ -35,8 +32,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 //    WHAT THIS LEG CANNOT ASSERT, AND WHY. seedSyncthingApp({ forceNonLeader: true })
 //    installs the app on a peer FIRST and lets it seed, so for the whole of this leg
 //    that peer is up, running, and holding the folder sendreceive. The node under test
-//    is therefore never elected: a peer that already holds the writable copy leaves
-//    nothing to seed - which is correct and is what decides this leg. It is NOT the empty-global gate: at the merge
+//    therefore wins the election every cycle and is refused by findPeerBlockingPromotion
+//    on the last check before promoting - `already holds the writable copy` - which is
+//    correct and is what decides this leg. It is NOT the empty-global gate: at the merge
 //    base the promote guard is `!folderIsEmpty && !(syncStatus && syncStatus.isSynced)`,
 //    and an empty global reads as a vacuous 100%, so that guard lets this node through
 //    too. The `must not promote` half has always been answered by the peer check.
@@ -60,7 +58,6 @@ const subnet = getSubnetConfig();
 
 describe('syncthing promotion gate never reverts/promotes against an empty global', function () {
   let env;
-  dumpLogsOnFailure(() => env);
   const appEmpty = `e2eemptyglobal${Date.now()}`;
   const appSource = `e2esourceexists${Date.now()}`;
   const appPart = `e2epartrevert${Date.now()}`;
@@ -70,10 +67,7 @@ describe('syncthing promotion gate never reverts/promotes against an empty globa
 
   before(async function () {
     this.timeout(420000);
-    // The node's app must survive its restart, which the harness does not compress.
-    env = await createTestEnv({
-      hookCtx: this, nodes: 10, tickerAutostart: false, configOverrides: { fluxapps: PRODUCTION_LOCATION_EXPIRIES },
-    });
+    env = await createTestEnv({ hookCtx: this, nodes: 10, tickerAutostart: false });
     await bootAndPeer(env);
     await resetSyncState();
 
@@ -83,7 +77,7 @@ describe('syncthing promotion gate never reverts/promotes against an empty globa
     // premature promote). handleNewApp cleans the fresh folder once; thereafter
     // every cycle is handleReceiveOnlyTransition, which here only waits. The
     // folder config now exists and survives a FluxOS process restart - which is
-    // how the legs reach a receive-only copy with no recorded progress.
+    // how the legs reach handleFirstRun's preserve branch.
     aEmpty = await seedSyncthingApp(env, {
       name: appEmpty, mode: 'r', forceNonLeader: true, index: 0,
     });
@@ -106,7 +100,8 @@ describe('syncthing promotion gate never reverts/promotes against an empty globa
     await new Promise((r) => setTimeout(r, 18000)); // eslint-disable-line no-promise-executor-return
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await resetSyncState().catch(() => {});
     await env?.teardown();
   });
@@ -116,8 +111,8 @@ describe('syncthing promotion gate never reverts/promotes against an empty globa
     const idx = aEmpty.index;
     const ip = subnet.nodeIp(idx + 1);
 
-    // Reboot the process holding the only copy: its folder stays receive-only and
-    // the copy catches up again; with peers not reconnected the global is empty
+    // Reboot the process holding the only copy: handleFirstRun preserves the
+    // folder into receiveonly; with peers not reconnected the global is empty
     // and there is no source.
     await restartFluxos(env.clients[idx].container);
     await setLocalChangesEmptyGlobal({ ip, folder: aEmpty.folder, files: 2 });

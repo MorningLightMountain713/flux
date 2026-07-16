@@ -1,4 +1,4 @@
-import { describe, it, before, afterEach } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -9,11 +9,9 @@ import {
 } from '../framework/wait.js';
 import {
   advanceBlock, advanceBlocks, startTicker, stopTicker,
-  clearAllNodeStatus, setNodeStatus, disableAllRpcFailure,
+  clearAllNodeStatus, setNodeStatus,
 } from '../framework/daemon-control.js';
-import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { loadSharedConfig, peerDeathMs, PARTITION_PEERS } from '../framework/coupled-knobs.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // How long a node takes to notice a peer that has been unplugged rather than
 // disconnected - the thing every DEGRADED wait below is really waiting for.
@@ -80,7 +78,6 @@ async function bootNodes(env, { discover = false } = {}) {
 
 describe('Orchestrator: INITIALIZING to SYNCING', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(120000);
@@ -91,7 +88,8 @@ describe('Orchestrator: INITIALIZING to SYNCING', function () {
     await waitForOrchestratorStarted(env.clients[0]);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -126,7 +124,6 @@ describe('Orchestrator: INITIALIZING to SYNCING', function () {
 describe('Orchestrator: SYNCING to READY', function () {
   describe('normal path (all conditions met)', function () {
     let env;
-    dumpLogsOnFailure(() => env);
 
     before(async function () {
       this.timeout(300000);
@@ -134,7 +131,8 @@ describe('Orchestrator: SYNCING to READY', function () {
       await bootNodes(env, { discover: true });
     });
 
-    afterTeardown(async function () {
+    after(async function () {
+      this.timeout(30000);
       await env?.teardown();
     });
 
@@ -164,7 +162,6 @@ describe('Orchestrator: SYNCING to READY', function () {
     // createTestEnv derives for that shape is 1, which it meets.
     const PEER_THRESHOLD = 2;
     let env;
-    dumpLogsOnFailure(() => env);
 
     before(async function () {
       this.timeout(300000);
@@ -191,7 +188,8 @@ describe('Orchestrator: SYNCING to READY', function () {
       await waitForOrchestratorState(env.clients[0], 'SYNCING', 20000);
     });
 
-    afterTeardown(async function () {
+    after(async function () {
+      this.timeout(30000);
       await env?.teardown();
     });
 
@@ -245,7 +243,6 @@ describe('Orchestrator: SYNCING to READY', function () {
   // road left.
   describe('block timer fallback with the peer set up', function () {
     let env;
-    dumpLogsOnFailure(() => env);
 
     before(async function () {
       this.timeout(300000);
@@ -259,7 +256,8 @@ describe('Orchestrator: SYNCING to READY', function () {
       await bootNodes(env, { discover: true });
     });
 
-    afterTeardown(async function () {
+    after(async function () {
+      this.timeout(30000);
       await env?.teardown();
     });
 
@@ -291,7 +289,6 @@ describe('Orchestrator: SYNCING to READY', function () {
 
 describe('Orchestrator: READY to DEGRADED', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(300000);
@@ -302,7 +299,8 @@ describe('Orchestrator: READY to DEGRADED', function () {
     await stopTicker();
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -329,7 +327,6 @@ describe('Orchestrator: READY to DEGRADED', function () {
 // which is the block above, not this one.
 describe('Orchestrator: peer drop during SYNCING', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(300000);
@@ -351,7 +348,8 @@ describe('Orchestrator: peer drop during SYNCING', function () {
     await waitForOrchestratorState(env.clients[0], 'SYNCING', 60000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -368,7 +366,6 @@ describe('Orchestrator: peer drop during SYNCING', function () {
 
 describe('Orchestrator: DEGRADED recovery cycle', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(300000);
@@ -381,7 +378,8 @@ describe('Orchestrator: DEGRADED recovery cycle', function () {
     await dropEveryPeerAndAwaitDegraded(env);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -407,7 +405,6 @@ describe('Orchestrator: DEGRADED recovery cycle', function () {
 
 describe('Orchestrator: block timer during RESYNCING', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   before(async function () {
     this.timeout(300000);
@@ -425,7 +422,8 @@ describe('Orchestrator: block timer during RESYNCING', function () {
     await waitForOrchestratorState(env.clients[0], 'RESYNCING', 60000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -448,7 +446,6 @@ describe('Orchestrator: block timer during RESYNCING', function () {
 // the same reason, without being asked.
 describe('Orchestrator: the block budget starts again after the peer set goes', function () {
   let env;
-  dumpLogsOnFailure(() => env);
 
   // appSyncFallbackMinutes 5 at BLOCKS_PER_MINUTE 2.
   const BUDGET_BLOCKS = 10;
@@ -473,7 +470,8 @@ describe('Orchestrator: the block budget starts again after the peer set goes', 
     await waitForOrchestratorState(env.clients[0], 'READY', 120000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -513,7 +511,6 @@ describe('Orchestrator: the block budget starts again after the peer set goes', 
 describe('Orchestrator: message capability loss', function () {
   describe('loss during READY', function () {
     let env;
-    dumpLogsOnFailure(() => env);
 
     before(async function () {
       this.timeout(300000);
@@ -524,7 +521,8 @@ describe('Orchestrator: message capability loss', function () {
       await stopTicker();
     });
 
-    afterTeardown(async function () {
+    after(async function () {
+      this.timeout(30000);
       await clearAllNodeStatus();
       await env?.teardown();
     });
@@ -550,7 +548,6 @@ describe('Orchestrator: message capability loss', function () {
 
   describe('loss during SYNCING', function () {
     let env;
-    dumpLogsOnFailure(() => env);
 
     before(async function () {
       this.timeout(120000);
@@ -563,7 +560,8 @@ describe('Orchestrator: message capability loss', function () {
       await waitForOrchestratorState(env.clients[0], 'SYNCING', 20000);
     });
 
-    afterTeardown(async function () {
+    after(async function () {
+      this.timeout(30000);
       await clearAllNodeStatus();
       await env?.teardown();
     });
