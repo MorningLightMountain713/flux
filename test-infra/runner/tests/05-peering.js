@@ -8,6 +8,8 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 let env;
 
 describe('Peering', function () {
+  dumpLogsOnFailure(() => env);
+
   before(async function () {
     this.timeout(180000);
     env = await createTestEnv({ hookCtx: this, nodes: 5, tickerAutostart: false });
