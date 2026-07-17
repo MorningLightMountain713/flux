@@ -769,6 +769,7 @@ const FLUX_CAPABILITIES = Object.freeze([
   // Only an Arcane node claims it: a legacy node's fluxbench cannot derive the
   // link secret.
   ...(process.env.FLUXOS_PATH ? [linkCrypto.CAPABILITY] : []),
+  'appInstallingClaims',
 ]);
 
 module.exports = {

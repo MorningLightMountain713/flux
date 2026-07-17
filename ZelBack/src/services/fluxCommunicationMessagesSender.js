@@ -312,21 +312,25 @@ async function signBroadcast(dataToBroadcast) {
 /**
  * Send a message signBroadcast signed to all connected peers (both directions).
  * @param {string} serialised The signed broadcast.
+ * @param {object} [options]
+ * @param {string} [options.requireCapability] Only send to peers advertising this capability.
  * @returns {Promise<void>}
  */
-async function sendToAll(serialised) {
-  await relay(serialised);
+async function sendToAll(serialised, { requireCapability } = {}) {
+  await peerManager.broadcast(serialised, { requireCapability });
 }
 
 /**
  * Sign once, send to all connected peers (both directions).
  * @param {object} dataToBroadcast Data to broadcast.
+ * @param {object} [options]
+ * @param {string} [options.requireCapability] Only send to peers advertising this capability.
  * @returns {Promise<object|null>} The signed broadcast, null when this node cannot sign
  */
-async function broadcastMessageToAll(dataToBroadcast) {
+async function broadcastMessageToAll(dataToBroadcast, options = {}) {
   const signed = await signBroadcast(dataToBroadcast);
   if (!signed) return null;
-  await sendToAll(signed.serialised);
+  await sendToAll(signed.serialised, options);
   return signed.message;
 }
 
