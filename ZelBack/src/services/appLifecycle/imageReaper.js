@@ -4,7 +4,9 @@
 //   - a container references it, running or stopped (docker's own list, by the
 //     reference the container was created with and by image id),
 //   - it is FluxOS's own file-operation image (fluxapps.volumeOperations: its
-//     reference and pinned ids), which runs only while a file operation does, or
+//     reference and pinned ids), which runs only while a file operation does,
+//   - a cache pin holds one of its tags (imageCacheRetention.shouldRetainImage: a
+//     pin not failed, a pull for the cache in flight, or pins that cannot be read), or
 //   - anything may be between pulling an image and creating its container: an
 //     install, redeploy or rebuild holding its app, or a test run in progress
 //     (holdImages). While one is, nothing is removed and a later pass takes it.
@@ -27,6 +29,7 @@ const config = require('config');
 const log = require('../../lib/log');
 const dockerService = require('../dockerService');
 const operationRegistry = require('../utils/operationRegistry');
+const imageCacheRetention = require('./imageCacheRetention');
 const fluxEventBus = require('../utils/fluxEventBus');
 
 // what needs images outside the operation registry, while it runs
@@ -55,6 +58,15 @@ function ownImage() {
 
 function somethingBuilding() {
   return holders > 0 || operationRegistry.anyHeldOfType('install', 'redeploy', 'rebuild');
+}
+
+async function cachePinned(references) {
+  // eslint-disable-next-line no-restricted-syntax
+  for (const reference of references) {
+    // eslint-disable-next-line no-await-in-loop
+    if (await imageCacheRetention.shouldRetainImage(reference)) return true;
+  }
+  return false;
 }
 
 async function containerReferences() {
@@ -98,6 +110,13 @@ async function reclaim(images, { report = () => {} } = {}) {
     if ((image.id && referenced.ids.has(image.id)) || image.references.some((reference) => referenced.names.has(reference))) {
       outcome.kept += 1;
       report(`Image ${image.references[0]} is used by a container; left`);
+      // eslint-disable-next-line no-continue
+      continue;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    if (await cachePinned(image.references)) {
+      outcome.kept += 1;
+      report(`Image ${image.references[0]} is pinned by the image cache; left`);
       // eslint-disable-next-line no-continue
       continue;
     }
