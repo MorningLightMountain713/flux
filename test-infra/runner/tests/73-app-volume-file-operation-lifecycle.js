@@ -1,4 +1,4 @@
-import { describe, it, before, beforeEach } from 'mocha';
+import { describe, it, before, beforeEach, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer } from '../framework/container.js';
@@ -13,7 +13,6 @@ import { appOwnerKey } from '../framework/keys.js';
 import {
   volumeRoot, resetVolume, seedVolumeTree, seedLargeFile, treeOf, exists, stagingEntries,
 } from '../framework/volume-fixture.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // How an operation behaves around the things that happen TO it: a node that has
 // never held the executor image, the prune that runs before every app install,
@@ -107,7 +106,8 @@ describe('app volume file operations - lifecycle', function () {
     });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 
@@ -135,10 +135,15 @@ describe('app volume file operations - lifecycle', function () {
       expect(await imageHeld()).to.equal(true);
     });
 
-    it('survives a dangling image prune', async function () {
+    it('survives the prune that runs before every app install', async function () {
       this.timeout(300000);
-      // An image pulled by digest keeps its repository name and carries <none>
-      // only as its TAG, so a dangling prune never matches it.
+      // It was written down once that this prune DELETES the pinned image - no
+      // tag, therefore dangling. It does not. An image pulled by digest keeps
+      // its repository name and carries <none> only as its TAG, so it never
+      // matches the dangling filter a prune uses. Pinned here because the
+      // belief is the kind that gets a working
+      // fetch deleted as redundant, and because the opposite is written in a
+      // handover someone will read.
       await inNode('docker image prune -f >/dev/null 2>&1 || true');
       expect(await imageHeld(), 'a plain prune removed the pinned image').to.equal(true);
 

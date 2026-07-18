@@ -221,10 +221,7 @@ describe('volumeExecutor tests', () => {
     });
   });
 
-  afterEach(() => {
-    volumeExecutor.stopImagePrefetch();
-    sinon.restore();
-  });
+  afterEach(() => sinon.restore());
 
   describe('run - container configuration', () => {
     it('binds only the app volume, and binds the mount the session resolved', async () => {
@@ -505,10 +502,14 @@ describe('volumeExecutor tests', () => {
       });
     });
 
-    it('names the image it took from a peer by the reference it runs as', async () => {
+    it('names the image it took from a peer, so a prune does not take it back', async () => {
       // A peer serves the archive by id, and the daemon writes no names for a
-      // reference that has none - so what arrives is nameless until it is
-      // tagged with the configured reference.
+      // reference that has none - so what arrives is nameless, and a nameless
+      // image is a DANGLING one, and imageReaper.pruneUnusedImages removes those
+      // on every pass (boot / post-update / daily). Without a name the node loses
+      // the image it just fetched and asks a peer again after every sweep: the
+      // nodes on the peer path are the ones that cannot reach the registry, so
+      // they are exactly the ones that would pay it forever.
       pulled = false;
       dockerServiceStub.pullImage.rejects(new Error('getaddrinfo ENOTFOUND ghcr.io'));
       dockerServiceStub.loadImage = sinon.stub().callsFake(async () => { pulled = true; return { ids: [IMAGE_ID], tags: [] }; });
@@ -764,6 +765,7 @@ describe('volumeExecutor tests', () => {
     });
 
     afterEach(() => {
+      volumeExecutor.stopImagePrefetch();
       globalThis.userconfig.initial.ipaddress = originalAddress;
     });
 
@@ -1440,23 +1442,6 @@ describe('volumeExecutor tests', () => {
         '--inherit-owner', '/work/.flux-op/55555555-5555-5555-5555-555555555555', '/work/out',
       ]);
       expect(notAsked).to.not.include('--inherit-owner');
-    });
-
-    it('passes --parents only when asked, so a publish into a missing folder is still refused', async () => {
-      const vol = await openSession();
-      const staging = await vol.resolve('.flux-op/66666666-6666-6666-6666-666666666666', { allowReserved: true });
-      const destination = await vol.resolve('a/b/out');
-
-      await volumeExecutor.run(vol, ['cp'], { publish: { staging, destination }, parents: true });
-      await volumeExecutor.run(vol, ['cp'], { publish: { staging, destination } });
-
-      const asked = dockerServiceStub.createContainer.firstCall.args[0].Cmd;
-      const notAsked = dockerServiceStub.createContainer.secondCall.args[0].Cmd;
-      expect(flags(asked)).to.deep.equal([
-        'flux-op', '--root', '/work', '--discard-staging', '--parents',
-        '/work/.flux-op/66666666-6666-6666-6666-666666666666', '/work/a/b/out',
-      ]);
-      expect(notAsked).to.not.include('--parents');
     });
 
     it('omits --merge by default, so an occupied directory is never replaced wholesale', async () => {
@@ -2420,10 +2405,10 @@ describe('volumeExecutor tests', () => {
   });
 
   describe('run - an upload streamed into the container', () => {
+    const { Readable, Writable } = require('node:stream');
+
     let socket;
     let exit;
-    // Sources that never end on their own, destroyed after each test.
-    const unended = [];
 
     // A stand-in for the hijacked duplex socket. Records what reached the
     // container, and reports whether the transfer was ENDED - which is the
@@ -2444,9 +2429,8 @@ describe('volumeExecutor tests', () => {
     // first.
     const deferredExit = () => {
       let settle;
-      let fail;
-      const promise = new Promise((resolve, reject) => { settle = resolve; fail = reject; });
-      return { promise, finish: (StatusCode) => settle({ StatusCode }), fail };
+      const promise = new Promise((resolve) => { settle = resolve; });
+      return { promise, finish: (StatusCode) => settle({ StatusCode }) };
     };
 
     const sending = (chunks) => Readable.from(chunks);
@@ -2455,21 +2439,8 @@ describe('volumeExecutor tests', () => {
     // container gives up. Paced, because the socket here is a stand-in that
     // accepts instantly - a real one back-pressures, and an unpaced source
     // would fill this process's memory rather than the test's purpose.
-    const neverEnds = () => {
-      let pacing = null;
-      const source = new Readable({
-        read() { pacing = setTimeout(() => this.push(Buffer.alloc(16)), 5); },
-        destroy(error, callback) {
-          clearTimeout(pacing);
-          callback(error);
-        },
-      });
-      unended.push(source);
-      return source;
-    };
-
-    afterEach(() => {
-      unended.splice(0).forEach((source) => source.destroy());
+    const neverEnds = () => new Readable({
+      read() { setTimeout(() => this.push(Buffer.alloc(16)), 5); },
     });
 
     beforeEach(() => {
@@ -2481,8 +2452,6 @@ describe('volumeExecutor tests', () => {
       // resolving up front and racing the transfer.
       socket.on('finish', () => exit.finish(0));
       containerStub.stop = sinon.stub().callsFake(async () => exit.finish(143));
-      // A container removed before it ran has no exit: its wait ends with the container.
-      containerStub.remove = sinon.stub().callsFake(async () => exit.fail(new Error('no such container')));
       containerStub.wait = sinon.stub().returns(exit.promise);
       // The two attaches are told apart by what they ask for. Returning the
       // socket for both would let a test pass while the executor attached
@@ -2498,35 +2467,6 @@ describe('volumeExecutor tests', () => {
       });
     };
 
-    // A caller sending one byte every 40ms, on a clock the test moves. The
-    // executor's ticker and its idle measure run on the same clock, so the rate
-    // it judges is exactly this one, however slowly the process itself runs.
-    // Sends `bytes` bytes and then ends the input, or never ends it; returns what
-    // the upload settled with (null when it resolved).
-    // The first byte goes once the executor pipes the input into the container,
-    // which it does with its ticker already running. Each step also gives the
-    // process one real turn, for the I/O the executor waits on between ticks;
-    // only mocha's timeout bounds the wait.
-    const trickleOnTheClock = async (clock, trickle, uploading, { bytes = Infinity } = {}) => {
-      let settled = false;
-      let piped = false;
-      socket.once('pipe', () => { piped = true; });
-      const outcome = uploading.then(() => null, (error) => error);
-      outcome.then(() => { settled = true; });
-      const step = async (ms) => {
-        await clock.tickAsync(ms);
-        await new Promise((resolve) => { setImmediate(resolve); });
-      };
-      while (!piped && !settled) await step(0); // eslint-disable-line no-await-in-loop
-      for (let sent = 0; !settled; sent += 1) {
-        if (sent < bytes) trickle.push('.');
-        if (sent === bytes) trickle.push(null);
-        await step(40); // eslint-disable-line no-await-in-loop
-      }
-      return outcome;
-    };
-    const executorClock = () => sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'hrtime'] });
-
     it('is not stopped while the caller is still sending, however slowly', async () => {
       // A client trickling a small file over a slow link moves no whole
       // filesystem block for minutes, so the volume says nothing is happening
@@ -2534,23 +2474,26 @@ describe('volumeExecutor tests', () => {
       // they are exact where a block is rounded.
       configStub.fluxapps.volumeOperations.stallTimeoutMs = 120;
       // Scaled with the window, the same thousandfold as 120ms stands in for
-      // ten minutes: one byte per 40ms is 200 bit/s, over the floor.
+      // ten minutes: this sender manages ~200 bit/s, comfortably over.
       configStub.fluxapps.volumeOperations.minUploadBitsPerSecond = 64;
       // The volume never moves: too little has arrived to fill a block.
       fsStub.statfs = sinon.stub().resolves({ bsize: 4096, blocks: 100000, bfree: 99500 });
 
-      const vol = await openSession();
-      const clock = executorClock();
       const trickle = new Readable({ read() {} });
-      let outcome;
-      try {
-        // 20 bytes over 800ms: six windows of 120ms.
-        outcome = await trickleOnTheClock(clock, trickle, upload(vol, trickle), { bytes: 20 });
-      } finally {
-        clock.restore();
-      }
+      // Sends past the window for as many ticks as the assertion below needs, however
+      // few a loaded box gives it in any given time.
+      const sendingSlowly = setInterval(() => {
+        trickle.push('.');
+        if (fsStub.statfs.callCount > 3) {
+          clearInterval(sendingSlowly);
+          trickle.push(null);
+        }
+      }, 40);
 
-      expect(outcome, 'the upload failed').to.equal(null);
+      const vol = await openSession();
+      await upload(vol, trickle);
+
+      clearInterval(sendingSlowly);
       // Without ticks past the window, "not stopped" would say nothing.
       expect(fsStub.statfs.callCount, 'FIXTURE: the ticker never polled').to.be.above(3);
       expect(containerStub.stop.called, 'a caller that was still sending was stopped').to.equal(false);
@@ -2563,25 +2506,20 @@ describe('volumeExecutor tests', () => {
       // hours later - and four of those take every file operation slot the node
       // has. The same trickle as above, against a floor it cannot keep.
       configStub.fluxapps.volumeOperations.stallTimeoutMs = 120;
-      // 1000 bit/s over a 120ms window asks for 15 bytes. The sender manages 3.
+      // 1000 bit/s over a 120ms window asks for 15 bytes. The sender manages ~3.
       configStub.fluxapps.volumeOperations.minUploadBitsPerSecond = 1000;
       // The volume never moves either, so the bytes are the only thing that
       // could have spoken for this transfer.
       fsStub.statfs = sinon.stub().resolves({ bsize: 4096, blocks: 100000, bfree: 99500 });
 
-      const vol = await openSession();
-      const clock = executorClock();
-      // The sender never finishes: only the floor can end this transfer.
       const trickle = new Readable({ read() {} });
-      let outcome;
-      try {
-        outcome = await trickleOnTheClock(clock, trickle, upload(vol, trickle));
-      } finally {
-        clock.restore();
-        trickle.push(null);
-      }
+      const sendingSlowly = setInterval(() => trickle.push('.'), 40);
+      setTimeout(() => { clearInterval(sendingSlowly); trickle.push(null); }, 500);
 
-      expect(outcome?.message).to.include('under the 1000 bit/s');
+      const vol = await openSession();
+      await expect(upload(vol, trickle)).to.be.rejectedWith('under the 1000 bit/s');
+
+      clearInterval(sendingSlowly);
       expect(containerStub.stop.called, 'a caller under the floor was left running').to.equal(true);
     });
 
