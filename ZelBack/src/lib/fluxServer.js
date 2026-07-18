@@ -3,7 +3,6 @@ const nodeHttps = require('node:https');
 
 const express = require('express');
 const cors = require('cors');
-const morgan = require('morgan');
 const compression = require('compression');
 const fs = require('node:fs/promises');
 const routes = require('../routes');
@@ -44,7 +43,6 @@ class FluxServer {
 
   static defaultMiddlewares = [
     compression({ filter: FluxServer.shouldCompress }),
-    morgan('combined'),
     bodyParser,
     cors(),
     analyticsMiddleware,
