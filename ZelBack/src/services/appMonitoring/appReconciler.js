@@ -7,7 +7,6 @@ const dockerService = require('../dockerService');
 const volumeService = require('../utils/volumeService');
 const dockerOperations = require('../appManagement/dockerOperations');
 const globalState = require('../utils/globalState');
-const { appNameFromIdentifier, replicaFromIdentifier } = require('../utils/componentIdentifier');
 const operationRegistry = require('../utils/operationRegistry');
 const specLibs = require('../utils/specLibs');
 const appInspector = require('../appManagement/appInspector');
@@ -30,6 +29,22 @@ const reconcilerQueue = require('./reconcilerQueue');
 // that only needs to enqueue depends on reconcilerQueue directly and never pulls this
 // engine's heavy dependency tree (the import-hub that made every producer a cycle risk).
 const { enqueue, scheduleRetry, canonical, applyIntent } = reconcilerQueue;
+
+// Identifier -> name decoding, from flux-spec's own rule. This used to come
+// through a sync bridge (utils/componentIdentifier -> getSpecBackendSync), which
+// throws unless something has already warmed the loader — the free-riding that
+// left containerHealthMonitor failing 12 of its 16 tests standalone. The single
+// caller that justified a sync path, the lease guard, is reachable only from
+// async callers, so the bridge is gone and this awaits like everything else.
+async function appNameFromIdentifier(identifier) {
+  const { DeploymentSpec } = await specLibs.getSpecBackend();
+  return DeploymentSpec.appNameFromIdentifier(identifier);
+}
+
+async function replicaFromIdentifier(identifier) {
+  const { DeploymentSpec } = await specLibs.getSpecBackend();
+  return DeploymentSpec.replicaFromIdentifier(identifier);
+}
 
 // The single, level-based actuator for app containers. Every trigger (docker
 // container events via containerEventBridge, stream reconnect, hourly tick, boot,
@@ -327,7 +342,7 @@ function policyAllowsRun(policy, exitCode) {
  * the reconciler never reads raw spec documents.
  */
 async function getLocalComponentSpec(identifier) {
-  const mainAppName = appNameFromIdentifier(identifier);
+  const mainAppName = await appNameFromIdentifier(identifier);
   let inst;
   try {
     inst = await appsRepository.getInstalledApp(mainAppName);
@@ -342,7 +357,7 @@ async function getLocalComponentSpec(identifier) {
 
   let deployments;
   try {
-    const replica = replicaFromIdentifier(identifier);
+    const replica = await replicaFromIdentifier(identifier);
     if (replica != null) {
       // A qualified identifier names its exact identity - build that view.
       deployments = [await deploymentProvider.buildDeployment(inst, { replica })];
@@ -562,8 +577,8 @@ async function reconcileNetworkMembership(identifier, spec, actual) {
  * @param {string} identifier
  * @returns {boolean}
  */
-function heldByConstruction(identifier) {
-  const mainAppName = identifier.split('_')[1] || identifier;
+async function heldByConstruction(identifier) {
+  const mainAppName = await appNameFromIdentifier(identifier);
   return operationRegistry.isRemoving(mainAppName) || CONSTRUCTING.has(operationRegistry.get(mainAppName)?.type);
 }
 
@@ -572,8 +587,8 @@ function heldByConstruction(identifier) {
  * next turn, after the app's next operation, if any, has taken it.
  * @param {string} identifier
  */
-function deferUntilReleased(identifier) {
-  const mainAppName = identifier.split('_')[1] || identifier;
+async function deferUntilReleased(identifier) {
+  const mainAppName = await appNameFromIdentifier(identifier);
   if (!awaitingRelease.has(mainAppName)) awaitingRelease.set(mainAppName, new Set());
   awaitingRelease.get(mainAppName).add(identifier);
 }
@@ -588,13 +603,13 @@ function deferUntilReleased(identifier) {
  * @returns {Promise<void>}
  */
 async function rebuildHolding(identifier, rebuild) {
-  const mainAppName = identifier.split('_')[1] || identifier;
+  const mainAppName = await appNameFromIdentifier(identifier);
   try {
     await operationRegistry.submit(mainAppName, 'rebuild', rebuild, { owner: `appReconciler ${identifier}` });
   } catch (error) {
     if (error instanceof operationRegistry.OperationRefusedError) {
       fluxEventBus.count('reconciler:deferred', identifier, 'operationHeld');
-      deferUntilReleased(identifier);
+      await deferUntilReleased(identifier);
       return;
     }
     if (error instanceof operationRegistry.OperationPreemptedError) {
@@ -621,9 +636,9 @@ operationRegistry.onReleased((mainAppName) => {
  * component through operationDesired or the operator lock, and the reconciler
  * keeps acting on it.
  */
-function isManagedElsewhere(identifier) {
-  if (heldByConstruction(identifier)) return true;
-  const mainAppName = appNameFromIdentifier(identifier);
+async function isManagedElsewhere(identifier) {
+  if (await heldByConstruction(identifier)) return true;
+  const mainAppName = await appNameFromIdentifier(identifier);
   // the component's own stop/restart/kill window: its marker, keyed on the
   // prefixed docker name as dockerService takes it
   if (operationRegistry.isHeld(dockerService.getAppIdentifier(identifier))) return true;
@@ -786,7 +801,7 @@ async function appHasRunHere(mainAppName, identifier) {
 }
 
 async function recreateMissing(identifier, op) {
-  const mainAppName = appNameFromIdentifier(identifier);
+  const mainAppName = await appNameFromIdentifier(identifier);
 
   // `container_vanished` is the heaviest tampering signal this node emits and it
   // asserts one thing: a container went away and FluxOS did not take it. FluxOS
@@ -928,7 +943,7 @@ async function recreateMissing(identifier, op) {
  * @returns {Promise<void>}
  */
 async function recreateForNetworkHeal(identifier, op) {
-  const mainAppName = appNameFromIdentifier(identifier);
+  const mainAppName = await appNameFromIdentifier(identifier);
   try {
     // allowVolumeCreation: false — creating a volume REFORMATS it (fallocate +
     // mke2fs). We removed a live container whose data was intact, so a recreate
@@ -1108,7 +1123,7 @@ async function healDetachedNetwork(identifier, mainAppName) {
   // container in the meantime, and force-removing it from under them is exactly
   // what the lease check exists to prevent. Re-check at actuation time (the same
   // re-read-before-acting discipline the controller verdict and recreateMissing use).
-  if (isManagedElsewhere(identifier)) {
+  if (await isManagedElsewhere(identifier)) {
     log.info(`appReconciler - ${identifier} was taken over by another operation during the heal confirmation; aborting the recreate`);
     scheduleRetry(identifier, MANAGED_RETRY_MS);
     return;
@@ -1225,8 +1240,8 @@ async function rebuildMissing(identifier, op) {
  * ends, or, for the other owners, for MANAGED_RETRY_MS.
  * @param {string} identifier
  */
-function deferManaged(identifier) {
-  if (heldByConstruction(identifier)) deferUntilReleased(identifier);
+async function deferManaged(identifier) {
+  if (await heldByConstruction(identifier)) await deferUntilReleased(identifier);
   // eslint-disable-next-line no-use-before-define
   else scheduleRetry(identifier, MANAGED_RETRY_MS);
 }
@@ -1235,9 +1250,9 @@ function deferManaged(identifier) {
 
 async function reconcile(rawIdentifier) {
   const identifier = canonical(rawIdentifier);
-  if (isManagedElsewhere(identifier)) {
+  if (await isManagedElsewhere(identifier)) {
     fluxEventBus.count('reconciler:deferred', identifier, 'managedElsewhere');
-    deferManaged(identifier);
+    await deferManaged(identifier);
     return;
   }
 
@@ -1259,7 +1274,7 @@ async function reconcile(rawIdentifier) {
     // is fully gone. Drive the (idempotent) teardown to completion here, retrying with
     // backoff on a partial pass. This makes removal a converged desired state rather than
     // a one-shot job re-driven only at the next boot.
-    const removal = await appUninstaller.driveOwedTeardown(appNameFromIdentifier(identifier));
+    const removal = await appUninstaller.driveOwedTeardown(await appNameFromIdentifier(identifier));
     if (removal.status === 'removed') {
       silentHoldSince.delete(identifier);
       log.info(`appReconciler - ${identifier} teardown converged; component is gone`);
@@ -2212,7 +2227,7 @@ async function holdStopped(rawIds) {
     const actual = await dockerActual(identifier);
     if (!actual.reachable || actual.indeterminate) return 'unavailable';
     if (!actual.running) return null;
-    return isManagedElsewhere(identifier) ? 'busy' : 'running';
+    return (await isManagedElsewhere(identifier)) ? 'busy' : 'running';
   }));
   const refused = ids
     .map((identifier, index) => ({ identifier, reason: reasons[index] }))
@@ -2468,9 +2483,9 @@ async function start() {
   started = true;
   reconcilerQueue.startQueue();
   await globalState.waitForBootContainerStateSettled();
-  // Warm the flux-spec-backend cache so the sync identifier->name helpers
-  // (componentIdentifier -> specLibs.getSpecBackendSync) resolve before any
-  // reconcile runs — hasOperationLease cannot await an ESM import.
+  // Load flux-spec-backend once at boot rather than on the first reconcile.
+  // This used to be load-bearing — the sync identifier helpers threw unless it
+  // had already run — but every caller awaits now, so it only warms the cache.
   await specLibs.getSpecBackend();
   // Provision + swapon the per-app swap pool before any app starts (no-op without
   // the new-mechanism host config). Best-effort: a failure must not wedge the boot
