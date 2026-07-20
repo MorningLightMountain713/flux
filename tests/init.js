@@ -1,10 +1,22 @@
 const fs = require('fs');
 const path = require('path');
 
-// The config module reads its directory once, when it is first loaded, and what
-// this file loads below reads config. A run that names no directory (the suites
-// under tests/ZelBack) gets the node's own, as FluxOS does (pinEnvironment.js).
-process.env.NODE_CONFIG_DIR ??= path.join(process.cwd(), 'ZelBack', 'config');
+// Real network I/O from a unit test makes its outcome depend on what else is
+// listening on the machine. Loud failure instead of a lucky ECONNREFUSED.
+const noRealNetwork = require('./noRealNetwork');
+
+// Root hooks: name the test that opened each connection, and fail the run at
+// the end if any did. Reported after the fact because these call paths all
+// swallow connection errors — see noRealNetwork.js.
+exports.mochaHooks = {
+  beforeEach() {
+    noRealNetwork.setCurrentTest(this.currentTest ? this.currentTest.fullTitle() : '(unknown)');
+  },
+  afterAll() {
+    const count = noRealNetwork.report();
+    if (count) throw new Error(`${count} real network connection(s) attempted from unit tests — see the report above`);
+  },
+};
 
 // Ensure log files exist so the log module doesn't throw ENOENT during tests
 for (const name of ['error.log', 'debug.log', 'warn.log']) {
@@ -17,7 +29,8 @@ globalThis.userconfig = {
     ipaddress: '127.0.0.1',
     zelid: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
     kadena: 'kadena:3a2e6166907d0c2fb28a16cd6966a705de129e8358b9872d9cefe694e910d5b2?chainid=0',
-    network: 'mainnet',
+    testnet: false,
+    development: false,
     apiport: 16127,
     routerIP: '',
     pgpPrivateKey: '',
