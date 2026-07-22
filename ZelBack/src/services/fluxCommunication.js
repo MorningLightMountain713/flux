@@ -9,6 +9,8 @@ const dbHelper = require('./dbHelper');
 const messageStore = require('./appMessaging/messageStore');
 const admissionQuorum = require('./appMessaging/admissionQuorum');
 const messageVerifier = require('./appMessaging/messageVerifier');
+const ingressAttestationService = require('./appMessaging/ingressAttestationService');
+const ingressAttestationSyncService = require('./appMessaging/ingressAttestationSyncService');
 const verificationHelper = require('./verificationHelper');
 const daemonServiceMiscRpcs = require('./daemonService/daemonServiceMiscRpcs');
 const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSender');
@@ -231,6 +233,29 @@ function settleHeldAppMessage({ message, from }, outcome) {
   if (outcome !== true) return;
   fluxEventBus.publish('network:appmessage', { hash: message.data.hash, type: message.data.type, name: message.data.appSpecifications?.name });
   if (fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, Date.now())) announceToPeers(message, from);
+}
+
+/**
+ * Verify and store an inbound ingress attestation, then flood it onward the
+ * first time it is seen. The attestation's own signature (by the ingress node)
+ * is what is verified; a bad or duplicate one is dropped without relay.
+ * @param {object} message Parsed message object.
+ * @param {string} fromIP Sender's IP.
+ * @param {string} port Sender's node Api port.
+ */
+async function handleIngressAttestation(message, fromIP, port) {
+  try {
+    const result = await ingressAttestationService.receive(message.data);
+    if (result instanceof Error) {
+      log.warn(`handleIngressAttestation - from ${fromIP}:${port} rejected: ${result.message}`);
+      return;
+    }
+    if (result.rebroadcast) {
+      await fluxCommunicationMessagesSender.broadcastIngressAttestation(result.record);
+    }
+  } catch (error) {
+    log.error(error);
+  }
 }
 
 /**
@@ -593,6 +618,44 @@ async function handleContentManifestIndexResponse(message, peerKey) {
     const { index } = message.data;
     if (!Array.isArray(index) || index.length > 100000) return;
     contentManifestSyncService.depositIndex(peerKey, index);
+  } catch (error) {
+    log.error(error);
+  }
+}
+
+// A peer's bucket digests for its confirmed attestation set — step 1 of the two-step
+// ingress reconcile. Accepted only from a peer we asked this round (the reconcile
+// service owns the round, replacing the ephemeral isSyncRequested gate).
+async function handleIngressIndexResponse(message, peerKey) {
+  try {
+    if (!ingressAttestationSyncService.isPeerInActiveRound(peerKey)) return;
+    if (!message.data || message.data.type !== 'fluxappingressindex') return;
+    const { digests } = message.data;
+    if (!Array.isArray(digests) || digests.length > 1024) return;
+    ingressAttestationSyncService.depositDigests(peerKey, digests);
+  } catch (error) {
+    log.error(error);
+  }
+}
+
+// The requested attestation bodies — step 2 of the two-step ingress reconcile. Same
+// active-round gate; each record is verified by its own node signature in receive()
+// before storing. No rebroadcast — this is a targeted backfill, not gossip.
+async function handleIngressSyncResponse(message, peerKey) {
+  try {
+    if (!ingressAttestationSyncService.isPeerInActiveRound(peerKey)) return;
+    if (!message.data || message.data.type !== 'fluxappingresssync') return;
+    const { messages } = message.data;
+    if (!Array.isArray(messages) || messages.length > 2500) return;
+    let stored = 0;
+    for (const record of messages) {
+      // The reconcile responder serves confirmed records only, so a backfill is filed
+      // confirmed — it enters the digest at once and the reconcile converges immediately.
+      // eslint-disable-next-line no-await-in-loop
+      const result = await ingressAttestationService.receive(record, { confirmed: true });
+      if (!(result instanceof Error)) stored += 1;
+    }
+    log.info(`handleIngressSyncResponse - Stored ${stored} of ${messages.length} attestations from ${peerKey}`);
   } catch (error) {
     log.error(error);
   }
@@ -1487,12 +1550,13 @@ async function verifySyncEnvelope(msgObj) {
 async function dispatchSyncResponse(msgObj, peerSocket) {
   try {
     const peerKey = peerSocket.key;
-    // The two manifest-reconcile response types ride their own request/response and are
-    // gated by the reconcile service's active round (checked in their handlers), not the
-    // requester's record of the boot-sync types.
+    // The manifest and ingress reconcile response types ride their own request/response
+    // and are gated by the reconcile service's active round (checked in their handlers),
+    // not the requester's record of the boot-sync types.
     const type = msgObj.data?.type;
-    const isManifestReconcile = type === 'fluxappcontentmanifestindex' || type === 'fluxappcontentmanifestsync';
-    if (!isManifestReconcile && !peerManager.isSyncArrivalWanted(peerSocket)) return;
+    const isReconcile = type === 'fluxappcontentmanifestindex' || type === 'fluxappcontentmanifestsync'
+      || type === 'fluxappingressindex' || type === 'fluxappingresssync';
+    if (!isReconcile && !peerManager.isSyncArrivalWanted(peerSocket)) return;
 
     // THE QUEUE IS THE ORDER, so nothing that can reorder may sit in front of
     // it. Chunks carry meaning by position: the sender sorts by timestamp and
@@ -1578,11 +1642,14 @@ register('fluxappinstalling', (msg, peer) => handleAppInstallingMessage(msg, pee
 register('fluxappinstallingerror', (msg, peer) => handleAppInstallingErrorMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxnodesigterm', (msg, peer) => handleNodeSigtermMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxappcontentmanifest', (msg) => contentSlotService.handleIncomingManifest(msg), ROUTE.GOSSIP, INTENT.ANNOUNCE);
+register('fluxappingress', (msg, peer) => handleIngressAttestation(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 // An ask delivered by broadcast. Delivery is not the classifier: it goes to every peer,
 // and it is still a question from one node that each of them answers separately.
 register('fluxapprequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithAppMessage(msg, peer), ROUTE.GOSSIP, INTENT.ASK);
 register('fluxappcontentmanifestindexrequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithManifestIndex(peer), ROUTE.GOSSIP, INTENT.ASK);
 register('fluxappcontentmanifestrequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithContentManifests(msg, peer), ROUTE.GOSSIP, INTENT.ASK);
+register('fluxappingressindexrequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithIngressIndex(peer), ROUTE.GOSSIP, INTENT.ASK);
+register('fluxappingressrequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithIngressAttestations(msg, peer), ROUTE.GOSSIP, INTENT.ASK);
 register('fluxpolicyrequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithPolicy(msg, peer), ROUTE.GOSSIP, INTENT.ASK);
 // The one type sent both ways: news when a node announces what it adopted, an answer when
 // it settles a peer's ask. Nothing relays it, which is what makes the marker safe to trust.
@@ -1611,6 +1678,8 @@ register('fluxappinstallingsync', handleAppInstallingSyncResponse, ROUTE.ORDERED
 register('fluxappcontentmanifestindex', (msg, peer) => handleContentManifestIndexResponse(msg, peer.key), ROUTE.ORDERED, INTENT.ANSWER);
 register('fluxappcontentmanifestsync', (msg, peer) => handleContentManifestSyncResponse(msg, peer.key), ROUTE.ORDERED, INTENT.ANSWER);
 register('fluxappinstallingerrorssync', handleAppInstallingErrorsSyncResponse, ROUTE.ORDERED, INTENT.ANSWER);
+register('fluxappingressindex', (msg, peer) => handleIngressIndexResponse(msg, peer.key), ROUTE.ORDERED, INTENT.ANSWER);
+register('fluxappingresssync', (msg, peer) => handleIngressSyncResponse(msg, peer.key), ROUTE.ORDERED, INTENT.ANSWER);
 
 peerManager.messageDispatcher = dispatchFluxMessage;
 // A link that joins authenticated is marked and told this node's authenticated

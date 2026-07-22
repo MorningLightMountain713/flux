@@ -22,6 +22,7 @@ const GOSSIP_TYPES = [
   'fluxapprunning', 'fluxipchanged', 'fluxappremoved', 'fluxappinstalling',
   'fluxappinstallingerror', 'fluxnodesigterm', 'fluxappcontentmanifest', 'fluxapprequest',
   'fluxappcontentmanifestindexrequest', 'fluxappcontentmanifestrequest',
+  'fluxappingress', 'fluxappingressindexrequest', 'fluxappingressrequest',
   'fluxpolicyrequest', 'fluxpolicyseq', 'fluxpolicy',
   'fluxlinknonce', 'fluxlinkconfirm',
 ];
@@ -29,6 +30,7 @@ const GOSSIP_TYPES = [
 const ORDERED_TYPES = [
   'fluxapptempsync', 'fluxapprunningsync', 'fluxappinstallingsync',
   'fluxappinstallingerrorssync', 'fluxappcontentmanifestindex', 'fluxappcontentmanifestsync',
+  'fluxappingressindex', 'fluxappingresssync',
 ];
 
 describe('messageRoutes tests', () => {
@@ -64,7 +66,7 @@ describe('messageRoutes tests', () => {
       // thing that stops one copy becoming one per peer per hop.
       ['zelappregister', 'zelappupdate', 'fluxappregister', 'fluxappupdate',
         'fluxapprunning', 'fluxipchanged', 'fluxappremoved', 'fluxappinstalling',
-        'fluxappinstallingerror', 'fluxnodesigterm', 'fluxappcontentmanifest'].forEach((type) => {
+        'fluxappinstallingerror', 'fluxnodesigterm', 'fluxappcontentmanifest', 'fluxappingress'].forEach((type) => {
         expect(declaredIntent(type), type).to.equal(INTENT.ANNOUNCE);
       });
     });

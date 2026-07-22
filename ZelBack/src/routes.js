@@ -515,6 +515,9 @@ module.exports = (app) => {
   app.get('/apps/permanentmessagesbyheight', permanentMessageLogLimit, asyncRoute((req, res) => {
     return permanentMessageLog.getPermanentMessagesByHeightAPI(req, res);
   }));
+  app.get('/apps/ingressattestations/:hash?', asyncRoute((req, res) => {
+    return messageVerifier.getIngressAttestations(req, res);
+  }));
   app.get('/apps/globalappsspecifications/:hash?/:owner?/:appname?', requireRegistryReady, cache('30 seconds'), asyncRoute((req, res) => {
     return registryManager.getGlobalAppsSpecifications(req, res);
   }));

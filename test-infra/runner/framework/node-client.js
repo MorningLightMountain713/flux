@@ -415,6 +415,7 @@ export function nodeClient(nodeNum) {
         'appmessage:admission',
         // whether peers on the admission quorum held a message this node proposed
         'appmessage:quorum',
+        'network:ingressattestation',
         'network:ipchanged',
         'network:sigterm',
         'shutdown:started',
