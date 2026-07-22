@@ -515,6 +515,9 @@ module.exports = (app) => {
   app.get('/apps/permanentmessagesbyheight', permanentMessageLogLimit, asyncRoute((req, res) => {
     return permanentMessageLog.getPermanentMessagesByHeightAPI(req, res);
   }));
+  app.get('/apps/ingressattestations/byapp/:name', asyncRoute((req, res) => {
+    return messageVerifier.getIngressAttestationsByApp(req, res);
+  }));
   app.get('/apps/ingressattestations/:hash?', asyncRoute((req, res) => {
     return messageVerifier.getIngressAttestations(req, res);
   }));
