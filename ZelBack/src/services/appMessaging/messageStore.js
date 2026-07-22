@@ -875,10 +875,14 @@ async function storeBatchAppRunningMessages(verifiedBroadcasts) {
         staticIp: newerOrHeld(isNewer, 'staticIp', data.staticIp),
         runningSince: runningSinceOf(isNewer, new Date(app.runningSince), ip !== data.ip),
         state: newerOrHeld(isNewer, 'state', normalizedState),
+        // One row per identity (name+ip+replica), mirroring installing-locations: null for
+        // loose placement and legacy rows without the field. Part of the upsert key below,
+        // so co-located replicas no longer collapse onto a single (name,ip) row.
+        replica: app.replica ?? null,
       };
       locationOps.push({
         updateOne: {
-          filter: { name: app.name, ip },
+          filter: { name: app.name, ip, replica: app.replica ?? null },
           update: [{ $set: setFields }],
           upsert: true,
         },
