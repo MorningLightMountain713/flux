@@ -70,19 +70,34 @@ class RecordingClient extends natUpnp.Client {
   }
 }
 
-// config.upnp.gatewayUrl names the router's device description, used in place
-// of discovering the router; the node's address is then config.upnp.nodeIp.
-// A discovered router is kept between calls, and found again when it stops
-// answering where it was.
-const recordingClient = config.upnp.gatewayUrl
-  ? new RecordingClient({ url: config.upnp.gatewayUrl, localAddress: config.upnp.nodeIp || '127.0.0.1' })
-  : new RecordingClient({ cacheGateway: true });
+let recordingClient = null;
+
+/**
+ * The recording client, built on first use. Not constructed at import: the Ssdp
+ * constructor inside it opens one UDP socket per non-internal address for
+ * multicast discovery, and this module is required by processes that never
+ * speak UPnP.
+ *
+ * config.upnp.gatewayUrl names the router's device description, used in place
+ * of discovering the router; the node's address is then config.upnp.nodeIp.
+ * A discovered router is kept between calls, and found again when it stops
+ * answering where it was.
+ * @returns {RecordingClient}
+ */
+function getRecordingClient() {
+  if (recordingClient) return recordingClient;
+  recordingClient = config.upnp.gatewayUrl
+    ? new RecordingClient({ url: config.upnp.gatewayUrl, localAddress: config.upnp.nodeIp || '127.0.0.1' })
+    : new RecordingClient({ cacheGateway: true });
+  return recordingClient;
+}
 
 // The router's client. A call made in a lane turn carries the turn's signal in
 // its options, so its requests are aborted when the turn is over, and a call
 // made after that is refused before anything is sent.
-const client = new Proxy(recordingClient, {
-  get(target, property) {
+const client = new Proxy({}, {
+  get(_, property) {
+    const target = getRecordingClient();
     const value = Reflect.get(target, property);
     if (typeof value !== 'function') return value;
     return (options, ...rest) => {
