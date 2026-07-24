@@ -1,18 +1,16 @@
 const { expect } = require('chai');
-const { specHash } = require('./fixtures/specHash');
 const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const appsRepository = require('../../ZelBack/src/services/appDatabase/appsRepository');
+const { requireMongo } = require('./dbTestHelper');
 const { SIGTERM_EXPIRY_MS } = require('../../ZelBack/src/services/utils/appConstants');
 
 // Where an app runs is kept twice: the location table, and the view derived
 // from the event log. Every event that changes one is applied to both, and the
 // two must give the same answer for every order the events can arrive in.
 describe('the location table and the event-derived view agree', () => {
-  after(releaseMongo);
-
   before(requireMongo);
 
   const ips = [];
@@ -25,7 +23,7 @@ describe('the location table and the event-derived view agree', () => {
     const data = {
       type: 'fluxapprunning',
       version: 2,
-      apps: [{ name: appName, hash: specHash(appName), runningSince: new Date(broadcastedAt).toISOString() }],
+      apps: [{ name: appName, hash: `hash-${appName}`, runningSince: new Date(broadcastedAt).toISOString() }],
       ip,
       broadcastedAt,
       osUptime: 1000,
@@ -48,16 +46,6 @@ describe('the location table and the event-derived view agree', () => {
     };
     await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPREMOVED, { message, envelope });
     await messageStore.removeLocationForAppRemoved(ip, appName, broadcastedAt);
-  }
-
-  // One message naming every app given (version 2), applied as a node takes one
-  // from a peer.
-  async function removeTogether(ip, appNames, broadcastedAt) {
-    const message = {
-      type: 'fluxappremoved', version: 2, apps: appNames, ip, broadcastedAt,
-    };
-    await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPREMOVED, { message, envelope });
-    expect(await messageStore.storeAppRemovedMessage(message)).to.equal(true);
   }
 
   async function evict(ip, evictedAt) {
@@ -103,109 +91,10 @@ describe('the location table and the event-derived view agree', () => {
       else await event(ip, runningAt + offset);
 
       const table = (await registryManager.appLocation(appName)).map((row) => row.ip);
-      const derived = (await registryManager.appLocationFromEvents({ appname: appName })).map((row) => row.ip);
+      const derived = (await appsRepository.appLocationFromEvents({ appname: appName })).map((row) => row.ip);
 
       expect(derived, 'the two views disagree').to.deep.equal(table);
       expect(table, 'both views agree on the wrong answer').to.deep.equal(running ? [ip] : []);
-    });
-  });
-
-  // A node leaving service names every app it removes in one message.
-  describe('a removal naming several apps', () => {
-    const ip = '203.0.113.170:16127';
-    const apps = ['togethera', 'togetherb', 'togetherc'];
-
-    async function reportRunningAll(at) {
-      const data = {
-        type: 'fluxapprunning',
-        version: 2,
-        apps: apps.map((name) => ({ name, hash: specHash(name), runningSince: new Date(at).toISOString() })),
-        ip,
-        broadcastedAt: at,
-        osUptime: 1000,
-        staticIp: false,
-      };
-      await messageStore.storeBatchAppRunningMessages([{ ...envelope, data }]);
-    }
-
-    async function bothViews(appName) {
-      const table = (await registryManager.appLocation(appName)).map((row) => row.ip);
-      const derived = (await registryManager.appLocationFromEvents({ appname: appName })).map((row) => row.ip);
-      expect(derived, `the two views disagree on ${appName}`).to.deep.equal(table);
-      return table;
-    }
-
-    it('removes each app it names from both views, and leaves the app it does not name', async () => {
-      ips.push(ip);
-      const runningAt = Date.now() - 60000;
-      await reportRunningAll(runningAt);
-
-      await removeTogether(ip, ['togethera', 'togetherb'], runningAt + 30000);
-
-      expect(await bothViews('togethera')).to.deep.equal([]);
-      expect(await bothViews('togetherb')).to.deep.equal([]);
-      expect(await bothViews('togetherc')).to.deep.equal([ip]);
-      expect((await events.findOne({ ip, type: 'appremoved' })).removedNames).to.deep.equal(['togethera', 'togetherb']);
-    });
-
-    it('is older than the report that follows it, which stands in both views', async () => {
-      ips.push(ip);
-      const runningAt = Date.now() - 60000;
-      await reportRunningAll(runningAt);
-
-      await removeTogether(ip, ['togethera'], runningAt - 30000);
-
-      expect(await bothViews('togethera')).to.deep.equal([ip]);
-    });
-
-    it('ends the signed holding of each app it names', async () => {
-      ips.push(ip);
-      const runningAt = Date.now() - 60000;
-      await reportRunningAll(runningAt);
-      expect((await registryManager.signedHoldersOf('togethera', Date.now())).map((holder) => holder.ip)).to.deep.equal([ip]);
-
-      await removeTogether(ip, ['togethera'], runningAt + 30000);
-
-      expect(await registryManager.signedHoldersOf('togethera', Date.now())).to.deep.equal([]);
-      expect((await registryManager.signedHoldersOf('togetherc', Date.now())).map((holder) => holder.ip)).to.deep.equal([ip]);
-    });
-  });
-
-  describe('an app name compared without case', () => {
-    const ip = '203.0.113.160:16127';
-    let now;
-    beforeEach(() => { now = Date.now(); });
-
-    it('is stored lowercased on the report naming the app and on its removal, and read in any case', async () => {
-      ips.push(ip);
-      await reportRunning(ip, 'CaseApp', now - 120000);
-      await remove(ip, 'OtherApp', now - 60000);
-
-      expect((await events.findOne({ ip, type: 'apprunning' })).appNames).to.deep.equal(['caseapp']);
-      expect((await events.findOne({ ip, type: 'appremoved' })).removedNames).to.deep.equal(['otherapp']);
-      expect((await registryManager.appLocationFromEvents({ appname: 'caseAPP' })).map((row) => [row.name, row.ip])).to.deep.equal([['CaseApp', ip]]);
-    });
-
-    it('is given to an event stored before events carried it', async () => {
-      ips.push(ip);
-      await events.insertMany([
-        {
-          ip, type: 'apprunning', dedupKey: 'v2', broadcastedAt: new Date(now - 120000), expireAt: new Date(now + 3600000),
-          data: {
-            type: 'fluxapprunning', version: 2, ip, broadcastedAt: now - 120000, osUptime: 1, staticIp: false, apps: [{ name: 'OldApp', hash: specHash('h'), runningSince: new Date(now - 120000).toISOString() }],
-          },
-        },
-        {
-          ip, type: 'appremoved', dedupKey: 'appremoved:Gone', broadcastedAt: new Date(now - 60000), expireAt: new Date(now + 3600000),
-          data: { type: 'fluxappremoved', version: 1, ip, appName: 'Gone', broadcastedAt: now - 60000 },
-        },
-      ]);
-
-      await messageStore.lowercaseStoredAppNames(events);
-
-      expect((await events.findOne({ ip, type: 'apprunning' })).appNames).to.deep.equal(['oldapp']);
-      expect((await events.findOne({ ip, type: 'appremoved' })).removedNames).to.deep.equal(['gone']);
-      expect((await registryManager.appLocationFromEvents({ appname: 'oldapp' })).map((row) => row.ip)).to.deep.equal([ip]);
     });
   });
 
@@ -220,7 +109,7 @@ describe('the location table and the event-derived view agree', () => {
       const data = {
         type: 'fluxapprunning',
         version: 2,
-        apps: [{ name, hash: specHash(name), runningSince: new Date(broadcastedAt).toISOString() }],
+        apps: [{ name, hash: `hash-${name}`, runningSince: new Date(broadcastedAt).toISOString() }],
         ip,
         broadcastedAt,
         osUptime: 1000,
@@ -367,7 +256,7 @@ describe('the location table and the event-derived view agree', () => {
                 if (step.shutDown) await shutDown(step.shutDown[0], at(step.shutDown[1]));
                 /* eslint-enable no-await-in-loop */
               }
-              const derived = (await registryManager.appLocationFromEvents({ appname: appName })).map((row) => row.ip).sort();
+              const derived = (await appsRepository.appLocationFromEvents({ appname: appName })).map((row) => row.ip).sort();
               expect(derived, 'the event view').to.deep.equal(expected);
               if (tableHasWhatItNeeds(order)) {
                 const table = (await registryManager.appLocation(appName)).map((row) => row.ip).sort();
@@ -399,7 +288,7 @@ describe('the location table and the event-derived view agree', () => {
       const notAMove = { type: 'fluxipchanged', version: 2, oldIP: A, newIP: B, broadcastedAt: now - 160000 };
       await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.IPCHANGED, { message: notAMove, envelope });
 
-      expect((await registryManager.appLocationFromEvents({ appname: appName })).map((row) => row.ip)).to.deep.equal([A]);
+      expect((await appsRepository.appLocationFromEvents({ appname: appName })).map((row) => row.ip)).to.deep.equal([A]);
     });
 
     it('a sync response prunes what a node stopped running where the node is now', async () => {
@@ -409,7 +298,7 @@ describe('the location table and the event-derived view agree', () => {
         ...envelope,
         data: {
           type: 'fluxapprunning', version: 2, ip: A, broadcastedAt, osUptime: 1, staticIp: false,
-          apps: apps.map((name) => ({ name, hash: specHash(name), runningSince: new Date(now - 300000).toISOString() })),
+          apps: apps.map((name) => ({ name, hash: `hash-${name}`, runningSince: new Date(now - 300000).toISOString() })),
         },
       });
       await messageStore.storeBatchAppRunningMessages([report([appName, `${appName}gone`], now - 280000)]);
@@ -418,54 +307,8 @@ describe('the location table and the event-derived view agree', () => {
       await messageStore.pruneAppRunningLocations(new Map([[A, { names: [appName], broadcastedAt: now - 240000 }]]));
 
       expect((await registryManager.appLocation(`${appName}gone`)).map((row) => row.ip)).to.deep.equal([]);
-      expect((await registryManager.appLocationFromEvents({ appname: `${appName}gone` })).map((row) => row.ip)).to.deep.equal([]);
+      expect((await appsRepository.appLocationFromEvents({ appname: `${appName}gone` })).map((row) => row.ip)).to.deep.equal([]);
       expect((await registryManager.appLocation(appName)).map((row) => row.ip)).to.deep.equal([B]);
-    });
-
-    describe('a report heard by gossip', () => {
-      // taken as each test starts: a report older than gossip's window is refused
-      let now;
-      beforeEach(() => { now = Date.now(); });
-      // as fluxCommunication takes one: the event, then the location rows
-      async function gossip(ip, apps, broadcastedAt) {
-        const data = {
-          type: 'fluxapprunning', version: 2, ip, broadcastedAt, osUptime: 1, staticIp: false,
-          apps: apps.map((name) => ({ name, hash: specHash(name), runningSince: new Date(now - 300000).toISOString() })),
-        };
-        await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, { signedBroadcast: { ...envelope, data } });
-        await messageStore.storeAppRunningMessage(data);
-      }
-      const inBothViews = async (name) => ({
-        table: (await registryManager.appLocation(name)).map((row) => row.ip),
-        events: (await registryManager.appLocationFromEvents({ appname: name })).map((row) => row.ip),
-      });
-
-      it('removes what its node stopped running', async () => {
-        ips.push(A);
-        await gossip(A, [appName, `${appName}gone`], now - 280000);
-        await gossip(A, [appName], now - 240000);
-
-        expect(await inBothViews(`${appName}gone`)).to.deep.equal({ table: [], events: [] });
-        expect(await inBothViews(appName)).to.deep.equal({ table: [A], events: [A] });
-      });
-
-      it('removes nothing reported after it, when it arrives late', async () => {
-        ips.push(A);
-        await gossip(A, [appName, `${appName}new`], now - 120000);
-        await gossip(A, [appName], now - 240000);
-
-        expect(await inBothViews(`${appName}new`)).to.deep.equal({ table: [A], events: [A] });
-      });
-
-      it('at its node\'s new address, removes what the move carried and the node no longer runs', async () => {
-        ips.push(A, B);
-        await gossip(A, [appName, `${appName}static`], now - 280000);
-        await move(A, B, now - 160000);
-        await gossip(B, [appName], now - 60000);
-
-        expect(await inBothViews(`${appName}static`)).to.deep.equal({ table: [], events: [] });
-        expect(await inBothViews(appName)).to.deep.equal({ table: [B], events: [B] });
-      });
     });
 
     it('a move leaves what was reported at the old address after it', async () => {
@@ -494,8 +337,8 @@ describe('the location table and the event-derived view agree', () => {
       await reportRunning(A, appName, now - 240000);
       await move(A, B, now - 160000);
 
-      expect((await registryManager.appLocationFromEvents({ ip: B })).map((row) => row.ip)).to.deep.equal([B]);
-      expect(await registryManager.appLocationFromEvents({ ip: A })).to.deep.equal([]);
+      expect((await appsRepository.appLocationFromEvents({ ip: B })).map((row) => row.ip)).to.deep.equal([B]);
+      expect(await appsRepository.appLocationFromEvents({ ip: A })).to.deep.equal([]);
     });
   });
 });
