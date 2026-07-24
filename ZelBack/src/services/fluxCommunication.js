@@ -455,19 +455,14 @@ async function handleAppRunningSyncResponse(message, peerSocket) {
       return;
     }
 
-    // Applied after every slice, once every apprunning event in the response is
-    // stored. Each event removes, shortens or carries only the rows broadcast
-    // before it. An eviction's time is createdAt, when the evicting node made it.
+    // Applied after every slice, never inside one: evictions carry no
+    // broadcastedAt, so the sender's timestamp sort puts them in the earliest
+    // slice every time, and nothing here establishes that the event log is
+    // indifferent to seeing them last. An eviction's time is createdAt, when the
+    // evicting node made it.
     for (const event of [...evictions, ...stateEvents]) {
-      if (event.type === 'sigterm') {
+      if (event.type === 'sigterm' || event.type === 'appremoved') {
         await messageStore.storeAppStateEvent(event.type, { message: event.data, envelope: event.envelope });
-        await messageStore.expireLocationsForSigterm(event.data.ip, event.data.broadcastedAt);
-      } else if (event.type === 'appremoved') {
-        await messageStore.storeAppStateEvent(event.type, { message: event.data, envelope: event.envelope });
-        // eslint-disable-next-line no-restricted-syntax
-        for (const appName of messageStore.removedAppNames(event.data) ?? []) {
-          await messageStore.removeLocationForAppRemoved(event.data.ip, appName, event.data.broadcastedAt);
-        }
       } else if (event.type === 'evicted') {
         // no node takes an eviction of the address it holds
         if (!socketAddressesMatch(event.ip, fluxNetworkHelper.getKnownLocalSocketAddress())) {
@@ -1134,7 +1129,6 @@ async function handleNodeSigtermMessage(message, fromIP, port) {
     await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.SIGTERM, { message: message.data, envelope });
     fluxEventBus.publish('network:sigterm', { ip });
 
-    await messageStore.expireLocationsForSigterm(ip, broadcastedAt);
 
     // Rebroadcast to other peers
     announceToPeers(message, `${fromIP}:${port}`);
