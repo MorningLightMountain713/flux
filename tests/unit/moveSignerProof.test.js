@@ -95,20 +95,20 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       await confirmed(OLD);
       listed(NEW, await confirmed(NEW));
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move())).to.equal(VerifyResult.OK);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move())).result).to.equal(VerifyResult.OK);
     });
 
     it('is dropped when the chain has its node at the new address and never at the one it left', async () => {
       listed(NEW, await confirmed(NEW));
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move())).to.equal(VerifyResult.NODE_NOT_FOUND);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move())).result).to.equal(VerifyResult.NODE_NOT_FOUND);
     });
 
     it('is dropped when the chain moved its node from another address', async () => {
       await confirmed(ELSEWHERE);
       listed(NEW, await confirmed(NEW));
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move())).to.equal(VerifyResult.NODE_NOT_FOUND);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move())).result).to.equal(VerifyResult.NODE_NOT_FOUND);
     });
 
     // One key serves an owner's whole fleet: the move speaks for the node listed
@@ -118,7 +118,7 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       await confirmed(NEW, OTHER_COLLATERAL);
       listed(NEW, await confirmed(NEW));
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move())).to.equal(VerifyResult.NODE_NOT_FOUND);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move())).result).to.equal(VerifyResult.NODE_NOT_FOUND);
     });
 
     it('is accepted when the address it left was evicted before the move arrived', async () => {
@@ -126,7 +126,7 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       listed(NEW, await confirmed(NEW));
       await messageStore.applyEviction(OLD, Date.now());
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move(OLD, NEW, { broadcastedAt: Date.now() - MINUTE }))).to.equal(VerifyResult.OK);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move(OLD, NEW, { broadcastedAt: Date.now() - MINUTE }))).result).to.equal(VerifyResult.OK);
     });
 
     it('is accepted for each move of a node that left an address, came back and left again', async () => {
@@ -137,7 +137,7 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       await confirmed(OLD);
       listed(LAST, await confirmed(LAST));
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move(OLD, LAST))).to.equal(VerifyResult.OK);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move(OLD, LAST))).result).to.equal(VerifyResult.OK);
     });
 
     it('is accepted for a move of the port alone', async () => {
@@ -145,14 +145,14 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       await confirmed(OLD);
       listed(portMoved, await confirmed(portMoved));
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move(OLD, portMoved))).to.equal(VerifyResult.OK);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move(OLD, portMoved))).result).to.equal(VerifyResult.OK);
     });
 
     it('reads a node confirmed at the default port by its bare ip', async () => {
       await confirmed('203.0.113.170');
       listed(NEW, await confirmed('203.0.113.171'));
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move())).to.equal(VerifyResult.OK);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move())).result).to.equal(VerifyResult.OK);
     });
 
     // The node list is fluxd's current one and can hold a block the explorer has
@@ -166,7 +166,7 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       await new Promise((resolve) => { setImmediate(resolve); });
       expect(await confirmed(NEW), 'fixture: the block the list holds').to.equal(movedIn);
 
-      expect(await verdict).to.equal(VerifyResult.OK);
+      expect((await verdict).result).to.equal(VerifyResult.OK);
     });
 
     it('is unreadable, not dropped, while the explorer has not recorded the block that confirmed its node there', async () => {
@@ -174,7 +174,7 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       listed(NEW, height + 5);
       sinon.stub(fluxnodeAddressRecord, 'whenRecorded').resolves(false);
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move())).to.equal(VerifyResult.UNREADABLE);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move())).result).to.equal(VerifyResult.UNREADABLE);
     });
 
     it('waits for the explorer once for a batch of moves, not once for each', async () => {
@@ -201,7 +201,7 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       listed(NEW, await confirmed(NEW));
       sinon.stub(fluxnodeAddressRecord, 'movedBetween').rejects(new MongoNetworkTimeoutError('timed out'));
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move())).to.equal(VerifyResult.UNREADABLE);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move())).result).to.equal(VerifyResult.UNREADABLE);
     });
 
     // A forged signature is refused before the proof reads the record, so it
@@ -211,7 +211,7 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       const forged = { ...(await move()), signature: (await move(OLD, '203.0.113.172:16127')).signature };
       const reads = sinon.spy(fluxnodeAddressRecord, 'movedBetween');
 
-      expect(await fluxCommunicationUtils.verifyFluxBroadcast(forged)).to.equal(VerifyResult.BAD_SIGNATURE);
+      expect((await fluxCommunicationUtils.verifyFluxBroadcast(forged)).result).to.equal(VerifyResult.BAD_SIGNATURE);
       sinon.assert.notCalled(reads);
     });
 
@@ -254,7 +254,7 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
     listedAt.withArgs(OLD).resolves({ ip: OLD, pubkey: pubKey });
     const reads = sinon.spy(fluxnodeAddressRecord, 'movedBetween');
 
-    expect(await fluxCommunicationUtils.verifyFluxBroadcast(await move())).to.equal(VerifyResult.OK);
+    expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move())).result).to.equal(VerifyResult.OK);
     sinon.assert.notCalled(reads);
   });
 
