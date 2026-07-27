@@ -45,6 +45,7 @@ const { AppSyncOrchestrator } = require('./appMessaging/appSyncOrchestrator');
 const messageStore = require('./appMessaging/messageStore');
 const crontabAndMountsCleanup = require('./appLifecycle/crontabAndMountsCleanup');
 const appJanitor = require('./appLifecycle/appJanitor');
+const backendTlsRenewal = require('./appLifecycle/backendTlsRenewal');
 const fileOperationRecovery = require('./appSystem/fileOperationRecovery');
 const networkRecovery = require('./appSystem/networkRecovery');
 const volumeExecutor = require('./appSystem/volumeExecutor');
@@ -945,6 +946,9 @@ async function startFluxFunctions() {
       }, imageReaperIntervalMs);
     }, bootDelay(10 * 60 * 1000));
     appJanitor.start();
+    // Re-issue managed backend-TLS leaves before their 30-day life runs out
+    // (dormant on a node running no verify:required app).
+    backendTlsRenewal.start();
     setTimeout(() => {
       daemonHealthMonitor.checkDaemonHealthAndCleanup();
       setInterval(() => {
