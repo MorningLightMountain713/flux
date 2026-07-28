@@ -618,6 +618,65 @@ export async function buildSeedableIndexRefApp({
   return buildSeedableApp({ name, compose, ...rest });
 }
 
+// The running set is a derivation over the app state event log, so seeding a
+// location means asserting the event the derivation reads - there is no
+// materialized row to write, and writing one would be seeding a shape nothing
+// consults.
+export function buildRunningState({ appName, nodeIps, hash, broadcastedAt = null }) {
+  const ts = broadcastedAt ?? Date.now();
+
+  const stateEvents = nodeIps.map((ip) => ({
+    type: 'apprunning',
+    ip,
+    dedupKey: 'v2',
+    broadcastedAt: new Date(ts),
+    expireAt: new Date(ts + 125 * 60 * 1000),
+    receivedAt: new Date(ts),
+    data: {
+      apps: [{ name: appName, hash, runningSince: ts - 60000 }],
+      ip,
+      broadcastedAt: ts,
+    },
+  }));
+
+  return { stateEvents };
+}
+
+export async function seedAppOnAllNodes(dbClients, {
+  name, compose, height, instances, env,
+} = {}) {
+  const app = await buildSeedableApp({
+    name, compose, height, instances, env,
+  });
+
+  const seedPromises = dbClients.map(async (dbc) => {
+    await dbc.seedGlobalAppSpec(app.spec);
+    await dbc.seedPermanentMessage(app.permanentMessage);
+    await dbc.seedAppHash(app.hash, app.permanentMessage.height, true);
+  });
+  await Promise.all(seedPromises);
+
+  return app;
+}
+
+export async function seedAppWithRunningState(dbClients, nodeIps, {
+  name, compose, height, instances, env,
+} = {}) {
+  const app = await seedAppOnAllNodes(dbClients, {
+    name, compose, height, instances, env,
+  });
+  const state = buildRunningState({ appName: name, nodeIps, hash: app.hash });
+
+  const seedPromises = dbClients.map(async (dbc) => {
+    for (const evt of state.stateEvents) {
+      await dbc.seedAppStateEvent(evt);
+    }
+  });
+  await Promise.all(seedPromises);
+
+  return { ...app, stateEvents: state.stateEvents };
+}
+
 /**
  * A seedable ENTERPRISE app in exactly the production storage shape: version 8,
  * compose EMPTY, the real component list AES-encrypted into the enterprise blob

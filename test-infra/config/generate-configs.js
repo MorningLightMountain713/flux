@@ -48,7 +48,6 @@ function databaseConfig(prefix) {
         appsInformation: 'zelappsinformation',
         appsTemporaryMessages: 'zelappstemporarymessages',
         appsHeldMessages: 'zelappsheldmessages',
-        appsLocations: 'zelappslocation',
         appsInstallingLocations: 'appsinstallinglocations',
         appsInstallingErrorsLocations: 'appsInstallingErrorsLocations',
         appContentManifests: 'appcontentmanifests',
