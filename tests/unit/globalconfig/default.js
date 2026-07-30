@@ -89,7 +89,6 @@ module.exports = {
         syncthingDroppedDevices: 'syncthingdroppeddevices', // each device this node took out of an app folder and has not added back
         unannouncedRemovals: 'unannouncedremovals', // removals this node could not announce when it made them, until their location row would have expired
         nodeIdentity: 'nodeidentity',
-        policyDocuments: 'policydocuments',
       },
     },
     daemon: {
