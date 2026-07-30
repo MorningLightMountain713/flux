@@ -4,7 +4,6 @@ const natUpnp = require('@runonflux/nat-upnp');
 const serviceHelper = require('./serviceHelper');
 const messageHelper = require('./messageHelper');
 const verificationHelper = require('./verificationHelper');
-// eslint-disable-next-line import/no-extraneous-dependencies
 
 const log = require('../lib/log');
 const fluxEventBus = require('./utils/fluxEventBus');
@@ -24,7 +23,6 @@ const {
   mayStillBeThisNodes,
 } = upnpRouter;
 const portReconciler = require('./portReconciler');
-const configManager = require('./utils/configManager');
 const upnpMappingRecord = require('./upnpMappingRecord');
 
 const FLUXADM_MAPPING_DESCRIPTION = 'Flux_Fluxadm_SSH';
@@ -84,28 +82,14 @@ let mapping = null;
 /**
  * Whether this node maps its ports through UPnP. On an api port other than
  * config.server.apiport it always does: only a UPnP node can take one. On that
- * port, as the operator's `upnp` in userconfig.js says (declareUpnpIfUnset writes
- * it where it is missing). A router that does not answer leaves a UPnP node a UPnP
- * node, out of service until it does.
+ * port, as the operator's `upnp` in userconfig.js says; a file without it is a node
+ * that does not. A router that does not answer leaves a UPnP node a UPnP node, out
+ * of service until it does.
  * @returns {boolean}
  */
 function isUPNP() {
   const { apiport, upnp } = globalThis.userconfig?.initial ?? {};
   return upnp === true || Boolean(apiport && Number(apiport) !== config.server.apiport);
-}
-
-/**
- * Writes `upnp` into userconfig.js where it is missing, from the node's network
- * settings (configManager.upnpFromNetworkSettings): from then on it is read, never
- * worked out again.
- * @returns {Promise<void>}
- */
-async function declareUpnpIfUnset() {
-  const { initial } = globalThis.userconfig;
-  if (typeof initial.upnp === 'boolean') return;
-  const upnp = configManager.upnpFromNetworkSettings(initial);
-  log.info(`UPnP - userconfig.js says nothing of UPnP; from its api port and router address this node ${upnp ? 'maps' : 'does not map'} its ports through it, and that is written`);
-  await configManager.writeInitial({ upnp });
 }
 
 /**
@@ -853,6 +837,9 @@ async function mapPortApi(req, res) {
       if (port === undefined || port === null) {
         throw new Error('No Port address specified.');
       }
+      if (!serviceHelper.validPort(port)) {
+        throw new Error('Port must be a whole number between 1 and 65535');
+      }
       port = serviceHelper.ensureNumber(port);
       await portReconciler.onRouter((client) => mapManualEntry(client, port));
       const message = messageHelper.createSuccessMessage('Port mapped');
@@ -885,6 +872,9 @@ async function removeMapPortApi(req, res) {
       port = port || req.query.port;
       if (port === undefined || port === null) {
         throw new Error('No Port address specified.');
+      }
+      if (!serviceHelper.validPort(port)) {
+        throw new Error('Port must be a whole number between 1 and 65535');
       }
       port = serviceHelper.ensureNumber(port);
       await portReconciler.onRouter((client) => unmapManualEntry(client, port));
@@ -1002,7 +992,6 @@ module.exports = {
   isUPNP,
   isUPNPReady,
   whenUPNPReady,
-  declareUpnpIfUnset,
   startMapping,
   verifyUPNPsupport,
   learnLeaseRenewal,

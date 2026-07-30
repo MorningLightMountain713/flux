@@ -2,17 +2,16 @@
 /* eslint-disable no-restricted-syntax */
 const chai = require('chai');
 const natUpnp = require('@runonflux/nat-upnp');
+const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire');
 const log = require('../../ZelBack/src/lib/log');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const portReconciler = require('../../ZelBack/src/services/portReconciler');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const upnpMappingRecord = require('../../ZelBack/src/services/upnpMappingRecord');
 const ufw = require('../../ZelBack/src/services/utils/ufw');
 const ufwHelper = require('../../ZelBack/src/services/utils/ufwHelper');
 const { upnp: { testMappingLeaseS: TEST_LEASE_S, verifyRetryFirstMs: RETRY_FIRST_MS } } = require('config');
-const configManager = require('../../ZelBack/src/services/utils/configManager');
 const upnpRouter = require('../../ZelBack/src/services/upnpRouter');
 
 const { routerEvents } = upnpRouter;
@@ -122,14 +121,13 @@ describe('upnpService tests', () => {
   });
 
   // A node on an api port other than the default maps through UPnP; on the default,
-  // as its userconfig.js declares. Where it declares nothing, its network settings
-  // decide it once and that is written.
+  // as its userconfig.js declares, and a file that declares nothing is a node that
+  // does not.
   describe('declared UPnP tests', () => {
     let before;
 
     beforeEach(() => {
       before = globalThis.userconfig;
-      sinon.stub(configManager, 'writeInitial').resolves();
       sinon.stub(log, 'info');
     });
 
@@ -151,24 +149,6 @@ describe('upnpService tests', () => {
 
         expect(upnpService.isUPNP()).to.equal(true);
       });
-    });
-
-    [[{ apiport: 16137, routerIP: '' }, true], [{ apiport: 16127, routerIP: '' }, false], [{ apiport: 16127, routerIP: '10.0.0.1' }, true]].forEach(([settings, upnp]) => {
-      it(`should write upnp ${upnp} where userconfig.js says nothing of it, for api port ${settings.apiport} and router address '${settings.routerIP}'`, async () => {
-        globalThis.userconfig = { initial: { ...settings } };
-
-        await upnpService.declareUpnpIfUnset();
-
-        sinon.assert.calledOnceWithExactly(configManager.writeInitial, { upnp });
-      });
-    });
-
-    it('should leave a declared upnp as it is, whatever the network settings say', async () => {
-      globalThis.userconfig = { initial: { apiport: 16127, routerIP: '192.168.1.1', upnp: false } };
-
-      await upnpService.declareUpnpIfUnset();
-
-      sinon.assert.notCalled(configManager.writeInitial);
     });
   });
 
@@ -1862,6 +1842,19 @@ describe('upnpService tests', () => {
           name: 'Unauthorized',
           message: 'Unauthorized. Access denied.',
         },
+      });
+    });
+
+    // ensureNumber turns each of these into something the router would be asked to map
+    ['1e5', '0x10', '99999999', '0', '-5', 'abc'].forEach((bad) => {
+      it(`should refuse the port '${bad}' before asking the router`, async () => {
+        verifyPrivilegeStub.resolves(true);
+        const res = generateResponse();
+
+        await upnpService.mapPortApi({ params: { port: bad } }, res);
+
+        sinon.assert.notCalled(createMappingSpy);
+        sinon.assert.calledOnceWithMatch(res.json, { status: 'error' });
       });
     });
 

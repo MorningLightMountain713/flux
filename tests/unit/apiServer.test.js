@@ -18,7 +18,6 @@ const serviceManager = require('../../ZelBack/src/services/serviceManager');
 const systemdNotify = require('../../ZelBack/src/services/utils/systemdNotify');
 const upnpService = require('../../ZelBack/src/services/upnpService');
 const dnsLookup = require('../../ZelBack/src/services/utils/dnsLookup');
-const configManager = require('../../ZelBack/src/services/utils/configManager');
 const fluxServer = require('../../ZelBack/src/lib/fluxServer');
 const portFile = require('../../ZelBack/src/services/utils/portFile');
 const fluxdCredentials = require('../../ZelBack/src/services/daemonService/fluxdCredentials');
@@ -792,9 +791,7 @@ describe('apiServer initiate readiness', () => {
     sinon.stub(upnpService, 'verifyUPNPsupport').resolves(true);
     sinon.stub(upnpService, 'setupUPNP').resolves(true);
     sinon.stub(upnpService, 'learnLeaseRenewal').resolves(false);
-    sinon.stub(upnpService, 'declareUpnpIfUnset').resolves();
     sinon.stub(upnpService, 'startMapping').resolves(true);
-    sinon.stub(configManager, 'startWatching').resolves();
     sinon.stub(fs, 'existsSync').returns(true);
     const readFileSync = fs.readFileSync.bind(fs);
     sinon.stub(fs, 'readFileSync').callsFake((file, ...rest) => (
@@ -831,14 +828,14 @@ describe('apiServer initiate readiness', () => {
     sinon.assert.callOrder(listen, notifyReady, startFluxFunctions);
   });
 
-  it('writes whether the node maps through UPnP where its config does not say, then maps its own ports, before it listens', async () => {
+  it('maps its own ports through UPnP before it listens', async () => {
     globalThis.userconfig.initial.upnp = true;
 
     await apiServer.initiate();
 
     // the suite's config listens on 16127
     sinon.assert.calledOnceWithExactly(upnpService.startMapping, 16127);
-    sinon.assert.callOrder(upnpService.declareUpnpIfUnset, upnpService.startMapping, listen);
+    sinon.assert.callOrder(upnpService.startMapping, listen);
     sinon.assert.calledOnce(startFluxFunctions);
   });
 
@@ -847,7 +844,6 @@ describe('apiServer initiate readiness', () => {
 
     await apiServer.initiate();
 
-    sinon.assert.calledOnce(upnpService.declareUpnpIfUnset);
     sinon.assert.notCalled(upnpService.startMapping);
     sinon.assert.calledTwice(listen);
   });

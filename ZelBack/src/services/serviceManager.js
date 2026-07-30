@@ -60,6 +60,7 @@ const ufwHelper = require('./utils/ufwHelper');
 const enterpriseConfig = require('./utils/enterpriseConfig');
 const policyStore = require('./policyStore');
 const containerRuntimeService = require('./containerRuntimeService');
+const networkPolicyStore = require('./policy/policyStore');
 const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSender');
 const appQueryService = require('./appQuery/appQueryService');
 const daemonServiceMiscRpcs = require('./daemonService/daemonServiceMiscRpcs');
@@ -96,6 +97,7 @@ const appPlacements = require('./appManagement/appPlacements');
 const upnpMappingRecord = require('./upnpMappingRecord');
 const imageCacheStore = require('./appLifecycle/imageCacheStore');
 const appsRepository = require('./appDatabase/appsRepository');
+const nodeIdentityMigration = require('./appDatabase/nodeIdentityMigration');
 const imageCacheMaintenance = require('./appLifecycle/imageCacheMaintenance');
 const imageUpdateService = require('./imageUpdateService');
 const appsMaintenance = require('./appDatabase/appsMaintenance');
@@ -379,6 +381,15 @@ async function startFluxFunctions() {
     // the latch window (usually already latched by now). Depends only on the benchmark
     // channel, not the daemon/db.
     await nodeCapabilities.resolveNodeCapability();
+    // De-auth hook: after each refresh that changes the enterprise owner map, drop
+    // image-cache pins owned by a FluxId no longer allowed on this node. Tied to the
+    // refresh (not a blind timer) because the owner list is the only input and it changes
+    // only there. Enterprise-only via imageCacheEnabled; a no-op elsewhere. Registered
+    // before the store starts so the boot refresh is not missed.
+    if (imageCacheEnabled) {
+      enterpriseConfig.onOwnerMapChange(() => imageCacheMaintenance.cleanupDeauthorizedOwners()
+        .catch((err) => log.error(`imageCache - de-auth cleanup error: ${err.message}`)));
+    }
     // Hard dependencies — nothing starts until these are confirmed.
     await dbHelper.waitForMongo();
     databaseHealthService.watch(dbHelper.databaseConnection(), 'main');
@@ -412,6 +423,22 @@ async function startFluxFunctions() {
     // firewall and before any app starts.
     await fluxNetworkHelper.adjustFirewall();
     log.info('Firewalls checked');
+
+    // The network's enforcement documents: blocked repositories, the enterprise
+    // node->owners map, the tampering blocklist and the image whitelist. Awaited so
+    // consumers (identity resolution, the spawn loop, app-spec validation, image
+    // verification) have data before they run; the cache read is local and each fetch is
+    // capped at 10s, so boot is never stuck on this. Placed after waitForMongo because
+    // last-known-good lives in the database — started earlier, a node that boots while the
+    // source is unreachable would fall all the way back to the release-time seed.
+    await networkPolicyStore.startSync().catch((err) => log.error(`networkPolicyStore start error: ${err.message}`));
+
+    // Adopt node runtime state that older versions kept in config/userconfig.js.
+    // Awaited and placed first: pgpService and the IP monitor both read these from
+    // the database, and a node that generated a fresh keypair because the migration
+    // had not run yet would lose the ability to decrypt its own apps' credentials.
+    await nodeIdentityMigration.migrateNodeIdentity()
+      .catch((error) => log.error(`Node identity migration error: ${error.message}`));
 
     // Check and update CloudUI if needed (for legacy nodes without watchdog; Arcane
     // delegates to the watchdog). Detached: a UI-asset download must never gate boot —

@@ -7,6 +7,17 @@ require('./ZelBack/src/services/utils/networkDefaults').applyNetworkDefaults();
 
 const configManager = require('./ZelBack/src/services/utils/configManager');
 
+// Refuse to start on a config that could not be read or did not validate, rather than
+// running on defaults. A node with no zelid cannot authenticate its own operator, so it
+// would come up looking healthy while being unable to do anything or to be fixed through
+// its own API. Exiting non-zero instead means systemd retries, and the node recovers on
+// its own once the file is corrected.
+const configError = configManager.getLastLoadError();
+if (configError) {
+  console.error(`FluxOS cannot start - config/userconfig.js ${configError}`);
+  process.exit(1);
+}
+
 if (typeof AbortController === 'undefined') {
   // polyfill for nodeJS 14.18.1 - without having to use experimental features
   // eslint-disable-next-line global-require
@@ -53,7 +64,9 @@ const apiSocket = require('./ZelBack/src/services/utils/apiSocket');
 const publicPorts = require('./ZelBack/src/services/utils/publicPorts');
 const fluxdCredentials = require('./ZelBack/src/services/daemonService/fluxdCredentials');
 
-const apiPort = globalThis.userconfig.initial.apiport || config.server.apiport;
+// Read through the manager rather than off globalThis: the dependency on the config
+// having been loaded is then a real one, not an ordering convention between requires.
+const apiPort = configManager.getConfigValue('initial.apiport') || config.server.apiport;
 const apiPortHttps = +apiPort + 1;
 
 let requestHistory = null;
@@ -150,9 +163,20 @@ async function logErrorAndExit(msg, options = {}) {
   process.exit(exitCode);
 }
 
+/**
+ * Map this node's ports via UPnP when it is configured to.
+ *
+ * Probes only when the operator asked for UPnP, so a node behind a UPnP-capable
+ * router is not opportunistically switched into a mode it never requested.
+ *
+ * Failure marks the node DOS rather than exiting. Exiting looked decisive but is
+ * a permanent crash loop under `Restart=on-failure`/`RestartSec=30` — with the API
+ * down throughout, so the operator has nothing to diagnose from. DOS has the same
+ * practical effect (the node takes no app assignments) and stays inspectable, and
+ * the refresh interval clears it once the mapping succeeds.
+ */
 async function loadUpnpIfRequired() {
   try {
-    await upnpService.declareUpnpIfUnset();
     if (!upnpService.isUPNP()) return;
     // The first attempt is awaited, so a router that answers has the node's own
     // ports mapped before it listens; one that does not is asked again until it
@@ -163,12 +187,6 @@ async function loadUpnpIfRequired() {
   }
 }
 
-async function configReload() {
-  // Config watching is now handled by configManager
-  await configManager.startWatching(log, async () => {
-    await loadUpnpIfRequired();
-  });
-}
 
 /**
  * Main entrypoint
@@ -202,8 +220,6 @@ async function initiate() {
 
   await loadUpnpIfRequired();
 
-  setImmediate(configReload);
-
   const socketPath = apiSocket.socketPath();
   if (socketPath) {
     const server = new fluxServer.FluxServer();
@@ -224,7 +240,6 @@ async function initiate() {
     serviceManager.startFluxFunctions();
     return apiPort;
   }
-
   const appRoot = process.cwd();
   // ToDo: move this to async
   const certExists = fs.existsSync(path.join(appRoot, 'certs/v1.key'));
