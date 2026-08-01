@@ -1589,8 +1589,8 @@ const DEPRECATED = messageHelper.createErrorMessage('Data unavailable. Deprecate
 
 /**
  * To get all UTXOs (unspent transaction outputs).
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function getAllUtxos(req, res) {
   res.json(DEPRECATED);
@@ -1598,8 +1598,8 @@ async function getAllUtxos(req, res) {
 
 /**
  * To get all Fusion/Coinbase transactions.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function getAllFusionCoinbase(req, res) {
   res.json(DEPRECATED);
@@ -1607,8 +1607,8 @@ async function getAllFusionCoinbase(req, res) {
 
 /**
  * To get all addresses with transactions.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function getAllAddressesWithTransactions(req, res) {
   res.json(DEPRECATED);
@@ -1616,8 +1616,8 @@ async function getAllAddressesWithTransactions(req, res) {
 
 /**
  * To get all addresses.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function getAllAddresses(req, res) {
   res.json(DEPRECATED);
@@ -1625,8 +1625,8 @@ async function getAllAddresses(req, res) {
 
 /**
  * To get all UTXOs for a specific address.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function getAddressUtxos(req, res) {
   try {
@@ -1668,8 +1668,8 @@ async function getAddressUtxos(req, res) {
 
 /**
  * To get UTXOs for a specific Fusion/Coinbase address.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function getAddressFusionCoinbase(req, res) {
   res.json(DEPRECATED);
@@ -1677,8 +1677,8 @@ async function getAddressFusionCoinbase(req, res) {
 
 /**
  * To get transactions for a specific address.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function getAddressTransactions(req, res) {
   try {
@@ -1712,8 +1712,8 @@ async function getAddressTransactions(req, res) {
 
 /**
  * To get scanned block height.
- * @param {object} req Reqest.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function getScannedHeight(req, res) {
   try {
@@ -1742,8 +1742,8 @@ async function getScannedHeight(req, res) {
 /**
  * To stop block processing. Flux team only. Answers once the step in flight has
  * finished; nothing runs after it until a start or a restart.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req Request.
+ * @param {import('express').Response} res Response.
  */
 async function stopBlockProcessing(req, res) {
   const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
@@ -1757,8 +1757,8 @@ async function stopBlockProcessing(req, res) {
 
 /**
  * To start block processing when it is stopped. Flux team only.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req Request.
+ * @param {import('express').Response} res Response.
  */
 async function startBlockProcessing(req, res) {
   const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
@@ -1775,8 +1775,8 @@ async function startBlockProcessing(req, res) {
 
 /**
  * To stop block processing and start it again. Flux team only.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req Request.
+ * @param {import('express').Response} res Response.
  */
 async function restartBlockProcessing(req, res) {
   const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
@@ -1794,7 +1794,7 @@ async function restartBlockProcessing(req, res) {
  * covers chain data only: the app messages come from the network, not the chain,
  * and the registry has its own rebuild, which keeps the live registry until the
  * new one is complete.
- * @param {object} res Response.
+ * @param {import('express').Response} res
  * @returns {*} the sent response
  */
 function refuseAppsFlag(res) {
@@ -1810,8 +1810,8 @@ function refuseAppsFlag(res) {
  * To reindex Flux explorer database.
  *
  * Flux team only. Chain data only: the apps flag is refused (refuseAppsFlag).
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function reindexExplorer(req, res) {
   const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
@@ -1853,8 +1853,8 @@ async function reindexExplorer(req, res) {
  * To rescan Flux explorer database from a specific block height.
  *
  * Flux team only. Chain data only: the apps flag is refused (refuseAppsFlag).
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function rescanExplorer(req, res) {
   try {
@@ -1924,8 +1924,8 @@ async function rescanExplorer(req, res) {
 
 /**
  * To get the Flux balance for a specific address.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function getAddressBalance(req, res) {
   try {
@@ -1953,8 +1953,8 @@ async function getAddressBalance(req, res) {
 
 /**
  * To get if explorer is synced.
- * @param {object} req Request.
- * @param {object} res Response.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
 async function isExplorerSynced(req, res) {
   const resMessage = messageHelper.createDataMessage(isSynced);
