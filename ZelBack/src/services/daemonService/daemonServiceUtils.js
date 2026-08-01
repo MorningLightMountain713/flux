@@ -268,7 +268,7 @@ async function executeCall(rpc, params, options = {}) {
     }
   }
 
-  await lock.enable();
+  const release = await lock.acquire({ label: 'daemonRpc' });
 
   let response;
   try {
@@ -296,7 +296,7 @@ async function executeCall(rpc, params, options = {}) {
   } catch (error) {
     response = messageHelper.createErrorMessage(error.message, error.name, error.code);
   } finally {
-    lock.disable();
+    release();
   }
   return response;
 }

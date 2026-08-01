@@ -35,7 +35,9 @@ let broadcasting = false;
 // Held for the whole of a cycle, so a stop can wait for the cycle in flight
 // rather than returning while it is still running. A teardown that returns
 // before the thing is torn down is the same lie as a stop that does not stop.
-// A removal waits on it too, which is why it lives in globalState.
+// A removal waits on it too, which is why it lives in globalState. It has no max-hold
+// bound: scheduleNextBroadcast already measures every cycle and warns when one outruns
+// ANNOUNCE_INTERVAL_MS, so an overrun is detected where it means something.
 const cycleLock = globalState.announceCycle;
 
 /**
@@ -162,7 +164,9 @@ async function checkAndNotifyPeersOfRunningApps() {
   // Taken before any work, so the schedule below subtracts the WHOLE cycle -
   // including the paths that give up early, which cost time too.
   const startedAt = process.hrtime.bigint();
-  let locked = false;
+  // The release is bound to THIS acquisition, so the finally below can only
+  // hand back the slot this cycle took, and only once it has taken one.
+  let releaseCycle = null;
   try {
     // Observation only. The lock above is what a caller waiting on a cycle in
     // flight actually waits for.
@@ -184,8 +188,7 @@ async function checkAndNotifyPeersOfRunningApps() {
     // A cycle is in flight from the snapshot to the broadcast, and a removal waits
     // for it so the two go out in the order they happened. The waits above are
     // outside it, so a node waiting for its address holds up no removal.
-    await cycleLock.enable();
-    locked = true;
+    releaseCycle = await cycleLock.acquire();
 
     // Stamped where the snapshot is taken, not where the message is built: every
     // consumer reads broadcastedAt as the time these apps were installed here, and
@@ -313,7 +316,7 @@ async function checkAndNotifyPeersOfRunningApps() {
     log.error(error);
   } finally {
     broadcastInProgress = false;
-    if (locked) cycleLock.disable();
+    if (releaseCycle) releaseCycle();
     if (rebroadcastNeeded) {
       rebroadcastNeeded = false;
       setImmediate(() => checkAndNotifyPeersOfRunningApps());

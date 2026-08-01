@@ -1546,13 +1546,13 @@ const STEPS = {
  * @returns {Promise<number>}
  */
 async function runBlockProcessorStep() {
-  await processor.lock.enable();
+  const release = await processor.lock.acquire();
   try {
     const { next, waitMs } = await STEPS[nextStep.run](nextStep);
     nextStep = next;
     return waitMs;
   } finally {
-    processor.lock.disable();
+    release();
   }
 }
 

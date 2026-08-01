@@ -24,11 +24,11 @@ const lock = new AsyncLock();
  * @returns {Promise<T>} What fn resolved to
  */
 async function withRegistryWrite(fn) {
-  await lock.enable();
+  const release = await lock.acquire();
   try {
     return await fn();
   } finally {
-    lock.disable();
+    release();
   }
 }
 
