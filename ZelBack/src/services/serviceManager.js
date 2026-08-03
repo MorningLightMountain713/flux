@@ -97,6 +97,7 @@ const appPlacements = require('./appManagement/appPlacements');
 const upnpMappingRecord = require('./upnpMappingRecord');
 const imageCacheStore = require('./appLifecycle/imageCacheStore');
 const appsRepository = require('./appDatabase/appsRepository');
+const playgroundAudit = require('./appPlayground/playgroundAudit');
 const nodeIdentityMigration = require('./appDatabase/nodeIdentityMigration');
 const imageCacheMaintenance = require('./appLifecycle/imageCacheMaintenance');
 const imageUpdateService = require('./imageUpdateService');
@@ -202,6 +203,10 @@ async function prepareDatabaseSchema() {
   // zelappsinformation (localzelapps): one row per deployed identity, unique on
   // (name, replica), which co-located replicas need.
   await appsRepository.prepareInstalledAppsCollection();
+  // playgroundsessions (localzelapps): the retention TTL the collection's own
+  // comment promises, plus the (callerFingerprint, flagged, observedAt) index
+  // the admission-path miner check reads
+  await playgroundAudit.prepareCollection();
   // appPlacements (localzelapps): one record per app
   await appPlacements.prepareCollection();
   // the UPnP mappings this node made at boot, before the database was connected
