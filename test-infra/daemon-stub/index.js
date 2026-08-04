@@ -1199,6 +1199,8 @@ control.post('/node-address/:ip', (req, res) => {
   return res.json({ node: key, reported: full, scope });
 });
 
+// valueSat is what the tx pays. A pricing test names it to sit either side of a
+// fee; everything else omits it and gets the default.
 control.post('/queue-app-tx', (req, res) => {
   const { appHash, valueSat = APP_PAYMENT_SAT } = req.body;
   if (!appHash) return res.status(400).json({ error: 'appHash required' });
@@ -1289,14 +1291,14 @@ control.get('/node-status', (req, res) => {
 // -- Deterministic list manipulation --
 
 control.post('/node-list/remove/:ip', (req, res) => {
-  const ip = req.params.ip;
+  const { ip } = req.params;
   const before = deterministicNodeList.length;
   deterministicNodeList = deterministicNodeList.filter((n) => n.ip.split(':')[0] !== ip);
   res.json({ ip, removed: deterministicNodeList.length < before, nodeCount: deterministicNodeList.length });
 });
 
 control.post('/node-list/restore/:ip', (req, res) => {
-  const ip = req.params.ip;
+  const { ip } = req.params;
   const original = originalNodeList.find((n) => n.ip.split(':')[0] === ip);
   if (!original) return res.status(404).json({ error: `${ip} not in original list` });
   const exists = deterministicNodeList.some((n) => n.ip.split(':')[0] === ip);
@@ -1312,7 +1314,7 @@ control.post('/node-list/reset', (req, res) => {
 // -- Per-node tier control --
 
 control.post('/node-tier/:ip', (req, res) => {
-  const ip = req.params.ip;
+  const { ip } = req.params;
   const { tier } = req.body;
   if (!tier || !['CUMULUS', 'NIMBUS', 'STRATUS'].includes(tier)) {
     return res.status(400).json({ error: 'tier must be CUMULUS, NIMBUS, or STRATUS' });

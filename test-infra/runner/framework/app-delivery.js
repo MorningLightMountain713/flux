@@ -188,9 +188,10 @@ export async function deliverAppByBlock(env, app, indices) {
   if (quoted === null) throw new Error(`no node quoted ${message.appSpecifications.name}: ${refusals.join('; ')}`);
   // The ticker is stopped, so the block the payment lands in is the next one.
   const landsAt = (await getState()).currentHeight + 1;
-  const { nextBlockHeight } = await queueAppTx(message.hash, {
-    valueSat: Math.round(Math.max(quoted, minimumPaymentAt(landsAt)) * 1e8),
-  });
+  const { nextBlockHeight } = await queueAppTx(
+    message.hash,
+    Math.round(Math.max(quoted, minimumPaymentAt(landsAt)) * 1e8),
+  );
   return { nextBlockHeight };
 }
 
