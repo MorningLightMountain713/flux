@@ -23,6 +23,7 @@ const GOSSIP_TYPES = [
   'fluxappinstallingerror', 'fluxnodesigterm', 'fluxappcontentmanifest', 'fluxapprequest',
   'fluxappcontentmanifestindexrequest', 'fluxappcontentmanifestrequest',
   'fluxappingress', 'fluxappingressindexrequest', 'fluxappingressrequest',
+  'fluxlimitcounterrecord',
   'fluxpolicyrequest', 'fluxpolicyseq', 'fluxpolicy',
   'fluxlinknonce', 'fluxlinkconfirm',
 ];
@@ -66,7 +67,7 @@ describe('messageRoutes tests', () => {
       // thing that stops one copy becoming one per peer per hop.
       ['zelappregister', 'zelappupdate', 'fluxappregister', 'fluxappupdate',
         'fluxapprunning', 'fluxipchanged', 'fluxappremoved', 'fluxappinstalling',
-        'fluxappinstallingerror', 'fluxnodesigterm', 'fluxappcontentmanifest', 'fluxappingress'].forEach((type) => {
+        'fluxappinstallingerror', 'fluxnodesigterm', 'fluxappcontentmanifest', 'fluxappingress', 'fluxlimitcounterrecord'].forEach((type) => {
         expect(declaredIntent(type), type).to.equal(INTENT.ANNOUNCE);
       });
     });

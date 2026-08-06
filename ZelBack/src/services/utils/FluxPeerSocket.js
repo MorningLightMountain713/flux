@@ -770,6 +770,7 @@ const FLUX_CAPABILITIES = Object.freeze([
   // link secret.
   ...(process.env.FLUXOS_PATH ? [linkCrypto.CAPABILITY] : []),
   'appInstallingClaims',
+  'limitCounterRecords',
 ]);
 
 module.exports = {
