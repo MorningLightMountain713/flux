@@ -928,7 +928,7 @@ async function getMapApi(req, res) {
  * @returns {Promise<Array<object>>}
  */
 async function getUpnpMappings() {
-  return getClient().getMappings();
+  return listTable({ upkeep: false });
 }
 
 /**
@@ -937,7 +937,7 @@ async function getUpnpMappings() {
  * @returns {Promise<string>}
  */
 async function getLocalGatewayAddress() {
-  const { address } = await getClient().getGateway();
+  const { address } = await portReconciler.onRouter(describeGateway);
   return address;
 }
 

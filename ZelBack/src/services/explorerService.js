@@ -8,7 +8,6 @@ const dbHelper = require('./dbHelper');
 const verificationHelper = require('./verificationHelper');
 const messageHelper = require('./messageHelper');
 const daemonServiceMiscRpcs = require('./daemonService/daemonServiceMiscRpcs');
-const daemonServiceAddressRpcs = require('./daemonService/daemonServiceAddressRpcs');
 const daemonServiceBlockchainRpcs = require('./daemonService/daemonServiceBlockchainRpcs');
 const daemonServiceUtils = require('./daemonService/daemonServiceUtils');
 const chainUtilities = require('./utils/chainUtilities');
@@ -1585,159 +1584,6 @@ function isBlockProcessorRunning() {
 }
 
 // The answer of an endpoint whose data the daemon's address index does not hold.
-const DEPRECATED = messageHelper.createErrorMessage('Data unavailable. Deprecated', 'Error');
-
-/**
- * To get all UTXOs (unspent transaction outputs).
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- */
-async function getAllUtxos(req, res) {
-  res.json(DEPRECATED);
-}
-
-/**
- * To get all Fusion/Coinbase transactions.
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- */
-async function getAllFusionCoinbase(req, res) {
-  res.json(DEPRECATED);
-}
-
-/**
- * To get all addresses with transactions.
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- */
-async function getAllAddressesWithTransactions(req, res) {
-  res.json(DEPRECATED);
-}
-
-/**
- * To get all addresses.
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- */
-async function getAllAddresses(req, res) {
-  res.json(DEPRECATED);
-}
-
-/**
- * To get all UTXOs for a specific address.
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- */
-async function getAddressUtxos(req, res) {
-  try {
-    let { address } = req?.params || {}; // we accept both help/command and help?command=getinfo
-    address = address || req?.query?.address;
-    if (!address) {
-      throw new Error('No address provided');
-    }
-    const daemonRequest = {
-      params: {
-        address,
-      },
-      query: {},
-    };
-    const insightResult = await daemonServiceAddressRpcs.getSingleAddressUtxos(daemonRequest);
-    const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-    const curHeight = syncStatus.data.height;
-    const utxos = [];
-    insightResult.data.forEach((utxo) => {
-      const adjustedUtxo = {
-        address: utxo.address,
-        txid: utxo.txid,
-        vout: utxo.outputIndex,
-        height: utxo.height,
-        satoshis: utxo.satoshis,
-        scriptPubKey: utxo.script,
-        confirmations: curHeight - utxo.height, // HERE DIFFERS, insight more compatible with zelcore as coinbase is spendable after 100
-      };
-      utxos.push(adjustedUtxo);
-    });
-    const resMessage = messageHelper.createDataMessage(utxos);
-    res.json(resMessage);
-  } catch (error) {
-    log.error(error);
-    const errMessage = messageHelper.createErrorMessage(error.message, error.name, error.code);
-    res.json(errMessage);
-  }
-}
-
-/**
- * To get UTXOs for a specific Fusion/Coinbase address.
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- */
-async function getAddressFusionCoinbase(req, res) {
-  res.json(DEPRECATED);
-}
-
-/**
- * To get transactions for a specific address.
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- */
-async function getAddressTransactions(req, res) {
-  try {
-    let { address } = req.params || {}; // we accept both help/command and help?command=getinfo
-    address = address || req.query.address;
-    if (!address) {
-      throw new Error('No address provided');
-    }
-    const daemonRequest = {
-      params: {
-        address,
-      },
-      query: {},
-    };
-    const insightResult = await daemonServiceAddressRpcs.getSingleAddresssTxids(daemonRequest);
-    const txids = insightResult.data.reverse(); // from newest txid to lastest [{txid:'abc'}, {txid: 'efg'}]
-    const txidsOK = [];
-    txids.forEach((txid) => {
-      txidsOK.push({
-        txid,
-      });
-    });
-    const resMessage = messageHelper.createDataMessage(txidsOK);
-    res.json(resMessage);
-  } catch (error) {
-    log.error(error);
-    const errMessage = messageHelper.createErrorMessage(error.message, error.name, error.code);
-    res.json(errMessage);
-  }
-}
-
-/**
- * To get scanned block height.
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- */
-async function getScannedHeight(req, res) {
-  try {
-    const dbopen = dbHelper.databaseConnection();
-    const database = dbopen.db(config.database.daemon.database);
-    const query = { generalScannedHeight: { $gte: 0 } };
-    const projection = {
-      projection: {
-        _id: 0,
-        generalScannedHeight: 1,
-      },
-    };
-    const result = await dbHelper.findOneInDatabase(database, scannedHeightCollection, query, projection);
-    if (!result) {
-      throw new Error('Scanning not initiated');
-    }
-    const resMessage = messageHelper.createDataMessage(result);
-    return res ? res.json(resMessage) : resMessage;
-  } catch (error) {
-    log.error(error);
-    const errMessage = messageHelper.createErrorMessage(error.message, error.name, error.code);
-    return res ? res.json(errMessage) : errMessage;
-  }
-}
 
 /**
  * To stop block processing. Flux team only. Answers once the step in flight has
@@ -1923,35 +1769,6 @@ async function rescanExplorer(req, res) {
 }
 
 /**
- * To get the Flux balance for a specific address.
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- */
-async function getAddressBalance(req, res) {
-  try {
-    let { address } = req.params; // we accept both help/command and help?command=getinfo
-    address = address || req.query.address || '';
-    if (!address) {
-      throw new Error('No address provided');
-    }
-    const daemonRequest = {
-      params: {
-        address,
-      },
-      query: {},
-    };
-    const insightResult = await daemonServiceAddressRpcs.getSingleAddressBalance(daemonRequest);
-    const { balance } = insightResult.data;
-    const resMessage = messageHelper.createDataMessage(balance);
-    res.json(resMessage);
-  } catch (error) {
-    log.error(error);
-    const errMessage = messageHelper.createErrorMessage(error.message, error.name, error.code);
-    res.json(errMessage);
-  }
-}
-
-/**
  * To get if explorer is synced.
  * @param {import('express').Request} req
  * @param {import('express').Response} res
@@ -1991,15 +1808,6 @@ module.exports = {
   isBlockProcessorRunning,
   Step,
   runStep,
-  getAllUtxos,
-  getAllAddressesWithTransactions,
-  getAllAddresses,
-  getAddressUtxos,
-  getAddressTransactions,
-  getAddressBalance,
-  getScannedHeight,
-  getAllFusionCoinbase,
-  getAddressFusionCoinbase,
   getBlockEmitter,
 
   // exports for testing purposes
@@ -2013,7 +1821,6 @@ module.exports = {
   processInsight,
   insertTransactions,
   setZelAppSpecsMigrationDone,
-  restoreDatabaseToBlockheightState,
   isOracleSigner,
   isMessageAuthority,
 
