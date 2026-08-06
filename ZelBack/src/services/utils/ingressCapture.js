@@ -1,7 +1,7 @@
-const { getSpecBackend } = require('./specLibs');
 const net = require('net');
 const config = require('config');
 const { forwardedChain } = require('./apiSocket');
+const { getSpecBackend } = require('./specLibs');
 
 // What a node can honestly say about where a request came from, in one place
 // because more than one plane needs it and they must not drift: an app
@@ -16,8 +16,7 @@ const { forwardedChain } = require('./apiSocket');
 
 /**
  * IPv4-mapped IPv6 (::ffff:1.2.3.4) → 1.2.3.4; a genuine IPv6 address is left
- * intact. Uses the raw socket peer, never x-forwarded-for — no trust proxy is
- * configured, so the header is client-controlled and unsafe for attribution.
+ * intact.
  */
 function normalizeIp(raw) {
   if (typeof raw !== 'string' || !raw) return null;
@@ -85,6 +84,11 @@ function isTrustedBalancer(ip) {
  * Node joins repeated headers with ", ", so one split covers both a single
  * header and the several a chain of proxies produces.
  *
+ * This is a conclusion, not an observation, and deliberately not part of
+ * captureIngress' record: that record is sealed, signed and gossiped, and it
+ * must carry only what the node saw. Two nodes with different `fdmAddresses`
+ * would otherwise sign different answers for the same request.
+ *
  * @param {string|null|undefined} connectingIp the raw socket peer
  * @param {object|undefined} headers the request headers
  * @returns {{ip: string|null, source: 'socket'|'forwarded'}}
@@ -114,7 +118,7 @@ function resolveClientIp(connectingIp, headers) {
 module.exports = {
   isTrustedBalancer,
   normalizeIp,
-  resolveClientIp,
   truncate,
   captureIngress,
+  resolveClientIp,
 };

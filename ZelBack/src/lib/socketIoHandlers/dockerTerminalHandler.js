@@ -2,6 +2,7 @@ const verificationHelper = require('../../services/verificationHelper');
 const { Privilege } = require('../../services/utils/privileges');
 const dockerService = require('../../services/dockerService');
 const serviceHelper = require('../../services/serviceHelper');
+const ingressCapture = require('../../services/utils/ingressCapture');
 const { trackTerminalSession } = require('../../services/analyticsService');
 
 const log = require('../log');
@@ -10,7 +11,10 @@ const apiSocket = require('../../services/utils/apiSocket');
 const { callerAddress } = apiSocket;
 
 async function dockerTerminalHandler(socket) {
-  const clientIp = (apiSocket.socketPath() ? callerAddress(socket.request) : socket.handshake.headers['x-forwarded-for']?.split(',')[0]?.trim()) || socket.handshake.address;
+  const { ip: clientIp } = ingressCapture.resolveClientIp(
+    callerAddress(socket.request),
+    socket.handshake.headers,
+  );
 
   // One terminal per connection, owned by the connection rather than by the
   // message that opened it.

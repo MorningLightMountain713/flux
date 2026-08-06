@@ -3,6 +3,7 @@ const axios = require('axios');
 const log = require('../lib/log');
 const apiSocket = require('./utils/apiSocket');
 const fluxNetworkHelper = require('./fluxNetworkHelper');
+const ingressCapture = require('./utils/ingressCapture');
 
 // Buffer: Map<zelidauthString, Array<event>>
 let eventBuffer = new Map();
@@ -187,7 +188,10 @@ function analyticsMiddleware(req, res, next) {
 
   res.once('finish', () => {
     try {
-      const clientIp = (apiSocket.socketPath() ? null : req.headers['x-forwarded-for']?.split(',')[0]?.trim()) || apiSocket.callerAddress(req);
+      const { ip: clientIp } = ingressCapture.resolveClientIp(
+        apiSocket.callerAddress(req),
+        req.headers,
+      );
 
       const event = {
         apiEndpoint: req.originalUrl || req.url,
