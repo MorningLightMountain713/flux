@@ -4,28 +4,29 @@ const secp256k1 = require('secp256k1');
 
 const log = require('../lib/log');
 const serviceHelper = require('./serviceHelper');
+const chainRollback = require('./chainRollback');
+const daemonSubscriptionService = require('./daemonService/daemonSubscriptionService');
+const reorgSource = require('./daemonService/reorgSource');
 const dbHelper = require('./dbHelper');
 const verificationHelper = require('./verificationHelper');
 const messageHelper = require('./messageHelper');
 const daemonServiceMiscRpcs = require('./daemonService/daemonServiceMiscRpcs');
+const daemonServiceControlRpcs = require('./daemonService/daemonServiceControlRpcs');
 const daemonServiceBlockchainRpcs = require('./daemonService/daemonServiceBlockchainRpcs');
 const daemonServiceUtils = require('./daemonService/daemonServiceUtils');
 const chainUtilities = require('./utils/chainUtilities');
 const messageVerifier = require('./appMessaging/messageVerifier');
 const { appPaymentPositions } = require('./appPaymentPositions');
-const imageReaper = require('./appLifecycle/imageReaper');
 const appJanitor = require('./appLifecycle/appJanitor');
 const specReconciler = require('./appLifecycle/specReconciler');
 const benchmarkService = require('./benchmarkService');
 const fluxNetworkhelper = require('./fluxNetworkHelper');
 const { extractIp } = require('./utils/socketAddressUtils');
 const fluxEventBus = require('./utils/fluxEventBus');
-const fluxnodeAddressRecord = require('./fluxnodeAddressRecord');
 const globalState = require('./utils/globalState');
 const { appSyncEvents, EVENTS: SYNC_EVENTS } = require('./utils/appSyncEvents');
 const { Privilege, authOf } = require('./utils/privileges');
 const { BlockCadence } = require('./utils/blockCadence');
-const { FluxController } = require('./utils/fluxController');
 const { getSpecPolicy } = require('./utils/specLibs');
 const priceOracleState = require('./pricing/priceOracleState');
 const entitlementsState = require('./entitlementsState');
@@ -41,26 +42,13 @@ const oracleKeyMessagesCollection = config.database.chainparams.collections.orac
 const marketplacePricingMessagesCollection = config.database.chainparams.collections.marketplacePricingMessages;
 const policyGroupMessagesCollection = config.database.chainparams.collections.policyGroupMessages;
 
-// The block processor runs one step at a time. Each step says which step runs
-// next and how long to wait first; the controller's loop does every wait, so a
-// stop cancels the wait and, once the step in flight has finished, runs nothing
-// more. One loop at a time: a start while one runs or stops is refused.
-const processor = new FluxController();
-let nextStep = null;
+let isInInitiationOfBP = false;
 let zelAppSpecsMigrationDone = false;
 let explorerReadyEmitted = false;
 let operationBlocked = false;
-// Payments whose messages are requested at the next block at the tip. They are only a prompt:
-// hash sync finds every payment without a message.
-let paymentsToRequest = [];
+let appsTransactions = [];
 let isSynced = false;
-// The last block the explorer processed: the explorer's records hold the chain up
-// to it, so the next block must name its hash as parent. Null when no block has
-// been processed since the scanned height was last set without a hash.
-let lastScannedBlock = null;
-
-// fluxd refuses a reorganisation of this many blocks or more (MAX_REORG_LENGTH, main.h).
-const MAX_REORG_BLOCKS = 40;
+let cachedDaemonVersion = null;
 
 // When the work below that is paced by the chain is due.
 let cadence = new BlockCadence();
@@ -77,6 +65,54 @@ function blockWorkDue(job, height, period) {
   fluxEventBus.publish('blockWork:ran', { job, height });
   return true;
 }
+// Scan state. A healthy node has none of this armed between blocks: a drain runs when
+// a block event arrives, and finishes. The single timer exists only for a failure
+// backoff, and for a daemon that publishes no block events at all.
+let scanStopped = true;
+let scanDraining = false;
+let scanDrainPromise = null;
+let scanRequestPending = false;
+let scanFallbackPolling = false;
+let scanTimer = null;
+let scanBlockInFlight = false;
+
+/**
+ * Whether a block is being written right now.
+ *
+ * This replaces the old `someBlockIsProcessing` flag, and the difference is ownership:
+ * the loop sets it around exactly one call and clears it in a `finally`, so it cannot
+ * be observed as false part-way through the block it guards. The old flag was cleared
+ * before the last await of its own block, which is what let a stop land mid-block and
+ * see quiescence.
+ *
+ * @returns {boolean} True while a block is in flight.
+ */
+function blockInFlight() {
+  return scanBlockInFlight;
+}
+
+/**
+ * Whether scanning is enabled.
+ * @returns {boolean} True while scanning is enabled.
+ */
+function scanning() {
+  return !scanStopped;
+}
+
+/**
+ * How many blocks between cursor writes while catching up.
+ *
+ * At the tip the cursor moves every block. During an initial sync it moves in batches,
+ * which is only worth anything on the one full scan a node ever does — a crash costs
+ * re-doing at most this many blocks, and re-doing them is safe because app hashes are
+ * uniquely indexed and chain parameter messages are upserts.
+ *
+ * @returns {number} Batch size.
+ */
+function cursorBatchSize() {
+  return config.fluxapps.explorerCursorBatchSize ?? 500;
+}
+
 
 const blockEmitter = new EventEmitter();
 
@@ -84,6 +120,29 @@ function getBlockEmitter() {
   return blockEmitter;
 }
 
+/**
+ * To get and cache the daemon version
+ * @returns {Promise<number>} Daemon version number
+ */
+async function getDaemonVersion() {
+  if (cachedDaemonVersion !== null) {
+    return cachedDaemonVersion;
+  }
+
+  try {
+    const daemonInfo = await daemonServiceControlRpcs.getInfo();
+    if (daemonInfo.status === 'success' && daemonInfo.data && daemonInfo.data.version) {
+      cachedDaemonVersion = daemonInfo.data.version;
+      return cachedDaemonVersion;
+    }
+  } catch (error) {
+    log.warn(`Failed to get daemon version: ${error.message}`);
+  }
+
+  // Default to 0 if unable to get version
+  cachedDaemonVersion = 0;
+  return cachedDaemonVersion;
+}
 
 /**
  * To get the details of a verbose block.
@@ -103,101 +162,6 @@ async function getVerboseBlock(heightOrHash, verbosity = 2) {
     return blockInfo.data;
   }
   throw blockInfo.data;
-}
-
-// fluxd refuses a call outright while it starts and while its RPC work queue is
-// full, so the bootstrap and the record's rebuild ask again before they give up.
-const DAEMON_ATTEMPTS = 5;
-const DAEMON_RETRY_MS = 2_000;
-// How long after a bootstrap fails it runs again.
-const BOOTSTRAP_RETRY_MS = 60_000;
-// How long after a recovery fails it runs again.
-const RECOVERY_RETRY_MS = 15 * 60 * 1000;
-// How long a block waits for fluxd to sync before it is asked for again.
-const BLOCK_SYNC_RETRY_MS = 2 * 60 * 1000;
-// How long the explorer waits before asking again whether the chain has moved,
-// and before it recovers from a block that failed, so a block fluxd keeps
-// refusing is retried at this pace rather than as fast as fluxd answers.
-//
-// This is the floor on how fast a node can process blocks: a block is not looked
-// at until the next poll, so nothing downstream of block processing - expiring
-// app records, trimming surplus instances, the give-up pass - can run more often
-// than this however fast blocks are produced. Production wants 5s against a 30s
-// block; a harness driving its own chain sets it shorter.
-const POLL_INTERVAL_MS = config.fluxapps.explorerPollIntervalMs ?? 5000;
-
-/**
- * The block processor's steps. Each step function answers `{ next, waitMs }`:
- * the step that runs next, and how long the processor waits before it.
- */
-const Step = {
-  init: (restoreDatabase, deepRestore) => ({ run: 'init', restoreDatabase, deepRestore }),
-  block: (height) => ({ run: 'block', height }),
-  poll: () => ({ run: 'poll' }),
-  recover: (restoreDatabase, deepRestore) => ({ run: 'recover', restoreDatabase, deepRestore }),
-};
-const after = (next, waitMs = 0) => ({ next, waitMs });
-
-/**
- * What a call to fluxd answers, asked again while it fails.
- * @param {function(): Promise<*>} call Rejects when fluxd does not answer.
- * @returns {Promise<*>} Rejects once every attempt has failed.
- */
-async function askDaemon(call) {
-  let answer = null;
-  let answered = false;
-  for (let attempt = 1; !answered; attempt += 1) {
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      answer = await call();
-      answered = true;
-    } catch (error) {
-      if (attempt === DAEMON_ATTEMPTS) throw error;
-      // eslint-disable-next-line no-await-in-loop
-      await serviceHelper.delay(DAEMON_RETRY_MS);
-    }
-  }
-  return answer;
-}
-
-/**
- * The verbose transactions with these ids, from one batch call. The ones fluxd
- * does not return are asked for again, alone.
- * @param {string[]} txids
- * @returns {Promise<object[]>} In the order of `txids`; rejects once a
- *   transaction has failed every attempt.
- */
-async function getRawTransactions(txids) {
-  const transactions = [];
-  let pending = txids.map((txid, index) => ({ txid, index }));
-  let failure = null;
-  for (let attempt = 1; pending.length; attempt += 1) {
-    if (attempt > DAEMON_ATTEMPTS) {
-      throw new Error(`getrawtransaction failed for ${pending.length} transactions, ${pending[0].txid} first: ${failure}`);
-    }
-    if (attempt > 1) {
-      // eslint-disable-next-line no-await-in-loop
-      await serviceHelper.delay(DAEMON_RETRY_MS);
-    }
-    // eslint-disable-next-line no-await-in-loop
-    const batch = await daemonServiceUtils.executeBatchCall(pending.map(({ txid }) => ({ method: 'getrawtransaction', params: [txid, 1] })));
-    if (batch.status !== 'success') {
-      failure = batch.data?.message ?? batch.data;
-    } else {
-      const failed = [];
-      pending.forEach((transaction, i) => {
-        const { result, error } = batch.data[i] ?? {};
-        if (result && !error) {
-          transactions[transaction.index] = result;
-        } else {
-          failed.push(transaction);
-          failure = error?.message ?? 'no transaction returned';
-        }
-      });
-      pending = failed;
-    }
-  }
-  return transactions;
 }
 
 /**
@@ -416,51 +380,23 @@ async function processSoftFork(txid, height, bytes, senderIsLegacyAuthority, tx)
 }
 
 /**
- * Records a block's payment of an app message hash, unless a payment this node holds stands. A
- * record whose transaction the chain does not hold (notOnChain), or whose block a reorganisation
- * replaced (replaced), does not stand; one write overwrites it, so a later reorganisation finds
- * one record or the other.
+ * The payment record this node holds for an app message hash, or null. A record whose transaction
+ * the chain does not hold (notOnChain) is no payment: it is removed, so the block paying that hash
+ * records the payment in its place.
  * @param {object} database the daemon database
- * @param {object} payment the record to write
- * @returns {Promise<boolean>} whether the payment was recorded
+ * @param {string} hash
+ * @returns {Promise<object|null>}
  */
-async function recordAppPayment(database, payment) {
-  const { hash, height } = payment;
-  const held = await dbHelper.findOneInDatabase(database, appsHashesCollection, { hash }, {
+async function standingAppPayment(database, hash) {
+  const record = await dbHelper.findOneInDatabase(database, appsHashesCollection, { hash }, {
     projection: {
-      _id: 0, txid: 1, height: 1, notOnChain: 1, replaced: 1,
+      _id: 0, txid: 1, hash: 1, height: 1, value: 1, message: 1, notOnChain: 1,
     },
   });
-  if (held && !held.notOnChain && held.replaced === undefined) return false;
-  await dbHelper.replaceOneInDatabase(database, appsHashesCollection, { hash }, payment, { upsert: true });
-  if (held) log.info(`Explorer - payment of ${hash} at height ${height} takes the place of the record at txid ${held.txid} height ${held.height}`);
-  return true;
-}
-
-/**
- * Whether a transaction paying the app address is an app payment this node
- * records: one that carries a 64-character message, pays at least the price
- * floor of its height, and lands at or after `epochstart`.
- * @param {object} payment
- * @param {string} payment.txid
- * @param {number} payment.height
- * @param {string} payment.message The transaction's decoded message.
- * @param {number} payment.valueSat What it paid the app address.
- * @param {number} payment.minPrice The price floor at its height, in FLUX.
- * @returns {{txid: string, height: number, hash: string, valueSat: number, minPriceSat: number,
- *   reason: ('payment'|'beforeEpoch'|'notAMessage'|'belowMinPrice')}}
- */
-function appPaymentDecision({
-  txid, height, message, valueSat, minPrice,
-}) {
-  const minPriceSat = minPrice * 1e8;
-  let reason = 'payment';
-  if (height < config.fluxapps.epochstart) reason = 'beforeEpoch';
-  else if (message.length !== 64) reason = 'notAMessage';
-  else if (valueSat < minPriceSat) reason = 'belowMinPrice';
-  return {
-    txid, height, hash: message, valueSat, minPriceSat, reason,
-  };
+  if (!record?.notOnChain) return record;
+  await dbHelper.removeDocumentsFromCollection(database, appsHashesCollection, { hash, notOnChain: true });
+  log.info(`Explorer - payment of ${hash} recorded at txid ${record.txid} height ${record.height} is not on the chain; recording the one this block holds`);
+  return null;
 }
 
 /**
@@ -506,11 +442,8 @@ async function processInsight(blockDataVerbose, database) {
         const appPrices = await chainUtilities.getChainParamsPriceUpdates();
         const intervals = appPrices.filter((i) => i.height < blockDataVerbose.height);
         const priceSpecifications = intervals[intervals.length - 1]; // filter does not change order
-        const decision = appPaymentDecision({
-          txid: tx.txid, height: blockDataVerbose.height, message, valueSat: isFluxAppMessageValue, minPrice: priceSpecifications.minPrice,
-        });
-        let recorded = false;
-        if (decision.reason === 'payment') {
+        // MAY contain App transaction. Store it.
+        if (isFluxAppMessageValue >= (priceSpecifications.minPrice * 1e8) && message.length === 64 && blockDataVerbose.height >= config.fluxapps.epochstart) { // min of X flux had to be paid for us bothering checking
           const appTxRecord = {
             txid: tx.txid, height: blockDataVerbose.height, txIndex, hash: message, value: isFluxAppMessageValue, message: false, // message is boolean saying if we already have it stored as permanent message
             blockTime: blockDataVerbose.time, // confirming block timestamp — v9 registeredAt
@@ -518,14 +451,13 @@ async function processInsight(blockDataVerbose, database) {
           };
           // A hash is paid once: a payment this node already holds stands.
           // eslint-disable-next-line no-await-in-loop
-          recorded = await recordAppPayment(database, appTxRecord);
-          if (recorded) {
-            paymentsToRequest.push(appTxRecord);
-          } else {
+          const standing = await standingAppPayment(database, message);
+          if (standing) {
             log.error(`Hash ${message} already exists. Not adding at height ${blockDataVerbose.height}`);
+          } else {
+            appsTransactions.push(appTxRecord);
           }
         }
-        fluxEventBus.publish('explorer:appPayment', { ...decision, recorded });
       }
       // check for softForks — coarse filter: a recognized signer self-send carrying
       // an OP_RETURN. The per-type authority checks inside processSoftFork enforce
@@ -586,6 +518,8 @@ async function insertTransactions(transactions, database) {
         }
       }
     }
+    // Reprocessing the block collects its payments again.
+    appsTransactions = [];
     if (unrecorded) throw unrecorded;
   }
 }
@@ -633,6 +567,13 @@ async function requestAppHashes(apps) {
   }
 }
 
+async function insertAndRequestAppHashes(apps, database) {
+  if (apps.length > 0) {
+    await insertTransactions(apps, database);
+    setTimeout(requestAppHashes, 1, apps);
+  }
+}
+/**
 /**
  * The time of a block at or below the tip, from the tip itself when it is that block.
  * @param {{height: number, time: number}} tipBlock the block being processed at the tip
@@ -647,6 +588,7 @@ async function blockTimeAt(tipBlock, height) {
 /**
  * To process block data for entry to Insight database.
  * @param {number} blockHeight Block height.
+ * @param {boolean} isInsightExplorer True if node is insight explorer based.
  * @returns {void} Return statement is only used here to interrupt the function and nothing is returned.
  */
 /**
@@ -701,54 +643,32 @@ async function scheduleUpnpBench(tipBlock, period) {
   }
 }
 
-/**
- * The block processor's step for one block.
- * @param {number} blockHeight
- * @returns {Promise<{next: object, waitMs: number}>} The next block while fluxd
- *   holds one, the poll at the tip or while fluxd does not hold this block yet,
- *   the recovery when this block fails, after POLL_INTERVAL_MS.
- */
-async function processBlock(blockHeight) {
-  try {
-    const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-    if (!syncStatus.data.synced) return after(Step.block(blockHeight), BLOCK_SYNC_RETRY_MS);
-    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.EXPLORER_BEFORE_BLOCK, blockHeight);
+async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
+  {
+    const atTip = Boolean(loopOptions && loopOptions.atTip);
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.EXPLORER_BEFORE_BLOCK);
     const db = dbHelper.databaseConnection();
     const database = db.db(config.database.daemon.database);
     // get Block information
     const verbosity = 2;
-    let blockDataVerbose;
-    try {
-      blockDataVerbose = await getVerboseBlock(blockHeight, verbosity);
-    } catch (error) {
-      // fluxd's chain does not reach this height yet. Nothing has been written
-      // for the block, so there is nothing to restore: the poller asks again.
-      if (error?.code === -8) return after(Step.poll(), POLL_INTERVAL_MS);
-      throw error;
-    }
-    const parent = await scannedBlockAt(database, blockDataVerbose.height - 1);
-    if (parent && blockDataVerbose.previousblockhash !== parent.hash) {
-      const restoredHeight = await rewindToFork(database, parent);
-      return after(Step.block(restoredHeight + 1));
-    }
+    const blockDataVerbose = await getVerboseBlock(blockHeight, verbosity);
     cadence.processed(blockDataVerbose.height);
     if (blockDataVerbose.height % 50 === 0) {
       log.info(`Processing Explorer Block Height: ${blockDataVerbose.height}`);
     }
-    const skip = config.fluxapps.explorerInsightSkipRanges
-      .find(({ from, to }) => blockDataVerbose.height > from && blockDataVerbose.height < to);
-    if (skip) {
-      return after(Step.block(skip.to));
+    if (isInsightExplorer && blockDataVerbose.height > 699420 && blockDataVerbose.height < 862002) {
+      // speed up sync as there were no app messages between these two blocks
+      return 862002;
     }
     await processInsight(blockDataVerbose, database);
-    await fluxnodeAddressRecord.recordBlock(blockDataVerbose);
+
     // After fork block, chain runs 4x faster, so multiply periods by 4
     const speedMultiplier = blockHeight >= config.fluxapps.daemonPONFork ? 4 : 1;
 
     const scannedHeight = blockDataVerbose.height;
     // update scanned Height in scannedBlockHeightCollection
     const query = { generalScannedHeight: { $gte: 0 } };
-    const update = { $set: { generalScannedHeight: scannedHeight, generalScannedHash: blockDataVerbose.hash } };
+    const update = { $set: { generalScannedHeight: scannedHeight } };
     const options = {
       upsert: true,
     };
@@ -760,10 +680,12 @@ async function processBlock(blockHeight) {
     // back and only the LAST of them is processed at the tip. The work paced by
     // the chain below asks the cadence whether it is due, so a period the burst
     // passed is run once, on that last block.
-    isSynced = !(blockDataVerbose.confirmations >= 2);
+    // Decided by comparison against the daemon's tip rather than inferred from the
+    // block's own confirmation count. getblock returns -1 for a block that is not on
+    // the main chain, which satisfies "confirmations < 2" — so an orphan used to read
+    // as being at the tip and took the tip path.
+    isSynced = atTip;
     if (isSynced) {
-      blockEmitter.emit('blocksProcessed', scannedHeight);
-
       if (globalState.dbReady && blockDataVerbose.height >= config.fluxapps.epochstart) {
         // Desired-state convergence at every tip block: cheap (this node's
         // handful of installed rows), level-triggered, and the reconciler
@@ -782,43 +704,29 @@ async function processBlock(blockHeight) {
       if (blockWorkDue('benchUpnp', blockDataVerbose.height, benchPeriod)) {
         await scheduleUpnpBench(blockDataVerbose, benchPeriod);
       }
-      if (blockWorkDue('imageReap', blockDataVerbose.height, config.fluxapps.imageReapPeriod * speedMultiplier)) {
-        imageReaper.pruneUnusedImages().catch((error) => log.error(`imageReaper - ${error.message}`));
-      }
-      if (paymentsToRequest.length) {
-        setTimeout(requestAppHashes, 1, paymentsToRequest);
-        paymentsToRequest = [];
-      }
+      await insertAndRequestAppHashes(appsTransactions, database, true);
       await dbHelper.updateOneInDatabase(database, scannedHeightCollection, query, update, options);
-      await settleReplacedPayments(database, scannedHeight);
       fluxEventBus.publish('block:processed', { height: scannedHeight });
-    } else if (blockDataVerbose.height % 500 === 0) {
+      // After the cursor, never before it: a subscriber that reads the persisted
+      // height in response to this event would otherwise read the previous block.
+      blockEmitter.emit('blocksProcessed', scannedHeight);
+    } else if (blockDataVerbose.height % cursorBatchSize() === 0) {
+      log.info(`Processing Explorer Number of Transactions: ${appsTransactions.length}.`);
       await appJanitor.sweepRegistryExpiry(); // in case node was shutdown for a while and it is started
-      paymentsToRequest = [];
+      await insertTransactions(appsTransactions, database);
       await dbHelper.updateOneInDatabase(database, scannedHeightCollection, query, update, options);
       fluxEventBus.publish('block:processed', { height: scannedHeight });
       blockEmitter.emit('syncProgress', scannedHeight);
     }
-    lastScannedBlock = { height: scannedHeight, hash: blockDataVerbose.hash };
-    if (blockDataVerbose.confirmations > 1) return after(Step.block(blockDataVerbose.height + 1));
-    const daemonBlockCount = await daemonServiceBlockchainRpcs.getBlockCount();
-    if (daemonBlockCount.status !== 'success') {
-      throw new Error(daemonBlockCount.data.message || daemonBlockCount.data);
-    }
-    if (daemonBlockCount.data > blockDataVerbose.height) return after(Step.block(blockDataVerbose.height + 1));
-    return after(Step.poll());
-  } catch (error) {
-    log.error('Block processor encountered an error.');
-    log.error(error);
-    const deep = Boolean(error.message && error.message.includes('duplicate key'));
-    return after(Step.recover(true, deep), POLL_INTERVAL_MS);
+
+    return blockDataVerbose.height + 1;
   }
 }
 
 /**
  * Removes every payment record but the one a scan keeps for each app message
  * hash, and answers how many it removed: a payment this node already holds
- * stands (recordAppPayment), so a scan keeps the earliest, and a record
+ * stands (standingAppPayment), so a scan keeps the earliest, and a record
  * whose transaction the chain does not hold is no payment and gives way to one
  * that is. The stored message of each such hash moves to the record kept before
  * the others are removed, and the registry rebuild at boot writes its app's row
@@ -863,7 +771,6 @@ async function prepareCollections() {
   const db = dbHelper.databaseConnection();
   const database = dbHelper.onMaintenanceClient(db.db(config.database.daemon.database));
   const databaseUpdates = dbHelper.onMaintenanceClient(db.db(config.database.chainparams.database));
-  await fluxnodeAddressRecord.ensureIndexes(database);
   await dbHelper.ensureIndexes(database.collection(appsHashesCollection), [
     { key: { txid: 1 }, name: 'query for getting txid' },
     { key: { height: 1 }, name: 'query for getting height' },
@@ -871,7 +778,6 @@ async function prepareCollections() {
       key: { hash: 1 }, name: 'query for getting app hash', unique: true, recover: keepEarliestPayment,
     },
     { key: { message: 1 }, name: 'query for getting app hashes depending if we have message' },
-    { key: { replaced: 1 }, name: 'query for getting replaced app payments', sparse: true },
     // a record without a position is indexed under null, so the boot backfill reads only those
     { key: { txIndex: 1 }, name: 'query for getting app hashes without a position' },
   ]);
@@ -904,49 +810,10 @@ async function resetExplorerCollections() {
       if (error.message !== 'ns not found') throw error;
     });
   }
-  await fluxnodeAddressRecord.drop(dbHelper.onMaintenanceClient(database));
   await prepareCollections();
   log.info('Preparation done');
 }
-
-/**
- * To restore database to specified block height.
- * @param {number} height Block height.
- * @returns {boolean} Value set to true after database is restored.
- */
-async function restoreDatabaseToBlockheightState(height) {
-  if (!Number.isInteger(height) || height < 0) {
-    throw new Error('No valid blockheight for restoring provided');
-  }
-  paymentsToRequest = paymentsToRequest.filter((payment) => payment.height <= height);
-  // Whole-collection deletes and updates: they run on the maintenance client.
-  const dbopen = dbHelper.databaseConnection();
-  const database = dbHelper.onMaintenanceClient(dbopen.db(config.database.daemon.database));
-
-  const query = { height: { $gt: height } };
-
-  // restore appsHashes collection
-  await dbHelper.removeDocumentsFromCollection(database, appsHashesCollection, { ...query, replaced: { $exists: false } });
-  await fluxnodeAddressRecord.restoreToHeight(height, database);
-  log.info('Rescanning Blockchain Parameters!');
-  const databaseUpdates = dbHelper.onMaintenanceClient(dbopen.db(config.database.chainparams.database));
-  await dbHelper.removeDocumentsFromCollection(databaseUpdates, chainParamsMessagesCollection, query);
-  // Roll back policy-group chain state on reorg: prune the persisted messages
-  // above the restore height and drop the matching in-memory entries (the DB
-  // query keeps blocks <= height, so the history drops >= height + 1).
-  await dbHelper.removeDocumentsFromCollection(databaseUpdates, policyGroupMessagesCollection, query);
-  entitlementsState.removeAtHeight(height + 1);
-  // Same rollback for the price-oracle chain state.
-  await dbHelper.removeDocumentsFromCollection(databaseUpdates, priceMessagesCollection, query);
-  await dbHelper.removeDocumentsFromCollection(databaseUpdates, rateMessagesCollection, query);
-  await dbHelper.removeDocumentsFromCollection(databaseUpdates, priceModifierMessagesCollection, query);
-  await dbHelper.removeDocumentsFromCollection(databaseUpdates, oracleKeyMessagesCollection, query);
-  await dbHelper.removeDocumentsFromCollection(databaseUpdates, marketplacePricingMessagesCollection, query);
-  priceOracleState.removeAtHeight(height + 1);
-  log.info('Rescan completed');
-  return true;
-}
-
+let lastchainTipCheck = 0;
 /**
  * Removes duplicate scannedheight documents, keeping only the one with the highest block height.
  * This cleans up legacy seeded documents that may exist on nodes.
@@ -1033,25 +900,28 @@ function getPriceSpecForHeight(priceSpecs, height) {
 }
 
 async function bootstrapSoftForks(currentDaemonHeight) {
-  // The recognized signers: the legacy payment multisigs and the v9 message authority.
-  // RateMessages are signed by the oracle's address, rotated through OracleKeyMessage,
-  // which this scan does not cover.
+  // Phase 1 — the STATIC recognized signers: the legacy payment multisigs and the
+  // v9 message authority. Finds legacy price + PriceMessage/PriceModifier/OracleKey/
+  // Marketplace/PolicyGroup. TODO: RateMessages are signed by the dynamic oracle
+  // address (rotated via OracleKeyMessage), so a cold rebuild also needs a phase-2
+  // scan of the discovered oracle addresses — see
+  // fluxModels fluxos/BOOTSTRAP_ORACLE_RATE_HISTORY_REBUILD.md.
   const signerAddresses = [
     ...chainUtilities.legacyMessageAuthorities(),
     config.fluxapps.messageAuthorityAddress,
   ].filter(Boolean);
-  const deltas = await askDaemon(async () => {
-    const result = await daemonServiceUtils.executeCall('getaddressdeltas', [{
-      addresses: signerAddresses,
-      start: config.fluxapps.epochstart,
-      end: currentDaemonHeight,
-    }], { useCache: false });
-    if (result.status !== 'success') throw new Error(`getaddressdeltas failed: ${result.data?.message ?? result.data}`);
-    return result.data;
-  });
+  const deltaResult = await daemonServiceUtils.executeCall('getaddressdeltas', [{
+    addresses: signerAddresses,
+    start: config.fluxapps.epochstart,
+    end: currentDaemonHeight,
+  }]);
+  if (deltaResult.status !== 'success') {
+    log.warn(`Bootstrap: getaddressdeltas failed: ${deltaResult.data?.message || deltaResult.data}`);
+    return;
+  }
 
   const byTx = new Map();
-  for (const d of deltas) {
+  for (const d of deltaResult.data) {
     if (!byTx.has(d.txid)) byTx.set(d.txid, []);
     byTx.get(d.txid).push(d);
   }
@@ -1069,9 +939,15 @@ async function bootstrapSoftForks(currentDaemonHeight) {
   const signerSet = new Set(signerAddresses);
   let totalForks = 0;
   for (let i = 0; i < selfSendTxids.length; i += BATCH_SIZE) {
+    const batch = selfSendTxids.slice(i, i + BATCH_SIZE);
+    const calls = batch.map((txid) => ({ method: 'getrawtransaction', params: [txid, 1] }));
     // eslint-disable-next-line no-await-in-loop
-    const transactions = await getRawTransactions(selfSendTxids.slice(i, i + BATCH_SIZE));
-    for (const tx of transactions) {
+    const batchResult = await daemonServiceUtils.executeBatchCall(calls);
+    if (batchResult.status !== 'success') continue;
+
+    for (const response of batchResult.data) {
+      if (response.error || !response.result) continue;
+      const tx = response.result;
       let senderRecognized = false;
       let senderIsLegacyAuthority = false;
       let receiverRecognized = false;
@@ -1155,12 +1031,10 @@ function processBootstrapTx(tx, priceSpecs, seenHashes, hashBatch, txIndex) {
  * blocks: each hash's first payment in chain order (height, then position in
  * the block).
  * @param {number} currentDaemonHeight
- * @returns {Promise<void>} Rejects when fluxd fails a call every time it is
- *   asked; nothing is skipped, and the scanned height is written last.
  */
 async function bootstrapAppHashes(currentDaemonHeight) {
   log.info(`Bootstrap: Fetching app payments from height ${config.fluxapps.epochstart} to ${currentDaemonHeight}`);
-  const positions = await askDaemon(() => appPaymentPositions(config.fluxapps.epochstart, currentDaemonHeight));
+  const positions = await appPaymentPositions(config.fluxapps.epochstart, currentDaemonHeight);
   const allTxids = [...positions.keys()].sort((a, b) => positions.get(a).height - positions.get(b).height
     || positions.get(a).txIndex - positions.get(b).txIndex);
   log.info(`Bootstrap: ${allTxids.length} unique txids to process`);
@@ -1178,10 +1052,21 @@ async function bootstrapAppHashes(currentDaemonHeight) {
   let totalHashes = 0;
 
   for (let i = 0; i < allTxids.length; i += BATCH_SIZE) {
+    const batch = allTxids.slice(i, i + BATCH_SIZE);
+    const calls = batch.map((txid) => ({ method: 'getrawtransaction', params: [txid, 1] }));
+
     // eslint-disable-next-line no-await-in-loop
-    const transactions = await getRawTransactions(allTxids.slice(i, i + BATCH_SIZE));
-    for (const tx of transactions) {
-      processBootstrapTx(tx, priceSpecs, seenHashes, hashBatch, positions.get(tx.txid).txIndex);
+    const batchResult = await daemonServiceUtils.executeBatchCall(calls);
+    if (batchResult.status !== 'success') {
+      throw new Error(`Batch getrawtransaction failed: ${batchResult.data.message || batchResult.data}`);
+    }
+
+    for (const response of batchResult.data) {
+      if (response.error) {
+        log.warn(`Bootstrap: failed to fetch tx: ${response.error.message || JSON.stringify(response.error)}`);
+        continue;
+      }
+      processBootstrapTx(response.result, priceSpecs, seenHashes, hashBatch, positions.get(response.result.txid).txIndex);
     }
 
     if (hashBatch.length >= INSERT_THRESHOLD || i + BATCH_SIZE >= allTxids.length) {
@@ -1199,20 +1084,19 @@ async function bootstrapAppHashes(currentDaemonHeight) {
     }
   }
 
-  await setScannedHeight(database, currentDaemonHeight);
+  const query = { generalScannedHeight: { $gte: 0 } };
+  const update = { $set: { generalScannedHeight: currentDaemonHeight } };
+  await dbHelper.updateOneInDatabase(database, scannedHeightCollection, query, update, { upsert: true });
 
   log.info(`Bootstrap complete: ${totalHashes} app hashes, scanned to height ${currentDaemonHeight}`);
 }
 
-/**
- * How long a step that needs fluxd synced waits before it runs again.
- * @returns {number} 0 when fluxd is synced.
- */
-function untilDaemonSyncedMs() {
-  if (daemonServiceMiscRpcs.isDaemonSynced().data.synced) return 0;
+async function waitForDaemonSync() {
   const retryMs = config.fluxapps.explorerSyncRetryMs ?? 120000;
-  log.info(`Explorer - Daemon not synced, retrying in ${retryMs / 1000}s`);
-  return retryMs;
+  while (!daemonServiceMiscRpcs.isDaemonSynced().data.synced) {
+    log.info(`Explorer - Daemon not synced, retrying in ${retryMs / 1000}s`);
+    await serviceHelper.delay(retryMs);
+  }
 }
 
 async function getScannedBlockHeightFromDb(database) {
@@ -1223,223 +1107,333 @@ async function getScannedBlockHeightFromDb(database) {
 }
 
 /**
- * Sets the height the explorer's collections are complete to, from anywhere but
- * the processing of that block. Its hash is not known here, so the stored hash is
- * removed with it and the next block is processed without a parent check.
- * @param {object} database The daemon database.
- * @param {number} height
- * @returns {Promise<void>}
+ * Rolls the scan back when the daemon reports a reorg.
+ *
+ * This is what re-homes reorg handling off the poll loop. Polling could only notice a
+ * reorg by asking for chain tips, gated to once per 101 blocks and only while the tip
+ * was not advancing — so a reorg during normal block flow went unseen until the chain
+ * stalled. The event names the fork block outright, so no inference and no safety
+ * margin are needed: the daemon has told us the last height both chains agree on.
+ *
+ * @param {{fork: {height: number}, depth: number}} reorg The reorg event.
+ * @returns {Promise<void>} Resolves once any rollback has completed.
  */
-async function setScannedHeight(database, height) {
-  await dbHelper.updateOneInDatabase(database, scannedHeightCollection,
-    { generalScannedHeight: { $gte: 0 } },
-    { $set: { generalScannedHeight: height }, $unset: { generalScannedHash: '' } },
-    { upsert: true });
-  lastScannedBlock = null;
-}
+async function handleChainReorg(reorg) {
+  const db = dbHelper.databaseConnection();
+  const database = db.db(config.database.daemon.database);
+  const scannedBlockHeight = await getScannedBlockHeightFromDb(database);
 
-/**
- * The block the explorer processed at `height`, when its hash is known: the last
- * block processed, or the stored scanned height's.
- * @param {object} database The daemon database.
- * @param {number} height
- * @returns {Promise<{height: number, hash: string}|null>}
- */
-async function scannedBlockAt(database, height) {
-  if (lastScannedBlock?.height === height) return lastScannedBlock;
-  const stored = await dbHelper.findOneInDatabase(database, scannedHeightCollection,
-    { generalScannedHeight: { $gte: 0 } },
-    { projection: { _id: 0, generalScannedHeight: 1, generalScannedHash: 1 } });
-  if (stored?.generalScannedHeight === height && stored.generalScannedHash) {
-    return { height, hash: stored.generalScannedHash };
+  if (scannedBlockHeight <= reorg.fork.height) {
+    log.info(`Explorer - reorg at ${reorg.fork.height} is above our scan (${scannedBlockHeight}), nothing to roll back`);
+    return;
   }
-  return null;
+
+  log.warn(`Explorer - rolling back from ${scannedBlockHeight} to fork at ${reorg.fork.height}`);
+  await chainRollback.rollbackTo(reorg.fork.height);
+  lastchainTipCheck = reorg.fork.height;
 }
 
-/**
- * The highest block the explorer processed that is still on fluxd's active chain,
- * found by walking back from `block` along the branch it was on: one getblockhash
- * per height, and one getblockheader per block left behind, for no more blocks than
- * fluxd reorganises.
- * @param {{height: number, hash: string}} block A processed block no longer on the active chain.
- * @returns {Promise<{height: number, hash: string}|null>} Null when fluxd does not
- *   know a block of the branch, or the walk passes the deepest reorganisation.
- */
-async function forkPoint(block) {
-  let { height, hash } = block;
-  const deepest = Math.max(block.height - MAX_REORG_BLOCKS, 0);
-  while (height > 0 && height >= deepest) {
-    // eslint-disable-next-line no-await-in-loop
-    const active = await daemonServiceBlockchainRpcs.getBlockHash({ params: { index: height } });
-    if (active.status !== 'success') return null;
-    if (active.data === hash) return { height, hash };
-    // eslint-disable-next-line no-await-in-loop
-    const header = await daemonServiceBlockchainRpcs.getBlockHeader({ params: { hash, verbose: true } });
-    if (header.status !== 'success' || !header.data?.previousblockhash) return null;
-    hash = header.data.previousblockhash;
-    height -= 1;
+async function checkAndHandleReorgs(database, scannedBlockHeight) {
+  if (scannedBlockHeight < config.daemon.chainValidHeight || lastchainTipCheck === 0 || lastchainTipCheck + 100 >= scannedBlockHeight) {
+    if (lastchainTipCheck === 0) {
+      lastchainTipCheck = scannedBlockHeight - 1;
+    }
+    return scannedBlockHeight;
   }
-  return null;
-}
 
-/**
- * Keeps the payment records above `height` as replaced: a reorganisation returns
- * their transactions to fluxd's mempool, so each still counts as paid until it is mined
- * again, or leaves the mempool (settleReplacedPayments).
- * @param {object} database The daemon database.
- * @param {number} height The height being restored to.
- * @param {number} tip The last block processed on the replaced branch.
- * @returns {Promise<void>}
- */
-async function markReplacedPayments(database, height, tip) {
-  await dbHelper.updateInDatabase(database, appsHashesCollection,
-    { height: { $gt: height }, notOnChain: { $ne: true }, replaced: { $exists: false } },
-    { $set: { replaced: tip } });
-}
-
-/**
- * Past the branch a reorganisation replaced, a replaced payment no block has paid again and
- * fluxd's mempool does not hold will not be mined: it is not on the chain. The registry is
- * rebuilt without it when this node stores its message; it reads only stored messages. The
- * mempool is asked afresh, as a cached answer may name a transaction
- * since dropped. An unanswered call is asked again on the next block.
- * @param {object} database The daemon database.
- * @param {number} height The block just processed.
- * @returns {Promise<void>}
- */
-async function settleReplacedPayments(database, height) {
-  try {
-    const replaced = await dbHelper.findInDatabase(database, appsHashesCollection,
-      { replaced: { $lt: height } }, { projection: { _id: 0, hash: 1, txid: 1 } });
-    if (!replaced.length) return;
-    const mempool = await daemonServiceUtils.executeCall('getRawMemPool', [false], { useCache: false });
-    if (mempool.status !== 'success') throw new Error(mempool.data?.message ?? 'fluxd did not answer');
-    const pending = new Set(mempool.data);
-    const hashes = replaced.filter(({ txid }) => !pending.has(txid)).map(({ hash }) => hash);
-    if (!hashes.length) return;
-    await dbHelper.updateInDatabase(database, appsHashesCollection, { hash: { $in: hashes } },
-      { $set: { notOnChain: true }, $unset: { replaced: '' } });
-    log.warn(`Explorer - ${hashes.length} replaced app payments were not mined again`);
-    fluxEventBus.publish('explorer:paymentsDropped', { hashes });
-  } catch (error) {
-    log.error(`Explorer - replaced payments not settled: ${error.message}`);
-  }
-}
-
-/**
- * Restores the explorer's collections to the last processed block still on
- * fluxd's active chain, or explorerDeepRestoreBlocks below `parent` when that
- * block is not found. fluxd refuses a reorganisation of MAX_REORG_BLOCKS or more,
- * so that restore lies below any fork fluxd can make; the block after it is
- * processed without a parent check, and a chain rewound past the restore by hand
- * is not detected.
- * @param {object} database The daemon database.
- * @param {{height: number, hash: string}} parent The processed block the next block does not follow.
- * @returns {Promise<number>} The height restored to.
- */
-async function rewindToFork(database, parent) {
-  const deepRestoreBlocks = config.fluxapps.explorerDeepRestoreBlocks ?? 100;
-  const fork = await forkPoint(parent);
-  const height = fork ? fork.height : Math.max(parent.height - deepRestoreBlocks, 0);
-  log.warn(`Explorer - block ${parent.height + 1} does not follow ${parent.hash}: chain reorganised, `
-    + `${fork ? `restoring to ${fork.height}` : `fork not found, restoring to ${height}`}`);
-  await markReplacedPayments(database, height, parent.height);
-  await restoreDatabaseToBlockheightState(height);
-  if (fork) {
-    await dbHelper.updateOneInDatabase(database, scannedHeightCollection,
-      { generalScannedHeight: { $gte: 0 } },
-      { $set: { generalScannedHeight: fork.height, generalScannedHash: fork.hash } },
-      { upsert: true });
-    lastScannedBlock = fork;
+  log.info(`Explorer - Checking for chain reorganisations - lastchainTipCheck: ${lastchainTipCheck} scannedBlockHeight: ${scannedBlockHeight}`);
+  const daemonVersion = await getDaemonVersion();
+  let daemonGetChainTips;
+  if (daemonVersion > 7020050) {
+    daemonGetChainTips = await daemonServiceBlockchainRpcs.getChainTips({ params: { minheight: lastchainTipCheck + 1 } });
   } else {
-    await setScannedHeight(database, height);
+    daemonGetChainTips = await daemonServiceBlockchainRpcs.getChainTips();
   }
-  // Once the restored height is stored, so a reader of the event finds it.
-  fluxEventBus.publish('explorer:reorganised', { parentHeight: parent.height, restoredTo: height, forkFound: Boolean(fork) });
-  log.info('Database restored OK');
+  if (daemonGetChainTips.status !== 'success') {
+    throw new Error(daemonGetChainTips.data.message || daemonGetChainTips.data);
+  }
+
+  const reorganisations = daemonGetChainTips.data;
+  let reorgs = reorganisations.filter((reorg) => reorg.status === 'valid-fork' && reorg.height >= lastchainTipCheck + 1);
+  if (reorgs.length > 1) {
+    reorgs = reorgs.sort((a, b) => a.height - b.height);
+  }
+
+  let reorgBlockHeight;
+  let rescanDepth = 0;
+  let finished = false;
+  let index = 0;
+  while (!finished && index < reorgs.length) {
+    const reorg = reorgs[index];
+    if (!reorgBlockHeight || (reorg.height === reorgBlockHeight && reorg.branchlen > rescanDepth)) {
+      rescanDepth = reorg.branchlen;
+      reorgBlockHeight = reorg.height;
+    } else {
+      finished = true;
+    }
+    index += 1;
+  }
+
+  let height = scannedBlockHeight;
+  if (rescanDepth > 0) {
+    rescanDepth += 2;
+    log.warn(`Potential chain reorganisation spotted at height ${reorgBlockHeight}. Rescanning last ${rescanDepth} blocks...`);
+    height = Math.max(reorgBlockHeight - rescanDepth, 0);
+    await chainRollback.rollbackTo(height);
+    log.info('Database restored OK');
+  }
+  lastchainTipCheck = scannedBlockHeight;
   return height;
 }
 
 /**
- * The block processor's step at the tip: whether fluxd holds a block the
- * explorer has not processed, or a reorganisation moved the explorer back.
- * @returns {Promise<{next: object, waitMs: number}>}
+ * Cancels whatever the scan has scheduled. There is at most one thing.
+ * @returns {void}
  */
-async function pollForNewBlocks() {
-  try {
-    const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-    if (!syncStatus.data.synced) return after(Step.poll(), POLL_INTERVAL_MS);
-
-    const daemonHeight = syncStatus.data.height;
-    const db = dbHelper.databaseConnection();
-    const database = db.db(config.database.daemon.database);
-    const scannedBlockHeight = await getScannedBlockHeightFromDb(database);
-
-    if (daemonHeight > scannedBlockHeight) return after(Step.block(scannedBlockHeight + 1));
-
-    return after(Step.poll(), POLL_INTERVAL_MS);
-  } catch (error) {
-    log.error(`Explorer poll error: ${error.message}`);
-    return after(Step.poll(), POLL_INTERVAL_MS);
+function clearScanTimer() {
+  if (scanTimer) {
+    clearTimeout(scanTimer);
+    scanTimer = null;
   }
 }
 
 /**
- * The block processor's step after a failure: the database put back to a
- * height it holds, then the block after it.
- * @param {boolean} restoreDatabase
- * @param {boolean} deepRestore Restore explorerDeepRestoreBlocks below the scanned height.
- * @returns {Promise<{next: object, waitMs: number}>} The setup again, after
- *   BOOTSTRAP_RETRY_MS, when nothing is scanned.
+ * Schedules one future scan attempt, replacing any already scheduled.
+ *
+ * Only two things schedule: a failure, which backs off rather than retrying straight
+ * away, and the fallback for a daemon that does not publish block events. Neither
+ * exists on the push path, so a healthy node has nothing armed between blocks.
+ *
+ * @param {number} delayMs How long to wait.
+ * @param {string} reason What scheduled it, for the log.
+ * @returns {void}
  */
-async function recoverAndRestart(restoreDatabase, deepRestore) {
-  const syncWaitMs = untilDaemonSyncedMs();
-  if (syncWaitMs) return after(Step.recover(restoreDatabase, deepRestore), syncWaitMs);
-  fluxEventBus.count('explorer:recovery');
-  try {
-    const db = dbHelper.databaseConnection();
-    const database = db.db(config.database.daemon.database);
-    let scannedBlockHeight = await getScannedBlockHeightFromDb(database);
-    if (scannedBlockHeight === 0) {
-      log.info(`Explorer has scanned nothing, bootstrapping again in ${BOOTSTRAP_RETRY_MS / 1000}s`);
-      return after(Step.init(false, false), BOOTSTRAP_RETRY_MS);
+function scheduleScan(delayMs, reason) {
+  if (scanStopped) return;
+
+  clearScanTimer();
+
+  scanTimer = setTimeout(() => {
+    scanTimer = null;
+    // eslint-disable-next-line no-use-before-define
+    requestScan(reason);
+  }, delayMs);
+}
+
+/**
+ * Brings the scan up to the daemon's tip, then returns.
+ *
+ * Iterates because block N+1 cannot be written before block N, but it does not idle
+ * and it does not schedule: when there is nothing left to do it simply finishes, and
+ * the next block event starts it again. That is the difference from the loop this
+ * replaces, which slept five seconds between checks forever, and — because a failure
+ * could return without delay — could spin at full CPU when the database was
+ * unavailable.
+ *
+ * @returns {Promise<void>} Resolves when caught up, stopped, or backed off.
+ */
+async function drainToTip() {
+  const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
+
+  if (!syncStatus.data.synced) {
+    scheduleScan(config.fluxapps.explorerUnsyncedRetryMs ?? 5000, 'daemon unsynced');
+    return;
+  }
+
+  const daemonHeight = syncStatus.data.height;
+  const db = dbHelper.databaseConnection();
+  const database = db.db(config.database.daemon.database);
+
+  // Read once. The durable cursor only moves every `cursorBatchSize()` blocks while
+  // catching up, so re-reading it each time would ask the same question forever — the
+  // drain would never see progress and never terminate. Advancement comes from the
+  // height the previous block returned, which is also what the batching is safe
+  // against: the cursor lagging is expected, standing still is not.
+  let next = (await getScannedBlockHeightFromDb(database)) + 1;
+
+  if (next > daemonHeight) {
+    // Reorgs normally arrive as an event naming the fork block. A daemon that does not
+    // publish the topic still needs them found, so the chain-tips check remains for
+    // exactly that case, on its own 100-block gate.
+    if (!daemonSubscriptionService.isTopicAvailable(daemonSubscriptionService.TOPICS.chainReorg)) {
+      await checkAndHandleReorgs(database, next - 1);
     }
 
-    if (restoreDatabase) {
-      const deepRestoreBlocks = config.fluxapps.explorerDeepRestoreBlocks ?? 100;
-      if (deepRestore && deepRestoreBlocks > 0) {
-        log.info('Deep restoring of database...');
-        scannedBlockHeight = Math.max(scannedBlockHeight - deepRestoreBlocks, 0);
-        await restoreDatabaseToBlockheightState(scannedBlockHeight);
-        await setScannedHeight(database, scannedBlockHeight);
-      } else {
-        log.info('Restoring database...');
-        await restoreDatabaseToBlockheightState(scannedBlockHeight);
+    // Nothing to wake us on a daemon without block events, so that case keeps a timer.
+    // On the push path this returns with nothing scheduled at all.
+    if (scanFallbackPolling) {
+      scheduleScan(config.fluxapps.explorerIdlePollMs ?? 5000, 'fallback poll');
+    }
+
+    return;
+  }
+
+  const isInsightExplorer = daemonServiceMiscRpcs.isInsightExplorer();
+
+  while (!scanStopped && next <= daemonHeight) {
+    const current = next;
+
+    scanBlockInFlight = true;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      next = await processOneBlock(current, isInsightExplorer, { atTip: current >= daemonHeight });
+    } finally {
+      scanBlockInFlight = false;
+    }
+
+    // A block that does not move the scan forward would be an infinite drain. Nothing
+    // should be able to produce it, which is exactly why it is worth refusing rather
+    // than trusting.
+    if (!Number.isInteger(next) || next <= current) {
+      throw new Error(`Block ${current} did not advance the scan (next: ${next})`);
+    }
+  }
+}
+
+/**
+ * Asks for the scan to run.
+ *
+ * Called by the block event, by the fallback timer, and once at startup. Single
+ * flight: a request arriving while a drain is in progress is remembered rather than
+ * starting a second one, and the drain re-checks before finishing. Exactly one drain
+ * exists at a time, which is what makes "a block is in flight" answerable at all.
+ *
+ * @param {string} reason What asked for it, for the log.
+ * @returns {Promise<void>} Resolves when the drain this call caused has finished.
+ */
+async function requestScan(reason = 'requested') {
+  if (scanStopped) return;
+
+  if (scanDraining) {
+    scanRequestPending = true;
+    return;
+  }
+
+  scanDraining = true;
+  scanDrainPromise = (async () => {
+    try {
+      do {
+        scanRequestPending = false;
+        // eslint-disable-next-line no-await-in-loop
+        await drainToTip();
+      } while (scanRequestPending && !scanStopped);
+    } catch (error) {
+      log.error(`Block processor encountered an error (${reason})`);
+      log.error(error);
+
+      const deep = error.message && error.message.includes('duplicate key');
+
+      try {
+        await recoverFromError(deep);
+      } catch (recoveryError) {
+        log.error(`Recovery failed: ${recoveryError.message}`);
       }
-      log.info('Database restored OK');
-    }
 
-    if (scannedBlockHeight < config.fluxapps.epochstart - 1) {
-      scannedBlockHeight = config.fluxapps.epochstart - 1;
+      // Backed off rather than retried immediately: a database that is gone stays
+      // gone for a while, and an immediate retry is a busy loop.
+      scheduleScan(config.fluxapps.explorerRecoveryRetryMs ?? 60000, 'after error');
+    } finally {
+      scanDraining = false;
+      scanDrainPromise = null;
     }
-    return after(Step.block(scannedBlockHeight + 1));
-  } catch (error) {
-    log.error(`Recovery failed: ${error.message}`);
-    return after(Step.recover(true, true), RECOVERY_RETRY_MS);
-  }
+  })();
+
+  await scanDrainPromise;
 }
 
 /**
- * The block processor's first step: the collections and records the scan needs,
- * then the bootstrap from the address index when nothing is scanned.
- * @param {boolean} restoreDatabase
- * @param {boolean} deepRestore Restore explorerDeepRestoreBlocks below the scanned height.
- * @returns {Promise<{next: object, waitMs: number}>}
+ * Enables scanning and runs it once. Blocks then arrive by event.
+ * @returns {Promise<void>} Resolves once the initial drain has finished.
  */
-async function initialiseBlockProcessor(restoreDatabase, deepRestore) {
-  const syncWaitMs = untilDaemonSyncedMs();
-  if (syncWaitMs) return after(Step.init(restoreDatabase, deepRestore), syncWaitMs);
+async function startScanning() {
+  scanStopped = false;
+
+  // A daemon that publishes no block events has nothing to wake us, so that case —
+  // and only that case — keeps a timer.
+  if (!daemonSubscriptionService.isTopicAvailable(daemonSubscriptionService.TOPICS.hashBlockHeight)) {
+    scanFallbackPolling = true;
+  }
+
+  await requestScan('startup');
+}
+
+/**
+ * Stops scanning and waits for the block in flight to finish.
+ *
+ * Stays stopped: the flag is not restored for the caller, and the single timer is
+ * cancelled rather than left armed.
+ *
+ * @returns {Promise<void>} Resolves once nothing is running or scheduled.
+ */
+async function stopScanning() {
+  scanStopped = true;
+  scanFallbackPolling = false;
+  clearScanTimer();
+
+  if (scanDrainPromise) await scanDrainPromise;
+}
+
+/**
+ * Called when the daemon reports a new block. The only thing that drives scanning on
+ * a healthy node.
+ * @param {number} height The new tip height.
+ * @returns {void}
+ */
+function onNewBlock(height) {
+  if (scanStopped) return;
+
+  requestScan(`block ${height}`).catch((error) => {
+    log.error(`Block processor scan request failed: ${error.message}`);
+  });
+}
+
+/**
+ * Rewinds after a block failed, so the retry starts from a consistent point.
+ *
+ * Only repairs; it neither retries nor schedules. The caller backs off and asks again,
+ * which is what stops a failure from becoming a busy loop. The 15-minute uncancellable
+ * retry this replaces could fire long after the scan had been restarted by another
+ * route, and start a second one.
+ *
+ * @param {boolean} deepRestore Whether to rewind further than the last block.
+ * @returns {Promise<void>} Resolves once the rollback has been applied.
+ */
+async function recoverFromError(deepRestore) {
+  await waitForDaemonSync();
+
+  const db = dbHelper.databaseConnection();
+  const database = db.db(config.database.daemon.database);
+  const scannedBlockHeight = await getScannedBlockHeightFromDb(database);
+
+  // A scan from zero starts on empty collections holding every index, however
+  // the attempt before this one ended.
+  if (scannedBlockHeight === 0) {
+    await resetExplorerCollections();
+    return;
+  }
+
+  const deepRestoreBlocks = config.fluxapps.explorerDeepRestoreBlocks ?? 100;
+
+  if (deepRestore && deepRestoreBlocks > 0) {
+    log.info('Deep restoring of database...');
+    await chainRollback.rollbackTo(Math.max(scannedBlockHeight - deepRestoreBlocks, 0));
+  } else {
+    log.info('Restoring database...');
+    await chainRollback.restoreDatabaseToBlockheightState(scannedBlockHeight);
+  }
+
+  log.info('Database restored OK');
+}
+
+// do a deepRestore of 100 blocks if daemon if enouncters an error (mostly flux daemon was down) or if its initial start of flux
+async function initiateBlockProcessor(options = {}) {
+  const { restoreDatabase = false, deepRestore = false } = options;
   try {
+    await waitForDaemonSync();
+
+    if (isInInitiationOfBP) return;
+    isInInitiationOfBP = true;
+
     const db = dbHelper.databaseConnection();
     const database = db.db(config.database.daemon.database);
 
@@ -1479,160 +1473,189 @@ async function initialiseBlockProcessor(restoreDatabase, deepRestore) {
         if (deepRestore && deepRestoreBlocks > 0) {
           log.info('Deep restoring of database...');
           scannedBlockHeight = Math.max(scannedBlockHeight - deepRestoreBlocks, 0);
-          await restoreDatabaseToBlockheightState(scannedBlockHeight);
-          await setScannedHeight(database, scannedBlockHeight);
+          await chainRollback.rollbackTo(scannedBlockHeight);
           log.info('Database restored OK');
         } else if (!deepRestore) {
           log.info('Restoring database...');
-          await restoreDatabaseToBlockheightState(scannedBlockHeight);
+          await chainRollback.restoreDatabaseToBlockheightState(scannedBlockHeight);
           log.info('Database restored OK');
         }
       }
     }
 
-    // An explorer further behind passes the record's blocks in order as it catches up.
-    if (await fluxnodeAddressRecord.isBuilt()) {
-      fluxnodeAddressRecord.resumeAt(scannedBlockHeight);
-    } else if (daemonHeight - scannedBlockHeight < fluxnodeAddressRecord.RECORD_BLOCKS) {
-      log.info(`Building the fluxnode address record from the blocks up to ${scannedBlockHeight}`);
-      try {
-        await fluxnodeAddressRecord.rebuild(scannedBlockHeight, (height) => askDaemon(() => getVerboseBlock(height)), dbHelper.onMaintenanceClient(database));
-      } catch (error) {
-        // The record then starts at the blocks the explorer processes next.
-        log.error(`The fluxnode address record was not built: ${error?.message ?? error}`);
-      }
-    }
+    isInInitiationOfBP = false;
 
     if (!explorerReadyEmitted) {
       explorerReadyEmitted = true;
       fluxEventBus.publish('explorer:ready', { height: scannedBlockHeight });
     }
 
+    const isInsightExplorer = daemonServiceMiscRpcs.isInsightExplorer();
+
     if (daemonHeight <= scannedBlockHeight) {
-      return after(Step.poll());
+      if (lastchainTipCheck === 0) {
+        lastchainTipCheck = scannedBlockHeight - 1;
+      }
+      await startScanning();
+      return;
     }
 
-    // The bootstrap stops the record's blocks short of the tip: processing them
-    // records them, with the app payments they carry.
-    const bootstrapHeight = daemonHeight - fluxnodeAddressRecord.RECORD_BLOCKS;
-    if (scannedBlockHeight === 0 && bootstrapHeight >= config.fluxapps.epochstart) {
-      // A bootstrap that fails leaves nothing scanned, so the recovery runs it again.
-      log.info('Bootstrap: Using address-index fast path');
-      await bootstrapAppHashes(bootstrapHeight);
-      log.info(`Bootstrap complete, processing the blocks from ${bootstrapHeight + 1}`);
-      return after(Step.block(bootstrapHeight + 1));
+    if (scannedBlockHeight === 0 && isInsightExplorer) {
+      try {
+        log.info('Bootstrap: Using address-index fast path');
+        await bootstrapAppHashes(daemonHeight);
+        log.info('Bootstrap complete, entering steady-state block processing');
+      } catch (error) {
+        log.error('Bootstrap failed, falling back to block-by-block scan');
+        log.error(error);
+        await chainRollback.setScannedHeight(database, config.fluxapps.epochstart - 1);
+      }
+    } else if (isInsightExplorer && scannedBlockHeight < config.fluxapps.epochstart - 1) {
+      await chainRollback.setScannedHeight(database, config.fluxapps.epochstart - 1);
     }
-    if (scannedBlockHeight < config.fluxapps.epochstart - 1) {
-      scannedBlockHeight = config.fluxapps.epochstart - 1;
-    }
-    return after(Step.block(scannedBlockHeight + 1));
+
+    // The loop reads the cursor itself, so everything above only has to leave the
+    // cursor where scanning should resume from.
+    await startScanning();
   } catch (error) {
     log.error(error);
-    return after(Step.recover(true, true));
+    isInInitiationOfBP = false;
+    await recoverFromError(true);
+    await startScanning();
   }
 }
 
-const STEPS = {
-  init: ({ restoreDatabase, deepRestore }) => initialiseBlockProcessor(restoreDatabase, deepRestore),
-  block: ({ height }) => processBlock(height),
-  poll: () => pollForNewBlocks(),
-  recover: ({ restoreDatabase, deepRestore }) => recoverAndRestart(restoreDatabase, deepRestore),
-};
+/**
+ * Stops the scan and waits for it, so a caller can safely mutate what it reads.
+ *
+ * The version this replaces polled a flag for up to twelve seconds and then set the
+ * guard back to `true` before handing control to the caller — so every reindex and
+ * rescan ran with block processing free to resume underneath it. Awaiting the loop
+ * removes both the timeout and the window.
+ *
+ * @returns {Promise<void>} Resolves once the scan has stopped.
+ */
+async function stopBlockProcessing() {
+  await stopScanning();
+
+  // An initiation parked on waitForDaemonSync has not started the loop yet, so it
+  // would restart the scan the moment the daemon answers.
+  if (isInInitiationOfBP) {
+    throw new Error('Block processor is still initiating. Try again later.');
+  }
+}
 
 /**
- * One step of the block processor, under the controller's lock so a stop waits
- * for it. Answers how long the loop waits before the next.
- * @returns {Promise<number>}
+ * Stops the scan, then starts it again from a restored database.
+ * @returns {Promise<void>} Resolves once the processor has been asked to start.
  */
-async function runBlockProcessorStep() {
-  const release = await processor.lock.acquire();
+async function restartBlockProcessing() {
+  await stopBlockProcessing();
+  initiateBlockProcessor({ restoreDatabase: true });
+}
+
+/**
+ * Drops the scan cursor so the next start rebuilds from the beginning.
+ * @returns {Promise<void>} Resolves once the reindex has been started.
+ */
+async function reindexExplorer() {
+  await stopBlockProcessing();
+
+  if (operationBlocked) throw new Error('Operation blocked');
+  operationBlocked = true;
+
   try {
-    const { next, waitMs } = await STEPS[nextStep.run](nextStep);
-    nextStep = next;
-    return waitMs;
+    const dbopen = dbHelper.databaseConnection();
+    const database = dbopen.db(config.database.daemon.database);
+
+    await dbHelper.dropCollection(database, scannedHeightCollection).catch((error) => {
+      if (error.message !== 'ns not found') throw error;
+    });
   } finally {
-    release();
+    operationBlocked = false;
   }
+
+  initiateBlockProcessor({ restoreDatabase: true });
 }
 
 /**
- * Start the block processor at its setup step.
- * @param {boolean} restoreDatabase
- * @param {boolean} deepRestore Restore explorerDeepRestoreBlocks below the scanned height.
- * @returns {boolean} False when it is already running or stopping.
+ * Rewinds the scan cursor to a height and restarts from there.
+ * @param {{blockheight: number}} options
+ * @returns {Promise<number>} The height rescanning will resume from.
  */
-function initiateBlockProcessor(restoreDatabase, deepRestore) {
-  if (processor.running) return false;
-  nextStep = Step.init(restoreDatabase, deepRestore);
-  return processor.startLoop(runBlockProcessorStep);
+async function rescanExplorer(options = {}) {
+  const blockheight = serviceHelper.ensureNumber(options.blockheight);
+
+  if (!Number.isFinite(blockheight)) throw new Error('No blockheight provided');
+  if (blockheight < 0) throw new Error('BlockHeight lower than 0');
+
+  const dbopen = dbHelper.databaseConnection();
+  const database = dbopen.db(config.database.daemon.database);
+  const query = { generalScannedHeight: { $gte: 0 } };
+  const projection = { projection: { _id: 0, generalScannedHeight: 1 } };
+
+  const currentHeight = await dbHelper.findOneInDatabase(database, scannedHeightCollection, query, projection);
+  if (!currentHeight) throw new Error('No scanned height found');
+  if (currentHeight.generalScannedHeight <= blockheight) {
+    throw new Error('Block height shall be lower than currently scanned');
+  }
+
+  await stopBlockProcessing();
+
+  if (operationBlocked) throw new Error('Operation blocked');
+  operationBlocked = true;
+
+  try {
+    await chainRollback.setScannedHeight(database, blockheight);
+  } finally {
+    operationBlocked = false;
+  }
+
+  initiateBlockProcessor({ restoreDatabase: true });
+
+  return blockheight;
 }
 
 /**
- * Stop the block processor: no wait is left pending, and nothing runs after the
- * step in flight, which this waits for.
- * @returns {Promise<void>}
+ * To stop block processing. Only accessible by admins and Flux team members.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
-function stopBlockProcessor() {
-  return processor.abort();
-}
-
-/**
- * @returns {boolean} Whether the block processor is running or stopping.
- */
-function isBlockProcessorRunning() {
-  return processor.running;
-}
-
-// The answer of an endpoint whose data the daemon's address index does not hold.
-
-/**
- * To stop block processing. Flux team only. Answers once the step in flight has
- * finished; nothing runs after it until a start or a restart.
- * @param {import('express').Request} req Request.
- * @param {import('express').Response} res Response.
- */
-async function stopBlockProcessing(req, res) {
-  const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
+async function stopBlockProcessingApi(req, res) {
+  const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
   if (authorized !== true) {
     res.json(messageHelper.errUnauthorizedMessage());
     return;
   }
-  await stopBlockProcessor();
-  res.json(messageHelper.createSuccessMessage('Block processing is stopped'));
+
+  try {
+    await stopBlockProcessing();
+    res.json(messageHelper.createSuccessMessage('Block processing is stopped'));
+  } catch (error) {
+    log.error(error);
+    res.json(messageHelper.createErrorMessage(error.message, error.name, error.code));
+  }
 }
 
 /**
- * To start block processing when it is stopped. Flux team only.
- * @param {import('express').Request} req Request.
- * @param {import('express').Response} res Response.
+ * To restart block processing. Only accessible by admins and Flux team members.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
  */
-async function startBlockProcessing(req, res) {
-  const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
+async function restartBlockProcessingApi(req, res) {
+  const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
   if (authorized !== true) {
     res.json(messageHelper.errUnauthorizedMessage());
     return;
   }
-  if (!initiateBlockProcessor(true, false)) {
-    res.json(messageHelper.createErrorMessage('Block processing is already running'));
-    return;
-  }
-  res.json(messageHelper.createSuccessMessage('Block processing initiated'));
-}
 
-/**
- * To stop block processing and start it again. Flux team only.
- * @param {import('express').Request} req Request.
- * @param {import('express').Response} res Response.
- */
-async function restartBlockProcessing(req, res) {
-  const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
-  if (authorized !== true) {
-    res.json(messageHelper.errUnauthorizedMessage());
-    return;
+  try {
+    await restartBlockProcessing();
+    res.json(messageHelper.createSuccessMessage('Block processing initiated'));
+  } catch (error) {
+    log.error(error);
+    res.json(messageHelper.createErrorMessage(error.message, error.name, error.code));
   }
-  await stopBlockProcessor();
-  initiateBlockProcessor(true, false);
-  res.json(messageHelper.createSuccessMessage('Block processing initiated'));
 }
 
 /**
@@ -1659,39 +1682,24 @@ function refuseAppsFlag(res) {
  * @param {import('express').Request} req
  * @param {import('express').Response} res
  */
-async function reindexExplorer(req, res) {
+async function reindexExplorerApi(req, res) {
   const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
-  if (authorized === true) {
-    const { reindexapps } = req?.params || {};
-    if (serviceHelper.ensureBoolean(reindexapps ?? req?.query?.rescanapps ?? false)) {
-      refuseAppsFlag(res);
-      return;
-    }
-    if (operationBlocked) {
-      res.json(messageHelper.createErrorMessage('Operation blocked'));
-      return;
-    }
-    operationBlocked = true;
-    await stopBlockProcessor();
-    try {
-      const dbopen = dbHelper.databaseConnection();
-      const database = dbopen.db(config.database.daemon.database);
-      await dbHelper.dropCollection(database, scannedHeightCollection).catch((error) => {
-        // A collection that is already gone is the reindex's starting point.
-        if (error.message !== 'ns not found') throw error;
-      });
-    } catch (error) {
-      log.error(error);
-      res.json(messageHelper.createErrorMessage(error.message, error.name, error.code));
-      return;
-    } finally {
-      operationBlocked = false;
-      initiateBlockProcessor(true, false);
-    }
+  if (authorized !== true) {
+    res.json(messageHelper.errUnauthorizedMessage());
+    return;
+  }
+  const { reindexapps } = req?.params || {};
+  if (serviceHelper.ensureBoolean(reindexapps ?? req?.query?.rescanapps ?? false)) {
+    refuseAppsFlag(res);
+    return;
+  }
+
+  try {
+    await reindexExplorer();
     res.json(messageHelper.createSuccessMessage('Explorer database reindex initiated'));
-  } else {
-    const errMessage = messageHelper.errUnauthorizedMessage();
-    res.json(errMessage);
+  } catch (error) {
+    log.error(error);
+    res.json(messageHelper.createErrorMessage(error.message, error.name, error.code));
   }
 }
 
@@ -1702,69 +1710,27 @@ async function reindexExplorer(req, res) {
  * @param {import('express').Request} req
  * @param {import('express').Response} res
  */
-async function rescanExplorer(req, res) {
+async function rescanExplorerApi(req, res) {
+  const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+  if (authorized !== true) {
+    res.json(messageHelper.errUnauthorizedMessage());
+    return;
+  }
+
   try {
-    const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
-    if (authorized === true) {
-      const { rescanapps } = req?.params || {};
-      if (serviceHelper.ensureBoolean(rescanapps ?? req?.query?.rescanapps ?? false)) {
-        refuseAppsFlag(res);
-        return;
-      }
-      // since what blockheight
-      let { blockheight } = req?.params || {}; // we accept both help/command and help?command=getinfo
-      blockheight = blockheight || req?.query?.blockheight;
-      if (!blockheight) {
-        const errMessage = messageHelper.createErrorMessage('No blockheight provided');
-        res.json(errMessage);
-        return;
-      }
-      blockheight = serviceHelper.ensureNumber(blockheight);
-      const dbopen = dbHelper.databaseConnection();
-      const database = dbopen.db(config.database.daemon.database);
-      const query = { generalScannedHeight: { $gte: 0 } };
-      const projection = {
-        projection: {
-          _id: 0,
-          generalScannedHeight: 1,
-        },
-      };
-      const currentHeight = await dbHelper.findOneInDatabase(database, scannedHeightCollection, query, projection);
-      if (!currentHeight) {
-        throw new Error('No scanned height found');
-      }
-      if (currentHeight.generalScannedHeight <= blockheight) {
-        throw new Error('Block height shall be lower than currently scanned');
-      }
-      if (blockheight < 0) {
-        throw new Error('BlockHeight lower than 0');
-      }
-      if (operationBlocked) {
-        res.json(messageHelper.createErrorMessage('Operation blocked'));
-        return;
-      }
-      operationBlocked = true;
-      await stopBlockProcessor();
-      try {
-        await setScannedHeight(database, blockheight);
-      } catch (error) {
-        log.error(error);
-        res.json(messageHelper.createErrorMessage(error.message, error.name, error.code));
-        return;
-      } finally {
-        operationBlocked = false;
-        initiateBlockProcessor(true, false);
-      }
-      res.json(messageHelper.createSuccessMessage(`Explorer rescan from blockheight ${blockheight} initiated`));
-    } else {
-      const errMessage = messageHelper.errUnauthorizedMessage();
-      res.json(errMessage);
+    const { rescanapps } = req?.params || {};
+    if (serviceHelper.ensureBoolean(rescanapps ?? req?.query?.rescanapps ?? false)) {
+      refuseAppsFlag(res);
+      return;
     }
+    const blockheight = req?.params?.blockheight ?? req?.query?.blockheight;
+
+    const from = await rescanExplorer({ blockheight });
+
+    res.json(messageHelper.createSuccessMessage(`Explorer rescan from blockheight ${from} initiated`));
   } catch (error) {
-    operationBlocked = false;
     log.error(error);
-    const errMessage = messageHelper.createErrorMessage(error.message, error.name, error.code);
-    res.json(errMessage);
+    res.json(messageHelper.createErrorMessage(error.message, error.name, error.code));
   }
 }
 
@@ -1778,9 +1744,9 @@ async function isExplorerSynced(req, res) {
   res.json(resMessage);
 }
 
-// testing purposes: one step, outside the processor's loop
-function runStep(step) {
-  return STEPS[step.run](step);
+// testing purposes
+function setIsInInitiationOfBP(value) {
+  isInInitiationOfBP = value;
 }
 
 // testing purposes
@@ -1788,27 +1754,40 @@ function setZelAppSpecsMigrationDone(value) {
   zelAppSpecsMigrationDone = value;
 }
 
+// Registered at require time so the subscription service opens its socket with these
+// already attached. A topic the daemon does not publish simply never delivers, and the
+// scan falls back to its own timer.
+reorgSource.onReorg(handleChainReorg);
+
+daemonSubscriptionService.subscribe(daemonSubscriptionService.TOPICS.hashBlockHeight, {
+  onMessage: (decoded) => onNewBlock(decoded.height),
+});
+
 module.exports = {
   prepareCollections,
   resetExplorerCollections,
   keepEarliestPayment,
   initiateBlockProcessor,
-  processBlock,
   scheduleUpnpBench,
   // Test seam: each unit test starts from a node that has processed no block.
   resetBlockCadenceForTests: () => { cadence = new BlockCadence(); },
-  settleReplacedPayments,
-  forgetScannedBlockForTests: () => { lastScannedBlock = null; },
+  processOneBlock,
   reindexExplorer,
+  reindexExplorerApi,
   rescanExplorer,
+  rescanExplorerApi,
   stopBlockProcessing,
-  startBlockProcessing,
+  stopBlockProcessingApi,
   restartBlockProcessing,
-  stopBlockProcessor,
-  isBlockProcessorRunning,
-  Step,
-  runStep,
+  restartBlockProcessingApi,
+  blockInFlight,
   getBlockEmitter,
+  onNewBlock,
+  requestScan,
+  scanning,
+  startScanning,
+  stopScanning,
+  handleChainReorg,
 
   // exports for testing purposes
   bootstrapSoftForks,
@@ -1817,9 +1796,9 @@ module.exports = {
   processBootstrapTx,
   getVerboseBlock,
   decodeMessage,
-  appPaymentDecision,
   processInsight,
   insertTransactions,
+  setIsInInitiationOfBP,
   setZelAppSpecsMigrationDone,
   isOracleSigner,
   isMessageAuthority,
