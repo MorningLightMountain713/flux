@@ -16,24 +16,34 @@ module.exports = {
             "benchmark": "benchmark",
             "appTamperingEvents": "apptamperingevents",
             "nodeStartupTracker": "nodestartuptracker",
+            "nodeIdentity": "nodeidentity",
             "policyDocuments": "policydocuments",
             "ipRanges": "ipranges",
             "nodeLocations": "nodelocations",
             "ownAddress": "ownaddress",
-            "upnpMappings": "upnpmappings"
+            "dosRecurrence": "dosrecurrence",
+            "upnpMappings": "upnpmappings",
+            "syncthingDroppedDevices": "syncthingdroppeddevices",
+            "unannouncedRemovals": "unannouncedremovals"
         }
     },
     "daemon": {
         "database": "node16_zelcashdata",
         "collections": {
             "scannedHeight": "scannedheight",
+            "fluxnodeAddresses": "fluxnodeaddresses",
             "appsHashes": "zelappshashes"
         }
     },
     "appslocal": {
         "database": "node16_localzelapps",
         "collections": {
-            "appsInformation": "zelappsinformation"
+            "appsInformation": "zelappsinformation",
+            "appsRuntimeState": "zelappsruntimestate",
+            "appsPlacements": "zelappsplacements",
+            "pendingAppTeardowns": "zelappspendingteardowns",
+            "cachedImages": "cachedimages",
+            "playgroundSessions": "playgroundsessions"
         }
     },
     "appsglobal": {
@@ -44,14 +54,32 @@ module.exports = {
             "appsTemporaryMessages": "zelappstemporarymessages",
             "appsHeldMessages": "zelappsheldmessages",
             "appsInstallingLocations": "appsinstallinglocations",
+            "limitCounterRecords": "limitcounterrecords",
             "appsInstallingErrorsLocations": "appsInstallingErrorsLocations",
-            "appContentManifests": "appcontentmanifests"
+            "appStateEvents": "appstateevents",
+            "appsInstallingBroadcasts": "fluxappinstallingbroadcasts",
+            "appsInstallingErrorsBroadcasts": "fluxappinstallingerrorsbroadcasts",
+            "appContentManifests": "appcontentmanifests",
+            "appsIngressAttestations": "appingressattestations",
+            "appsIngressAttestationDigests": "appingressattestationdigests"
+        }
+    },
+    "marketplace": {
+        "database": "node16_marketplace",
+        "collections": {
+            "templates": "marketplacetemplates"
         }
     },
     "chainparams": {
         "database": "node16_chainparams",
         "collections": {
-            "chainMessages": "chainmessages"
+            "chainMessages": "chainmessages",
+            "priceMessages": "pricemessages",
+            "rateMessages": "ratemessages",
+            "priceModifierMessages": "pricemodifiermessages",
+            "oracleKeyMessages": "oraclekeymessages",
+            "marketplacePricingMessages": "marketplacepricingmessages",
+            "policyGroupMessages": "policygroupmessages"
         }
     }
 },
