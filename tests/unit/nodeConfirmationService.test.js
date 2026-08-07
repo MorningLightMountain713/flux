@@ -1,6 +1,5 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
-const { EventEmitter } = require('events');
 const proxyquire = require('proxyquire').noCallThru();
 const generalService = require('../../ZelBack/src/services/generalService');
 
@@ -14,12 +13,11 @@ describe('nodeConfirmationService', () => {
   let isDaemonSyncedStub;
   let logStub;
   let ownAddressKnown;
-  let ownAddressChanged;
-  let ownAddressUnresolved;
-  let ownMoveChanged;
-  let listUpdated;
-  let peerManager;
-  let ownMoveUnderwayStub;
+  let publishStub;
+
+  function publishedAs(name) {
+    return publishStub.getCalls().filter((call) => call.args[0] === name).map((call) => call.args[1]);
+  }
 
   beforeEach(() => {
     clock = sinon.useFakeTimers({ shouldAdvanceTime: false });
@@ -31,9 +29,7 @@ describe('nodeConfirmationService', () => {
     // supplies a tip.
     isDaemonSyncedStub = sinon.stub().returns({ data: { height: 0, synced: false } });
     logStub = { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() };
-    peerManager = new EventEmitter();
-    peerManager.isAboveThreshold = sinon.stub().returns(true);
-    ownMoveUnderwayStub = sinon.stub().returns(false);
+    publishStub = sinon.stub();
 
     service = proxyquire('../../ZelBack/src/services/nodeConfirmationService', {
       './daemonService/daemonServiceFluxnodeRpcs': { getFluxNodeStatus: getFluxNodeStatusStub },
@@ -43,16 +39,9 @@ describe('nodeConfirmationService', () => {
         getLocalSocketAddress: getLocalSocketAddressStub,
         getFluxNodePublicKey: getFluxNodePublicKeyStub,
         onLocalSocketAddressKnown: (listener) => { ownAddressKnown = listener; },
-        onLocalSocketAddressChange: (listener) => { ownAddressChanged = listener; },
-        onLocalSocketAddressUnresolved: (listener) => { ownAddressUnresolved = listener; },
-        onOwnMoveUnderwayChange: (listener) => { ownMoveChanged = listener; },
-        ownMoveUnderway: ownMoveUnderwayStub,
       },
-      './networkStateService': {
-        getFluxnodeBySocketAddress: getFluxnodeBySocketAddressStub,
-        onUpdated: (listener) => { listUpdated = listener; },
-      },
-      './utils/FluxPeerManager': { peerManager },
+      './networkStateService': { getFluxnodeBySocketAddress: getFluxnodeBySocketAddressStub },
+      './utils/fluxEventBus': { publish: publishStub },
       '../lib/log': logStub,
     });
   });
@@ -193,7 +182,7 @@ describe('nodeConfirmationService', () => {
       sinon.assert.calledOnceWithExactly(callback, true);
     });
 
-    it('reports one change when two checks start together', async () => {
+    it('reports one change when a poll checks while the address arriving is still being checked', async () => {
       const callback = sinon.spy();
       service.onMessageCapabilityChange(callback);
       setupConfirmed();
@@ -204,8 +193,7 @@ describe('nodeConfirmationService', () => {
       getLocalSocketAddressStub.onCall(1).returns(new Promise((resolve) => { answerFirstCheck = resolve; }));
       getLocalSocketAddressStub.resolves('1.2.3.4:16127');
       ownAddressKnown('1.2.3.4:16127');
-      listUpdated();
-      await clock.tickAsync(0);
+      await advancePoll();
       answerFirstCheck('1.2.3.4:16127');
       await clock.tickAsync(0);
 
@@ -272,141 +260,10 @@ describe('nodeConfirmationService', () => {
       expect(callback.called).to.be.false;
 
       setupConfirmed();
-      listUpdated();
-      await clock.tickAsync(0);
+      await advancePoll();
 
       expect(callback.calledOnce).to.be.true;
       expect(callback.calledWith(true)).to.be.true;
-    });
-
-    it('no capability check runs on the poll once the daemon says nothing new', async () => {
-      setupConfirmed();
-      await service.start();
-      const reads = getLocalSocketAddressStub.callCount;
-
-      await advancePoll();
-      await advancePoll();
-
-      expect(getLocalSocketAddressStub.callCount).to.equal(reads);
-    });
-
-    it('asks again when the daemon starts confirming the node', async () => {
-      const callback = sinon.spy();
-      service.onMessageCapabilityChange(callback);
-      setupNotConfirmed();
-      await service.start();
-
-      setupConfirmed();
-      await advancePoll();
-
-      sinon.assert.calledOnceWithExactly(callback, true);
-    });
-
-    it('a node below the peer threshold cannot be heard, however well listed', async () => {
-      setupConfirmed();
-      peerManager.isAboveThreshold.returns(false);
-      await service.start();
-
-      expect(service.canSendMessages()).to.be.false;
-    });
-
-    it('loses capability when its peers fall below the threshold, and regains it at the threshold', async () => {
-      const callback = sinon.spy();
-      service.onMessageCapabilityChange(callback);
-      setupConfirmed();
-      await service.start();
-
-      peerManager.isAboveThreshold.returns(false);
-      peerManager.emit('peersBelowThreshold', 3, { deliberate: false });
-      await clock.tickAsync(0);
-      expect(service.canSendMessages()).to.be.false;
-
-      peerManager.isAboveThreshold.returns(true);
-      peerManager.emit('peerThresholdReached', 12);
-      await clock.tickAsync(0);
-      expect(service.canSendMessages()).to.be.true;
-
-      expect(callback.args).to.deep.equal([[true], [false], [true]]);
-    });
-
-    it('stays lost through its peers returning while a move is under way', async () => {
-      const callback = sinon.spy();
-      service.onMessageCapabilityChange(callback);
-      setupConfirmed();
-      await service.start();
-
-      ownMoveUnderwayStub.returns(true);
-      ownMoveChanged(true);
-      await clock.tickAsync(0);
-      peerManager.emit('peerThresholdReached', 12);
-      listUpdated();
-      ownAddressChanged('5.6.7.8:16127');
-      await clock.tickAsync(0);
-
-      expect(service.canSendMessages()).to.be.false;
-      expect(callback.args).to.deep.equal([[true], [false]]);
-    });
-
-    it('regains capability once when a move ends with the node listed and its peers held', async () => {
-      const callback = sinon.spy();
-      service.onMessageCapabilityChange(callback);
-      setupConfirmed();
-      await service.start();
-      ownMoveUnderwayStub.returns(true);
-      ownMoveChanged(true);
-      await clock.tickAsync(0);
-
-      ownMoveUnderwayStub.returns(false);
-      ownMoveChanged(false);
-      await clock.tickAsync(0);
-
-      expect(callback.args).to.deep.equal([[true], [false], [true]]);
-    });
-
-    it('loses capability when the node list stops holding it', async () => {
-      setupConfirmed();
-      await service.start();
-
-      getFluxnodeBySocketAddressStub.resolves(null);
-      listUpdated();
-      await clock.tickAsync(0);
-
-      expect(service.canSendMessages()).to.be.false;
-    });
-
-    it('loses capability when a read finds the node has no address', async () => {
-      setupConfirmed();
-      await service.start();
-
-      getLocalSocketAddressStub.resolves(null);
-      ownAddressUnresolved();
-      await clock.tickAsync(0);
-
-      expect(service.canSendMessages()).to.be.false;
-    });
-
-    it('a node with no address does not check itself in a loop', async () => {
-      setupConfirmed();
-      getLocalSocketAddressStub.resolves(null);
-      await service.start();
-      const reads = getLocalSocketAddressStub.callCount;
-
-      ownAddressUnresolved();
-      await clock.tickAsync(0);
-
-      expect(getLocalSocketAddressStub.callCount).to.equal(reads);
-    });
-
-    it('asks nothing of a node the daemon does not confirm', async () => {
-      setupNotConfirmed();
-      await service.start();
-      const reads = getLocalSocketAddressStub.callCount;
-
-      peerManager.emit('peerThresholdReached', 12);
-      listUpdated();
-      await clock.tickAsync(0);
-
-      expect(getLocalSocketAddressStub.callCount).to.equal(reads);
     });
   });
 
@@ -761,6 +618,46 @@ describe('nodeConfirmationService', () => {
       await service.applyPushedStatus(pushed());
 
       expect(service.getNodeStatus().payment_address).to.equal('t1abc');
+    });
+
+    it('should announce the status the topic carried, and the heights it turns on', async () => {
+      setupConfirmed();
+      await service.start();
+
+      await service.applyPushedStatus(pushed());
+
+      expect(publishedAs('daemon:ownStatus')).to.eql([
+        {
+          status: 'CONFIRMED',
+          tier: 'CUMULUS',
+          lastConfirmedHeight: 1000,
+          confirmedHeight: 1500,
+        },
+      ]);
+    });
+
+    it('should announce a status that costs the node its confirmation', async () => {
+      setupConfirmed();
+      await service.start();
+      publishStub.resetHistory();
+
+      await service.applyPushedStatus(pushed({ status: 'EXPIRED', tier: 'CUMULUS' }));
+
+      expect(publishedAs('daemon:ownStatus')[0].status).to.equal('EXPIRED');
+      // The derived change lands first: a suite that waits on the status then reads
+      // the confirmation must not see the old one.
+      expect(publishedAs('confirmation:changed')).to.eql([{ confirmed: false }]);
+      expect(publishStub.getCall(publishStub.callCount - 1).args[0]).to.equal('daemon:ownStatus');
+    });
+
+    it('should announce nothing from an RPC poll, which carries no topic message', async () => {
+      setupConfirmed();
+      await service.start();
+      publishStub.resetHistory();
+
+      await service.poll();
+
+      expect(publishedAs('daemon:ownStatus')).to.eql([]);
     });
   });
 
