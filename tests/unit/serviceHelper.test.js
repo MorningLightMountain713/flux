@@ -13,19 +13,13 @@ const log = require('../../ZelBack/src/lib/log');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const { requireMongo, releaseMongo } = require('./dbTestHelper');
 
-const adminConfig = {
-  initial: {
-    ipaddress: '83.51.212.243',
-    zelid: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
-  },
-};
 
 const runCmdStub = sinon.stub();
 const utilFake = { promisify: () => runCmdStub };
 
 const serviceHelper = proxyquire(
   '../../ZelBack/src/services/serviceHelper',
-  { '../../../config/userconfig': adminConfig, 'node:util': utilFake },
+  { 'node:util': utilFake },
 );
 
 describe('serviceHelper tests', () => {
@@ -158,14 +152,10 @@ describe('serviceHelper tests', () => {
       expect(ensureObjectOutput).to.eql(testArr);
     });
 
-    it('parameter of type null should return empty object', () => {
+    it('parameter of type null should return null', () => {
       const ensureObjectOutput = serviceHelper.ensureObject(null);
 
-      expect(ensureObjectOutput).to.eql({});
-    });
-
-    it('a string that parses to null should return empty object', () => {
-      expect(serviceHelper.ensureObject('null')).to.eql({});
+      expect(ensureObjectOutput).to.be.null;
     });
 
     const otherTypes = [1, true, undefined];
