@@ -470,6 +470,8 @@ function dockerPullStream(pullConfig, res, callback) {
     settled = true;
     clearTimeout(stallTimer);
     if (signal) signal.removeEventListener('abort', stopped);
+    // a failed pull is logged by the caller, which knows the install context
+    if (!error) log.info(`Pull of ${repoTag} complete`);
     callback(error, data);
   };
   if (signal?.aborted) {
@@ -517,6 +519,7 @@ function dockerPullStream(pullConfig, res, callback) {
   // docker-modem sets the signal on the request, so aborting it ends the transfer.
   pullOptions.abortSignal = stallController.signal;
 
+  log.info(`Pulling image ${repoTag}`);
   armStallTimer();
   docker.pull(repoTag, pullOptions, (err, mystream) => {
     function onFinished(error, output) {
@@ -554,7 +557,6 @@ function dockerPullStream(pullConfig, res, callback) {
           log.warn(`dockerPullStream progressTap error: ${tapError.message}`);
         }
       }
-      log.info(event);
     }
     if (err) {
       done(tagIfRegistryUnreachable(err));
@@ -1480,7 +1482,6 @@ async function appDockerCreate(deployComp, options = {}) {
   // XFS quota: apply StorageOpt if the backing filesystem supports it.
   // eslint-disable-next-line no-use-before-define
   const dockerInfoResp = await dockerInfo();
-  log.info(dockerInfoResp);
   const slice = appSlice.sliceName(appName);
   if (slice) options.HostConfig.CgroupParent = slice;
   const driverStatus = dockerInfoResp.DriverStatus;
