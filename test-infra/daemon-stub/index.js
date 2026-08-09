@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const benchCrypto = require('./benchCrypto');
+const benchCrypto = require('./benchCrypto.js');
 
 const app = express();
 app.use(express.json());
@@ -43,8 +43,14 @@ let currentHeight = Number(process.env.INITIAL_HEIGHT);
 let deterministicNodeList = [];
 let originalNodeList = [];
 let pendingBlocks = [];
+// Synthetic block hashes are the height zero-padded to 64 digits: valid hex
+// wherever a consumer validates hash shape, the height reads straight back
+// out, and getblock can answer honestly about any block this stub ever named.
+const heightToHash = (height) => String(height).padStart(64, '0');
+const hashToHeight = (hash) => (typeof hash === 'string' && /^[0-9]{64}$/.test(hash) ? Number(hash) : null);
+
 // The active chain's hash at each height a fork replaced; every other height is
-// `000000000000stub<height>`.
+// heightToHash(height).
 const forkedHashes = new Map();
 // Headers of the blocks a fork left behind, hash -> { height, previousblockhash }:
 // fluxd keeps a stale branch's headers and answers getblockheader for them.
@@ -53,7 +59,7 @@ let forkCount = 0;
 let mempool = [];
 
 function hashAt(height) {
-  return forkedHashes.get(height) ?? `000000000000stub${height}`;
+  return forkedHashes.get(height) ?? heightToHash(height);
 }
 
 // An error a handler throws to answer with fluxd's RPC error code; any other
@@ -408,7 +414,7 @@ const rpcHandlers = {
   getblock: (params, sourceIp) => {
     const hashOrHeight = params[0];
     const verbosity = params[1] || 1;
-    const asNum = Number(hashOrHeight);
+    const asNum = hashOrHeight === '' ? NaN : Number(hashOrHeight);
     const byHeight = typeof hashOrHeight === 'number' || /^\d{1,12}$/.test(String(hashOrHeight));
     if (byHeight && asNum > localHeightFor(sourceIp)) throw rpcError(-8, 'Block height out of range');
 
@@ -423,7 +429,13 @@ const rpcHandlers = {
       };
     }
 
-    const height = !Number.isNaN(asNum) ? asNum : currentHeight;
+    // A synthetic hash carries its height; a bare number is a height. Anything
+    // else was never a block this chain produced.
+    const forkedHeight = [...forkedHashes].find(([, forked]) => forked === hashOrHeight)?.[0];
+    const height = hashToHeight(hashOrHeight) ?? forkedHeight ?? (!Number.isNaN(asNum) ? asNum : null);
+    if (height === null || height < 0 || height > currentHeight) {
+      throw new Error('Block not found');
+    }
     const block = {
       hash: hashAt(height),
       confirmations: currentHeight - height + 1,
@@ -456,8 +468,7 @@ const rpcHandlers = {
     }
     const pending = pendingBlocks.find((b) => b.hash === hash);
     const forkedHeight = [...forkedHashes].find(([, forked]) => forked === hash)?.[0];
-    const stubHeight = /stub(\d+)$/.exec(hash);
-    const height = pending?.height ?? forkedHeight ?? (stubHeight ? Number(stubHeight[1]) : currentHeight);
+    const height = pending?.height ?? forkedHeight ?? hashToHeight(hash) ?? currentHeight;
     return {
       hash,
       confirmations: currentHeight - height + 1,
@@ -687,7 +698,13 @@ const benchHandlers = {
   bloblocator: (params) => JSON.stringify({ status: 'ok', locator: benchCrypto.locatorFor(JSON.parse(params[0])) }),
   contentkey: (params) => JSON.stringify({ status: 'ok', key: benchCrypto.contentKeyFor(JSON.parse(params[0])) }),
   signblobupload: (params) => JSON.stringify({ status: 'ok', signature: benchCrypto.signArcaneUpload(JSON.parse(params[0]).message) }),
-  attest: (params) => JSON.stringify({ status: 'ok', signature: benchCrypto.signAttestation(JSON.parse(params[0]).message) }),
+  attest: (params) => {
+    const { message, purpose } = JSON.parse(params[0]);
+    const signature = purpose === 'mesh'
+      ? benchCrypto.signMeshAttestation(message)
+      : benchCrypto.signAttestation(message);
+    return JSON.stringify({ status: 'ok', signature });
+  },
   appencrypt: (params) => JSON.stringify({ status: 'ok', ...benchCrypto.appEncrypt(JSON.parse(params[0])) }),
   appdecrypt: (params) => JSON.stringify({ status: 'ok', ...benchCrypto.appDecrypt(JSON.parse(params[0])) }),
   transportpublickey: async (params) => {
@@ -955,6 +972,7 @@ function tickBlock() {
   if (txs.length > 0) {
     pendingBlocks.push({
       hash: hashAt(currentHeight),
+      confirmations: 1,
       size: 1000,
       height: currentHeight,
       version: 4,
@@ -1069,6 +1087,7 @@ control.post('/advance-block', (req, res) => {
   } else if (txs.length > 0) {
     pendingBlocks.push({
       hash: hashAt(currentHeight),
+      confirmations: 1,
       size: 1000,
       height: currentHeight,
       version: 4,
