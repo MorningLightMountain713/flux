@@ -1170,6 +1170,9 @@ export async function createTestEnv({
   // Real flux-shutdownd from test-infra/flux-shutdownd/dist, in the mock's place
   // (the flux-shutdownd-real unit).
   shutdowndReal = false,
+  // Real flux-dnsd from test-infra/flux-dnsd/dist, delivered to systemd-mode
+  // nodes as its production unit.
+  dnsdReal = false,
 } = {}) {
   for (const [index, group] of Object.entries(ipGroups)) {
     if (!Number.isInteger(Number(index)) || Number(index) < 0 || Number(index) >= nodes) {
@@ -1462,7 +1465,7 @@ export async function createTestEnv({
     // boot's own.
     await startInfraDeathWatch(env);
     const tracePackages = syncthing === 'binary' ? tracedPackages() : [];
-    await _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, mergedNodeOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing, aptSeeded, aptBadSource, geolocation, locationTable, staticIp, policy, policySeeds, policyReachable, pm2Nodes, pausedSyncthingNodes, { ...sharedKeys, ...collateralOf }, networkShapes, globalIpv6, dnsRecords, firewall, collateralOf, syncthingFaults, configuredIp, nodeImageTags, freezableDockerRoot, symlinkedAppsFolder, arcaneStubPeers, confirmationIntervalBlocks, credentialNodes, fluxosHeldNodes, arcane, shutdowndMock, telemetrydMock, fluxosJournal, arcaneHost, telemetrydReal, shutdowndReal);
+    await _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, mergedNodeOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing, aptSeeded, aptBadSource, geolocation, locationTable, staticIp, policy, policySeeds, policyReachable, pm2Nodes, pausedSyncthingNodes, { ...sharedKeys, ...collateralOf }, networkShapes, globalIpv6, dnsRecords, firewall, collateralOf, syncthingFaults, configuredIp, nodeImageTags, freezableDockerRoot, symlinkedAppsFolder, arcaneStubPeers, confirmationIntervalBlocks, credentialNodes, fluxosHeldNodes, arcane, shutdowndMock, telemetrydMock, fluxosJournal, arcaneHost, telemetrydReal, shutdowndReal, dnsdReal);
     env.stopSyncthingTrace = startSyncthingTrace(env.clients, tracePackages);
     return env;
   } catch (err) {
@@ -1500,7 +1503,7 @@ function releaseImageNodes(nodeImageTags) {
   return Object.entries(nodeImageTags).filter(([, tag]) => tag !== IMAGE_TAG).map(([index]) => Number(index));
 }
 
-async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, nodeConfigOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing = 'stub', aptSeeded = true, aptBadSource = false, geolocation, locationTable, staticIp = true, policy = null, policySeeds = null, policyReachable = false, pm2Nodes = {}, pausedSyncthingNodes = [], sharedKeys = {}, networkShapes = {}, globalIpv6 = [], dnsRecords = [], firewall = false, collateralOf = {}, syncthingFaults = {}, configuredIp = {}, nodeImageTags = {}, freezableDockerRoot = [], symlinkedAppsFolder = [], arcaneStubPeers = [], confirmationIntervalBlocks = 1, credentialNodes = [], fluxosHeldNodes = [], arcane = false, shutdowndMock = false, telemetrydMock = false, fluxosJournal = false, arcaneHost = false, telemetrydReal = false, shutdowndReal = false) {
+async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, nodeConfigOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing = 'stub', aptSeeded = true, aptBadSource = false, geolocation, locationTable, staticIp = true, policy = null, policySeeds = null, policyReachable = false, pm2Nodes = {}, pausedSyncthingNodes = [], sharedKeys = {}, networkShapes = {}, globalIpv6 = [], dnsRecords = [], firewall = false, collateralOf = {}, syncthingFaults = {}, configuredIp = {}, nodeImageTags = {}, freezableDockerRoot = [], symlinkedAppsFolder = [], arcaneStubPeers = [], confirmationIntervalBlocks = 1, credentialNodes = [], fluxosHeldNodes = [], arcane = false, shutdowndMock = false, telemetrydMock = false, fluxosJournal = false, arcaneHost = false, telemetrydReal = false, shutdowndReal = false, dnsdReal = false) {
   // The dialing nodes no link authenticates with: legacy nodes, nodes not listed
   // at their own address because they run on another's collateral, and nodes on
   // a release that has no links.
@@ -1902,6 +1905,33 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
         { source: distUnit, target: '/opt/telemetryd-dist/flux-telemetryd.service', mode: 'ro' },
       );
     }
+    // Real flux-dnsd (systemd mode only): the pinned resolver build from
+    // test-infra/flux-dnsd/dist (binary + its REAL hardened unit),
+    // bind-mounted; the entrypoint installs them and — matching the OS —
+    // enables the unit at boot. Same pin discipline as telemetrydReal.
+    if (dnsdReal) {
+      const distDir = join(__dirname, '..', '..', 'flux-dnsd', 'dist');
+      const overridden = Boolean(process.env.DNSD_BINARY);
+      const distBinary = process.env.DNSD_BINARY ?? join(distDir, 'flux-dnsd');
+      const distUnit = process.env.DNSD_UNIT ?? join(distDir, 'flux-dnsd.service');
+      const buildCmd = 'run: bash test-infra/flux-dnsd/build.sh';
+      if (!existsSync(distBinary) || !existsSync(distUnit)) {
+        throw new Error(`dnsdReal: ${distBinary} missing — ${buildCmd}`);
+      }
+      if (!overridden) {
+        const pin = readFileSync(join(__dirname, '..', '..', 'flux-dnsd', 'pin'), 'utf-8').trim();
+        const builtRef = existsSync(join(distDir, '.built-ref'))
+          ? readFileSync(join(distDir, '.built-ref'), 'utf-8').trim()
+          : '(none)';
+        if (builtRef !== pin) {
+          throw new Error(`dnsdReal: dist built from ${builtRef}, pin is ${pin} — ${buildCmd}`);
+        }
+      }
+      bindMounts.push(
+        { source: distBinary, target: '/opt/dnsd-dist/flux-dnsd', mode: 'ro' },
+        { source: distUnit, target: '/opt/dnsd-dist/flux-dnsd.service', mode: 'ro' },
+      );
+    }
     // Real flux-shutdownd: the pinned build from test-infra/flux-shutdownd/dist
     // replaces the mock in-container, as the flux-shutdownd-real unit. It lives in
     // the node container since each node is DinD and the app containers it drains
@@ -2034,6 +2064,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     if (fluxosJournal) nodeEnv.FLUX_FLUXOS_JOURNAL = 'true';
     if (arcaneHost) nodeEnv.FLUX_ARCANE_HOST = 'true';
     if (telemetrydReal) nodeEnv.FLUX_TELEMETRYD_REAL = 'true';
+    if (dnsdReal) nodeEnv.FLUX_DNSD_REAL = 'true';
     if (discoveryAutostart) nodeEnv.FLUX_DISCOVERY_AUTOSTART = 'true';
     // Point the node's config at the base-derived infra IPs. The mounted config
     // files carry the default slot's addresses; this is written into the node's
