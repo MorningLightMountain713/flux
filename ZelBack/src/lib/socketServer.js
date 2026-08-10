@@ -1,3 +1,5 @@
+'use strict';
+
 const config = require('config');
 const { match } = require('path-to-regexp');
 const WebSocketServer = require('ws').Server;

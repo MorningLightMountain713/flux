@@ -20,6 +20,8 @@
 // removal and install - runs under that operation, passed as `parent`. In memory
 // only: after a restart no operation is in progress.
 
+'use strict';
+
 const fluxEventBus = require('./fluxEventBus');
 
 // What each operation is called in a refusal.

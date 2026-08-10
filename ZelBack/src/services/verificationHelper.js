@@ -1,3 +1,5 @@
+'use strict';
+
 const { pubKeyToAddr, decodeWIF } = require('./utils/fluxCryptoUtils');
 const bitcoinMessage = require('./utils/bitcoinMessage');
 const { randomBytes } = require('crypto');

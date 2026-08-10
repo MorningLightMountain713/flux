@@ -25,6 +25,8 @@
 // uses the image (409), or of an image already gone (404), is the answer it
 // should be, not a fault. Nothing is forced.
 
+'use strict';
+
 const config = require('config');
 const log = require('../../lib/log');
 const dockerService = require('../dockerService');

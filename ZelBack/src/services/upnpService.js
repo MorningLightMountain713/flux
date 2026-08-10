@@ -1,3 +1,5 @@
+'use strict';
+
 const config = require('config');
 const { socketPath } = require('./utils/apiSocket');
 const natUpnp = require('@runonflux/nat-upnp');
