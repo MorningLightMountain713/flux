@@ -85,6 +85,8 @@ function blockTimeOf(height) {
   if (!blockTimes.has(height)) blockTimes.set(height, Math.floor(Date.now() / 1000));
   return blockTimes.get(height);
 }
+// Serial behind the wallet addresses, so every getnewaddress differs from the last.
+let walletAddressSerial = 0;
 
 const nodeStatusOverrides = new Map();
 const rpcFailures = new Map();
@@ -659,6 +661,18 @@ const rpcHandlers = {
       else confirmationsFromAliases.delete(realIp);
     }
     return { hex: 'stub-confirmation-tx-hex' };
+  },
+
+  // Wallet calls that act as well as answer: each one must yield an address the
+  // wallet has not handed out before, so a caller given the same address twice has
+  // been served a cached answer rather than a second call.
+  getnewaddress: () => {
+    walletAddressSerial += 1;
+    return `t1stubnew${String(walletAddressSerial).padStart(26, '0')}`;
+  },
+  getrawchangeaddress: () => {
+    walletAddressSerial += 1;
+    return `t1stubchg${String(walletAddressSerial).padStart(26, '0')}`;
   },
 
   getaddressbalance: () => ({ balance: 0, received: 0 }),
