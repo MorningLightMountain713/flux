@@ -51,7 +51,9 @@ import { startSyncthingTrace, tracedPackages } from './syncthing-trace.js';
 import { assertFluxSpecVendorCurrent, NODE_IMAGE } from './flux-spec-vendor.js';
 import { assertNodeConfigsCurrent } from './node-configs.js';
 import { statelessRegex } from './log-reader.js';
-import { renderFluxdConf, DEFAULT_ZMQ_TOPICS } from './fluxd-conf.js';
+import {
+  renderFluxdConf, DEFAULT_ZMQ_TOPICS, ZMQ_NODE_PORT_BASE, zmqNodePort,
+} from './fluxd-conf.js';
 
 // How long after a re-attach the collector goes on treating an exact repeat as docker
 // replaying a line it already has. Docker's `since` is whole-second, so the replay is over
@@ -1199,6 +1201,9 @@ export async function createTestEnv({
   // conf render below, so an absent option would throw rather than fall back.
   zmqTopics = DEFAULT_ZMQ_TOPICS,
   nodeZmqTopics = {},
+  // Own-status is about the RECEIVER, so a fleet that wants it reads from its own
+  // socket rather than the shared one every node hears.
+  perNodeZmq = false,
 } = {}) {
   for (const [index, group] of Object.entries(ipGroups)) {
     if (!Number.isInteger(Number(index)) || Number(index) < 0 || Number(index) >= nodes) {
@@ -1491,7 +1496,7 @@ export async function createTestEnv({
     // boot's own.
     await startInfraDeathWatch(env);
     const tracePackages = syncthing === 'binary' ? tracedPackages() : [];
-    await _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, mergedNodeOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing, aptSeeded, aptBadSource, geolocation, locationTable, staticIp, policy, policySeeds, policyReachable, pm2Nodes, pausedSyncthingNodes, { ...sharedKeys, ...collateralOf }, networkShapes, globalIpv6, dnsRecords, firewall, collateralOf, syncthingFaults, configuredIp, nodeImageTags, freezableDockerRoot, symlinkedAppsFolder, arcaneStubPeers, confirmationIntervalBlocks, credentialNodes, fluxosHeldNodes, arcane, shutdowndMock, telemetrydMock, fluxosJournal, arcaneHost, telemetrydReal, shutdowndReal, dnsdReal, zmqTopics, nodeZmqTopics);
+    await _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, mergedNodeOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing, aptSeeded, aptBadSource, geolocation, locationTable, staticIp, policy, policySeeds, policyReachable, pm2Nodes, pausedSyncthingNodes, { ...sharedKeys, ...collateralOf }, networkShapes, globalIpv6, dnsRecords, firewall, collateralOf, syncthingFaults, configuredIp, nodeImageTags, freezableDockerRoot, symlinkedAppsFolder, arcaneStubPeers, confirmationIntervalBlocks, credentialNodes, fluxosHeldNodes, arcane, shutdowndMock, telemetrydMock, fluxosJournal, arcaneHost, telemetrydReal, shutdowndReal, dnsdReal, zmqTopics, nodeZmqTopics, { perNodeZmq });
     env.stopSyncthingTrace = startSyncthingTrace(env.clients, tracePackages);
     return env;
   } catch (err) {
@@ -1529,7 +1534,7 @@ function releaseImageNodes(nodeImageTags) {
   return Object.entries(nodeImageTags).filter(([, tag]) => tag !== IMAGE_TAG).map(([index]) => Number(index));
 }
 
-async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, nodeConfigOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing = 'stub', aptSeeded = true, aptBadSource = false, geolocation, locationTable, staticIp = true, policy = null, policySeeds = null, policyReachable = false, pm2Nodes = {}, pausedSyncthingNodes = [], sharedKeys = {}, networkShapes = {}, globalIpv6 = [], dnsRecords = [], firewall = false, collateralOf = {}, syncthingFaults = {}, configuredIp = {}, nodeImageTags = {}, freezableDockerRoot = [], symlinkedAppsFolder = [], arcaneStubPeers = [], confirmationIntervalBlocks = 1, credentialNodes = [], fluxosHeldNodes = [], arcane = false, shutdowndMock = false, telemetrydMock = false, fluxosJournal = false, arcaneHost = false, telemetrydReal = false, shutdowndReal = false, dnsdReal = false, zmqTopics, nodeZmqTopics) {
+async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNodes, stubPeers, silentSyncPeers, unverifiableSyncPeers, policyUnawarePeers, stubPeerings, configOverrides, nodeConfigOverrides, nodeTiers, dataCenter, tickerAutostart, discoveryAutostart, nodeStatusOverrides, rpcFailures, bootContext, initialHeight, syncthing = 'stub', aptSeeded = true, aptBadSource = false, geolocation, locationTable, staticIp = true, policy = null, policySeeds = null, policyReachable = false, pm2Nodes = {}, pausedSyncthingNodes = [], sharedKeys = {}, networkShapes = {}, globalIpv6 = [], dnsRecords = [], firewall = false, collateralOf = {}, syncthingFaults = {}, configuredIp = {}, nodeImageTags = {}, freezableDockerRoot = [], symlinkedAppsFolder = [], arcaneStubPeers = [], confirmationIntervalBlocks = 1, credentialNodes = [], fluxosHeldNodes = [], arcane = false, shutdowndMock = false, telemetrydMock = false, fluxosJournal = false, arcaneHost = false, telemetrydReal = false, shutdowndReal = false, dnsdReal = false, zmqTopics, nodeZmqTopics, zmqOptions = {}) {
   // The dialing nodes no link authenticates with: legacy nodes, nodes not listed
   // at their own address because they run on another's collateral, and nodes on
   // a release that has no links.
@@ -1538,6 +1543,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     ...Object.keys(collateralOf).map((nodeNumber) => Number(nodeNumber) - 1).filter((i) => !stubPeers.includes(i)),
     ...releaseImageNodes(nodeImageTags),
   ]).size;
+  const { perNodeZmq = false } = zmqOptions;
   // Everything built here registers onto the env shell as it comes up, so a
   // boot-phase throw leaves the partial state reachable (see makeEnvShell).
   const {
@@ -1594,6 +1600,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
       CONTROL_PORT: '18232',
       // The publisher's port, which is what config.daemon.zmqport defaults to.
       ZMQ_PORT: '16123',
+      ZMQ_NODE_PORT_BASE: String(ZMQ_NODE_PORT_BASE),
       TICKER_AUTOSTART: tickerAutostart ? 'true' : 'false',
       BLOCK_INTERVAL_MS: String(HARNESS_BLOCK_MS),
       NODE_COUNT: String(nodes),
@@ -1876,7 +1883,10 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     writeFileSync(join(bootIdDir, 'boot-id'), getBootId(i + 1));
     const fluxdConfDir = join(tmpdir(), `flux-fluxd-conf-${networkName}-${num}`);
     mkdirSync(fluxdConfDir, { recursive: true });
-    const fluxdConf = renderFluxdConf(num, nodeZmqTopics[i] ?? zmqTopics, fluxdConfDir);
+    // Own-status is about the receiver, so a fleet that wants it reads from its own
+    // socket rather than the shared one every node hears.
+    const nodeZmqPort = perNodeZmq ? zmqNodePort(i + 1) : 16123;
+    const fluxdConf = renderFluxdConf(num, nodeZmqTopics[i] ?? zmqTopics, fluxdConfDir, nodeZmqPort);
     const bindMounts = [
       { source: volumeNames[i], target: '/mnt/appdata' },
       { source: join(fixturesDir, 'registry-tls', 'ca.pem'), target: '/usr/local/share/ca-certificates/test-registry.crt', mode: 'ro' },
@@ -2106,7 +2116,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     // (merged on top of this).
     const infraOverride = {
       database: { url: MONGO_IP },
-      daemon: { host: DAEMON_IP },
+      daemon: perNodeZmq ? { host: DAEMON_IP, zmqport: nodeZmqPort } : { host: DAEMON_IP },
       benchmark: { host: DAEMON_IP },
       // FluxOS builds its syncthing API base from config at module load, so in
       // binary mode the node has to be pointed at its own daemon. local.js is
