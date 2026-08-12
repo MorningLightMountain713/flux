@@ -99,6 +99,7 @@ module.exports = {
         unannouncedRemovals: 'unannouncedremovals', // removals this node could not announce when it made them, until their location row would have expired
         nodeIdentity: 'nodeidentity',
         quorumGrants: 'quorumgrants',
+        foundingCommittees: 'foundingcommittees',
       },
     },
     daemon: {
