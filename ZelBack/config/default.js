@@ -122,6 +122,7 @@ module.exports = {
         upnpMappings: 'upnpmappings', // every UPnP mapping this node asked its router for and has not seen removed
         syncthingDroppedDevices: 'syncthingdroppeddevices', // each device this node took out of an app folder and has not added back
         unannouncedRemovals: 'unannouncedremovals', // removals this node could not announce when it made them, until their location row would have expired
+        quorumGrants: 'quorumgrants', // the grantor's per-key register: promised epochs and accepted grants, journaled before any reply
       },
     },
     daemon: {

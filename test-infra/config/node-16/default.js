@@ -24,7 +24,8 @@ module.exports = {
             "dosRecurrence": "dosrecurrence",
             "upnpMappings": "upnpmappings",
             "syncthingDroppedDevices": "syncthingdroppeddevices",
-            "unannouncedRemovals": "unannouncedremovals"
+            "unannouncedRemovals": "unannouncedremovals",
+            "quorumGrants": "quorumgrants"
         }
     },
     "daemon": {
