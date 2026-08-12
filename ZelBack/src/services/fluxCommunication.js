@@ -472,7 +472,7 @@ async function handleAppRunningSyncResponse(message, peerSocket) {
     // indifferent to seeing them last. An eviction's time is createdAt, when the
     // evicting node made it.
     for (const event of [...evictions, ...stateEvents]) {
-      if (event.type === 'sigterm' || event.type === 'appremoved') {
+      if (event.type === 'sigterm' || event.type === 'appremoved' || event.type === 'masterlease') {
         await messageStore.storeAppStateEvent(event.type, { message: event.data, envelope: event.envelope });
       } else if (event.type === 'evicted') {
         // no node takes an eviction of the address it holds
@@ -1152,6 +1152,43 @@ async function handleNodeSigtermMessage(message, fromIP, port) {
 }
 
 /**
+ * The published grant record (doc §9): who holds an app role, at what epoch.
+ * The store is epoch-newer-wins, so relaying an already-superseded record is
+ * harmless and dropping a fresher one only delays the peers one flood.
+ * @param {object} message Signed broadcast whose data is the masterlease record.
+ * @param {string} fromIP Sender's node ip.
+ * @param {string} port Sender's node Api port.
+ * @param {object|null} announcer Resolved list entry for the announcing node.
+ */
+async function handleMasterleaseMessage(message, fromIP, port, announcer) {
+  try {
+    const currentTimeStamp = Date.now();
+    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240000);
+    if (!timestampOK) {
+      return;
+    }
+
+    const envelope = {
+      version: message.version, timestamp: message.timestamp, pubKey: message.pubKey, signature: message.signature,
+    };
+    await messageStore.storeAppStateEvent(
+      messageStore.APP_STATE_EVENT_TYPES.MASTERLEASE,
+      { message: message.data, envelope, announcer },
+    );
+
+    const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
+    const daemonHeight = syncStatus.data.height || 0;
+    if (daemonHeight >= config.messagesBroadcastRefactorStart) {
+      peerManager.broadcastHash(hash(message.data), `${fromIP}:${port}`);
+    } else {
+      fluxCommunicationMessagesSender.relay(serviceHelper.ensureString(message), `${fromIP}:${port}`);
+    }
+  } catch (error) {
+    log.error(error);
+  }
+}
+
+/**
  * Unified message dispatcher for both inbound and outbound peer connections.
  * Handles message validation, cache checking, signature verification, and message type dispatch.
  * Registered as peerManager.messageDispatcher to break circular dependencies.
@@ -1624,6 +1661,7 @@ register('fluxappinstalling', (msg, peer) => handleAppInstallingMessage(msg, pee
 register('fluxappinstallingerror', (msg, peer) => handleAppInstallingErrorMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxlimitcounterrecord', (msg) => limitCounter.acceptRecord(msg.data), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxnodesigterm', (msg, peer) => handleNodeSigtermMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
+register('fluxmasterlease', (msg, peer, announcer) => handleMasterleaseMessage(msg, peer.ip, peer.port, announcer), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxappcontentmanifest', (msg) => contentSlotService.handleIncomingManifest(msg), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxappingress', (msg, peer) => handleIngressAttestation(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 // An ask delivered by broadcast. Delivery is not the classifier: it goes to every peer,

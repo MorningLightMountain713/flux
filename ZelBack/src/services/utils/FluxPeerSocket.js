@@ -728,11 +728,10 @@ class FluxPeerSocket {
     }
 
     // Around the gossip pipeline: these keep their arrival order.
-    if (isOrdered(msgObj.data?.type)) {
-      if (manager.syncResponseDispatcher && manager.isSyncArrivalWanted(this)) {
-        setImmediate(() => manager.syncResponseDispatcher(msgObj, this));
-        return;
-      }
+    // Whether one was wanted is the sync dispatcher's to decide, per type.
+    if (isOrdered(msgObj.data?.type) && manager.syncResponseDispatcher) {
+      setImmediate(() => manager.syncResponseDispatcher(msgObj, this));
+      return;
     }
 
     // No event a node takes is larger than this, so a broadcast that is goes no
@@ -777,6 +776,7 @@ const FLUX_CAPABILITIES = Object.freeze([
   ...(process.env.FLUXOS_PATH ? [linkCrypto.CAPABILITY] : []),
   'appInstallingClaims',
   'limitCounterRecords',
+  'masterlease',
 ]);
 
 module.exports = {
