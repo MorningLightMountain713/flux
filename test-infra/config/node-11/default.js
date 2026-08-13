@@ -25,7 +25,8 @@ module.exports = {
             "upnpMappings": "upnpmappings",
             "syncthingDroppedDevices": "syncthingdroppeddevices",
             "unannouncedRemovals": "unannouncedremovals",
-            "quorumGrants": "quorumgrants"
+            "quorumGrants": "quorumgrants",
+            "foundingCommittees": "foundingcommittees"
         }
     },
     "daemon": {
