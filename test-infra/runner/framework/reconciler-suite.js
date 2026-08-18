@@ -459,7 +459,7 @@ export async function bootAndPeer(env, { minOutbound, minInbound, pricing = fals
   // boot:settled is the node's own end-of-boot signal (published even when
   // recovery errors), and waitForEvent replays it from the buffer, so a node
   // that settled before this line is a hit, not a hang.
-  for (const client of fluxClients) {
+  for (const client of nodes) {
     await client.waitForEvent('boot:settled', () => true, 120000);
   }
 }
