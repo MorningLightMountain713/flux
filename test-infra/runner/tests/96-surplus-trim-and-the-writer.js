@@ -121,7 +121,7 @@ function describeSurplusWriter({ label, enterprise }) {
       // land in the same instant, the ranking falls through to its ip tiebreak,
       // and "the newest" stops meaning anything a test can steer.
       app = await buildSeedableSyncthingApp({
-        name: appName, mode: 'g', instances: 3, enterprise,
+        name: appName, syncMode: 'activeStandby', instances: 3, enterprise,
       });
       identifier = `${appName}_${appName}`;
       folder = `flux${identifier}`;

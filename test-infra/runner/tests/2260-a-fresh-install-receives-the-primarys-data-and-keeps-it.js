@@ -56,7 +56,7 @@ describe('a fresh install receives the primary\'s data and keeps it', function (
     })));
     await resetFdm();
     await pushImage(appName, 'v1');
-    app = await buildSeedableSyncthingApp({ name: appName, mode: 'g', instances: 2 });
+    app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby', instances: 2 });
 
     await electMaster(appName, client(B).ip);
     const primaryAfter = client(B).getLastEventId();

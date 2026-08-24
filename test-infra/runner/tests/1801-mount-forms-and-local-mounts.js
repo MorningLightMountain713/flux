@@ -111,7 +111,7 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
     await pushImage(appName, 'v1');
     const app = await buildSeedableSyncthingApp({
       name: appName,
-      mode: 'r',
+      syncMode: 'syncFirst',
       extraMounts: MOUNT_FORMS,
     });
     const installAfters = nodes.map((i) => env.clients[i].getLastEventId());
@@ -202,7 +202,7 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
     const peer = env.clients[heldIndex];
 
     await pushImage(claimName, 'v1');
-    const app = await buildSeedableSyncthingApp({ name: claimName, mode: 'r', extraMounts: MOUNT_FORMS });
+    const app = await buildSeedableSyncthingApp({ name: claimName, syncMode: 'syncFirst', extraMounts: MOUNT_FORMS });
 
     // A holder publishes a claim only while its folder is receive-only, and an r: folder
     // stays that way only until a peer's measurement lets it seed, join or sync. Holding
