@@ -1287,7 +1287,9 @@ async function rebuildOntoNetwork(identifier, app, {
   }
   // The remove and the recreate are one rebuild, an operation on the app: a backup
   // or restore reads and replaces the volume it rebuilds the container over.
-  await rebuildHolding(identifier, app.name, (op) => clearStaleEndpoint(identifier, app, { action, why, recordAnomaly }, op));
+  await rebuildHolding(identifier, app.name, (op) => clearStaleEndpoint(identifier, app, {
+    action, why, recordAnomaly, detail,
+  }, op));
 }
 
 /**
@@ -1295,11 +1297,13 @@ async function rebuildOntoNetwork(identifier, app, {
  * holding its app.
  * @param {string} identifier
  * @param {{installed: object|null, name: string|null}} app The owning app, as appFor found it.
- * @param {{action: string, why: string, recordAnomaly?: function}} desc
+ * @param {{action: string, why: string, recordAnomaly?: function, detail?: object}} desc
  * @param {object} op The rebuild operation holding the app.
  * @returns {Promise<void>}
  */
-async function clearStaleEndpoint(identifier, app, { action, why, recordAnomaly = null }, op) {
+async function clearStaleEndpoint(identifier, app, {
+  action, why, recordAnomaly = null, detail = null,
+}, op) {
   log.warn(`appReconciler - ${identifier} ${why}`);
   fluxEventBus.publish('reconciler:actuated', { identifier, action, ...(detail && { detail }) });
 
