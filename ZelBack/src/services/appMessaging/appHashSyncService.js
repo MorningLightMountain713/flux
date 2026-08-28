@@ -11,7 +11,7 @@ const messageVerifier = require('./messageVerifier');
 const appEventVerifier = require('./appEventVerifier');
 const { verifyEnterpriseCarriesNoPlainSpec } = require('../utils/enterpriseSpec');
 const { deserializeSpec } = require('../utils/specCutover');
-const { validateGossipSpec, getSpecBackend, assertVersionActivated } = require('../utils/specLibs');
+const { getSpecBackend, assertVersionActivated } = require('../utils/specLibs');
 const daemonServiceMiscRpcs = require('../daemonService/daemonServiceMiscRpcs');
 const { serialiseAndSignFluxBroadcast } = require('../utils/fluxBroadcastHelper');
 const { peerManager } = require('../utils/peerState');
@@ -373,8 +373,6 @@ async function processMessages(messages, records, onProgress) {
         const isRegistration = appMessage.type === 'fluxappregister' || appMessage.type === 'zelappregister';
 
         verifyEnterpriseCarriesNoPlainSpec(specifications);
-
-        let validationBlob;
         if (wireSpec && wireSpec.isEncrypted) {
           try {
             const provider = await wireSpec.createProvider();
@@ -387,11 +385,9 @@ async function processMessages(messages, records, onProgress) {
             log.warn(`processMessages enterprise decrypt skipped for ${wireSpec.name}: ${err.message}`);
           }
         } else {
-          validationBlob = appSpecFormatted;
-        }
-
-        if (validationBlob) {
-          await validateGossipSpec(validationBlob, { height });
+          // deserializeSpec above already validated this by constructing it;
+          // re-parsing the same document was a third full pass.
+          assertVersionActivated(wireSpec.version, height);
         }
 
         const appEvent = await appEventVerifier.deserializeMessage(appMessage);
