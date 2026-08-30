@@ -503,7 +503,7 @@ class FluxPeerSocket {
       if (this.handshaking) {
         manager.removeHandshaking(this);
       } else if (this.source === PEER_SOURCE.EPHEMERAL) {
-        manager.removeEphemeral(this.key);
+        manager.removeEphemeral(this.ephemeralKey ?? this.key);
       } else {
         manager.remove(this.key, evt.code);
       }
