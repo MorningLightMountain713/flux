@@ -62,7 +62,7 @@ const {
 } = require('./utils/FluxPeerManager');
 const { NetworkStateManager } = require('./utils/networkStateManager');
 const { arrivedAuthenticated } = require('./utils/FluxPeerSocket');
-const { NAK_REASON, buildSyncSignatureMessage } = require('./utils/peerCodec');
+const { NAK_REASON, buildSyncSignatureMessage, encodeHashRequest } = require('./utils/peerCodec');
 const { networkHealthMonitor } = require('./utils/NetworkHealthMonitor');
 const announcementFetch = require('./utils/announcementFetch');
 const networkPath = require('./utils/networkPath');
@@ -687,13 +687,26 @@ async function handleContentManifestSyncResponse(message, peerKey) {
   }
 }
 
-async function handleCheckMessageHashPresent(messageHash, fromIP, port) {
+async function handleCheckMessageHashPresent(messageHash, peerSocket) {
   try {
     noteOwnMoveHeardBack(messageHash);
     // The filter, not the store: the question is whether this node already has the
     // message, and it has plenty it never announced - anything the database already
     // held when it arrived. Asking the store would re-request those.
-    const peerKey = `${fromIP}:${port}`;
+    const peerKey = peerSocket.key;
+    // A transient (ephemeral) connection is never in the peer map, so the fetch
+    // engine, which asks by peer key, cannot reach it: the question goes back down
+    // the socket the announce arrived on.
+    if (peerManager.get(peerKey) !== peerSocket) {
+      if (!announcementSeen.has(messageHash)) {
+        if (peerSocket.remoteCapabilities.has('binaryMessages')) {
+          peerSocket.send(encodeHashRequest(messageHash));
+        } else {
+          peerSocket.send(JSON.stringify({ requestMessageHash: messageHash }));
+        }
+      }
+      return;
+    }
     const announcers = announcementPeers.get(messageHash) ?? new Set();
     announcers.add(peerKey);
     announcementPeers.set(messageHash, announcers);
@@ -706,11 +719,10 @@ async function handleCheckMessageHashPresent(messageHash, fromIP, port) {
 /**
  * To handle a request of a message, from the message hash from one of the ws connections.
  * @param {string} messageHash Message hash.
- * @param {string} fromIP Sender's IP address.
- * @param {string} port Sender's node Api port.
- * @param {boolean} outgoingConnection says if ip/port is from incoming or outgoing connections.
+ * @param {import('./utils/FluxPeerSocket').FluxPeerSocket} peerSocket the
+ *   connection the request arrived on
  */
-async function handleRequestMessageHash(messageHash, fromIP, port) {
+async function handleRequestMessageHash(messageHash, peerSocket) {
   try {
     // The store, not the filter: this hands the message over, so it needs the message.
     // What a peer can ask for is what this node announced or created, which is exactly
@@ -718,11 +730,10 @@ async function handleRequestMessageHash(messageHash, fromIP, port) {
     if (announcementStore.has(messageHash)) {
       const message = announcementStore.get(messageHash);
       if (message) {
-        const peer = peerManager.get(`${fromIP}:${port}`);
-        if (peer) {
-          const privateKey = await fluxNetworkHelper.getFluxNodePrivateKey();
-          peer.send(networkPath.framed(message, (text) => verificationHelper.signMessage(text, privateKey), `${fromIP}:${port}`));
-        }
+        // Reply on the socket the request arrived on: a request can ride a transient
+        // connection that is never in the peer map.
+        const privateKey = await fluxNetworkHelper.getFluxNodePrivateKey();
+        peerSocket.send(networkPath.framed(message, (text) => verificationHelper.signMessage(text, privateKey), peerSocket.key));
       }
     }
   } catch (error) {
@@ -1449,7 +1460,7 @@ async function dispatchFluxMessage(msgObj, peerSocket) {
     }
     const counter = peerSocket.msgMap.get('newHash');
     peerSocket.msgMap.set('newHash', counter + 1);
-    setImmediate(() => handleCheckMessageHashPresent(messageHashPresent, peerSocket.ip, peerSocket.port));
+    setImmediate(() => handleCheckMessageHashPresent(messageHashPresent, peerSocket));
     return;
   }
   if (requestMessageHash) {
@@ -1464,7 +1475,7 @@ async function dispatchFluxMessage(msgObj, peerSocket) {
     }
     const counter = peerSocket.msgMap.get('requestHash');
     peerSocket.msgMap.set('requestHash', counter + 1);
-    setImmediate(() => handleRequestMessageHash(requestMessageHash, peerSocket.ip, peerSocket.port));
+    setImmediate(() => handleRequestMessageHash(requestMessageHash, peerSocket));
     return;
   }
   if (!pubKey || !timestamp || !signature || !version || !data) {
@@ -1861,12 +1872,12 @@ peerManager.hashHandlers = {
   handleHashPresent: (peer, hexHash) => {
     const counter = peer.msgMap.get('newHash');
     peer.msgMap.set('newHash', counter + 1);
-    setImmediate(() => handleCheckMessageHashPresent(hexHash, peer.ip, peer.port));
+    setImmediate(() => handleCheckMessageHashPresent(hexHash, peer));
   },
   handleHashRequest: (peer, hexHash) => {
     const counter = peer.msgMap.get('requestHash');
     peer.msgMap.set('requestHash', counter + 1);
-    setImmediate(() => handleRequestMessageHash(hexHash, peer.ip, peer.port));
+    setImmediate(() => handleRequestMessageHash(hexHash, peer));
   },
   handleTempMessagesRequest: (peer, decoded) => {
     const now = Date.now();
