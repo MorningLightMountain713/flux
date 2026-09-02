@@ -111,6 +111,10 @@ const CLOSE_CODES = Object.freeze({
 
   // Inbound on a path port that is not one of config.server.allowedPorts
   PORT_NOT_ALLOWED: 4021,
+
+  // Peering refused by the node-down plane: the dialer is under severe
+  // quarantine. A policy close — the dialer backs off, never accuses.
+  QUARANTINED: 4022,
 });
 
 const PEER_SOURCE = Object.freeze({
