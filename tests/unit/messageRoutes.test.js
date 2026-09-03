@@ -20,7 +20,7 @@ const freshTable = () => {
 const GOSSIP_TYPES = [
   'zelappregister', 'zelappupdate', 'fluxappregister', 'fluxappupdate',
   'fluxapprunning', 'fluxipchanged', 'fluxappremoved', 'fluxappinstalling',
-  'fluxappinstallingerror', 'fluxnodesigterm', 'fluxappcontentmanifest', 'fluxapprequest',
+  'fluxappinstallingerror', 'fluxappcontentmanifest', 'fluxapprequest',
   'fluxappcontentmanifestindexrequest', 'fluxappcontentmanifestrequest',
   'fluxappingress', 'fluxappingressindexrequest', 'fluxappingressrequest',
   'fluxlimitcounterrecord',
@@ -68,7 +68,7 @@ describe('messageRoutes tests', () => {
       // thing that stops one copy becoming one per peer per hop.
       ['zelappregister', 'zelappupdate', 'fluxappregister', 'fluxappupdate',
         'fluxapprunning', 'fluxipchanged', 'fluxappremoved', 'fluxappinstalling',
-        'fluxappinstallingerror', 'fluxnodesigterm', 'fluxappcontentmanifest', 'fluxappingress', 'fluxlimitcounterrecord', 'fluxmasterlease', 'fluxgrantgeneration', 'fluxnodedown'].forEach((type) => {
+        'fluxappinstallingerror', 'fluxappcontentmanifest', 'fluxappingress', 'fluxlimitcounterrecord', 'fluxmasterlease', 'fluxgrantgeneration', 'fluxnodedown'].forEach((type) => {
         expect(declaredIntent(type), type).to.equal(INTENT.ANNOUNCE);
       });
     });

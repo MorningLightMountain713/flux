@@ -51,7 +51,6 @@ const {
 const installErrorTooLong = (data) => typeof data.error === 'string' && data.error.length > INSTALL_ERROR_MAX_LENGTH;
 const APP_STATE_EVENT_TYPES = Object.freeze({
   APPRUNNING: 'apprunning',
-  SIGTERM: 'sigterm',
   APPREMOVED: 'appremoved',
   EVICTED: 'evicted',
   IPCHANGED: 'ipchanged',
@@ -876,23 +875,6 @@ async function handleAppRunningEvent({ signedBroadcast, announcer = null }) {
   }
 }
 
-async function handleSigtermEvent({ message, envelope }) {
-  if (!message || !message.ip || !message.broadcastedAt) return;
-  const { ip } = message;
-  const db = dbHelper.databaseConnection();
-  const database = db.db(config.database.appsglobal.database);
-  await database.collection(globalAppStateEvents).updateOne(
-    { ip, type: APP_STATE_EVENT_TYPES.SIGTERM, dedupKey: 'sigterm' },
-    buildConditionalUpsert(message.broadcastedAt, {
-      ip, type: APP_STATE_EVENT_TYPES.SIGTERM, dedupKey: 'sigterm',
-      broadcastedAt: new Date(message.broadcastedAt),
-      expireAt: new Date(message.broadcastedAt + RUNNING_EXPIRY_MS),
-      envelope, data: message,
-    }, { alwaysSetFields: { receivedAt: new Date() } }),
-    { upsert: true },
-  );
-}
-
 async function handleAppRemovedStateEvent({ message, envelope }) {
   const appNames = message && message.ip && message.broadcastedAt ? removedAppNames(message) : null;
   if (!appNames) return;
@@ -1330,7 +1312,6 @@ function storeAppStateEvent(type, received) {
   const payload = received.envelope ? { ...received, envelope: envelopeOf(received.envelope) } : received;
   switch (type) {
     case APP_STATE_EVENT_TYPES.APPRUNNING: return handleAppRunningEvent(payload);
-    case APP_STATE_EVENT_TYPES.SIGTERM: return handleSigtermEvent(payload);
     case APP_STATE_EVENT_TYPES.APPREMOVED: return handleAppRemovedStateEvent(payload);
     case APP_STATE_EVENT_TYPES.EVICTED: return handleEvictedEvent(payload);
     case APP_STATE_EVENT_TYPES.IPCHANGED: return handleIPChangedEvent(payload);
