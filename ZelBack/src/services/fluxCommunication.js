@@ -488,7 +488,7 @@ async function handleAppRunningSyncResponse(message, peerSocket) {
     // indifferent to seeing them last. An eviction's time is createdAt, when the
     // evicting node made it.
     for (const event of [...evictions, ...nodeDowns, ...stateEvents]) {
-      if (event.type === 'sigterm' || event.type === 'appremoved' || event.type === 'masterlease' || event.type === 'grantgeneration') {
+      if (event.type === 'appremoved' || event.type === 'masterlease' || event.type === 'grantgeneration') {
         await messageStore.storeAppStateEvent(event.type, { message: event.data, envelope: event.envelope, announcer: announcerOf.get(event) ?? null });
       } else if (event.type === 'evicted') {
         // no node takes an eviction of the address it holds
