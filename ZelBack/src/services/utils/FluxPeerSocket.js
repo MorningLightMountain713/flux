@@ -112,9 +112,10 @@ const CLOSE_CODES = Object.freeze({
   // Inbound on a path port that is not one of config.server.allowedPorts
   PORT_NOT_ALLOWED: 4021,
 
-  // Peering refused by the node-down plane: the dialer is under severe
-  // quarantine. A policy close — the dialer backs off, never accuses.
-  QUARANTINED: 4022,
+  // Peering refused by the node-down plane: the dialer is locked out (four
+  // standing certifications). A policy close — the dialer backs off, never
+  // accuses.
+  LOCKED_OUT: 4022,
 
   // A stopping FluxOS closing the connections it holds, with its reason: the
   // machine is going down, or only the process is. Reconnect-worthy — the
