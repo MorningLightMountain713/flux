@@ -970,7 +970,6 @@ module.exports = {
     discoveryMinUniqueInboundIps: 5,
     discoveryMaxIterations: 100,
     connectionBackoffMs: [120000, 300000, 600000, 900000],
-    nodeMonitorIntervalMs: 1200000,
     // how long rows at an address the chain has not listed wait on a signed move to it
     addressMoveWaitMs: 1200000,
     // how long an image pull's progress may stay silent before the pull fails and its transfer is aborted
@@ -984,7 +983,7 @@ module.exports = {
     // image change, a log read. Past it the request is cancelled and fails; docker may
     // still complete it.
     dockerRequestTimeoutMs: 120000,
-    // between a node's removals of its own apps when it goes out of service (nodeStatusMonitor)
+    // between a node's removals of its own apps when it goes out of service (nodeSelfDefense)
     nodeMonitorRemovalDelayMs: 5000,
     // events per message of an answer to a peer's state sync
     syncAnswerBatchSize: 2000,
@@ -1021,9 +1020,6 @@ module.exports = {
     // minutes), or no holder's announcement outlasts the turn it would act in.
     // Asserted against production's own config in the unit tests.
     handbackTurnMs: 60 * 60 * 1000,
-    nodeMonitorDosRecoveryDelayMs: 600000,
-    nodeMonitorConfirmationLossDelayMs: 1200000,
-    nodeMonitorErrorRecoveryDelayMs: 120000,
     spawnDeferrals: {
       targetedNodesMs: { encrypted: 1800000, standard: 3420000 },
       staticIpMs: { encrypted: 1620000, standard: 3420000 },

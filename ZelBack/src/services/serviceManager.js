@@ -31,7 +31,7 @@ const publicPorts = require('./utils/publicPorts');
 const { socketPath } = require('./utils/apiSocket');
 const appInspector = require('./appManagement/appInspector');
 const availabilityChecker = require('./appMonitoring/availabilityChecker');
-const nodeStatusMonitor = require('./appMonitoring/nodeStatusMonitor');
+const nodeSelfDefense = require('./appMonitoring/nodeSelfDefense');
 const peerNotification = require('./appMessaging/peerNotification');
 const drainServer = require('./appMessaging/drainServer');
 const syncthingMonitor = require('./appMonitoring/syncthingMonitor');
@@ -576,7 +576,7 @@ async function startFluxFunctions() {
 
     // The removals a signal starts, a hold's among them, from the first point
     // boot can remove an app. A hold set earlier is replayed to it.
-    nodeStatusMonitor.initialize(appQueryService.installedApps, appUninstaller.removeAppLocally);
+    nodeSelfDefense.initialize();
     // App startup manager owns all boot-time container lifecycle decisions:
     // Locations expired → remove all. Otherwise wait for daemon/DB, then reconcile.
     appStartupManager.manageAppsOnBoot(bootContext).catch((error) => {
@@ -1002,10 +1002,6 @@ async function startFluxFunctions() {
         portManager.failedNodesTestPortsCache,
       );
     }, bootDelay(3 * 60 * 1000));
-    nodeStatusMonitor.initialize(appQueryService.installedApps);
-    setTimeout(() => {
-      nodeStatusMonitor.monitorNodeStatus(appQueryService.installedApps);
-    }, bootDelay(1.5 * 60 * 1000));
     // Start the syncthing/masterSlave deciders once boot container state has settled
     // (the same AsyncGate the reconciler starts on), not after a fixed delay. Each
     // decider self-gates per cycle on its own prerequisites (mounts, syncthing health,
