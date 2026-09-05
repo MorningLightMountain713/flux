@@ -18,8 +18,6 @@ const { getStateBeforeHeight } = require('../appDatabase/appSpecHistory');
 const globalState = require('../utils/globalState');
 const { wellFormed } = require('../utils/broadcastShape');
 const { envelopeOf } = require('../utils/fluxBroadcastHelper');
-const fluxnodeAddressRecord = require('../fluxnodeAddressRecord');
-const networkStateService = require('../networkStateService');
 const {
   globalAppsMessages,
   globalAppsTempMessages,
@@ -29,8 +27,6 @@ const {
   globalAppsInstallingErrorsBroadcasts,
   globalAppStateEvents,
   appsHashesCollection,
-  ADDRESS_MOVE_GRACE_BLOCKS,
-  ADDRESS_MOVE_WAIT_MS,
 } = require('../utils/appConstants');
 const { appSyncEvents, EVENTS: SYNC_EVENTS } = require('../utils/appSyncEvents');
 
@@ -39,7 +35,6 @@ const {
   RUNNING_EXPIRY_MS,
   INSTALLING_EXPIRY_MS,
   INSTALLING_ERRORS_EXPIRY_MS,
-  EVICTED_EXPIRY_MS,
   INSTALL_ERROR_MAX_LENGTH,
   CLOCK_SKEW_ALLOWANCE_MS,
 } = require('../utils/appConstants');
@@ -53,7 +48,6 @@ const installErrorTooLong = (data) => typeof data.error === 'string' && data.err
 const APP_STATE_EVENT_TYPES = Object.freeze({
   APPRUNNING: 'apprunning',
   APPREMOVED: 'appremoved',
-  EVICTED: 'evicted',
   IPCHANGED: 'ipchanged',
   MASTERLEASE: 'masterlease',
   GRANTGENERATION: 'grantgeneration',
@@ -905,115 +899,6 @@ async function handleAppRemovedStateEvent({ message, envelope }) {
   );
 }
 
-/**
- * The time an eviction speaks from: when the evicting node made it, never later
- * than now. Evictions are unsigned, so a time in the future is taken as now
- * rather than trusted to outrank broadcasts that have not happened yet, and an
- * unreadable one is taken as now.
- *
- * @param {number} evictedAt - The eviction's time, ms
- * @returns {number}
- */
-function evictionTime(evictedAt) {
-  const now = Date.now();
-  return Number.isFinite(evictedAt) ? Math.min(evictedAt, now) : now;
-}
-
-/**
- * Records a node's eviction under the time it was made. The record keeps that
- * time wherever a peer sync carries it, so it expires one location lifetime
- * after the eviction however often it is passed on, and it is dated before any
- * broadcast the node makes on its return. Of two evictions of one node the
- * newer is kept.
- *
- * @param {object} payload
- * @param {string} payload.ip - The evicted node's socket address
- * @param {number} [payload.evictedAt] - When the eviction was made, ms; now when absent
- * @returns {Promise<void>}
- */
-async function handleEvictedEvent({ ip, evictedAt }) {
-  if (!ip) return;
-  const at = evictionTime(evictedAt);
-  const db = dbHelper.databaseConnection();
-  const database = db.db(config.database.appsglobal.database);
-  await database.collection(globalAppStateEvents).updateOne(
-    { ip, type: APP_STATE_EVENT_TYPES.EVICTED, dedupKey: 'evicted' },
-    {
-      $set: { receivedAt: new Date() },
-      $max: { createdAt: new Date(at), expireAt: new Date(at + EVICTED_EXPIRY_MS) },
-    },
-    { upsert: true },
-  );
-}
-
-/**
- * Whether a node has told of a move to `ip` that the chain has not reached: a
- * recorded move here, made within ADDRESS_MOVE_WAIT_MS, from an address the node
- * list still holds under the move's signer. The chain lists a node at a new address
- * only once it has confirmed there, and rows are carried on its word before that.
- * @param {string} ip Socket address.
- * @returns {Promise<boolean>}
- */
-async function moveHereAwaitsChain(ip) {
-  const moves = await registryManager.addressMovesTo(ip);
-  // eslint-disable-next-line no-restricted-syntax
-  for (const [from, { at, signer }] of moves) {
-    // eslint-disable-next-line no-await-in-loop
-    const node = await networkStateService.getFluxnodeBySocketAddress(from);
-    if (Date.now() - at < ADDRESS_MOVE_WAIT_MS && node && (!signer || node.pubkey === signer)) return true;
-  }
-  return false;
-}
-
-/**
- * Whether the rows at an address the node list does not hold wait on a move, in
- * place of being evicted:
- * - the node there told of a move here that the chain has not reached
- *   (moveHereAwaitsChain);
- * - the node that held it has moved, not left: the chain moved it to an address
- *   the list holds, within ADDRESS_MOVE_GRACE_BLOCKS. Its rows wait for its signed
- *   move, the only thing that can say which apps it kept. Past the blocks they do
- *   not: a node that keeps its collateral and starts empty sends no move.
- * While the chain's record is behind the node list, or cannot be read, the address
- * is not judged.
- * @param {string} ip Socket address.
- * @returns {Promise<boolean>}
- */
-async function rowsAwaitMove(ip) {
-  if (!fluxnodeAddressRecord.holds(networkStateService.highestConfirmedHeight())) return true;
-  let moved;
-  try {
-    if (await moveHereAwaitsChain(ip)) return true;
-    moved = await fluxnodeAddressRecord.movedAwayFrom(ip);
-  } catch (error) {
-    log.warn(`rowsAwaitMove - the moves of ${ip} cannot be read: ${error.message}`);
-    return true;
-  }
-  if (!moved || fluxnodeAddressRecord.highestRecorded() - moved.height >= ADDRESS_MOVE_GRACE_BLOCKS) return false;
-  return networkStateService.socketAddressInNetworkState(moved.to);
-}
-
-/**
- * Applies a node's eviction: records it under the time it was made. An eviction
- * older than a location lifetime changes nothing, and neither does one of a node
- * whose rows await its move.
- *
- * @param {string} ip - The evicted node's socket address
- * @param {number} [evictedAt] - When the eviction was made, ms; now when absent
- * @returns {Promise<void>}
- */
-async function applyEviction(ip, evictedAt) {
-  if (!ip) return;
-  const at = evictionTime(evictedAt);
-  if (at + EVICTED_EXPIRY_MS <= Date.now()) return;
-  if (await rowsAwaitMove(ip)) {
-    fluxEventBus.count('location:awaitingMove', ip);
-    return;
-  }
-  log.info(`Evicting ${ip}: recording its eviction`);
-  await handleEvictedEvent({ ip, evictedAt: at });
-}
-
 async function handleIPChangedEvent({ message, envelope }) {
   if (!message || !message.oldIP || !message.newIP || !message.broadcastedAt) return;
   const db = dbHelper.databaseConnection();
@@ -1370,7 +1255,6 @@ function storeAppStateEvent(type, received) {
   switch (type) {
     case APP_STATE_EVENT_TYPES.APPRUNNING: return handleAppRunningEvent(payload);
     case APP_STATE_EVENT_TYPES.APPREMOVED: return handleAppRemovedStateEvent(payload);
-    case APP_STATE_EVENT_TYPES.EVICTED: return handleEvictedEvent(payload);
     case APP_STATE_EVENT_TYPES.IPCHANGED: return handleIPChangedEvent(payload);
     case APP_STATE_EVENT_TYPES.MASTERLEASE: return handleMasterleaseEvent(payload);
     case APP_STATE_EVENT_TYPES.GRANTGENERATION: return handleGrantGenerationEvent(payload);
@@ -1704,7 +1588,6 @@ module.exports = {
   storeBatchAppInstallingMessages,
   storeAppRemovedMessage,
   removedAppNames,
-  applyEviction,
   storeAppInstallingErrorMessage,
   storeSignedAppInstallingErrorBroadcast,
   storeBatchAppInstallingErrorMessages,
