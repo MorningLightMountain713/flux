@@ -73,6 +73,12 @@ describe('messageRoutes tests', () => {
       });
     });
 
+    // Pushed point to point, but a juror's signed statement: the same bytes arriving
+    // twice are one verdict, so it is filtered as an announcement.
+    it('filters a verdict on its content', () => {
+      expect(declaredIntent('fluxnodedownverdict')).to.equal(INTENT.ANNOUNCE);
+    });
+
     it('claims nothing it was not given', () => {
       expect(handlerFor('fluxnotathing')).to.equal(null);
       expect(isOrdered('fluxnotathing')).to.equal(false);
