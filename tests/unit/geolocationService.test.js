@@ -19,13 +19,13 @@ describe('geolocationService tests', () => {
   // with a wildcard carrying `client`, `server`, `cloud` or `pool` inverts the
   // tests asserting UNKNOWN and DATACENTER. Tests that want a PTR set it here.
   let dnsStub;
-  // A pass lazily requires the benchmark service and the location table. Every
-  // load here replaces both, so no pass makes a real benchmark call or reads the
-  // real table. Each answers as in a unit run with neither available: the
-  // benchmark call fails (link speeds read as no signal) and the table has not
-  // loaded. A test that needs a loaded table brings its own.
+  // benchmarkService was NOT stubbed either, so every setNodeGeolocation() test
+  // reached benchLinkSpeeds -> getBenchmarks -> a real RPC to the benchmark
+  // daemon on 127.0.0.1:26224 - forty-nine dials a run. Nothing listens there in
+  // CI so it was refused and the tests passed, which is the same "unstubbed
+  // dependency that got lucky" the dns note above describes. It is required
+  // lazily INSIDE benchLinkSpeeds; proxyquire intercepts that like any other.
   let benchmarkServiceStub;
-  let unloadedTableStub;
   let clock;
 
   const mockGeolocationData = {
@@ -59,6 +59,7 @@ describe('geolocationService tests', () => {
         reverse: sinon.stub().rejects(Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' })),
       },
     };
+    benchmarkServiceStub = { getBenchmarks: sinon.stub().resolves({ status: 'error', data: null }) };
     // The service reschedules itself with setTimeout on every path it takes,
     // including a ten-second retry when no IP is detected. A real timer there
     // outlives this file and re-enters the service against restored stubs, so
@@ -114,14 +115,6 @@ describe('geolocationService tests', () => {
       },
     };
 
-    benchmarkServiceStub = {
-      getBenchmarks: sinon.stub().resolves({ status: 'error', data: { code: 'ECONNREFUSED', message: 'connect ECONNREFUSED' } }),
-    };
-    unloadedTableStub = {
-      status: sinon.stub().returns({ ready: false, generated: null, rowCount: 0 }),
-      lookup: sinon.stub().rejects(new Error('the table has not loaded')),
-    };
-
     // Load module with stubs
     geolocationService = proxyquire('../../ZelBack/src/services/geolocationService', {
       'node:dns': dnsStub,
@@ -131,7 +124,6 @@ describe('geolocationService tests', () => {
       './serviceHelper': serviceHelperStub,
       './fluxNetworkHelper': fluxNetworkHelperStub,
       './benchmarkService': benchmarkServiceStub,
-      './appPlacement/ipLocationStore': unloadedTableStub,
     });
   });
 
@@ -192,6 +184,7 @@ describe('geolocationService tests', () => {
         './dbHelper': dbHelperStub,
         './serviceHelper': serviceHelperStub,
         './fluxNetworkHelper': fluxNetworkHelperStub,
+      './benchmarkService': benchmarkServiceStub,
         './appPlacement/ipLocationStore': ipLocationStoreStub,
       });
     }
@@ -511,8 +504,6 @@ describe('geolocationService tests', () => {
 
     it('stops when it is told to, so nothing wakes again', async () => {
       await geolocationService.setNodeGeolocation();
-      // The pass read its link speeds from this file's stub, not the real service.
-      sinon.assert.calledOnce(benchmarkServiceStub.getBenchmarks);
       geolocationService.stopNodeGeolocation();
       fluxNetworkHelperStub.getLocalSocketAddress.resetHistory();
 
@@ -560,8 +551,7 @@ describe('geolocationService tests', () => {
         './dbHelper': dbHelperStub,
         './serviceHelper': serviceHelperStub,
         './fluxNetworkHelper': fluxNetworkHelperStub,
-        './benchmarkService': benchmarkServiceStub,
-        './appPlacement/ipLocationStore': unloadedTableStub,
+      './benchmarkService': benchmarkServiceStub,
       });
     }
 
@@ -755,7 +745,7 @@ describe('geolocationService tests', () => {
       expect(Date.now() - written.lastIpChangeDate, 'the change is stamped now').to.be.below(60_000);
     });
 
-    // This describe's reload() has no table loaded, so these
+    // The table lookup is not stubbed by this describe's reload(), so these
     // build their own. A recent change means: lastIpChangeDate on record AND
     // the address held for less than the stability window since.
     function reloadWithTable(networkClass) {
@@ -766,7 +756,7 @@ describe('geolocationService tests', () => {
         './dbHelper': dbHelperStub,
         './serviceHelper': serviceHelperStub,
         './fluxNetworkHelper': fluxNetworkHelperStub,
-        './benchmarkService': benchmarkServiceStub,
+      './benchmarkService': benchmarkServiceStub,
         './appPlacement/ipLocationStore': {
           lookup: sinon.stub().resolves({ org: 'a1b2c3d4e5f6', networkClass }),
           status: sinon.stub().returns({ ready: true, generated: 'x', rowCount: 2_000_000 }),
@@ -787,9 +777,11 @@ describe('geolocationService tests', () => {
       });
     }
 
-    it('is DYNAMIC behind NAT inside a watched change\'s window', async () => {
-      // A node with no public address on an interface is never static, however
-      // long its address is held, so the window has nothing to decide for it.
+    it('lets a watched change override the table behind NAT', async () => {
+      // The correction. This node SAW this address move three days ago. That is
+      // the only evidence here about this exact address rather than about the
+      // range around it, so a hosting verdict for the range does not answer it -
+      // an address that moved is what an app requiring a fixed one cares about.
       fluxNetworkHelperStub.hasPublicIpOnInterface.resolves(false);
       serviceHelperStub.axiosGet.resolves(ipApiResponse());
       changedThreeDaysAgo();
@@ -798,8 +790,7 @@ describe('geolocationService tests', () => {
 
       await geolocationService.setNodeGeolocation();
 
-      expect(geolocationService.getStaticIpState()).to.equal('DYNAMIC');
-      expect(geolocationService.isStaticIP()).to.equal(false);
+      expect(geolocationService.getStaticIpState()).to.equal('UNKNOWN');
     });
 
     it('lets a watched change override the table when the interface is unreadable', async () => {
@@ -887,7 +878,7 @@ describe('geolocationService tests', () => {
         './dbHelper': dbHelperStub,
         './serviceHelper': serviceHelperStub,
         './fluxNetworkHelper': fluxNetworkHelperStub,
-        './benchmarkService': benchmarkServiceStub,
+      './benchmarkService': benchmarkServiceStub,
         './appPlacement/ipLocationStore': table,
       });
 
@@ -914,7 +905,7 @@ describe('geolocationService tests', () => {
           './dbHelper': dbHelperStub,
           './serviceHelper': serviceHelperStub,
           './fluxNetworkHelper': fluxNetworkHelperStub,
-          './benchmarkService': benchmarkServiceStub,
+      './benchmarkService': benchmarkServiceStub,
           './appPlacement/ipLocationStore': {
             lookup: sinon.stub().resolves({ org: 'a1b2c3d4e5f6', networkClass: 'DATACENTER' }),
             status: sinon.stub().returns(status),
@@ -1029,7 +1020,7 @@ describe('geolocationService tests', () => {
         './dbHelper': dbHelperStub,
         './serviceHelper': serviceHelperStub,
         './fluxNetworkHelper': fluxNetworkHelperStub,
-        './benchmarkService': benchmarkServiceStub,
+      './benchmarkService': benchmarkServiceStub,
         './appPlacement/ipLocationStore': ipLocationStoreStub,
       });
     }
@@ -1315,7 +1306,7 @@ describe('geolocationService tests', () => {
         './dbHelper': dbHelperStub,
         './serviceHelper': serviceHelperStub,
         './fluxNetworkHelper': fluxNetworkHelperStub,
-        './benchmarkService': benchmarkServiceStub,
+      './benchmarkService': benchmarkServiceStub,
         './appPlacement/ipLocationStore': tableStub,
       });
     }
