@@ -518,9 +518,14 @@ async function callerHoldsFolder(req, body) {
   if (!(await callerIsFluxnode(body, { socketAddress: from }))) return false;
   const names = await installedAppsListedAt(from);
   if (!names.length) return false;
-  const { readable } = await decryptEnterpriseApps(await installedAppSpecs({ name: { $in: names } }), { formatSpecs: false });
-  return readable.some((app) => Array.isArray(app.compose)
-    && app.compose.some((component) => `flux${component.name}_${app.name}` === folder));
+  // eslint-disable-next-line no-restricted-syntax
+  for (const name of names) {
+    // eslint-disable-next-line no-await-in-loop
+    const deployments = await deploymentProvider.getInstalledDeployments(name);
+    if (deployments.some((deployment) => Object.values(deployment.components)
+      .some((component) => dockerService.getAppIdentifier(component.identifier) === folder))) return true;
+  }
+  return false;
 }
 
 /**
