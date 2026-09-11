@@ -34,7 +34,7 @@ class NetworkStateManager extends EventEmitter {
   // Under the block time. A fetch finishes a moment after its block, so the next block
   // arrives a moment under a block time later, and a floor of a whole block time would
   // skip every other block.
-  static #minFetchIntervalMs = config.networkState.minFetchIntervalMs;
+  static #minFetchIntervalMs = config.get('networkState.minFetchIntervalMs');
 
   // The reporter of a link this node authenticated itself.
   static SELF_REPORTED = 'self';

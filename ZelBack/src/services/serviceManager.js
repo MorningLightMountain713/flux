@@ -129,13 +129,13 @@ const { version: fluxVersion } = require('../../../package.json');
 globalState.initializeCaches(cacheManager);
 
 
-const { bootDelayMultiplier } = config.fluxapps;
+const bootDelayMultiplier = config.get('fluxapps.bootDelayMultiplier');
 function bootDelay(ms) { return Math.round(ms * bootDelayMultiplier); }
 
-const {
-  cpuCheckIntervalMs,
-  imageComplianceIntervalMs, imageReaperIntervalMs, imageCacheEnabled,
-} = config.fluxapps;
+const cpuCheckIntervalMs = config.get('fluxapps.cpuCheckIntervalMs');
+const imageComplianceIntervalMs = config.get('fluxapps.imageComplianceIntervalMs');
+const imageReaperIntervalMs = config.get('fluxapps.imageReaperIntervalMs');
+const imageCacheEnabled = config.get('fluxapps.imageCacheEnabled');
 
 // State objects for monitoring services
 const dosState = {
@@ -840,7 +840,7 @@ async function startFluxFunctions() {
     fluxCommunication.initializeDiscovery();
     await fluxnodeStatusSource.start();
     daemonUsageReporter.start();
-    if (config.fluxapps.discoveryAutostart !== false) {
+    if (config.get('fluxapps.discoveryAutostart') !== false) {
       fluxCommunication.startDiscovery();
       log.info('Flux Discovery started');
     }

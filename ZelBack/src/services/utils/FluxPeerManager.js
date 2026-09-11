@@ -34,7 +34,7 @@ const CLOSE_CODE_NAMES = Object.freeze(
 
 // Only for peers whose build cannot refuse a sync request. Deleted with the
 // last of them, along with the branch in getEligibleSyncPeers.
-const LEGACY_MIN_PEER_UPTIME_SECONDS = config.fluxapps.appSyncMinPeerUptime ?? 7500;
+const LEGACY_MIN_PEER_UPTIME_SECONDS = config.get('fluxapps.appSyncMinPeerUptime');
 
 // Inbound ephemeral acceptance bounds. An ephemeral connection is transient
 // by contract — the dialer closes it after one exchange — so nothing else
@@ -51,7 +51,7 @@ class FluxPeerManager extends EventEmitter {
   // new one would otherwise answer a request written into the old one - and the
   // node would count a stale view as this round's completion.
   #syncRequestedPeers = new Set();
-  static CONNECTION_BACKOFF_MS = config.fluxapps.connectionBackoffMs ?? [2 * 60000, 5 * 60000, 10 * 60000, 15 * 60000];
+  static CONNECTION_BACKOFF_MS = config.get('fluxapps.connectionBackoffMs');
 
   /** @type {Map<string, FluxPeerSocket>} */
   #peers = new Map();
@@ -189,8 +189,8 @@ class FluxPeerManager extends EventEmitter {
   constructor() {
     super();
 
-    this.#syncPeerThreshold = config.fluxapps.appSyncPeerThreshold;
-    this.#syncDegradedThreshold = config.fluxapps.appSyncDegradedThreshold;
+    this.#syncPeerThreshold = config.get('fluxapps.appSyncPeerThreshold');
+    this.#syncDegradedThreshold = config.get('fluxapps.appSyncDegradedThreshold');
     // A threshold of zero asks for no peers, so it holds before the first.
     this.#aboveThreshold = this.#syncPeerThreshold === 0;
 
@@ -1297,8 +1297,8 @@ class FluxPeerManager extends EventEmitter {
    * @returns {number}
    */
   static incomingCap(numberOfFluxNodes) {
-    const { minIncoming, incomingCapFloor } = config.fluxapps;
-    return Math.max(4 * minIncoming, Math.min(numberOfFluxNodes / 160, 9 * minIncoming), incomingCapFloor);
+    const minIncoming = config.get('fluxapps.minIncoming');
+    return Math.max(4 * minIncoming, Math.min(numberOfFluxNodes / 160, 9 * minIncoming), config.get('fluxapps.incomingCapFloor'));
   }
 
   /**

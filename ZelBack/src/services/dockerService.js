@@ -454,7 +454,7 @@ function dockerPullStream(pullConfig, res, callback) {
   // pull time is not bounded: a large image that keeps moving is work, and docker
   // resumes completed layers but not a partial one, so a wall clock could fail a
   // large layer every time.
-  const stallWindowMs = stallMs ?? config.fluxapps.pullStallMs;
+  const stallWindowMs = stallMs ?? config.get('fluxapps.pullStallMs');
   const stallController = new AbortController();
   let stallTimer = null;
   let settled = false;
