@@ -1,5 +1,6 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { MAX_PORT } = require('../utils/socketAddressUtils');
 
 /**
  * How FluxOS reaches fluxd, and where the node key comes from.
@@ -99,7 +100,7 @@ async function readFluxdRpcPort(file = FLUXD_FILE) {
   }
   const port = published?.rpcport;
   if (port === undefined) return null;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`${file} names no usable rpcport: ${JSON.stringify(port)}`);
+  if (!Number.isInteger(port) || port < 1 || port > MAX_PORT) throw new Error(`${file} names no usable rpcport: ${JSON.stringify(port)}`);
   return port;
 }
 

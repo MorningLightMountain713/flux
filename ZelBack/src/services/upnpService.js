@@ -13,6 +13,7 @@ const ufw = require('./utils/ufw');
 const fluxadmPort = require('./fluxadmPort');
 const { Privilege, authOf } = require('./utils/privileges');
 const upnpRouter = require('./upnpRouter');
+const { MAX_PORT } = require('./utils/socketAddressUtils');
 
 const {
   routerEvents,
@@ -66,12 +67,12 @@ const CLEANUP_REMOVAL_RESERVE_MS = 15 * 1000;
 const BOOT_LISTING_STAGGER_MS = 5 * 1000;
 // A table the end of which is not found by this many entries is a router that
 // answers every index, not a table.
-const LISTING_CAP = 10000;
+const LISTING_CAP = 10_000;
 // Runs of the lease renewal test whose requests the router took too late to show
 // either way, after which the node is taken to stall too often to learn it.
 const RENEWAL_TEST_RUNS = 3;
 
-const monotonicMs = () => Number(process.hrtime.bigint() / 1000000n);
+const monotonicMs = () => Number(process.hrtime.bigint() / 1_000_000n);
 
 // Whether the router answered this FluxOS's verification and took its own ports
 // (startMapping). Each change is an edge on routerEvents: 'upnpReady', then
@@ -379,7 +380,7 @@ async function learnLeaseRenewal(apiport) {
     const second = await create();
     // a second add the router took after the first lease could have ended is a new mapping, not a renewal
     if (second.answeredMs >= first.sentMs + leaseMs) return null;
-    await serviceHelper.delay(Math.max(0, first.answeredMs + leaseMs + 10000 - monotonicMs()));
+    await serviceHelper.delay(Math.max(0, first.answeredMs + leaseMs + 10_000 - monotonicMs()));
     const lookup = await timed((client) => client.getMapping({ public: port, protocol: 'TCP' }));
     const mapping = lookup.answer;
     if (!mapsHere(mapping, port)) {
@@ -840,7 +841,7 @@ async function mapPortApi(req, res) {
         throw new Error('No Port address specified.');
       }
       if (!serviceHelper.validPort(port)) {
-        throw new Error('Port must be a whole number between 1 and 65535');
+        throw new Error(`Port must be a whole number between 1 and ${MAX_PORT}`);
       }
       port = serviceHelper.ensureNumber(port);
       await portReconciler.onRouter((client) => mapManualEntry(client, port));
@@ -876,7 +877,7 @@ async function removeMapPortApi(req, res) {
         throw new Error('No Port address specified.');
       }
       if (!serviceHelper.validPort(port)) {
-        throw new Error('Port must be a whole number between 1 and 65535');
+        throw new Error(`Port must be a whole number between 1 and ${MAX_PORT}`);
       }
       port = serviceHelper.ensureNumber(port);
       await portReconciler.onRouter((client) => unmapManualEntry(client, port));

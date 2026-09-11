@@ -4,6 +4,7 @@ const config = require('config');
 const natUpnp = require('@runonflux/nat-upnp');
 const log = require('../lib/log');
 const upnpMappingRecord = require('./upnpMappingRecord');
+const { MAX_PORT } = require('./utils/socketAddressUtils');
 
 // A removal's answers that end a mapping's record besides success: no such
 // entry, and the router refusing to remove a mapping that is not this node's.
@@ -244,7 +245,7 @@ function leaseFor(description) {
  *   whether the refusal is the router's own rather than the port's.
  */
 async function mapProtocol(port, protocol, description, { counted = true } = {}) {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!Number.isInteger(port) || port < 1 || port > MAX_PORT) {
     return {
       mapped: false, code: null, reason: `${protocol} ${port} not mapped: not a port`, routerWide: false,
     };

@@ -108,7 +108,7 @@ describe('fluxdCredentials tests', () => {
 
     it('reads the RPC port fluxd published', async () => {
       await fs.writeFile(file(), '{"address":"212.71.244.159","pid":5400,"rpcport":36124}\n');
-      expect(await fluxdCredentials.readFluxdRpcPort(file())).to.equal(36124);
+      expect(await fluxdCredentials.readFluxdRpcPort(file())).to.equal(36_124);
     });
 
     it('is null while fluxd has published nothing', async () => {

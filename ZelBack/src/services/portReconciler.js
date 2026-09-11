@@ -59,7 +59,7 @@ let laneRunning = false;
 // what an app's ports are described as (appInstaller.setupApplicationPorts)
 const APP_DESCRIPTION_PREFIX = 'Flux_App_';
 
-const monotonicMs = () => Number(process.hrtime.bigint() / 1000000n);
+const monotonicMs = () => Number(process.hrtime.bigint() / 1_000_000n);
 
 /**
  * Runs the waiting turns one at a time until none is left: a turn a caller

@@ -165,7 +165,7 @@ async function hold(arrivals) {
     if (operations.length) {
       await rows().bulkWrite(operations, { ordered: false }).catch((error) => {
         // Two copies upserted at once: the row exists, which is what was asked for.
-        const others = (error.writeErrors ?? []).filter((writeError) => writeError.code !== 11000);
+        const others = (error.writeErrors ?? []).filter((writeError) => writeError.code !== 11_000);
         if (!error.writeErrors || others.length) throw error;
       });
     }

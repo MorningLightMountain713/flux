@@ -54,11 +54,11 @@ describe('daemonServiceMiscRpcs tests', () => {
 
     it('should return isDaemonSynced message if current height is less than header height, no response passed', () => {
       daemonServiceMiscRpcs.setCurrentDaemonHeight(0);
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(249187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(249_187);
       daemonServiceMiscRpcs.setLastChainUpdateAgeMs(0);
       const expectedResponse = {
         status: 'success',
-        data: { header: 249187, height: 0, synced: false },
+        data: { header: 249_187, height: 0, synced: false },
       };
 
       const result = daemonServiceMiscRpcs.isDaemonSynced();
@@ -67,12 +67,12 @@ describe('daemonServiceMiscRpcs tests', () => {
     });
 
     it('should return isDaemonSynced message if current height is more than header height, no response passed', () => {
-      daemonServiceMiscRpcs.setCurrentDaemonHeight(259187);
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(249187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeight(259_187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(249_187);
       daemonServiceMiscRpcs.setLastChainUpdateAgeMs(0);
       const expectedResponse = {
         status: 'success',
-        data: { header: 249187, height: 259187, synced: true },
+        data: { header: 249_187, height: 259_187, synced: true },
       };
 
       const result = daemonServiceMiscRpcs.isDaemonSynced();
@@ -81,12 +81,12 @@ describe('daemonServiceMiscRpcs tests', () => {
     });
 
     it('should return isDaemonSynced message if current height is more than header height, response passed', () => {
-      daemonServiceMiscRpcs.setCurrentDaemonHeight(249192);
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(249187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeight(249_192);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(249_187);
       daemonServiceMiscRpcs.setLastChainUpdateAgeMs(0);
       const expectedResponse = {
         status: 'success',
-        data: { header: 249187, height: 249192, synced: true },
+        data: { header: 249_187, height: 249_192, synced: true },
       };
       const res = generateResponse();
 
@@ -97,12 +97,12 @@ describe('daemonServiceMiscRpcs tests', () => {
     });
 
     it('should return unsynced when the chain has never been updated', () => {
-      daemonServiceMiscRpcs.setCurrentDaemonHeight(249192);
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(249187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeight(249_192);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(249_187);
       daemonServiceMiscRpcs.setLastChainUpdateAgeMs(null);
       const expectedResponse = {
         status: 'success',
-        data: { header: 249187, height: 249192, synced: false },
+        data: { header: 249_187, height: 249_192, synced: false },
       };
 
       const result = daemonServiceMiscRpcs.isDaemonSynced();
@@ -111,12 +111,12 @@ describe('daemonServiceMiscRpcs tests', () => {
     });
 
     it('should return unsynced when the last chain update is older than 300 seconds', () => {
-      daemonServiceMiscRpcs.setCurrentDaemonHeight(249192);
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(249187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeight(249_192);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(249_187);
       daemonServiceMiscRpcs.setLastChainUpdateAgeMs(301 * 1000);
       const expectedResponse = {
         status: 'success',
-        data: { header: 249187, height: 249192, synced: false },
+        data: { header: 249_187, height: 249_192, synced: false },
       };
 
       const result = daemonServiceMiscRpcs.isDaemonSynced();
@@ -125,12 +125,12 @@ describe('daemonServiceMiscRpcs tests', () => {
     });
 
     it('should return synced when the chain updated recently and height is close to header', () => {
-      daemonServiceMiscRpcs.setCurrentDaemonHeight(249192);
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(249187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeight(249_192);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(249_187);
       daemonServiceMiscRpcs.setLastChainUpdateAgeMs(299 * 1000);
       const expectedResponse = {
         status: 'success',
-        data: { header: 249187, height: 249192, synced: true },
+        data: { header: 249_187, height: 249_192, synced: true },
       };
 
       const result = daemonServiceMiscRpcs.isDaemonSynced();
@@ -144,8 +144,8 @@ describe('daemonServiceMiscRpcs tests', () => {
 
     beforeEach(() => {
       sinon.useFakeTimers({ now: NOW, toFake: ['Date'] });
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(50000);
-      daemonServiceMiscRpcs.setCurrentDaemonHeight(50000);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(50_000);
+      daemonServiceMiscRpcs.setCurrentDaemonHeight(50_000);
       daemonServiceMiscRpcs.setLastSuccessfulRpcCall(NOW);
     });
 
@@ -154,14 +154,14 @@ describe('daemonServiceMiscRpcs tests', () => {
     });
 
     it('is the height a synced daemon has just reported', () => {
-      expect(daemonServiceMiscRpcs.chainHeight()).to.equal(50000);
+      expect(daemonServiceMiscRpcs.chainHeight()).to.equal(50_000);
     });
 
     // The daemon is still taken as synced for a while after its last answer,
     // and the chain moves on meanwhile: eight blocks in four minutes.
     it('counts a block for every 30 s since the daemon last answered', () => {
       daemonServiceMiscRpcs.setLastSuccessfulRpcCall(NOW - 4 * 60 * 1000);
-      expect(daemonServiceMiscRpcs.chainHeight()).to.equal(50008);
+      expect(daemonServiceMiscRpcs.chainHeight()).to.equal(50_008);
     });
 
     // A daemon behind the tip reports a height below the chain's, which would
@@ -169,7 +169,7 @@ describe('daemonServiceMiscRpcs tests', () => {
     it('is 0 while the daemon is behind the tip, whatever height it reports', () => {
       daemonServiceMiscRpcs.setCurrentDaemonHeight(100);
       expect(daemonServiceMiscRpcs.chainHeight()).to.equal(0);
-      daemonServiceMiscRpcs.setCurrentDaemonHeight(49900);
+      daemonServiceMiscRpcs.setCurrentDaemonHeight(49_900);
       expect(daemonServiceMiscRpcs.chainHeight()).to.equal(0);
     });
 
@@ -187,7 +187,7 @@ describe('daemonServiceMiscRpcs tests', () => {
       daemonServiceBlockchainRpcsStub = sinon.stub(daemonServiceUtils, 'executeCall');
       logInfoSpy = sinon.spy(log, 'info');
 
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(249187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(249_187);
       daemonServiceMiscRpcs.setCurrentDaemonHeight(0);
     });
 
@@ -199,28 +199,28 @@ describe('daemonServiceMiscRpcs tests', () => {
       daemonServiceBlockchainRpcsStub.resolves({
         status: 'success',
         data: {
-          blocks: 123456,
-          headers: 555555,
+          blocks: 123_456,
+          headers: 555_555,
           message: 'testmessage',
         },
       });
 
-      daemonServiceMiscRpcs.setLastChainUpdateAgeMs(60000);
+      daemonServiceMiscRpcs.setLastChainUpdateAgeMs(60_000);
 
       await daemonServiceMiscRpcs.fluxDaemonBlockchainInfo();
 
-      expect(daemonServiceMiscRpcs.getCurrentDaemonHeader()).to.eql(555555);
-      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(123456);
+      expect(daemonServiceMiscRpcs.getCurrentDaemonHeader()).to.eql(555_555);
+      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(123_456);
       expect(daemonServiceMiscRpcs.getElapsedSinceChainUpdateMs()).to.be.below(1000);
 
-      sinon.assert.calledOnceWithExactly(logInfoSpy, `Daemon Sync status: ${123456}/${555555}`);
+      sinon.assert.calledOnceWithExactly(logInfoSpy, `Daemon Sync status: ${123_456}/${555_555}`);
     });
 
     it('should follow the header down, because a reorg genuinely shortens the chain', async () => {
       daemonServiceBlockchainRpcsStub.resolves({
         status: 'success',
         data: {
-          blocks: 123456,
+          blocks: 123_456,
           headers: 1234,
           message: 'testmessage',
         },
@@ -229,12 +229,12 @@ describe('daemonServiceMiscRpcs tests', () => {
       await daemonServiceMiscRpcs.fluxDaemonBlockchainInfo();
 
       expect(daemonServiceMiscRpcs.getCurrentDaemonHeader()).to.eql(1234);
-      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(123456);
-      sinon.assert.calledOnceWithExactly(logInfoSpy, `Daemon Sync status: ${123456}/${1234}`);
+      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(123_456);
+      sinon.assert.calledOnceWithExactly(logInfoSpy, `Daemon Sync status: ${123_456}/${1234}`);
     });
 
     it('should not refresh the chain update time when the RPC call fails', async () => {
-      daemonServiceMiscRpcs.setLastChainUpdateAgeMs(60000);
+      daemonServiceMiscRpcs.setLastChainUpdateAgeMs(60_000);
 
       daemonServiceBlockchainRpcsStub.resolves({
         status: 'error',
@@ -245,64 +245,64 @@ describe('daemonServiceMiscRpcs tests', () => {
 
       await daemonServiceMiscRpcs.fluxDaemonBlockchainInfo();
 
-      expect(daemonServiceMiscRpcs.getElapsedSinceChainUpdateMs()).to.be.at.least(60000);
+      expect(daemonServiceMiscRpcs.getElapsedSinceChainUpdateMs()).to.be.at.least(60_000);
     });
 
     it('should not refresh the chain update time when the RPC call throws', async () => {
-      daemonServiceMiscRpcs.setLastChainUpdateAgeMs(60000);
+      daemonServiceMiscRpcs.setLastChainUpdateAgeMs(60_000);
 
       daemonServiceBlockchainRpcsStub.rejects(new Error('Network error'));
 
       await daemonServiceMiscRpcs.fluxDaemonBlockchainInfo();
 
-      expect(daemonServiceMiscRpcs.getElapsedSinceChainUpdateMs()).to.be.at.least(60000);
+      expect(daemonServiceMiscRpcs.getElapsedSinceChainUpdateMs()).to.be.at.least(60_000);
     });
   });
 
   describe('recordChainTip tests', () => {
     beforeEach(() => {
       daemonServiceMiscRpcs.setCurrentDaemonHeight(0);
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(249187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(249_187);
       daemonServiceMiscRpcs.setLastChainUpdateAgeMs(null);
     });
 
     it('should set the height and refresh the chain update time', () => {
-      daemonServiceMiscRpcs.recordChainTip(300000);
+      daemonServiceMiscRpcs.recordChainTip(300_000);
 
-      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(300000);
+      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(300_000);
       expect(daemonServiceMiscRpcs.getElapsedSinceChainUpdateMs()).to.be.below(1000);
     });
 
     it('should carry the header up with the tip so a pushed height reads as synced', () => {
-      daemonServiceMiscRpcs.recordChainTip(300000);
+      daemonServiceMiscRpcs.recordChainTip(300_000);
 
-      expect(daemonServiceMiscRpcs.getCurrentDaemonHeader()).to.eql(300000);
+      expect(daemonServiceMiscRpcs.getCurrentDaemonHeader()).to.eql(300_000);
       expect(daemonServiceMiscRpcs.isDaemonSynced().data.synced).to.eql(true);
     });
 
     it('should let the tip move down on a reorg without lowering the header', () => {
-      daemonServiceMiscRpcs.recordChainTip(300000);
-      daemonServiceMiscRpcs.recordChainTip(299998);
+      daemonServiceMiscRpcs.recordChainTip(300_000);
+      daemonServiceMiscRpcs.recordChainTip(299_998);
 
-      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(299998);
-      expect(daemonServiceMiscRpcs.getCurrentDaemonHeader()).to.eql(300000);
+      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(299_998);
+      expect(daemonServiceMiscRpcs.getCurrentDaemonHeader()).to.eql(300_000);
     });
 
     it('should ignore a non integer height rather than corrupt the tip', () => {
-      daemonServiceMiscRpcs.recordChainTip(300000);
+      daemonServiceMiscRpcs.recordChainTip(300_000);
       daemonServiceMiscRpcs.recordChainTip(undefined);
 
-      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(300000);
+      expect(daemonServiceMiscRpcs.getCurrentDaemonHeight()).to.eql(300_000);
     });
   });
 
   describe('isDaemonSynced staleness tests', () => {
     it('should not be aged out by a wall clock jump', () => {
-      daemonServiceMiscRpcs.setCurrentDaemonHeight(249192);
-      daemonServiceMiscRpcs.setCurrentDaemonHeader(249187);
+      daemonServiceMiscRpcs.setCurrentDaemonHeight(249_192);
+      daemonServiceMiscRpcs.setCurrentDaemonHeader(249_187);
       daemonServiceMiscRpcs.setLastChainUpdateAgeMs(0);
 
-      const clock = sinon.useFakeTimers({ now: Date.now() + 3600000, toFake: ['Date'] });
+      const clock = sinon.useFakeTimers({ now: Date.now() + 3_600_000, toFake: ['Date'] });
       try {
         expect(daemonServiceMiscRpcs.isDaemonSynced().data.synced).to.eql(true);
       } finally {
@@ -314,10 +314,10 @@ describe('daemonServiceMiscRpcs tests', () => {
       const listener = sinon.stub();
       const stop = daemonServiceMiscRpcs.onDaemonHeight(listener);
       try {
-        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123456, headers: 123456 } });
+        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123_456, headers: 123_456 } });
         await daemonServiceMiscRpcs.fluxDaemonBlockchainInfo();
         await new Promise((resolve) => { setImmediate(resolve); });
-        sinon.assert.calledOnceWithExactly(listener, 123456);
+        sinon.assert.calledOnceWithExactly(listener, 123_456);
 
         daemonServiceBlockchainRpcsStub.resolves({ status: 'error', data: { message: 'Connection failed' } });
         await daemonServiceMiscRpcs.fluxDaemonBlockchainInfo();
@@ -325,7 +325,7 @@ describe('daemonServiceMiscRpcs tests', () => {
         sinon.assert.calledOnce(listener);
 
         stop();
-        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123457, headers: 123457 } });
+        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123_457, headers: 123_457 } });
         await daemonServiceMiscRpcs.fluxDaemonBlockchainInfo();
         await new Promise((resolve) => { setImmediate(resolve); });
         sinon.assert.calledOnce(listener);
@@ -339,7 +339,7 @@ describe('daemonServiceMiscRpcs tests', () => {
       const logError = sinon.stub(log, 'error');
       const stop = daemonServiceMiscRpcs.onDaemonHeight(() => Promise.reject(new Error('listener failed')));
       try {
-        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123456, headers: 123456 } });
+        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123_456, headers: 123_456 } });
 
         expect(await daemonServiceMiscRpcs.fluxDaemonBlockchainInfo()).to.equal(true);
         await new Promise((resolve) => { setImmediate(resolve); });

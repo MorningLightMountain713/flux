@@ -35,7 +35,7 @@ const LONG_HOLD_EPISODES = 4;
 const LONG_HOLD_BLOCKS = config.dosRecurrence.longHoldBlocks;
 
 const RECORD_ID = 'dosRecurrence';
-const DUPLICATE_KEY = 11000;
+const DUPLICATE_KEY = 11_000;
 const OWNER = nodeDosState.StickyDosOwner.DOS_RECURRENCE;
 const PLACEMENT_OWNER = fluxNetworkHelper.PlacementHoldOwner.DOS_RECURRENCE;
 const FAILURE_OWNERS = [

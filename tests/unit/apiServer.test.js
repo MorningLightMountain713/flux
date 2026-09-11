@@ -536,12 +536,12 @@ describe('handleSigterm drains syncthing folders before it exits', () => {
   // containers included, spends one budget that leaves time to exit.
   it('gives the drain what is left of the stop budget once the containers are stopped', async () => {
     const now = sinon.stub(performance, 'now').returns(1000);
-    stopStub.callsFake(async () => { now.returns(21000); });
+    stopStub.callsFake(async () => { now.returns(21_000); });
 
     await apiServer.handleSigterm();
 
     const budget = PM2_KILL_TIMEOUT_MS - 5000;
-    expect(drainStub.firstCall.args[0], 'the budget less the 20 s the containers took').to.equal(budget - 20000);
+    expect(drainStub.firstCall.args[0], 'the budget less the 20 s the containers took').to.equal(budget - 20_000);
   });
 
   it('gives the drain nothing when the containers took the whole budget', async () => {
@@ -681,7 +681,7 @@ describe('apiServer initiate readiness', () => {
     uncaughtBefore = process.listeners('uncaughtException');
     // UPnP is set up only for a node whose userconfig names its API port.
     userconfigBefore = globalThis.userconfig;
-    globalThis.userconfig = { initial: { ...userconfigBefore?.initial, apiport: 16127, routerIP: '' } };
+    globalThis.userconfig = { initial: { ...userconfigBefore?.initial, apiport: 16_127, routerIP: '' } };
     listen = sinon.stub().resolves();
     sinon.stub(fluxServer, 'FluxServer').callsFake(() => ({ listen, app: {}, socketIo: {} }));
     notifyReady = sinon.stub(systemdNotify, 'notifyReady').resolves(true);
@@ -710,13 +710,13 @@ describe('apiServer initiate readiness', () => {
     fluxServer.FluxServer.callsFake(() => {
       call += 1;
       return {
-        listen, app: {}, socketIo: {}, port: 40000 + call,
+        listen, app: {}, socketIo: {}, port: 40_000 + call,
       };
     });
 
     await apiServer.initiate();
 
-    expect(apiServer.getListeningPorts()).to.deep.equal({ apiPort: 40001, apiPortHttps: 40002 });
+    expect(apiServer.getListeningPorts()).to.deep.equal({ apiPort: 40_001, apiPortHttps: 40_002 });
   });
 
   it('reports ready once both listeners are up, before the startup that waits on Mongo, Docker and fluxd', async () => {
@@ -733,7 +733,7 @@ describe('apiServer initiate readiness', () => {
     await apiServer.initiate();
 
     // the suite's config listens on 16127
-    sinon.assert.calledOnceWithExactly(upnpService.startMapping, 16127);
+    sinon.assert.calledOnceWithExactly(upnpService.startMapping, 16_127);
     sinon.assert.callOrder(upnpService.startMapping, listen);
     sinon.assert.calledOnce(startFluxFunctions);
   });

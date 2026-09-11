@@ -40,7 +40,7 @@ const net = require('node:net');
 const dns = require('node:dns');
 const { Worker } = require('node:worker_threads');
 
-const CONNECT_ATTEMPT_TIMEOUT_MS = 2_000;
+const CONNECT_ATTEMPT_TIMEOUT_MS = 2000;
 const DNS_RESULT_ORDER = 'ipv4first';
 
 /**

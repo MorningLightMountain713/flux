@@ -36,7 +36,7 @@ describe('dosRecurrenceService tests', () => {
             ? stored.revision === undefined
             : stored.revision === filter.revision;
         }
-        if (stored && !matches) throw Object.assign(new Error('E11000 duplicate key error'), { code: 11000 });
+        if (stored && !matches) throw Object.assign(new Error('E11000 duplicate key error'), { code: 11_000 });
         const upserted = !stored;
         stored = copy(update.$set);
         return { matchedCount: upserted ? 0 : 1, upsertedCount: upserted ? 1 : 0 };

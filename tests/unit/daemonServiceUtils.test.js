@@ -78,7 +78,7 @@ describe('daemonServiceUtils tests', () => {
     // A node whose unit passes the node key as a credential: flux.conf must never
     // be read, the login is fluxd's cookie, and fluxd is asked about itself.
     const node = ({
-      credential = null, cookies = [], conf = null, rpcPorts = [36124],
+      credential = null, cookies = [], conf = null, rpcPorts = [36_124],
     } = {}) => {
       const state = {
         cookieReads: 0, cookiePaths: [], clients: [], batches: [], parsed: 0, resolved: 0, delays: 0, portReads: 0,
@@ -141,7 +141,7 @@ describe('daemonServiceUtils tests', () => {
           return calls.map(({ method }, id) => {
             if (state.methodFails?.[method]) {
               state.methodFails[method] -= 1;
-              return { id, result: null, error: { code: -32601, message: 'Method not found' } };
+              return { id, result: null, error: { code: -32_601, message: 'Method not found' } };
             }
             const results = {
               getblockcount: 1234,
@@ -212,20 +212,20 @@ describe('daemonServiceUtils tests', () => {
     });
 
     it('reaches fluxd on the RPC port fluxd publishes when it reports itself', async () => {
-      const { module, state } = node({ credential: 'credkey', cookies: [cookieA], rpcPorts: [36124] });
+      const { module, state } = node({ credential: 'credkey', cookies: [cookieA], rpcPorts: [36_124] });
       await module.buildFluxdClient();
       expect(state.clients[0].url).to.equal('http://127.0.0.1:36124');
     });
 
     it('reaches fluxd on flux.conf\'s port otherwise, never reading what fluxd publishes', async () => {
-      const { module, state } = node({ conf: { zelnodeprivkey: 'k', rpcuser: 'u', rpcpassword: 'p', rpcport: 36124 } });
+      const { module, state } = node({ conf: { zelnodeprivkey: 'k', rpcuser: 'u', rpcpassword: 'p', rpcport: 36_124 } });
       await module.buildFluxdClient();
       expect(state.clients[0].url).to.equal('http://127.0.0.1:36124');
       expect(state.portReads).to.equal(0);
     });
 
     it('waits while fluxd publishes no RPC port, and reaches it on the one it publishes', async () => {
-      const { module, state } = node({ credential: 'credkey', cookies: [cookieA], rpcPorts: [null, null, 36124] });
+      const { module, state } = node({ credential: 'credkey', cookies: [cookieA], rpcPorts: [null, null, 36_124] });
       expect(await module.waitForFluxd()).to.equal(1234);
       expect(state.portReads).to.equal(3);
       expect(state.delays).to.equal(2);
@@ -282,7 +282,7 @@ describe('daemonServiceUtils tests', () => {
     });
 
     it('reads the RPC port again with the cookie when fluxd restarts', async () => {
-      const { module, state } = node({ credential: 'credkey', cookies: [cookieA, cookieB], rpcPorts: [36124, 36200] });
+      const { module, state } = node({ credential: 'credkey', cookies: [cookieA, cookieB], rpcPorts: [36_124, 36_200] });
       await module.waitForFluxd();
       state.refuse = (client) => client.auth?.password === 'a';
       const answer = await module.executeCall('getblockcount', [], { useCache: false });

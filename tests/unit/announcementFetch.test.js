@@ -67,7 +67,7 @@ describe('announcementFetch tests', () => {
     fetch.announced(HASH, 'A');
     fetch.announced(HASH, 'B');
     fetch.announced(HASH, 'A');
-    timeout(10000);
+    timeout(10_000);
     expect(asked()).to.deep.equal(['A', 'B']);
   });
 
@@ -76,7 +76,7 @@ describe('announcementFetch tests', () => {
     fetch.announced(HASH, 'B');
     fetch.verifyingCopy(HASH);
     fetch.delivered(HASH, 'A');
-    timeout(10000);
+    timeout(10_000);
     expect(asked()).to.deep.equal(['A']);
   });
 
@@ -232,7 +232,7 @@ describe('announcementFetch tests', () => {
   it('charges nobody when nobody delivers', () => {
     latencies.A = 1;
     fetch.announced(HASH, 'A');
-    timeout(10000);
+    timeout(10_000);
     sinon.assert.notCalled(onMiss);
   });
 

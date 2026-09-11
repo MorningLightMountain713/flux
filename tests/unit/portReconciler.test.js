@@ -1051,29 +1051,29 @@ describe('portReconciler tests', () => {
     });
 
     it('removes what a refresh mapped when the port is released while the refresh waits for the router', async () => {
-      await portReconciler.want(31000, 'Flux_App_web');
+      await portReconciler.want(31_000, 'Flux_App_web');
       // mapped more than a refresh cycle ago
-      portReconciler.wantedMaps.delete(31000);
+      portReconciler.wantedMaps.delete(31_000);
       calls = [];
       const held = holdNext(createMappingStub, 'map');
 
-      const refreshing = portReconciler.keep(31000);
+      const refreshing = portReconciler.keep(31_000);
       await settle();
-      const releasing = portReconciler.release(31000, 'Flux_App_web');
+      const releasing = portReconciler.release(31_000, 'Flux_App_web');
       held.open();
       await Promise.all([refreshing, releasing]);
 
       expect(calls).to.deep.equal(['map 31000/TCP', 'map 31000/UDP', 'remove 31000/TCP', 'remove 31000/UDP']);
-      expect(portReconciler.isWanted(31000)).to.equal(false);
-      expect(portReconciler.mappedProtocols.has(31000)).to.equal(false);
+      expect(portReconciler.isWanted(31_000)).to.equal(false);
+      expect(portReconciler.mappedProtocols.has(31_000)).to.equal(false);
     });
 
     it('removes every protocol an install maps when the port is released while the install waits for the router', async () => {
       const held = holdNext(createMappingStub, 'map');
 
-      const installing = portReconciler.want(31001, 'Flux_App_web');
+      const installing = portReconciler.want(31_001, 'Flux_App_web');
       await settle();
-      const releasing = portReconciler.release(31001, 'Flux_App_web');
+      const releasing = portReconciler.release(31_001, 'Flux_App_web');
       held.open();
       await Promise.all([installing, releasing]);
 
@@ -1083,10 +1083,10 @@ describe('portReconciler tests', () => {
     it('maps a port wanted again after a pending removal\'s retry has asked the router about it', async () => {
       const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
-        await portReconciler.want(31003, 'Flux_App_web');
+        await portReconciler.want(31_003, 'Flux_App_web');
         removeMappingStub.onFirstCall().rejects(refused());
         removeMappingStub.onSecondCall().rejects(refused());
-        await portReconciler.release(31003, 'Flux_App_web');
+        await portReconciler.release(31_003, 'Flux_App_web');
         calls = [];
         const lookup = gate();
         getMappingStub.withArgs(sinon.match({ protocol: 'TCP' })).callsFake(async ({ public: port, protocol }) => {
@@ -1097,8 +1097,8 @@ describe('portReconciler tests', () => {
         });
 
         await clock.tickAsync(30 * 1000);
-        sinon.assert.calledWithMatch(getMappingStub, { public: 31003, protocol: 'TCP' });
-        const reinstalling = portReconciler.want(31003, 'Flux_App_web');
+        sinon.assert.calledWithMatch(getMappingStub, { public: 31_003, protocol: 'TCP' });
+        const reinstalling = portReconciler.want(31_003, 'Flux_App_web');
         lookup.open();
         await reinstalling;
         await settle();
@@ -1113,51 +1113,51 @@ describe('portReconciler tests', () => {
     it('leaves a port to the holder that took it over when an earlier holder releases it', async () => {
       const earlier = {};
       const later = {};
-      await portReconciler.hold(31004, 'Flux_UPNP_Mapping_Test', earlier);
-      await portReconciler.want(31004, 'Flux_UPNP_Mapping_Test', { protocols: ['TCP'], holder: later });
+      await portReconciler.hold(31_004, 'Flux_UPNP_Mapping_Test', earlier);
+      await portReconciler.want(31_004, 'Flux_UPNP_Mapping_Test', { protocols: ['TCP'], holder: later });
       calls = [];
 
-      expect(await portReconciler.release(31004, 'Flux_UPNP_Mapping_Test', { holder: earlier })).to.equal(true);
+      expect(await portReconciler.release(31_004, 'Flux_UPNP_Mapping_Test', { holder: earlier })).to.equal(true);
 
       expect(calls).to.deep.equal([]);
-      expect(portReconciler.holds(31004, later)).to.equal(true);
+      expect(portReconciler.holds(31_004, later)).to.equal(true);
     });
 
     it('leaves an installed port to its installation when a test that held it is released', async () => {
       const attempt = {};
-      await portReconciler.want(31015, 'Flux_App_web', { holder: attempt });
-      await portReconciler.want(31015, 'Flux_App_web');
+      await portReconciler.want(31_015, 'Flux_App_web', { holder: attempt });
+      await portReconciler.want(31_015, 'Flux_App_web');
       calls = [];
 
-      await portReconciler.release(31015, 'Flux_App_web', { holder: attempt });
+      await portReconciler.release(31_015, 'Flux_App_web', { holder: attempt });
 
       expect(calls).to.deep.equal([]);
-      expect(portReconciler.isWanted(31015)).to.equal(true);
+      expect(portReconciler.isWanted(31_015)).to.equal(true);
     });
 
     it('lets no test take over a port an installation holds, and asks the router nothing for it', async () => {
       const attempt = {};
-      await portReconciler.want(31016, 'Flux_App_web');
+      await portReconciler.want(31_016, 'Flux_App_web');
       calls = [];
 
-      const result = await portReconciler.want(31016, 'Flux_Test_App', { holder: attempt });
-      await portReconciler.release(31016, 'Flux_Test_App', { holder: attempt });
+      const result = await portReconciler.want(31_016, 'Flux_Test_App', { holder: attempt });
+      await portReconciler.release(31_016, 'Flux_Test_App', { holder: attempt });
 
       expect(result).to.deep.include({ mapped: false, reason: '31016 held by an installation' });
       expect(calls).to.deep.equal([]);
-      expect(portReconciler.holds(31016, null)).to.equal(true);
+      expect(portReconciler.holds(31_016, null)).to.equal(true);
     });
 
     it('leaves a test\'s port to an installation that maps it while the test holds it', async () => {
       const attempt = {};
-      await portReconciler.want(31017, 'Flux_Test_App', { holder: attempt });
-      await portReconciler.want(31017, 'Flux_App_web');
+      await portReconciler.want(31_017, 'Flux_Test_App', { holder: attempt });
+      await portReconciler.want(31_017, 'Flux_App_web');
       calls = [];
 
-      await portReconciler.release(31017, 'Flux_Test_App', { holder: attempt });
+      await portReconciler.release(31_017, 'Flux_Test_App', { holder: attempt });
 
       expect(calls).to.deep.equal([]);
-      expect(portReconciler.holds(31017, null)).to.equal(true);
+      expect(portReconciler.holds(31_017, null)).to.equal(true);
     });
 
     it('keeps a held port wanted when its map is refused, until its holder releases it', async () => {
@@ -1165,31 +1165,31 @@ describe('portReconciler tests', () => {
       createMappingStub.rejects(new natUpnp.UpnpError(728, 'NoPortMapsAvailable', 'AddPortMapping'));
       getMappingStub.resolves(null);
 
-      const result = await portReconciler.want(31005, 'Flux_UPNP_Mapping_Test', { protocols: ['TCP'], holder });
+      const result = await portReconciler.want(31_005, 'Flux_UPNP_Mapping_Test', { protocols: ['TCP'], holder });
 
       expect(result.mapped).to.equal(false);
-      expect(portReconciler.holds(31005, holder)).to.equal(true);
-      await portReconciler.release(31005, 'Flux_UPNP_Mapping_Test', { holder });
-      expect(portReconciler.isWanted(31005)).to.equal(false);
+      expect(portReconciler.holds(31_005, holder)).to.equal(true);
+      await portReconciler.release(31_005, 'Flux_UPNP_Mapping_Test', { holder });
+      expect(portReconciler.isWanted(31_005)).to.equal(false);
     });
 
     it('still wants a port an installation wants when its map is refused', async () => {
       createMappingStub.rejects(new natUpnp.UpnpError(728, 'NoPortMapsAvailable', 'AddPortMapping'));
       getMappingStub.resolves(null);
 
-      await portReconciler.want(31006, 'Flux_App_web');
+      await portReconciler.want(31_006, 'Flux_App_web');
 
-      expect(portReconciler.isWanted(31006)).to.equal(true);
+      expect(portReconciler.isWanted(31_006)).to.equal(true);
     });
 
     it('runs the turns a caller waits on before upkeep queued ahead of them', async () => {
       // what an earlier map left wanted, for the refresh to renew
-      portReconciler.wanted.set(31008, { description: 'Flux_App_web', holder: null });
+      portReconciler.wanted.set(31_008, { description: 'Flux_App_web', holder: null });
       const held = holdNext(createMappingStub, 'map');
-      const first = portReconciler.want(31007, 'Flux_App_web', { protocols: ['TCP'] });
+      const first = portReconciler.want(31_007, 'Flux_App_web', { protocols: ['TCP'] });
       await settle();
-      const upkeep = portReconciler.keep(31008, { protocols: ['TCP'] });
-      const intent = portReconciler.want(31009, 'Flux_App_web', { protocols: ['TCP'] });
+      const upkeep = portReconciler.keep(31_008, { protocols: ['TCP'] });
+      const intent = portReconciler.want(31_009, 'Flux_App_web', { protocols: ['TCP'] });
       held.open();
       await Promise.all([first, upkeep, intent]);
 
@@ -1197,17 +1197,17 @@ describe('portReconciler tests', () => {
     });
 
     it('sends the router one request at a time, whoever asks', async () => {
-      await portReconciler.want(31010, 'Flux_App_web');
-      portReconciler.wanted.set(31012, { description: 'Flux_App_web', holder: null });
+      await portReconciler.want(31_010, 'Flux_App_web');
+      portReconciler.wanted.set(31_012, { description: 'Flux_App_web', holder: null });
       const held = holdNext(createMappingStub, 'map');
       calls = [];
       most = 0;
 
       const asked = [
-        portReconciler.want(31011, 'Flux_App_web'),
-        portReconciler.release(31010, 'Flux_App_web'),
-        portReconciler.keep(31012),
-        portReconciler.onRouter(() => natUpnp.Client.prototype.removeMapping({ public: 31013, protocol: 'TCP' })),
+        portReconciler.want(31_011, 'Flux_App_web'),
+        portReconciler.release(31_010, 'Flux_App_web'),
+        portReconciler.keep(31_012),
+        portReconciler.onRouter(() => natUpnp.Client.prototype.removeMapping({ public: 31_013, protocol: 'TCP' })),
       ];
       await settle();
       held.open();
@@ -1219,7 +1219,7 @@ describe('portReconciler tests', () => {
 
     it('settles a turn whose work throws with that error, and runs the next', async () => {
       const failing = portReconciler.onRouter(() => { throw new Error('refused'); });
-      const next = portReconciler.want(31014, 'Flux_App_web', { protocols: ['TCP'] });
+      const next = portReconciler.want(31_014, 'Flux_App_web', { protocols: ['TCP'] });
 
       const error = await failing.catch((e) => e);
 
@@ -1250,7 +1250,7 @@ describe('portReconciler tests', () => {
         const write = gate();
         answerOnlyAtAbort(removeMappingStub);
         const cut = portReconciler.onRouter(async (routerClient) => {
-          await routerClient.removeMapping({ public: 31015, protocol: 'TCP' }).catch(() => {});
+          await routerClient.removeMapping({ public: 31_015, protocol: 'TCP' }).catch(() => {});
           // the mapping record's write, still under way when the turn is cut off
           await write.opened;
           order.push('cut off turn settled');
@@ -1286,21 +1286,21 @@ describe('portReconciler tests', () => {
 
       it('leaves no removal pending of a port a turn after it maps, when its release is cut off between protocols', async () => {
         upnpRouter.pause.restore();
-        portReconciler.mappedProtocols.set(31018, new Set(['TCP', 'UDP']));
-        portReconciler.wanted.set(31018, { description: 'Flux_App_web', holder: null });
+        portReconciler.mappedProtocols.set(31_018, new Set(['TCP', 'UDP']));
+        portReconciler.wanted.set(31_018, { description: 'Flux_App_web', holder: null });
         // the router answers the TCP removal just before the limit, so the limit
         // lands in the pause before the UDP removal
         removeMappingStub.onFirstCall().callsFake(() => new Promise((resolve) => { setTimeout(resolve, TURN_LIMIT_MS - 100); }));
 
-        const released = portReconciler.release(31018, 'Flux_App_web');
-        const wantedAgain = portReconciler.want(31018, 'Flux_App_web', { protocols: ['TCP', 'UDP'] });
+        const released = portReconciler.release(31_018, 'Flux_App_web');
+        const wantedAgain = portReconciler.want(31_018, 'Flux_App_web', { protocols: ['TCP', 'UDP'] });
         await clock.tickAsync(TURN_LIMIT_MS + 2000);
         await released;
         await wantedAgain;
         await clock.tickAsync(2000);
 
         expect([...portReconciler.pendingRemovals.keys()], 'removals pending').to.deep.equal([]);
-        expect([...(portReconciler.mappedProtocols.get(31018) ?? [])].sort(), 'mapped').to.deep.equal(['TCP', 'UDP']);
+        expect([...(portReconciler.mappedProtocols.get(31_018) ?? [])].sort(), 'mapped').to.deep.equal(['TCP', 'UDP']);
       });
 
       it('aborts the request it is waiting on, and answers its caller as a router that did not answer', async () => {
@@ -1312,7 +1312,7 @@ describe('portReconciler tests', () => {
           });
         });
 
-        const mapping = portReconciler.want(31016, 'Flux_App_web', { protocols: ['TCP'] });
+        const mapping = portReconciler.want(31_016, 'Flux_App_web', { protocols: ['TCP'] });
         await clock.tickAsync(TURN_LIMIT_MS);
 
         expect(signal.aborted).to.equal(true);
@@ -1326,7 +1326,7 @@ describe('portReconciler tests', () => {
         let lateAnswer;
         const stuck = portReconciler.onRouter(async () => {
           await late.opened;
-          lateAnswer = await upnpRouter.client.removeMapping({ public: 31017, protocol: 'TCP' }).catch((error) => error);
+          lateAnswer = await upnpRouter.client.removeMapping({ public: 31_017, protocol: 'TCP' }).catch((error) => error);
         });
         await clock.tickAsync(TURN_LIMIT_MS);
         await settle();
@@ -1368,22 +1368,22 @@ describe('portReconciler tests', () => {
     });
 
     it('leaves a port want mapped less than a cycle ago as it is', async () => {
-      await portReconciler.want(31020, 'Flux_App_web');
+      await portReconciler.want(31_020, 'Flux_App_web');
       createMappingStub.resetHistory();
       clock.tick(CYCLE_MS - 1);
 
-      const result = await portReconciler.keep(31020);
+      const result = await portReconciler.keep(31_020);
 
       expect(result.mapped).to.equal(true);
       expect(asked()).to.deep.equal([]);
     });
 
     it('maps a port again a cycle after want mapped it', async () => {
-      await portReconciler.want(31021, 'Flux_App_web');
+      await portReconciler.want(31_021, 'Flux_App_web');
       createMappingStub.resetHistory();
       clock.tick(CYCLE_MS);
 
-      await portReconciler.keep(31021);
+      await portReconciler.keep(31_021);
 
       expect(asked()).to.deep.equal(['TCP 0', 'UDP 0']);
     });
@@ -1391,11 +1391,11 @@ describe('portReconciler tests', () => {
     // mapped permanently before the node learned its router renews a lease, and
     // given the lease by the next refresh
     it('maps a port again when the lease it would be given has changed since want mapped it', async () => {
-      await portReconciler.want(31022, 'Flux_App_web');
+      await portReconciler.want(31_022, 'Flux_App_web');
       createMappingStub.resetHistory();
       upnpRouter.routerLeases.renews = true;
 
-      await portReconciler.keep(31022);
+      await portReconciler.keep(31_022);
 
       expect(asked()).to.deep.equal([`TCP ${LONG_LEASE_S}`, `UDP ${LONG_LEASE_S}`]);
     });
@@ -1403,13 +1403,13 @@ describe('portReconciler tests', () => {
     // refreshes come a cycle apart, so a refresh's own map would read as made
     // this cycle at the next one, and every renewal would slip a cycle
     it('renews at every refresh a port its last refresh mapped', async () => {
-      await portReconciler.want(31023, 'Flux_App_web');
+      await portReconciler.want(31_023, 'Flux_App_web');
       clock.tick(CYCLE_MS);
-      await portReconciler.keep(31023);
+      await portReconciler.keep(31_023);
       createMappingStub.resetHistory();
       clock.tick(CYCLE_MS - 1);
 
-      await portReconciler.keep(31023);
+      await portReconciler.keep(31_023);
 
       expect(asked()).to.deep.equal(['TCP 0', 'UDP 0']);
     });
@@ -1423,42 +1423,42 @@ describe('portReconciler tests', () => {
         }
       });
 
-      const refused = await portReconciler.want(31025, 'Flux_App_web', { protocols: ['TCP'] });
+      const refused = await portReconciler.want(31_025, 'Flux_App_web', { protocols: ['TCP'] });
       createMappingStub.resetHistory();
-      const renewed = await portReconciler.keep(31025, { protocols: ['TCP'] });
+      const renewed = await portReconciler.keep(31_025, { protocols: ['TCP'] });
 
       expect(refused.mapped).to.equal(false);
-      expect(portReconciler.isWanted(31025)).to.equal(true);
+      expect(portReconciler.isWanted(31_025)).to.equal(true);
       expect(renewed.mapped).to.equal(true);
       expect(asked()).to.deep.equal(['TCP 0']);
       expect(createMappingStub.firstCall.args[0].description).to.equal('Flux_App_web');
     });
 
     it('renews nothing that was never wanted, or that only a test holds', async () => {
-      await portReconciler.want(31026, 'Flux_Test_App', { holder: {} });
+      await portReconciler.want(31_026, 'Flux_Test_App', { holder: {} });
       createMappingStub.resetHistory();
 
-      const never = await portReconciler.keep(31027);
-      const tested = await portReconciler.keep(31026);
+      const never = await portReconciler.keep(31_027);
+      const tested = await portReconciler.keep(31_026);
 
       expect([never.released, tested.released]).to.deep.equal([true, true]);
       expect(asked()).to.deep.equal([]);
     });
 
     it('lists as wanted app ports the ports installations want, and nothing a test holds or the node maps for itself', async () => {
-      await portReconciler.want(31028, 'Flux_App_web');
+      await portReconciler.want(31_028, 'Flux_App_web');
       // a spawner's port test holds the app's port under the app's own description
-      await portReconciler.want(31029, 'Flux_App_attempt', { holder: {} });
-      await portReconciler.want(16127, 'Flux_Backend_API', { protocols: ['TCP'] });
+      await portReconciler.want(31_029, 'Flux_App_attempt', { holder: {} });
+      await portReconciler.want(16_127, 'Flux_Backend_API', { protocols: ['TCP'] });
 
-      expect(portReconciler.desiredAppPorts()).to.deep.equal([{ port: 31028, description: 'Flux_App_web' }]);
+      expect(portReconciler.desiredAppPorts()).to.deep.equal([{ port: 31_028, description: 'Flux_App_web' }]);
     });
 
     it('maps a port again over a protocol want did not map', async () => {
-      await portReconciler.want(31024, 'Flux_App_web', { protocols: ['TCP'] });
+      await portReconciler.want(31_024, 'Flux_App_web', { protocols: ['TCP'] });
       createMappingStub.resetHistory();
 
-      await portReconciler.keep(31024);
+      await portReconciler.keep(31_024);
 
       expect(asked()).to.deep.equal(['TCP 0', 'UDP 0']);
     });
@@ -1486,29 +1486,29 @@ describe('portReconciler tests', () => {
     });
 
     it('wants a port for an installation, asking the router nothing', async () => {
-      await portReconciler.declare(31000, 'Flux_App_web');
+      await portReconciler.declare(31_000, 'Flux_App_web');
 
-      expect(portReconciler.wanted.get(31000)).to.deep.equal({ description: 'Flux_App_web', holder: null });
+      expect(portReconciler.wanted.get(31_000)).to.deep.equal({ description: 'Flux_App_web', holder: null });
       sinon.assert.notCalled(createMappingStub);
     });
 
     it('lets keep map a declared port, as it was declared', async () => {
-      await portReconciler.declare(31000, 'Flux_App_web');
+      await portReconciler.declare(31_000, 'Flux_App_web');
 
-      expect((await portReconciler.keep(31000)).mapped).to.equal(true);
+      expect((await portReconciler.keep(31_000)).mapped).to.equal(true);
       expect(createMappingStub.getCalls().map((call) => `${call.args[0].public}/${call.args[0].protocol} ${call.args[0].description}`))
         .to.deep.equal(['31000/TCP Flux_App_web', '31000/UDP Flux_App_web']);
     });
 
     it('leaves a declared port released before its keep unmapped', async () => {
-      await portReconciler.declare(31000, 'Flux_App_web');
-      await portReconciler.release(31000, 'Flux_App_web');
+      await portReconciler.declare(31_000, 'Flux_App_web');
+      await portReconciler.release(31_000, 'Flux_App_web');
 
-      const result = await portReconciler.keep(31000);
+      const result = await portReconciler.keep(31_000);
 
       expect(result.released).to.equal(true);
       sinon.assert.notCalled(createMappingStub);
-      expect(portReconciler.isWanted(31000)).to.equal(false);
+      expect(portReconciler.isWanted(31_000)).to.equal(false);
     });
   });
 });

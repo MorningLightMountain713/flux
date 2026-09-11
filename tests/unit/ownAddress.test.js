@@ -37,7 +37,7 @@ describe('fluxNetworkHelper own address tests', () => {
   let originalUserConfig;
 
   const configure = (ipaddress) => {
-    globalThis.userconfig = { initial: { ipaddress, apiport: 16127, zelid: '', kadena: '' } };
+    globalThis.userconfig = { initial: { ipaddress, apiport: 16_127, zelid: '', kadena: '' } };
   };
   const adopt = (socketAddress, movedFrom = null) => records.insertOne({ _id: 'own', socketAddress, movedFrom });
   const record = () => records.findOne({ _id: 'own' }, { projection: { _id: 0, socketAddress: 1, movedFrom: 1 } });
@@ -322,7 +322,7 @@ describe('fluxNetworkHelper own address tests', () => {
     const stop = fluxNetworkHelper.startOwnAddressWatch();
     try {
       fluxNetworkHelper.setLocalSocketAddress('198.51.100.11:16157');
-      const giveUpAt = Date.now() + 10000;
+      const giveUpAt = Date.now() + 10_000;
       // eslint-disable-next-line no-await-in-loop
       while (!told && Date.now() < giveUpAt) await new Promise((resolve) => { setImmediate(resolve); });
       expect(told, 'fixture: the watch\'s pass is telling the move').to.be.a('function');
@@ -346,7 +346,7 @@ describe('fluxNetworkHelper own address tests', () => {
     // Lets the event loop run until `reached()` holds, failing rather than spinning.
     // A wait the code under test may never satisfy takes a budget inside the
     // test's own timeout, so its `finally` still runs.
-    async function until(reached, label, budgetMs = 10000) {
+    async function until(reached, label, budgetMs = 10_000) {
       const giveUpAt = Date.now() + budgetMs;
       while (!reached() && Date.now() < giveUpAt) await settle(); // eslint-disable-line no-await-in-loop
       if (!reached()) throw new Error(`${label} never happened`);
@@ -804,7 +804,7 @@ describe('fluxNetworkHelper own address tests', () => {
   });
 
   describe('the limit on IP changes', () => {
-    const HEIGHT = 50000;
+    const HEIGHT = 50_000;
     const IP_CHANGES = 'IP changes over the limit allowed, one in 20 hours';
     const fullRecord = () => records.findOne({ _id: 'own' });
     let height;

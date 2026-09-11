@@ -11,7 +11,7 @@ const log = require('../../ZelBack/src/lib/log');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const portFile = require('../../ZelBack/src/services/utils/portFile');
 
-const PORTS = { apiPort: 16137, apiPortHttps: 16138, uiPort: 16136 };
+const PORTS = { apiPort: 16_137, apiPortHttps: 16_138, uiPort: 16_136 };
 
 describe('portFile tests', () => {
   let root;

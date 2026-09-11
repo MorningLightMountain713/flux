@@ -16,14 +16,14 @@ const {
 // double; the spec itself holds values the validator accepts, so the validator is shown to
 // take the spec whose size is counted.
 
-const HEIGHT = 3000000;
+const HEIGHT = 3_000_000;
 const WIDE = '\u0001';
-const LONGEST_NUMBER = -1.7976931348623157e+308;
+const LONGEST_NUMBER = -1.797_693_134_862_315_7e+308;
 
 const wide = (n) => WIDE.repeat(n);
 const list = (n, make) => Array.from({ length: n }, (_, i) => make(i));
 const componentName = (length, i) => `${'c'.repeat(length - 1)}${String.fromCharCode(97 + i)}`;
-const PORTS = [31001, 31002, 31003, 31004, 31005];
+const PORTS = [31_001, 31_002, 31_003, 31_004, 31_005];
 
 /** JSON bytes, with every number at its longest. */
 const worstBytes = (value) => Buffer.byteLength(
@@ -67,7 +67,7 @@ function largestV7() {
     name: 'a'.repeat(32),
     description: wide(256),
     owner: `0x${'a'.repeat(40)}`,
-    compose: list(MAX_APP_COMPONENTS, (i) => component(32, i, { secrets: wide(15000), repoauth: wide(15000), ...TIERS })),
+    compose: list(MAX_APP_COMPONENTS, (i) => component(32, i, { secrets: wide(15_000), repoauth: wide(15_000), ...TIERS })),
     instances: config.fluxapps.maximumInstances,
     contacts: list(5, () => wide(75)),
     geolocation: list(10, () => wide(50)),
@@ -84,7 +84,7 @@ function largestV8Decrypted() {
     name: 'a'.repeat(MAX_APP_NAME_LENGTH),
     description: wide(256),
     owner: `0x${'a'.repeat(40)}`,
-    compose: list(MAX_APP_COMPONENTS, (i) => component(MAX_COMPONENT_NAME_LENGTH, i, { repoauth: wide(15000) })),
+    compose: list(MAX_APP_COMPONENTS, (i) => component(MAX_COMPONENT_NAME_LENGTH, i, { repoauth: wide(15_000) })),
     instances: config.fluxapps.maximumInstances,
     contacts: list(5, () => wide(75)),
     geolocation: list(10, () => wide(50)),

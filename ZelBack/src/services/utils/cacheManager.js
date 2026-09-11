@@ -79,7 +79,7 @@ class FluxTTLCache extends TTLCache {
 class FluxCacheManager {
   #controller = new FluxController();
 
-  static oneSecond = 1_000;
+  static oneSecond = 1000;
 
   static oneMinute = 60_000;
 
@@ -177,12 +177,12 @@ class FluxCacheManager {
       ttl: 5 * FluxCacheManager.oneMinute,
     },
     announcementStore: {
-      max: 5_000,
+      max: 5000,
       ttl: 5 * FluxCacheManager.oneMinute,
     },
     // The peers that announced a message to this node: it does not announce it back.
     announcementPeers: {
-      max: 6_000,
+      max: 6000,
       ttl: FluxCacheManager.oneMinute,
     },
     wsPeerCache: {

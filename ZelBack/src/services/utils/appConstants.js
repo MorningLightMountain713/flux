@@ -109,7 +109,7 @@ const MAX_APP_COMPONENTS = 10;
 // The longest v8 `enterprise` string: the base64 of an RSA-wrapped AES key
 // (256 bytes), a nonce (12), the AES-GCM ciphertext of the largest contacts and
 // compose the validator allows, and a tag (16).
-const MAX_ENTERPRISE_LENGTH = 2646396;
+const MAX_ENTERPRISE_LENGTH = 2_646_396;
 
 // The longest install error a node tells the network, or stores from it, in characters.
 const INSTALL_ERROR_MAX_LENGTH = 1000;
@@ -233,11 +233,11 @@ const ADDRESS_MOVE_GRACE_BLOCKS = 40;
 
 // How long rows at an address the chain has not listed wait on a signed move to
 // it. A node can sign such a move to any address, so the wait ends.
-const ADDRESS_MOVE_WAIT_MS = config.fluxapps.addressMoveWaitMs ?? 1200000;
+const ADDRESS_MOVE_WAIT_MS = config.fluxapps.addressMoveWaitMs ?? 1_200_000;
 
 // Hash sync constants (blocks, at 30s per block)
-const HASH_EXPIRY_BLOCKS = 1051200; // ~1 year — permanently flag unresolvable hashes
-const HASH_RETRY_BACKOFF = [0, 100, 500, 2500, 12500, 50000, 100000]; // ~0, 50min, 4h, 21h, 4d, 17d, 35d
+const HASH_EXPIRY_BLOCKS = 1_051_200; // ~1 year — permanently flag unresolvable hashes
+const HASH_RETRY_BACKOFF = [0, 100, 500, 2500, 12_500, 50_000, 100_000]; // ~0, 50min, 4h, 21h, 4d, 17d, 35d
 
 module.exports = {
   // Paths

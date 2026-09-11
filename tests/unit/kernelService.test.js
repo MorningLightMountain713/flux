@@ -27,7 +27,7 @@ describe('kernelService tests', () => {
     });
 
     it('names a soft lockup', () => {
-      expect(letters(kernelService.decodeTaint(20480))).to.eql(['O', 'L']);
+      expect(letters(kernelService.decodeTaint(20_480))).to.eql(['O', 'L']);
     });
 
     it('names nothing for an untainted kernel', () => {

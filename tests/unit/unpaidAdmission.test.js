@@ -4,8 +4,8 @@ const proxyquire = require('proxyquire').noCallThru();
 const { tagHeightIsCurrent } = require('../../ZelBack/src/services/utils/clientTag');
 const realAllowances = require('../../ZelBack/src/services/utils/unpaidAllowances');
 
-const TIP = 3081700;
-const TAG_HEIGHT = 3081600;
+const TIP = 3_081_700;
+const TAG_HEIGHT = 3_081_600;
 const TAG = 'a'.repeat(64);
 const OTHER_TAG = 'b'.repeat(64);
 const ENTRY_KEY = '04entry';
@@ -34,14 +34,14 @@ describe('unpaidAdmission tests', () => {
     version: 1,
     appSpecifications: { name: 'someapp' },
     hash: 'hash1',
-    timestamp: 1793351626510,
+    timestamp: 1_793_351_626_510,
     signature: 'ownersig',
     arcaneSender: true,
     ...fields,
   });
   const tagged = (fields = {}) => message({ clientTag: TAG, clientTagHeight: TAG_HEIGHT, ...fields });
   const originBy = (pubKey = ENTRY_KEY, fields = {}) => ({
-    version: 1, timestamp: 1793351627000, pubKey, signature: `${pubKey}-sig`, ...fields,
+    version: 1, timestamp: 1_793_351_627_000, pubKey, signature: `${pubKey}-sig`, ...fields,
   });
   const frameOf = (data, pubKey = ENTRY_KEY) => ({ ...originBy(pubKey), data });
 
@@ -230,7 +230,7 @@ describe('unpaidAdmission tests', () => {
 
     it('refuses a tagged frame whose timestamp is not a number', async () => {
       const data = tagged();
-      const frame = { ...frameOf(data), timestamp: String(1793351627000).repeat(100) };
+      const frame = { ...frameOf(data), timestamp: String(1_793_351_627_000).repeat(100) };
 
       const admission = await unpaidAdmission.admitUnpaid(data, { frame, daemonHeight: TIP });
 

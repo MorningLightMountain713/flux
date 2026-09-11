@@ -6,7 +6,7 @@ const DEFAULT_CONFIG = {
   initial: {
     ipaddress: '127.0.0.1',
     zelid: null,
-    apiport: 16127,
+    apiport: 16_127,
     routerIP: '',
   },
 };

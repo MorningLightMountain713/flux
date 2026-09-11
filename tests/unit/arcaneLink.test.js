@@ -573,7 +573,7 @@ describe('arcaneLink tests', () => {
       const a = makeNode({ ip: '10.0.0.1', pubKey: 'keyA' });
       const b = makeNode({ ip: '10.0.0.2', pubKey: 'keyB', list: false });
       listAt('10.0.0.200', 'keyB');
-      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60000);
+      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60_000);
       const peers = connect(a, b);
 
       await handshake(a, b, peers);
@@ -585,7 +585,7 @@ describe('arcaneLink tests', () => {
     it('should not take a move of another key, or one past its validity', async () => {
       const a = makeNode({ ip: '10.0.0.1', pubKey: 'keyA' });
       const b = makeNode({ ip: '10.0.0.2', pubKey: 'keyB', list: false });
-      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyX', Date.now() + 60000);
+      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyX', Date.now() + 60_000);
       const c = makeNode({ ip: '10.0.0.3', pubKey: 'keyC', list: false });
       await a.mod.noteMoveTaken('10.0.0.3:16127', 'keyC', Date.now() - 1);
       const toB = connect(a, b);
@@ -617,7 +617,7 @@ describe('arcaneLink tests', () => {
       const {aPeer} = peers;
       const {bPeer} = peers;
 
-      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60000);
+      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60_000);
       await settle();
 
       expect(peers.aPeer).to.equal(aPeer);
@@ -662,7 +662,7 @@ describe('arcaneLink tests', () => {
       const {link} = peers.aPeer;
 
       updateList();
-      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60000);
+      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60_000);
       await settle();
 
       expect(peers.aPeer.link).to.equal(link);
@@ -731,7 +731,7 @@ describe('arcaneLink tests', () => {
       const { a, peers } = await refusedThenJoined();
       const held = [];
       a.routes.set(peers.aPeer, (msg) => held.push(msg));
-      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60000);
+      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60_000);
       await a.mod.handleNonce(nonceFrom('keyB'), peers.aPeer);
       const {link} = peers.aPeer;
       expect(link.failed, 'fixture: the new handshake is running').to.equal(null);
@@ -748,7 +748,7 @@ describe('arcaneLink tests', () => {
       const deliver = a.routes.get(peers.aPeer);
       const held = [];
       a.routes.set(peers.aPeer, (msg) => held.push(msg));
-      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60000);
+      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60_000);
       await settle();
       expect(peers.aPeer.link.peerNonce, 'fixture: the new handshake waits for the peer\'s nonce').to.equal(null);
 
@@ -767,7 +767,7 @@ describe('arcaneLink tests', () => {
       a.routes.delete(peers.aPeer);
       const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60000);
+      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60_000);
       await settle();
       expect(peers.aPeer.link.failed).to.equal(null);
       clock.tick(config.fluxapps.linkHandshakeDeadlineMs);
@@ -782,7 +782,7 @@ describe('arcaneLink tests', () => {
       await handshake(a, b, peers);
       const {link} = peers.aPeer;
 
-      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60000);
+      await a.mod.noteMoveTaken('10.0.0.2:16127', 'keyB', Date.now() + 60_000);
       updateList();
       await a.mod.handleNonce(nonceFrom('keyB'), peers.aPeer);
       await settle();

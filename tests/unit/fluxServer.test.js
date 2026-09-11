@@ -133,8 +133,8 @@ describe('FluxServer tests', () => {
     const server = new fluxServer.FluxServer();
     createHttpServer.address = sinon.stub().returns(null);
     expect(server.port).to.equal(null);
-    createHttpServer.address.returns({ address: '::', family: 'IPv6', port: 16137 });
-    expect(server.port).to.equal(16137);
+    createHttpServer.address.returns({ address: '::', family: 'IPv6', port: 16_137 });
+    expect(server.port).to.equal(16_137);
     delete createHttpServer.address;
   });
 

@@ -46,7 +46,7 @@ const UPNP_REMOVAL_MIN_WINDOW_MS = 30 * 60 * 1000;
 // appName -> { cycles, firstFailureAtMs } (monotonic ms)
 const upnpMapFailures = new Map();
 
-const monotonicMs = () => Number(process.hrtime.bigint() / 1000000n);
+const monotonicMs = () => Number(process.hrtime.bigint() / 1_000_000n);
 // what an app's ports are described as (appInstaller.setupApplicationPorts)
 const APP_DESCRIPTION_PREFIX = 'Flux_App_';
 
@@ -266,13 +266,13 @@ async function restoreAppsPortsPass() {
 
         if (tracker.cycles < UPNP_REMOVAL_MIN_CONSECUTIVE_CYCLES || sustainedMs < UPNP_REMOVAL_MIN_WINDOW_MS) {
           log.warn(`restoreAppsPortsSupport - ${application.name} failed to map port ${failedPort} via UPNP `
-            + `(failure ${tracker.cycles}, ${Math.round(sustainedMs / 60000)}m sustained); not removing - removal requires `
-            + `${UPNP_REMOVAL_MIN_CONSECUTIVE_CYCLES} consecutive cycles over ${UPNP_REMOVAL_MIN_WINDOW_MS / 60000}m`);
+            + `(failure ${tracker.cycles}, ${Math.round(sustainedMs / 60_000)}m sustained); not removing - removal requires `
+            + `${UPNP_REMOVAL_MIN_CONSECUTIVE_CYCLES} consecutive cycles over ${UPNP_REMOVAL_MIN_WINDOW_MS / 60_000}m`);
           // eslint-disable-next-line no-continue
           continue;
         }
 
-        log.warn(`REMOVAL REASON: UPNP port mapping failure - ${application.name} failed to map port ${failedPort} via UPNP for ${tracker.cycles} consecutive cycles over ${Math.round(sustainedMs / 60000)}m (portManager)`);
+        log.warn(`REMOVAL REASON: UPNP port mapping failure - ${application.name} failed to map port ${failedPort} via UPNP for ${tracker.cycles} consecutive cycles over ${Math.round(sustainedMs / 60_000)}m (portManager)`);
         upnpMapFailures.delete(application.name);
         localRemovalQueue.queueRemovals([application.name]);
       }
@@ -1486,7 +1486,7 @@ async function callOtherNodeToKeepUpnpPortsOpen() {
     // ports.push(apiPort + 3);
 
     const axiosConfig = {
-      timeout: 5_000,
+      timeout: 5000,
     };
 
     const dataUPNP = {

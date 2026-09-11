@@ -60,38 +60,38 @@ describe('clientTag tests', () => {
 
   describe('tag heights', () => {
     it('salts with the newest 120-block boundary at least ten blocks deep', () => {
-      expect(clientTag.tagHeightFor(3081729)).to.equal(3081600);
-      expect(clientTag.tagHeightFor(3081730)).to.equal(3081720);
-      expect(clientTag.tagHeightFor(3081610)).to.equal(3081600);
-      expect(clientTag.tagHeightFor(3081609)).to.equal(3081480);
+      expect(clientTag.tagHeightFor(3_081_729)).to.equal(3_081_600);
+      expect(clientTag.tagHeightFor(3_081_730)).to.equal(3_081_720);
+      expect(clientTag.tagHeightFor(3_081_610)).to.equal(3_081_600);
+      expect(clientTag.tagHeightFor(3_081_609)).to.equal(3_081_480);
     });
 
     it('takes the current boundary and its neighbours', () => {
-      const tip = 3081700; // current boundary 3081600
-      expect(clientTag.tagHeightIsCurrent(3081600, tip)).to.equal(true);
-      expect(clientTag.tagHeightIsCurrent(3081480, tip)).to.equal(true);
-      expect(clientTag.tagHeightIsCurrent(3081720, tip)).to.equal(true);
+      const tip = 3_081_700; // current boundary 3081600
+      expect(clientTag.tagHeightIsCurrent(3_081_600, tip)).to.equal(true);
+      expect(clientTag.tagHeightIsCurrent(3_081_480, tip)).to.equal(true);
+      expect(clientTag.tagHeightIsCurrent(3_081_720, tip)).to.equal(true);
     });
 
     it('refuses a boundary two away, a height off a boundary, and anything not an integer', () => {
-      const tip = 3081700;
-      expect(clientTag.tagHeightIsCurrent(3081360, tip)).to.equal(false);
-      expect(clientTag.tagHeightIsCurrent(3081840, tip)).to.equal(false);
-      expect(clientTag.tagHeightIsCurrent(3081601, tip)).to.equal(false);
+      const tip = 3_081_700;
+      expect(clientTag.tagHeightIsCurrent(3_081_360, tip)).to.equal(false);
+      expect(clientTag.tagHeightIsCurrent(3_081_840, tip)).to.equal(false);
+      expect(clientTag.tagHeightIsCurrent(3_081_601, tip)).to.equal(false);
       expect(clientTag.tagHeightIsCurrent('3081600', tip)).to.equal(false);
       expect(clientTag.tagHeightIsCurrent(undefined, tip)).to.equal(false);
     });
   });
 
   describe('clientTagFor', () => {
-    const tip = 3081700;
+    const tip = 3_081_700;
     const from = (remoteAddress, headers = {}) => ({ remoteAddress, headers });
 
     it('tags a client by an HMAC of its address under the node-auth encryption of the tag height\'s block hash', async () => {
       const { clientTag: tag, clientTagHeight } = await clientTag.clientTagFor(from(CLIENT), tip);
 
-      expect(clientTagHeight).to.equal(3081600);
-      sinon.assert.calledOnceWithExactly(executeCall, 'getBlockHash', [3081600]);
+      expect(clientTagHeight).to.equal(3_081_600);
+      sinon.assert.calledOnceWithExactly(executeCall, 'getBlockHash', [3_081_600]);
       sinon.assert.calledOnceWithExactly(nodeAuthEncrypt, 'fluxclienttag|blockhash-3081600');
       const key = await arcaneEncrypt('fluxclienttag|blockhash-3081600');
       expect(tag).to.equal(crypto.createHmac('sha256', key).update(CLIENT).digest('hex'));

@@ -21,24 +21,24 @@ describe('upnpRouter tests', () => {
     it('records an add before it is sent', async () => {
       sinon.stub(natUpnp.Client.prototype, 'createMapping').callsFake(async () => { order.push('add'); });
 
-      await client.createMapping({ public: 31000, private: 31000, protocol: 'UDP', description: 'Flux_App_web' });
+      await client.createMapping({ public: 31_000, private: 31_000, protocol: 'UDP', description: 'Flux_App_web' });
 
       expect(order).to.deep.equal(['record 31000/UDP', 'add']);
-      sinon.assert.calledOnceWithExactly(upnpMappingRecord.mapping, 31000, 'UDP', 'Flux_App_web', 0);
+      sinon.assert.calledOnceWithExactly(upnpMappingRecord.mapping, 31_000, 'UDP', 'Flux_App_web', 0);
     });
 
     it('records the lease an add asks for', async () => {
       sinon.stub(natUpnp.Client.prototype, 'createMapping').resolves();
 
-      await client.createMapping({ public: 31000, private: 31000, protocol: 'TCP', ttl: 2100, description: 'Flux_App_web' });
+      await client.createMapping({ public: 31_000, private: 31_000, protocol: 'TCP', ttl: 2100, description: 'Flux_App_web' });
 
-      sinon.assert.calledOnceWithExactly(upnpMappingRecord.mapping, 31000, 'TCP', 'Flux_App_web', 2100);
+      sinon.assert.calledOnceWithExactly(upnpMappingRecord.mapping, 31_000, 'TCP', 'Flux_App_web', 2100);
     });
 
     it('records an add the router refuses, and leaves it for the start\'s cleanup', async () => {
       sinon.stub(natUpnp.Client.prototype, 'createMapping').rejects(new natUpnp.UpnpError(718, 'ConflictInMappingEntry', 'AddPortMapping'));
 
-      const error = await client.createMapping({ public: { port: 31000 }, description: 'Flux_App_web' }).catch((e) => e);
+      const error = await client.createMapping({ public: { port: 31_000 }, description: 'Flux_App_web' }).catch((e) => e);
 
       expect(error.code).to.equal(718);
       expect(order).to.deep.equal(['record 31000/TCP']);
@@ -47,7 +47,7 @@ describe('upnpRouter tests', () => {
     it('ends the record of a mapping the router removed', async () => {
       sinon.stub(natUpnp.Client.prototype, 'removeMapping').callsFake(async () => { order.push('remove'); });
 
-      await client.removeMapping({ public: { host: '', port: 31000 }, protocol: 'UDP' });
+      await client.removeMapping({ public: { host: '', port: 31_000 }, protocol: 'UDP' });
 
       expect(order).to.deep.equal(['remove', 'clear 31000/UDP']);
     });
@@ -59,7 +59,7 @@ describe('upnpRouter tests', () => {
       it(`ends the record when the router ${what}, and still throws`, async () => {
         sinon.stub(natUpnp.Client.prototype, 'removeMapping').rejects(new natUpnp.UpnpError(code, name, 'DeletePortMapping'));
 
-        const error = await client.removeMapping({ public: 31000 }).catch((e) => e);
+        const error = await client.removeMapping({ public: 31_000 }).catch((e) => e);
 
         expect(error.code).to.equal(code);
         expect(order).to.deep.equal(['clear 31000/TCP']);
@@ -69,7 +69,7 @@ describe('upnpRouter tests', () => {
     it('keeps the record when the router refuses for a reason of its own', async () => {
       sinon.stub(natUpnp.Client.prototype, 'removeMapping').rejects(new natUpnp.UpnpError(501, 'ActionFailed', 'DeletePortMapping'));
 
-      const error = await client.removeMapping({ public: 31000 }).catch((e) => e);
+      const error = await client.removeMapping({ public: 31_000 }).catch((e) => e);
 
       expect(error.code).to.equal(501);
       expect(order).to.deep.equal([]);
@@ -78,7 +78,7 @@ describe('upnpRouter tests', () => {
     it('keeps the record when the router does not answer', async () => {
       sinon.stub(natUpnp.Client.prototype, 'removeMapping').rejects(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
 
-      const error = await client.removeMapping({ public: 31000 }).catch((e) => e);
+      const error = await client.removeMapping({ public: 31_000 }).catch((e) => e);
 
       expect(error.message).to.equal('socket hang up');
       expect(order).to.deep.equal([]);
@@ -89,12 +89,12 @@ describe('upnpRouter tests', () => {
   describe('mayStillBeThisNodes', () => {
     const NOW = Date.parse('2026-10-31T12:00:00Z');
     const leased = (secondsAgo, lease = 2100) => ({ at: new Date(NOW - secondsAgo * 1000), lease });
-    const permanent = { at: new Date(NOW - 86400 * 1000), lease: 0 };
+    const permanent = { at: new Date(NOW - 86_400 * 1000), lease: 0 };
     const answer = (host, local) => ({
-      public: { host: '', port: 31000 }, private: { host, port: 31000 }, protocol: 'tcp', enabled: true, description: 'Flux_App_web', ttl: 0, local,
+      public: { host: '', port: 31_000 }, private: { host, port: 31_000 }, protocol: 'tcp', enabled: true, description: 'Flux_App_web', ttl: 0, local,
     });
     let routerClient;
-    const ask = (added) => mayStillBeThisNodes(routerClient, 31000, 'TCP', added, NOW);
+    const ask = (added) => mayStillBeThisNodes(routerClient, 31_000, 'TCP', added, NOW);
 
     beforeEach(() => {
       routerClient = { getMapping: sinon.stub() };
@@ -114,7 +114,7 @@ describe('upnpRouter tests', () => {
         routerClient.getMapping.resolves(answer('192.168.1.10', true));
 
         expect(await ask(added)).to.equal(true);
-        sinon.assert.calledOnceWithExactly(routerClient.getMapping, { public: 31000, protocol: 'TCP' });
+        sinon.assert.calledOnceWithExactly(routerClient.getMapping, { public: 31_000, protocol: 'TCP' });
       });
 
       it(`ends ${what} the router maps to another machine`, async () => {

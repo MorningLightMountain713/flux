@@ -1,7 +1,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const config = require('config');
-const { MongoNetworkTimeoutError } = require('mongodb');
+const { MongoOperationTimeoutError } = require('mongodb');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const log = require('../../ZelBack/src/lib/log');
 const upnpMappingRecord = require('../../ZelBack/src/services/upnpMappingRecord');
@@ -48,9 +48,9 @@ describe('upnpMappingRecord tests', () => {
   });
 
   it('keeps one record per port and protocol, in the local database', async () => {
-    await upnpMappingRecord.mapping(31000, 'tcp', 'Flux_App_web');
-    await upnpMappingRecord.mapping(31000, 'UDP', 'Flux_App_web');
-    await upnpMappingRecord.mapping(31000, 'TCP', 'Flux_App_other');
+    await upnpMappingRecord.mapping(31_000, 'tcp', 'Flux_App_web');
+    await upnpMappingRecord.mapping(31_000, 'UDP', 'Flux_App_web');
+    await upnpMappingRecord.mapping(31_000, 'TCP', 'Flux_App_other');
 
     const records = await upnpMappingRecord.all();
 
@@ -62,10 +62,10 @@ describe('upnpMappingRecord tests', () => {
   });
 
   it('ends a record by its port and protocol, leaving the other protocol\'s', async () => {
-    await upnpMappingRecord.mapping(31000, 'TCP', 'Flux_App_web');
-    await upnpMappingRecord.mapping(31000, 'UDP', 'Flux_App_web');
+    await upnpMappingRecord.mapping(31_000, 'TCP', 'Flux_App_web');
+    await upnpMappingRecord.mapping(31_000, 'UDP', 'Flux_App_web');
 
-    await upnpMappingRecord.removed(31000, 'tcp');
+    await upnpMappingRecord.removed(31_000, 'tcp');
 
     expect((await upnpMappingRecord.all()).map((r) => r.protocol)).to.deep.equal(['UDP']);
   });
@@ -83,63 +83,60 @@ describe('upnpMappingRecord tests', () => {
     sinon.stub(collection, 'updateOne').rejects(new Error('not primary'));
     const errorStub = sinon.stub(log, 'error');
 
-    await upnpMappingRecord.mapping(31000, 'TCP', 'Flux_App_web');
+    await upnpMappingRecord.mapping(31_000, 'TCP', 'Flux_App_web');
 
     sinon.assert.calledOnce(errorStub);
     expect(errorStub.firstCall.args[0]).to.match(/31000\/TCP not recorded: not primary/);
   });
 
-  it('makes every write a router turn waits on on the quick client, and reads on the main one', async () => {
-    const onQuick = sinon.stub(dbHelper, 'onQuickClient').callsFake((database) => ({
-      collection: (name) => ({ quick: true, ...database.collection(name) }),
-    }));
+  // A router turn waits on a mapping's record, so each write it makes is bounded by
+  // the driver's timeoutMS; the driver ending a write at that bound is its contract.
+  it('bounds every write a router turn waits on by recordWriteLimitMs', async () => {
     const updates = sinon.spy(collection, 'updateOne');
     const deletes = sinon.spy(collection, 'deleteOne');
     dbHelper.databaseConnection.returns(null);
-    await upnpMappingRecord.mapping(16137, 'TCP', 'Flux_Backend_API');
-    await upnpMappingRecord.removed(16138, 'TCP');
+    await upnpMappingRecord.mapping(16_137, 'TCP', 'Flux_Backend_API');
+    await upnpMappingRecord.removed(16_138, 'TCP');
     dbHelper.databaseConnection.restore();
     sinon.stub(dbHelper, 'databaseConnection').returns({ db: () => ({ collection: () => collection }) });
 
-    await upnpMappingRecord.mapping(31000, 'TCP', 'Flux_App_web');
-    await upnpMappingRecord.removed(31000, 'TCP');
-    // the two that waited for the database, then the turn's own add and removal
-    expect([...updates.getCalls(), ...deletes.getCalls()].map((call) => call.thisValue.quick)).to.deep.equal([true, true, true, true]);
+    await upnpMappingRecord.mapping(31_000, 'TCP', 'Flux_App_web');
+    await upnpMappingRecord.removed(31_000, 'TCP');
 
-    onQuick.resetHistory();
-    await upnpMappingRecord.all();
-    await upnpMappingRecord.complete();
-    sinon.assert.notCalled(onQuick);
+    // the two that waited for the database, then the turn's own add and removal
+    const options = [...updates.getCalls(), ...deletes.getCalls()].map((call) => call.args[2] ?? call.args[1]);
+    expect(options).to.have.length(4);
+    options.forEach((o) => expect(o.timeoutMS).to.equal(config.upnp.recordWriteLimitMs));
   });
 
   [
-    ['mapping', () => upnpMappingRecord.mapping(31999, 'TCP', 'Flux_App_web', 0), 'updateOne', '31999/TCP not recorded'],
-    ['removal', () => upnpMappingRecord.removed(31998, 'TCP'), 'deleteOne', '31998/TCP not cleared'],
+    ['mapping', () => upnpMappingRecord.mapping(31_999, 'TCP', 'Flux_App_web', 0), 'updateOne', '31999/TCP not recorded'],
+    ['removal', () => upnpMappingRecord.removed(31_998, 'TCP'), 'deleteOne', '31998/TCP not cleared'],
   ].forEach(([what, write, method, logged]) => {
     it(`logs a ${what} record that ran out of time, and lets the router turn go on`, async () => {
-      sinon.stub(collection, method).rejects(new MongoNetworkTimeoutError('connection 3 to 127.0.0.1:27017 timed out'));
+      sinon.stub(collection, method).rejects(new MongoOperationTimeoutError('Timed out during operation execution'));
       const errorStub = sinon.stub(log, 'error');
 
       await write();
 
       sinon.assert.calledOnce(errorStub);
-      expect(errorStub.firstCall.args[0]).to.equal(`upnpMappingRecord - ${logged}: connection 3 to 127.0.0.1:27017 timed out`);
+      expect(errorStub.firstCall.args[0]).to.equal(`upnpMappingRecord - ${logged}: Timed out during operation execution`);
     });
   });
 
   it('keeps what it records before the database is connected, and writes it first once it is', async () => {
     dbHelper.databaseConnection.returns(null);
-    await upnpMappingRecord.mapping(16137, 'TCP', 'Flux_Backend_API');
-    await upnpMappingRecord.mapping(16138, 'TCP', 'Flux_Backend_API_SSL');
-    await upnpMappingRecord.removed(16138, 'TCP');
+    await upnpMappingRecord.mapping(16_137, 'TCP', 'Flux_Backend_API');
+    await upnpMappingRecord.mapping(16_138, 'TCP', 'Flux_Backend_API_SSL');
+    await upnpMappingRecord.removed(16_138, 'TCP');
 
-    expect((await upnpMappingRecord.all()).map((r) => r.port)).to.deep.equal([16137]);
+    expect((await upnpMappingRecord.all()).map((r) => r.port)).to.deep.equal([16_137]);
     expect(documents.size).to.equal(0);
     expect(await upnpMappingRecord.complete()).to.equal(false);
 
     dbHelper.databaseConnection.restore();
     sinon.stub(dbHelper, 'databaseConnection').returns({ db: () => ({ collection: () => collection }) });
-    await upnpMappingRecord.mapping(31000, 'UDP', 'Flux_App_web');
+    await upnpMappingRecord.mapping(31_000, 'UDP', 'Flux_App_web');
 
     expect([...documents.keys()].sort()).to.deep.equal(['16137/TCP', '31000/UDP']);
     expect(upnpMappingRecord.unwritten.size).to.equal(0);
@@ -147,7 +144,7 @@ describe('upnpMappingRecord tests', () => {
 
   it('writes what waited for the database when asked to, once it is connected', async () => {
     dbHelper.databaseConnection.returns(null);
-    await upnpMappingRecord.mapping(16137, 'TCP', 'Flux_Backend_API');
+    await upnpMappingRecord.mapping(16_137, 'TCP', 'Flux_Backend_API');
     await upnpMappingRecord.writeWaiting();
     expect(documents.size, 'nothing written while not connected').to.equal(0);
     dbHelper.databaseConnection.restore();
@@ -161,11 +158,11 @@ describe('upnpMappingRecord tests', () => {
 
   it('writes what waited before it lists, once the database is connected', async () => {
     dbHelper.databaseConnection.returns(null);
-    await upnpMappingRecord.mapping(16137, 'TCP', 'Flux_Backend_API');
+    await upnpMappingRecord.mapping(16_137, 'TCP', 'Flux_Backend_API');
     dbHelper.databaseConnection.restore();
     sinon.stub(dbHelper, 'databaseConnection').returns({ db: () => ({ collection: () => collection }) });
 
-    expect((await upnpMappingRecord.all()).map((r) => r.port)).to.deep.equal([16137]);
+    expect((await upnpMappingRecord.all()).map((r) => r.port)).to.deep.equal([16_137]);
     expect([...documents.keys()]).to.deep.equal(['16137/TCP']);
   });
 });

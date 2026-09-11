@@ -140,7 +140,7 @@ describe('upnpService tests', () => {
 
     [[true, true], [false, false], [undefined, false]].forEach(([upnp, answer]) => {
       it(`should take a node on the default api port whose userconfig.js says upnp ${upnp} as ${answer ? '' : 'not '}mapping through UPnP, whatever its router address`, () => {
-        globalThis.userconfig = { initial: { apiport: 16127, routerIP: '192.168.1.1', upnp } };
+        globalThis.userconfig = { initial: { apiport: 16_127, routerIP: '192.168.1.1', upnp } };
 
         expect(upnpService.isUPNP()).to.equal(answer);
       });
@@ -148,7 +148,7 @@ describe('upnpService tests', () => {
 
     [false, true, undefined].forEach((upnp) => {
       it(`should take a node on another api port as mapping through UPnP when its userconfig.js says upnp ${upnp}`, () => {
-        globalThis.userconfig = { initial: { apiport: 16137, routerIP: '', upnp } };
+        globalThis.userconfig = { initial: { apiport: 16_137, routerIP: '', upnp } };
 
         expect(upnpService.isUPNP()).to.equal(true);
       });
@@ -175,9 +175,9 @@ describe('upnpService tests', () => {
         let ready = false;
         upnpService.whenUPNPReady().then(() => { ready = true; });
 
-        const first = await upnpService.startMapping(16127, { attempt, learn });
+        const first = await upnpService.startMapping(16_127, { attempt, learn });
         expect(first, 'the first attempt mapped nothing').to.equal(false);
-        expect(await upnpService.startMapping(16127, { attempt, learn }), 'a call while it runs joins it').to.equal(false);
+        expect(await upnpService.startMapping(16_127, { attempt, learn }), 'a call while it runs joins it').to.equal(false);
         sinon.assert.calledOnce(attempt);
 
         await clock.tickAsync(RETRY_FIRST_MS - 1);
@@ -189,13 +189,13 @@ describe('upnpService tests', () => {
 
         expect(ready).to.equal(true);
         expect(upnpService.isUPNPReady()).to.equal(true);
-        sinon.assert.calledOnceWithExactly(learn, 16127);
+        sinon.assert.calledOnceWithExactly(learn, 16_127);
 
         // a later mapping the router refuses, then takes: lost, then ready again
         attempt.resetBehavior();
         attempt.onCall(3).resolves({ verified: false, mapped: false });
         attempt.onCall(4).resolves({ verified: true, mapped: true });
-        await upnpService.startMapping(16127, { attempt, learn });
+        await upnpService.startMapping(16_127, { attempt, learn });
         expect(upnpService.isUPNPReady()).to.equal(false);
         await clock.tickAsync(RETRY_FIRST_MS);
 
@@ -257,7 +257,7 @@ describe('upnpService tests', () => {
       expect(params).to.include('prepend allow from 192.168.1.1 to any proto udp');
       expect(params).to.include('prepend allow in proto tcp from any to 192.168.1.1 port 16137');
       expect(params.filter((rule) => /\bout\b/.test(rule))).to.deep.equal([]);
-      expect(sent[0].options).to.include({ runAsRoot: true, timeout: 60000 });
+      expect(sent[0].options).to.include({ runAsRoot: true, timeout: 60_000 });
     });
 
     it('should log each rule ufw refused', async () => {
@@ -287,8 +287,8 @@ describe('upnpService tests', () => {
     let logSpy;
     // what the router answers for the test mapping verifyUPNPsupport makes
     const testMapping = {
-      public: { host: '', port: 16130 },
-      private: { host: '192.168.1.10', port: 16130 },
+      public: { host: '', port: 16_130 },
+      private: { host: '192.168.1.10', port: 16_130 },
       protocol: 'tcp',
       enabled: true,
       description: 'Flux_UPNP_Mapping_Test',
@@ -315,7 +315,7 @@ describe('upnpService tests', () => {
 
       const promise = upnpService.verifyUPNPsupport();
 
-      await clock.tickAsync(2_500);
+      await clock.tickAsync(2500);
       const result = await promise;
 
       expect(result).to.equal(true);
@@ -343,7 +343,7 @@ describe('upnpService tests', () => {
         await upnpService.verifyUPNPsupport();
 
         sinon.assert.calledOnceWithExactly(createMappingStub, {
-          public: 16130, private: 16130, ttl: TEST_LEASE_S, protocol: 'TCP', description: 'Flux_UPNP_Mapping_Test',
+          public: 16_130, private: 16_130, ttl: TEST_LEASE_S, protocol: 'TCP', description: 'Flux_UPNP_Mapping_Test',
           signal: sinon.match.instanceOf(AbortSignal),
         });
       });
@@ -407,7 +407,7 @@ describe('upnpService tests', () => {
       sinon.stub(natUpnp.Client.prototype, 'removeMapping').resolves();
       const getMappingsStub = stubTable();
 
-      expect(await upnpService.verifyUPNPsupport(16177)).to.equal(true);
+      expect(await upnpService.verifyUPNPsupport(16_177)).to.equal(true);
 
       expect(delayStub.getCalls().every((call) => call.args[0] < upnpService.BOOT_LISTING_STAGGER_MS)).to.equal(true);
       sinon.assert.notCalled(getMappingsStub);
@@ -419,20 +419,20 @@ describe('upnpService tests', () => {
       const heldAt = {};
       sinon.stub(natUpnp.Client.prototype, 'getPublicIp').resolves(true);
       sinon.stub(natUpnp.Client.prototype, 'getGateway').resolves(true);
-      sinon.stub(natUpnp.Client.prototype, 'createMapping').callsFake(async () => { heldAt.create = portReconciler.wanted.has(16130); });
-      sinon.stub(natUpnp.Client.prototype, 'getMapping').callsFake(async () => { heldAt.readBack = portReconciler.wanted.has(16130); return testMapping; });
+      sinon.stub(natUpnp.Client.prototype, 'createMapping').callsFake(async () => { heldAt.create = portReconciler.wanted.has(16_130); });
+      sinon.stub(natUpnp.Client.prototype, 'getMapping').callsFake(async () => { heldAt.readBack = portReconciler.wanted.has(16_130); return testMapping; });
       const removeMappingStub = sinon.stub(natUpnp.Client.prototype, 'removeMapping').resolves();
 
       const clock = sinon.useFakeTimers();
 
-      const promise = upnpService.verifyUPNPsupport(16127);
+      const promise = upnpService.verifyUPNPsupport(16_127);
 
-      await clock.tickAsync(2_500);
+      await clock.tickAsync(2500);
 
       expect(await promise).to.equal(true);
       expect(heldAt).to.deep.equal({ create: true, readBack: true });
-      sinon.assert.calledOnceWithExactly(removeMappingStub, { public: 16130, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
-      expect(portReconciler.wanted.has(16130)).to.equal(false);
+      sinon.assert.calledOnceWithExactly(removeMappingStub, { public: 16_130, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
+      expect(portReconciler.wanted.has(16_130)).to.equal(false);
     });
 
     it('should log a proper error if getPublicIp throws', async () => {
@@ -446,7 +446,7 @@ describe('upnpService tests', () => {
 
       const promise = upnpService.verifyUPNPsupport();
 
-      await clock.tickAsync(2_500);
+      await clock.tickAsync(2500);
       const result = await promise;
 
       expect(result).to.equal(false);
@@ -465,7 +465,7 @@ describe('upnpService tests', () => {
 
       const promise = upnpService.verifyUPNPsupport();
 
-      await clock.tickAsync(2_500);
+      await clock.tickAsync(2500);
       const result = await promise;
 
       expect(result).to.equal(false);
@@ -484,7 +484,7 @@ describe('upnpService tests', () => {
 
       const promise = upnpService.verifyUPNPsupport();
 
-      await clock.tickAsync(2_500);
+      await clock.tickAsync(2500);
       const result = await promise;
 
       expect(result).to.equal(false);
@@ -513,20 +513,20 @@ describe('upnpService tests', () => {
         // the lookup after the refusal finds no entry; the one after the mapping finds it
         sinon.stub(natUpnp.Client.prototype, 'getMapping').onFirstCall().resolves(null).resolves(testMapping);
         getMappingsStub = stubTable().resolves([
-          listed(31000, 'Flux_Test_App'),
-          listed(31001, 'Flux_Prelaunch_App_31001'),
-          listed(31002, 'Flux_App_web'),
-          listed(31003, 'Flux_Backend_API'),
+          listed(31_000, 'Flux_Test_App'),
+          listed(31_001, 'Flux_Prelaunch_App_31001'),
+          listed(31_002, 'Flux_App_web'),
+          listed(31_003, 'Flux_Backend_API'),
           // this check's own, held while it runs
-          listed(16130, 'Flux_UPNP_Mapping_Test'),
+          listed(16_130, 'Flux_UPNP_Mapping_Test'),
         ]);
         removeMappingStub = sinon.stub(natUpnp.Client.prototype, 'removeMapping').resolves();
       });
 
       it('should remove the test mappings earlier runs left, and nothing else, then map once more', async () => {
         // the api port mapped here too: a test mapped on the retry is still checked and removed
-        natUpnp.Client.prototype.getMapping.withArgs({ public: 16127, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) }).resolves({
-          ...testMapping, public: { host: '', port: 16127 }, private: { host: '192.168.1.10', port: 16127 },
+        natUpnp.Client.prototype.getMapping.withArgs({ public: 16_127, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) }).resolves({
+          ...testMapping, public: { host: '', port: 16_127 }, private: { host: '192.168.1.10', port: 16_127 },
         });
 
         const result = await upnpService.verifyUPNPsupport();
@@ -534,22 +534,22 @@ describe('upnpService tests', () => {
         expect(result).to.equal(true);
         sinon.assert.calledWith(natUpnp.Client.prototype.getMappingAt, { index: 0, signal: sinon.match.instanceOf(AbortSignal) });
         const removedPorts = removeMappingStub.getCalls().map((call) => call.args[0].public.port ?? call.args[0].public);
-        expect(removedPorts).to.deep.equal([31000, 31001, 16130]);
+        expect(removedPorts).to.deep.equal([31_000, 31_001, 16_130]);
         sinon.assert.calledTwice(createMappingStub);
       });
 
       it('should remove the test mappings the record holds by their port, and list nothing, once the record is complete', async () => {
         upnpMappingRecord.complete.resolves(true);
         upnpMappingRecord.all.resolves([
-          { port: 31000, protocol: 'TCP', description: 'Flux_Test_App' },
-          { port: 31002, protocol: 'TCP', description: 'Flux_App_web' },
+          { port: 31_000, protocol: 'TCP', description: 'Flux_Test_App' },
+          { port: 31_002, protocol: 'TCP', description: 'Flux_App_web' },
         ]);
 
         expect(await upnpService.verifyUPNPsupport()).to.equal(true);
 
         sinon.assert.notCalled(getMappingsStub);
         const removedPorts = removeMappingStub.getCalls().map((call) => call.args[0].public.port ?? call.args[0].public);
-        expect(removedPorts.filter((port) => port !== 16130)).to.deep.equal([31000]);
+        expect(removedPorts.filter((port) => port !== 16_130)).to.deep.equal([31_000]);
       });
 
       it('should count no refusal of its own test mapping toward the router\'s refusals', async () => {
@@ -571,11 +571,11 @@ describe('upnpService tests', () => {
       });
 
       [
-        [16127, 2],
-        [16137, 3],
-        [16177, 7],
-        [16187, 0],
-        [16197, 1],
+        [16_127, 2],
+        [16_137, 3],
+        [16_177, 7],
+        [16_187, 0],
+        [16_197, 1],
       ].forEach(([apiport, slot]) => {
         it(`should wait slot ${slot}'s turn before listing the table on api port ${apiport}`, async () => {
           getMappingsStub.resolves([]);
@@ -590,19 +590,19 @@ describe('upnpService tests', () => {
 
       it('should know the test mappings earlier runs left as a FRITZ!Box stores their descriptions', async () => {
         getMappingsStub.resolves([
-          listed(31000, 'Flux.Test.App'),
-          listed(31001, 'Flux.Prelaunch.App.31001'),
-          listed(31002, 'Flux.App.web'),
+          listed(31_000, 'Flux.Test.App'),
+          listed(31_001, 'Flux.Prelaunch.App.31001'),
+          listed(31_002, 'Flux.App.web'),
         ]);
 
         expect(await upnpService.verifyUPNPsupport()).to.equal(true);
 
         const removedPorts = removeMappingStub.getCalls().map((call) => call.args[0].public.port ?? call.args[0].public);
-        expect(removedPorts.filter((port) => port !== 16130)).to.deep.equal([31000, 31001]);
+        expect(removedPorts.filter((port) => port !== 16_130)).to.deep.equal([31_000, 31_001]);
       });
 
       it('should fail without mapping again when there is no test mapping to remove', async () => {
-        getMappingsStub.resolves([listed(31002, 'Flux_App_web')]);
+        getMappingsStub.resolves([listed(31_002, 'Flux_App_web')]);
 
         const result = await upnpService.verifyUPNPsupport();
 
@@ -642,16 +642,16 @@ describe('upnpService tests', () => {
         // the router's entry for each port: this node's api port, or nothing
         const routerMaps = (apiEntry) => {
           natUpnp.Client.prototype.getMapping.reset();
-          natUpnp.Client.prototype.getMapping.callsFake(async ({ public: port }) => (port === 16127 ? apiEntry : null));
+          natUpnp.Client.prototype.getMapping.callsFake(async ({ public: port }) => (port === 16_127 ? apiEntry : null));
         };
         const apiEntry = (overrides = {}) => ({
-          ...testMapping, public: { host: '', port: 16127 }, private: { host: '192.168.1.10', port: 16127 }, description: 'Flux_Backend_API', ...overrides,
+          ...testMapping, public: { host: '', port: 16_127 }, private: { host: '192.168.1.10', port: 16_127 }, description: 'Flux_Backend_API', ...overrides,
         });
 
         beforeEach(() => {
           createMappingStub.reset();
           createMappingStub.rejects(new natUpnp.UpnpError(501, 'ActionFailed', 'AddPortMapping'));
-          getMappingsStub.resolves([listed(31002, 'Flux_App_web')]);
+          getMappingsStub.resolves([listed(31_002, 'Flux_App_web')]);
         });
 
         it('should verify when the router already maps this node\'s api port to it', async () => {
@@ -660,16 +660,16 @@ describe('upnpService tests', () => {
           const result = await upnpService.verifyUPNPsupport();
 
           expect(result).to.equal(true);
-          sinon.assert.calledWithExactly(natUpnp.Client.prototype.getMapping, { public: 16127, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
+          sinon.assert.calledWithExactly(natUpnp.Client.prototype.getMapping, { public: 16_127, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
           // the leased test mapping, and the same asked for once without a lease
           expect(createMappingStub.getCalls().map((call) => call.args[0].ttl)).to.deep.equal([TEST_LEASE_S, 0]);
           sinon.assert.notCalled(removeMappingStub);
-          expect(portReconciler.wanted.has(16130)).to.equal(false);
+          expect(portReconciler.wanted.has(16_130)).to.equal(false);
         });
 
         [
           ['holds no mapping of the api port', null],
-          ['maps the api port to another machine', apiEntry({ local: false, private: { host: '192.168.1.11', port: 16127 } })],
+          ['maps the api port to another machine', apiEntry({ local: false, private: { host: '192.168.1.11', port: 16_127 } })],
           ['maps the api port disabled', apiEntry({ enabled: false })],
         ].forEach(([what, entry]) => {
           it(`should fail when the router ${what}`, async () => {
@@ -732,11 +732,11 @@ describe('upnpService tests', () => {
       sinon.stub(natUpnp.Client.prototype, 'removeMapping').resolves(true);
 
       const clock = sinon.useFakeTimers();
-      const promise = upnpService.verifyUPNPsupport(16127);
-      await clock.tickAsync(2_500);
+      const promise = upnpService.verifyUPNPsupport(16_127);
+      await clock.tickAsync(2500);
 
       expect(await promise).to.equal(true);
-      sinon.assert.calledOnceWithExactly(getMappingStub, { public: 16130, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
+      sinon.assert.calledOnceWithExactly(getMappingStub, { public: 16_130, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
       sinon.assert.notCalled(getMappingsStub);
     });
 
@@ -748,8 +748,8 @@ describe('upnpService tests', () => {
       sinon.stub(natUpnp.Client.prototype, 'removeMapping').resolves(true);
 
       const clock = sinon.useFakeTimers();
-      const promise = upnpService.verifyUPNPsupport(16127);
-      await clock.tickAsync(2_500);
+      const promise = upnpService.verifyUPNPsupport(16_127);
+      await clock.tickAsync(2500);
 
       expect(await promise).to.equal(false);
       sinon.assert.calledTwice(logSpy);
@@ -767,7 +767,7 @@ describe('upnpService tests', () => {
 
       const promise = upnpService.verifyUPNPsupport();
 
-      await clock.tickAsync(2_500);
+      await clock.tickAsync(2500);
       const result = await promise;
 
       expect(result).to.equal(false);
@@ -788,7 +788,7 @@ describe('upnpService tests', () => {
 
       const promise = upnpService.verifyUPNPsupport();
 
-      await clock.tickAsync(2_500);
+      await clock.tickAsync(2500);
       const result = await promise;
 
       expect(result).to.equal(true);
@@ -837,7 +837,7 @@ describe('upnpService tests', () => {
     async function runSetup(apiport) {
       const clock = sinon.useFakeTimers();
       const promise = upnpService.setupUPNP(apiport);
-      await clock.tickAsync(2_000);
+      await clock.tickAsync(2000);
       return promise;
     }
 
@@ -949,7 +949,7 @@ describe('upnpService tests', () => {
 
       const promise = upnpService.setupUPNP(123);
 
-      await clock.tickAsync(2_000);
+      await clock.tickAsync(2000);
       const result = await promise;
 
       expect(result).to.equal(true);
@@ -980,26 +980,26 @@ describe('upnpService tests', () => {
 
       const promise = upnpService.setupUPNP();
 
-      await clock.tickAsync(2_000);
+      await clock.tickAsync(2000);
       const result = await promise;
 
       expect(result).to.equal(true);
       sinon.assert.notCalled(logSpy);
       sinon.assert.callCount(createMappingSpy, 4);
       sinon.assert.calledWithExactly(createMappingSpy, {
-        public: 16127, private: 16127, ttl: 0, protocol: 'TCP', description: 'Flux_Backend_API',
+        public: 16_127, private: 16_127, ttl: 0, protocol: 'TCP', description: 'Flux_Backend_API',
         signal: sinon.match.instanceOf(AbortSignal),
       });
       sinon.assert.calledWithExactly(createMappingSpy, {
-        public: 16128, private: 16128, ttl: 0, protocol: 'TCP', description: 'Flux_Backend_API_SSL',
+        public: 16_128, private: 16_128, ttl: 0, protocol: 'TCP', description: 'Flux_Backend_API_SSL',
         signal: sinon.match.instanceOf(AbortSignal),
       });
       sinon.assert.calledWithExactly(createMappingSpy, {
-        public: 16126, private: 16126, ttl: 0, protocol: 'TCP', description: 'Flux_Home_UI',
+        public: 16_126, private: 16_126, ttl: 0, protocol: 'TCP', description: 'Flux_Home_UI',
         signal: sinon.match.instanceOf(AbortSignal),
       });
       sinon.assert.calledWithExactly(createMappingSpy, {
-        public: 16129, private: 16129, ttl: 0, protocol: 'TCP', description: 'Flux_Syncthing',
+        public: 16_129, private: 16_129, ttl: 0, protocol: 'TCP', description: 'Flux_Syncthing',
         signal: sinon.match.instanceOf(AbortSignal),
       });
     });
@@ -1033,7 +1033,7 @@ describe('upnpService tests', () => {
 
       const promise = upnpService.setupUPNP(123);
 
-      await clock.tickAsync(2_000);
+      await clock.tickAsync(2000);
       const result = await promise;
 
       expect(result).to.equal(false);
@@ -1045,7 +1045,7 @@ describe('upnpService tests', () => {
     const at = (cycleOffsetMs) => 1_800_000_000_000 - (1_800_000_000_000 % (10 * 60 * 1000)) + cycleOffsetMs;
 
     it('should give each standard api port a slot of its own', () => {
-      const slots = [16127, 16137, 16147, 16157, 16167, 16177, 16187, 16197]
+      const slots = [16_127, 16_137, 16_147, 16_157, 16_167, 16_177, 16_187, 16_197]
         .map((apiport) => (upnpService.msUntilCleanupSlot(apiport, at(0))));
 
       expect(new Set(slots).size).to.equal(8);
@@ -1054,16 +1054,16 @@ describe('upnpService tests', () => {
 
     it('should wait for the next start of the node\'s slot, never a slot already under way', () => {
       // 16127 holds the third slot, 150s into each 10-minute cycle
-      expect(upnpService.msUntilCleanupSlot(16127, at(0))).to.equal(150 * 1000);
-      expect(upnpService.msUntilCleanupSlot(16127, at(150 * 1000))).to.equal(0);
-      expect(upnpService.msUntilCleanupSlot(16127, at(151 * 1000))).to.equal(599 * 1000);
+      expect(upnpService.msUntilCleanupSlot(16_127, at(0))).to.equal(150 * 1000);
+      expect(upnpService.msUntilCleanupSlot(16_127, at(150 * 1000))).to.equal(0);
+      expect(upnpService.msUntilCleanupSlot(16_127, at(151 * 1000))).to.equal(599 * 1000);
     });
   });
 
   describe('msUntilRefreshSlot tests', () => {
     const CYCLE_MS = 10 * 60 * 1000;
     const at = (cycleOffsetMs, cycleMs = CYCLE_MS) => 1_800_000_000_000 - (1_800_000_000_000 % cycleMs) + cycleOffsetMs;
-    const STANDARD_PORTS = [16127, 16137, 16147, 16157, 16167, 16177, 16187, 16197];
+    const STANDARD_PORTS = [16_127, 16_137, 16_147, 16_157, 16_167, 16_177, 16_187, 16_197];
 
     it('should give each standard api port a slot of its own', () => {
       const slots = STANDARD_PORTS.map((apiport) => upnpService.msUntilRefreshSlot(apiport, CYCLE_MS, at(0)));
@@ -1083,22 +1083,22 @@ describe('upnpService tests', () => {
 
     it('should wait for the next start of the node\'s slot, never a slot already under way', () => {
       // 16127 cleans in the third slot (150 s) and refreshes in the seventh, 450 s into each cycle
-      expect(upnpService.msUntilRefreshSlot(16127, CYCLE_MS, at(0))).to.equal(450 * 1000);
-      expect(upnpService.msUntilRefreshSlot(16127, CYCLE_MS, at(450 * 1000))).to.equal(0);
-      expect(upnpService.msUntilRefreshSlot(16127, CYCLE_MS, at(451 * 1000))).to.equal(599 * 1000);
+      expect(upnpService.msUntilRefreshSlot(16_127, CYCLE_MS, at(0))).to.equal(450 * 1000);
+      expect(upnpService.msUntilRefreshSlot(16_127, CYCLE_MS, at(450 * 1000))).to.equal(0);
+      expect(upnpService.msUntilRefreshSlot(16_127, CYCLE_MS, at(451 * 1000))).to.equal(599 * 1000);
     });
 
     it('should lay its eight slots across whatever cycle it is given', () => {
       // the harness's 30 s cycle: slots of 3.75 s, 16127 in the seventh
-      expect(upnpService.msUntilRefreshSlot(16127, 30_000, at(0, 30_000))).to.equal(22_500);
-      expect(upnpService.msUntilRefreshSlot(16127, 30_000, at(22_501, 30_000))).to.equal(29_999);
+      expect(upnpService.msUntilRefreshSlot(16_127, 30_000, at(0, 30_000))).to.equal(22_500);
+      expect(upnpService.msUntilRefreshSlot(16_127, 30_000, at(22_501, 30_000))).to.equal(29_999);
     });
   });
 
   // Whether adding a held mapping again restarts its lease, learned from a
   // mapping that outlives its first lease only if it does.
   describe('learnLeaseRenewal tests', () => {
-    const APIPORT = 16127;
+    const APIPORT = 16_127;
     const TEST_PORT = APIPORT + 3;
     let createMappingStub;
     let getMappingStub;
@@ -1157,7 +1157,7 @@ describe('upnpService tests', () => {
       sinon.assert.notCalled(getMappingStub);
       await clock.tickAsync(1);
       sinon.assert.calledOnceWithExactly(getMappingStub, { public: TEST_PORT, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
-      await clock.tickAsync(5_000);
+      await clock.tickAsync(5000);
       expect(await promise).to.equal(true);
     });
 
@@ -1248,7 +1248,7 @@ describe('upnpService tests', () => {
       getMappingStub.callsFake(answeredIn(20_000, null));
 
       const promise = upnpService.learnLeaseRenewal(APIPORT);
-      await clock.tickAsync(3 * 90_000 + 5_000);
+      await clock.tickAsync(3 * 90_000 + 5000);
 
       sinon.assert.callCount(createMappingStub, 6);
       sinon.assert.calledThrice(getMappingStub);
@@ -1263,7 +1263,7 @@ describe('upnpService tests', () => {
       await clock.tickAsync(0);
       sinon.assert.calledOnce(createMappingStub);
       const takingOver = portReconciler.want(TEST_PORT, 'Flux_UPNP_Mapping_Test', { protocols: ['TCP'], holder: later });
-      await clock.tickAsync(1_000);
+      await clock.tickAsync(1000);
       await takingOver;
       upnpService.routerLeases.generation += 1;
       createMappingStub.resetHistory();
@@ -1380,36 +1380,36 @@ describe('upnpService tests', () => {
     });
 
     it('should list only the router\'s mappings to this node, and remove the stale one', async () => {
-      routerHas([mapping(31000, 'Flux_App_gone'), mapping(31001, 'Flux_App_sibling', { local: false, private: { host: '192.168.1.11', port: 31001 } })]);
+      routerHas([mapping(31_000, 'Flux_App_gone'), mapping(31_001, 'Flux_App_sibling', { local: false, private: { host: '192.168.1.11', port: 31_001 } })]);
 
-      const removed = await upnpService.removeStaleMappings(async () => [16127], BUDGET_MS);
+      const removed = await upnpService.removeStaleMappings(async () => [16_127], BUDGET_MS);
 
       sinon.assert.calledWith(natUpnp.Client.prototype.getMappingAt, { index: 0, signal: sinon.match.instanceOf(AbortSignal) });
       expect(removed).to.equal(1);
-      sinon.assert.calledOnceWithExactly(removeMappingStub, { public: { host: '', port: 31000 }, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
+      sinon.assert.calledOnceWithExactly(removeMappingStub, { public: { host: '', port: 31_000 }, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
     });
 
     it('should know its own mappings as a FRITZ!Box stores their descriptions, and nothing else', async () => {
       // FRITZ!Box rewrites the punctuation: 'Flux_App_gone' comes back 'Flux.App.gone'
       routerHas([
-        mapping(31000, 'Flux.App.gone'),
-        mapping(31001, 'Flux.Prelaunch.App.31001'),
-        mapping(31002, 'Flux.Test.App'),
-        mapping(31003, 'Flux.manual.entry'),
-        mapping(31004, 'FluxOS.Reserved'),
+        mapping(31_000, 'Flux.App.gone'),
+        mapping(31_001, 'Flux.Prelaunch.App.31001'),
+        mapping(31_002, 'Flux.Test.App'),
+        mapping(31_003, 'Flux.manual.entry'),
+        mapping(31_004, 'FluxOS.Reserved'),
       ]);
 
-      const removed = await upnpService.removeStaleMappings(async () => [16127], BUDGET_MS);
+      const removed = await upnpService.removeStaleMappings(async () => [16_127], BUDGET_MS);
 
       expect(removed).to.equal(3);
       const removedPorts = removeMappingStub.getCalls().map((call) => call.args[0].public.port);
-      expect(removedPorts).to.deep.equal([31000, 31001, 31002]);
+      expect(removedPorts).to.deep.equal([31_000, 31_001, 31_002]);
     });
 
     it('should give the router\'s requests whole-millisecond timeouts from a budget that halves to a fraction', async () => {
-      routerHas([mapping(31000, 'Flux_App_gone')]);
+      routerHas([mapping(31_000, 'Flux_App_gone')]);
 
-      const removed = await upnpService.removeStaleMappings(async () => [16127], 29_999);
+      const removed = await upnpService.removeStaleMappings(async () => [16_127], 29_999);
 
       expect(removed).to.equal(1);
       const timeouts = AbortSignal.timeout.getCalls().map((call) => call.args[0]);
@@ -1419,7 +1419,7 @@ describe('upnpService tests', () => {
     });
 
     it('should remove nothing from an empty table', async () => {
-      const removed = await upnpService.removeStaleMappings(async () => [16127], BUDGET_MS);
+      const removed = await upnpService.removeStaleMappings(async () => [16_127], BUDGET_MS);
 
       expect(removed).to.equal(0);
       sinon.assert.calledOnce(getMappingsStub);
@@ -1427,18 +1427,18 @@ describe('upnpService tests', () => {
     });
 
     it('should remove a stale mapping on the one pass, by its own protocol', async () => {
-      routerHas([mapping(31000, 'Flux_App_gone', { protocol: 'udp' })]);
+      routerHas([mapping(31_000, 'Flux_App_gone', { protocol: 'udp' })]);
 
-      const removed = await upnpService.removeStaleMappings(async () => [16127], BUDGET_MS);
+      const removed = await upnpService.removeStaleMappings(async () => [16_127], BUDGET_MS);
 
       expect(removed).to.equal(1);
-      sinon.assert.calledOnceWithExactly(removeMappingStub, { public: { host: '', port: 31000 }, protocol: 'UDP', signal: sinon.match.instanceOf(AbortSignal) });
+      sinon.assert.calledOnceWithExactly(removeMappingStub, { public: { host: '', port: 31_000 }, protocol: 'UDP', signal: sinon.match.instanceOf(AbortSignal) });
     });
 
     it('should keep every mapping on a port something holds, whatever its description', async () => {
-      routerHas([mapping(16127, 'Flux_Backend_API'), mapping(31000, 'Flux_App_other')]);
+      routerHas([mapping(16_127, 'Flux_Backend_API'), mapping(31_000, 'Flux_App_other')]);
 
-      const removed = await upnpService.removeStaleMappings(async () => [16127, 31000], BUDGET_MS);
+      const removed = await upnpService.removeStaleMappings(async () => [16_127, 31_000], BUDGET_MS);
 
       expect(removed).to.equal(0);
       sinon.assert.notCalled(removeMappingStub);
@@ -1446,28 +1446,28 @@ describe('upnpService tests', () => {
 
     it('should remove the core mappings of an api port the node no longer uses', async () => {
       routerHas([
-        mapping(16127, 'Flux_Backend_API'),
-        mapping(16128, 'Flux_Backend_API_SSL'),
-        mapping(16126, 'Flux_Home_UI'),
-        mapping(16129, 'Flux_Syncthing'),
-        mapping(16137, 'Flux_Backend_API'),
+        mapping(16_127, 'Flux_Backend_API'),
+        mapping(16_128, 'Flux_Backend_API_SSL'),
+        mapping(16_126, 'Flux_Home_UI'),
+        mapping(16_129, 'Flux_Syncthing'),
+        mapping(16_137, 'Flux_Backend_API'),
       ]);
 
-      const removed = await upnpService.removeStaleMappings(async () => [16132, 16136, 16137, 16138, 16139], BUDGET_MS);
+      const removed = await upnpService.removeStaleMappings(async () => [16_132, 16_136, 16_137, 16_138, 16_139], BUDGET_MS);
 
       expect(removed).to.equal(4);
-      expect(removeMappingStub.getCalls().map((call) => call.args[0].public.port)).to.deep.equal([16127, 16128, 16126, 16129]);
+      expect(removeMappingStub.getCalls().map((call) => call.args[0].public.port)).to.deep.equal([16_127, 16_128, 16_126, 16_129]);
     });
 
     it('should never touch the operator\'s manual entries or anything it did not make', async () => {
       routerHas([
-        mapping(31001, 'Flux_manual_entry'),
+        mapping(31_001, 'Flux_manual_entry'),
         mapping(22, 'ssh'),
-        mapping(31002, undefined),
-        mapping(31003, 'Flux_A'),
+        mapping(31_002, undefined),
+        mapping(31_003, 'Flux_A'),
       ]);
 
-      const removed = await upnpService.removeStaleMappings(async () => [16127], BUDGET_MS);
+      const removed = await upnpService.removeStaleMappings(async () => [16_127], BUDGET_MS);
 
       expect(removed).to.equal(0);
       sinon.assert.notCalled(removeMappingStub);
@@ -1475,20 +1475,20 @@ describe('upnpService tests', () => {
 
     it('should leave ArcaneOS\'s own maintenance ssh mapping alone', async () => {
       fluxadmPortStub.isArcane = true;
-      routerHas([mapping(16100, 'Flux_Fluxadm_SSH')]);
+      routerHas([mapping(16_100, 'Flux_Fluxadm_SSH')]);
 
-      const removed = await upnpService.removeStaleMappings(async () => [16127], BUDGET_MS);
+      const removed = await upnpService.removeStaleMappings(async () => [16_127], BUDGET_MS);
 
       expect(removed).to.equal(0);
       sinon.assert.notCalled(removeMappingStub);
     });
 
     it('should go on past a removal the router refuses', async () => {
-      routerHas([mapping(31000, 'Flux_App_a'), mapping(31001, 'Flux_Prelaunch_App_31001')]);
+      routerHas([mapping(31_000, 'Flux_App_a'), mapping(31_001, 'Flux_Prelaunch_App_31001')]);
       removeMappingStub.onFirstCall().rejects(refused());
       const warnSpy = sinon.spy(log, 'warn');
 
-      const removed = await upnpService.removeStaleMappings(async () => [16127], BUDGET_MS);
+      const removed = await upnpService.removeStaleMappings(async () => [16_127], BUDGET_MS);
 
       expect(removed).to.equal(1);
       sinon.assert.calledTwice(removeMappingStub);
@@ -1499,16 +1499,16 @@ describe('upnpService tests', () => {
       getMappingsStub.rejects(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
 
       let error;
-      await upnpService.removeStaleMappings(async () => [16127], BUDGET_MS).catch((err) => { error = err; });
+      await upnpService.removeStaleMappings(async () => [16_127], BUDGET_MS).catch((err) => { error = err; });
 
       expect(error.message).to.equal('socket hang up');
       sinon.assert.notCalled(removeMappingStub);
     });
 
     it('should ask what is held only after the router has been listed', async () => {
-      routerHas([mapping(31000, 'Flux_App_a')]);
+      routerHas([mapping(31_000, 'Flux_App_a')]);
       let listingsBeforeHeld;
-      const held = sinon.stub().callsFake(async () => { listingsBeforeHeld = getMappingsStub.callCount; return [16127]; });
+      const held = sinon.stub().callsFake(async () => { listingsBeforeHeld = getMappingsStub.callCount; return [16_127]; });
 
       await upnpService.removeStaleMappings(held, BUDGET_MS);
 
@@ -1518,7 +1518,7 @@ describe('upnpService tests', () => {
     });
 
     it('should remove nothing when what is held cannot be read', async () => {
-      routerHas([mapping(31000, 'Flux_App_gone')]);
+      routerHas([mapping(31_000, 'Flux_App_gone')]);
 
       let error;
       await upnpService.removeStaleMappings(async () => { throw new Error('unreadable'); }, BUDGET_MS).catch((err) => { error = err; });
@@ -1529,8 +1529,8 @@ describe('upnpService tests', () => {
 
     it('should not remove a port wanted and not released since', async () => {
       sinon.stub(natUpnp.Client.prototype, 'createMapping').resolves();
-      await portReconciler.want(31000, 'Flux_Test_App');
-      routerHas([mapping(31000, 'Flux_Test_App')]);
+      await portReconciler.want(31_000, 'Flux_Test_App');
+      routerHas([mapping(31_000, 'Flux_Test_App')]);
 
       const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
 
@@ -1541,8 +1541,8 @@ describe('upnpService tests', () => {
     it('should not remove a port wanted while its map is still waiting for the router', async () => {
       let answer;
       sinon.stub(natUpnp.Client.prototype, 'createMapping').callsFake(() => new Promise((resolve) => { answer = resolve; }));
-      const wanting = portReconciler.want(31000, 'Flux_Test_App', { protocols: ['TCP'] });
-      routerHas([mapping(31000, 'Flux_Test_App')]);
+      const wanting = portReconciler.want(31_000, 'Flux_Test_App', { protocols: ['TCP'] });
+      routerHas([mapping(31_000, 'Flux_Test_App')]);
 
       const cleanup = upnpService.removeStaleMappings(async () => [], BUDGET_MS);
       await clock.tickAsync(0);
@@ -1555,9 +1555,9 @@ describe('upnpService tests', () => {
 
     it('should not remove a port wanted while the pass is still at the ones before it', async () => {
       sinon.stub(natUpnp.Client.prototype, 'createMapping').resolves();
-      routerHas([mapping(31000, 'Flux_App_a'), mapping(31001, 'Flux_Test_App')]);
+      routerHas([mapping(31_000, 'Flux_App_a'), mapping(31_001, 'Flux_Test_App')]);
       let wanting;
-      removeMappingStub.onFirstCall().callsFake(async () => { wanting = portReconciler.want(31001, 'Flux_Test_App', { protocols: ['TCP'] }); });
+      removeMappingStub.onFirstCall().callsFake(async () => { wanting = portReconciler.want(31_001, 'Flux_Test_App', { protocols: ['TCP'] }); });
 
       const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
       await wanting;
@@ -1574,12 +1574,12 @@ describe('upnpService tests', () => {
         answered.push(`remove ${port}/${protocol}`);
       });
       sinon.stub(natUpnp.Client.prototype, 'createMapping').callsFake(async ({ public: port, protocol }) => { answered.push(`map ${port}/${protocol}`); });
-      routerHas([mapping(31002, 'Flux_App_gone')]);
+      routerHas([mapping(31_002, 'Flux_App_gone')]);
 
       const cleanup = upnpService.removeStaleMappings(async () => [], BUDGET_MS);
       await clock.tickAsync(0);
       sinon.assert.calledOnce(removeMappingStub);
-      const installing = portReconciler.want(31002, 'Flux_App_web');
+      const installing = portReconciler.want(31_002, 'Flux_App_web');
       await clock.tickAsync(0);
       answerRemoval();
       await installing;
@@ -1590,12 +1590,12 @@ describe('upnpService tests', () => {
 
     it('should remove a port once it is released, even if the router refused its removal', async () => {
       sinon.stub(natUpnp.Client.prototype, 'createMapping').resolves();
-      await portReconciler.want(31000, 'Flux_App_gone');
+      await portReconciler.want(31_000, 'Flux_App_gone');
       removeMappingStub.onFirstCall().rejects(refused());
-      await portReconciler.release(31000);
+      await portReconciler.release(31_000);
       removeMappingStub.reset();
       removeMappingStub.resolves();
-      routerHas([mapping(31000, 'Flux_App_gone')]);
+      routerHas([mapping(31_000, 'Flux_App_gone')]);
 
       const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
 
@@ -1604,10 +1604,10 @@ describe('upnpService tests', () => {
     });
 
     it('should give the listing its 60s of the 75s slot, and remove nothing when it does not finish', async () => {
-      routerHas(Array.from({ length: 200 }, (_, i) => mapping(31000 + i, 'Flux_App_a')));
+      routerHas(Array.from({ length: 200 }, (_, i) => mapping(31_000 + i, 'Flux_App_a')));
       // every entry answered 9 s after it is asked, inside the client's 10 s for a request
       getMappingsStub.callsFake(({ signal }) => new Promise((resolve, reject) => {
-        const timer = setTimeout(() => resolve(table), 9_000);
+        const timer = setTimeout(() => resolve(table), 9000);
         signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
       }));
 
@@ -1623,7 +1623,7 @@ describe('upnpService tests', () => {
     });
 
     it('should step past a refused removal but end the pass on one the router does not answer', async () => {
-      routerHas([mapping(31000, 'Flux_App_a'), mapping(31001, 'Flux_App_b'), mapping(31002, 'Flux_App_c')]);
+      routerHas([mapping(31_000, 'Flux_App_a'), mapping(31_001, 'Flux_App_b'), mapping(31_002, 'Flux_App_c')]);
       removeMappingStub.onFirstCall().rejects(refused());
       removeMappingStub.onSecondCall().callsFake(unanswered);
 
@@ -1636,7 +1636,7 @@ describe('upnpService tests', () => {
     });
 
     it('should end the pass on a removal that fails without a UPnP error', async () => {
-      routerHas([mapping(31000, 'Flux_App_a'), mapping(31001, 'Flux_App_b')]);
+      routerHas([mapping(31_000, 'Flux_App_a'), mapping(31_001, 'Flux_App_b')]);
       removeMappingStub.onFirstCall().rejects(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
 
       const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
@@ -1646,7 +1646,7 @@ describe('upnpService tests', () => {
     });
 
     it('should stop removing once its budget is spent, and report what it did', async () => {
-      routerHas([mapping(31000, 'Flux_App_a'), mapping(31001, 'Flux_App_b'), mapping(31002, 'Flux_App_c')]);
+      routerHas([mapping(31_000, 'Flux_App_a'), mapping(31_001, 'Flux_App_b'), mapping(31_002, 'Flux_App_c')]);
       removeMappingStub.callsFake(async () => { clock.tick(40 * 1000); });
 
       const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
@@ -1659,34 +1659,34 @@ describe('upnpService tests', () => {
       const recorded = (port, description, protocol = 'TCP') => ({ port, protocol, description, at: new Date(0) });
 
       it('removes each recorded mapping nothing holds, by its port, and lists nothing once the record is complete', async () => {
-        upnpMappingRecord.all.resolves([recorded(31000, 'Flux_App_gone', 'UDP'), recorded(16127, 'Flux_Backend_API')]);
+        upnpMappingRecord.all.resolves([recorded(31_000, 'Flux_App_gone', 'UDP'), recorded(16_127, 'Flux_Backend_API')]);
         upnpMappingRecord.complete.resolves(true);
 
-        const removed = await upnpService.removeStaleMappings(async () => [16127], BUDGET_MS);
+        const removed = await upnpService.removeStaleMappings(async () => [16_127], BUDGET_MS);
 
         expect(removed).to.equal(1);
-        sinon.assert.calledOnceWithExactly(removeMappingStub, { public: 31000, protocol: 'UDP', signal: sinon.match.instanceOf(AbortSignal) });
+        sinon.assert.calledOnceWithExactly(removeMappingStub, { public: 31_000, protocol: 'UDP', signal: sinon.match.instanceOf(AbortSignal) });
         sinon.assert.notCalled(natUpnp.Client.prototype.getMappingAt);
       });
 
       it('leaves the operator\'s own recorded mappings, and ArcaneOS\'s maintenance ssh mapping, as the listing does', async () => {
         fluxadmPortStub.isArcane = true;
-        upnpMappingRecord.all.resolves([recorded(31001, 'Flux_manual_entry'), recorded(16100, 'Flux_Fluxadm_SSH'), recorded(31000, 'Flux_App_gone')]);
+        upnpMappingRecord.all.resolves([recorded(31_001, 'Flux_manual_entry'), recorded(16_100, 'Flux_Fluxadm_SSH'), recorded(31_000, 'Flux_App_gone')]);
         upnpMappingRecord.complete.resolves(true);
 
         const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
 
         expect(removed).to.equal(1);
-        sinon.assert.calledOnceWithExactly(removeMappingStub, { public: 31000, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
+        sinon.assert.calledOnceWithExactly(removeMappingStub, { public: 31_000, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
       });
 
       [
         ['the lease of its last add has run out', () => ({ at: new Date(Date.now() - 2100 * 1000), lease: 2100 }), null, false],
-        ['it is permanent and the router maps the port to another machine', () => ({ lease: 0 }), () => mapping(31000, 'Flux_App_b', { local: false, private: { host: '192.168.1.11', port: 31000 } }), true],
+        ['it is permanent and the router maps the port to another machine', () => ({ lease: 0 }), () => mapping(31_000, 'Flux_App_b', { local: false, private: { host: '192.168.1.11', port: 31_000 } }), true],
         ['it is permanent and the router holds no entry for it', () => ({ lease: 0 }), () => null, true],
       ].forEach(([what, added, answer, asked]) => {
         it(`ends a record with nothing sent when ${what}`, async () => {
-          upnpMappingRecord.all.resolves([{ ...recorded(31000, 'Flux_App_gone'), ...added() }]);
+          upnpMappingRecord.all.resolves([{ ...recorded(31_000, 'Flux_App_gone'), ...added() }]);
           upnpMappingRecord.complete.resolves(true);
           if (answer) getMappingStub.callsFake(async () => answer());
 
@@ -1694,32 +1694,32 @@ describe('upnpService tests', () => {
 
           expect(removed).to.equal(0);
           sinon.assert.notCalled(removeMappingStub);
-          sinon.assert.calledOnceWithExactly(upnpMappingRecord.removed, 31000, 'TCP');
+          sinon.assert.calledOnceWithExactly(upnpMappingRecord.removed, 31_000, 'TCP');
           expect(getMappingStub.called, 'the router asked').to.equal(asked);
         });
       });
 
       [
         ['inside the lease of its last add', () => ({ at: new Date(Date.now() - 2099 * 1000), lease: 2100 }), null],
-        ['permanent, when the router answers its lookup with an empty entry', () => ({ lease: 0 }), () => mapping(31000, '', { local: false, private: { host: '', port: 0 } })],
+        ['permanent, when the router answers its lookup with an empty entry', () => ({ lease: 0 }), () => mapping(31_000, '', { local: false, private: { host: '', port: 0 } })],
         ['permanent, when the router answers its lookup with a fault', () => ({ lease: 0 }), () => { throw new natUpnp.UpnpError(501, 'ActionFailed', 'GetSpecificPortMappingEntry'); }],
       ].forEach(([what, added, answer]) => {
         it(`removes a recorded mapping ${what}`, async () => {
-          upnpMappingRecord.all.resolves([{ ...recorded(31000, 'Flux_App_gone'), ...added() }]);
+          upnpMappingRecord.all.resolves([{ ...recorded(31_000, 'Flux_App_gone'), ...added() }]);
           upnpMappingRecord.complete.resolves(true);
           if (answer) getMappingStub.callsFake(async () => answer());
 
           const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
 
           expect(removed).to.equal(1);
-          sinon.assert.calledOnceWithExactly(removeMappingStub, { public: 31000, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
+          sinon.assert.calledOnceWithExactly(removeMappingStub, { public: 31_000, protocol: 'TCP', signal: sinon.match.instanceOf(AbortSignal) });
         });
       });
 
       it('leaves a recorded port wanted here when its turn comes', async () => {
-        upnpMappingRecord.all.resolves([recorded(31000, 'Flux_App_web')]);
+        upnpMappingRecord.all.resolves([recorded(31_000, 'Flux_App_web')]);
         upnpMappingRecord.complete.resolves(true);
-        portReconciler.wanted.set(31000, { description: 'Flux_App_web', holder: null });
+        portReconciler.wanted.set(31_000, { description: 'Flux_App_web', holder: null });
 
         const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
 
@@ -1728,7 +1728,7 @@ describe('upnpService tests', () => {
       });
 
       it('goes on past a recorded mapping the router will not remove', async () => {
-        upnpMappingRecord.all.resolves([recorded(31000, 'Flux_App_a'), recorded(31001, 'Flux_App_b')]);
+        upnpMappingRecord.all.resolves([recorded(31_000, 'Flux_App_a'), recorded(31_001, 'Flux_App_b')]);
         upnpMappingRecord.complete.resolves(true);
         removeMappingStub.onFirstCall().rejects(refused());
         sinon.stub(log, 'warn');
@@ -1736,22 +1736,22 @@ describe('upnpService tests', () => {
         const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
 
         expect(removed).to.equal(1);
-        expect(removeMappingStub.getCalls().map((call) => call.args[0].public)).to.deep.equal([31000, 31001]);
+        expect(removeMappingStub.getCalls().map((call) => call.args[0].public)).to.deep.equal([31_000, 31_001]);
       });
 
       it('lists the table as well until the record is complete, and then completes it', async () => {
-        upnpMappingRecord.all.resolves([recorded(31000, 'Flux_App_a')]);
-        routerHas([mapping(31001, 'Flux_App_made_before_the_record')]);
+        upnpMappingRecord.all.resolves([recorded(31_000, 'Flux_App_a')]);
+        routerHas([mapping(31_001, 'Flux_App_made_before_the_record')]);
 
         const removed = await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
 
         expect(removed).to.equal(2);
-        expect(removeMappingStub.getCalls().map((call) => call.args[0].public.port ?? call.args[0].public)).to.deep.equal([31000, 31001]);
+        expect(removeMappingStub.getCalls().map((call) => call.args[0].public.port ?? call.args[0].public)).to.deep.equal([31_000, 31_001]);
         sinon.assert.calledOnce(upnpMappingRecord.markComplete);
       });
 
       it('does not complete the record when the listing\'s pass stops before its end', async () => {
-        routerHas([mapping(31000, 'Flux_App_a'), mapping(31001, 'Flux_App_b')]);
+        routerHas([mapping(31_000, 'Flux_App_a'), mapping(31_001, 'Flux_App_b')]);
         removeMappingStub.onFirstCall().rejects(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
         sinon.stub(log, 'warn');
 
@@ -1766,16 +1766,16 @@ describe('upnpService tests', () => {
       const indexesAsked = () => natUpnp.Client.prototype.getMappingAt.getCalls().map((call) => call.args[0].index);
 
       it('finds the table\'s end, then reads it from the last entry down to the first', async () => {
-        routerHas([31000, 31001, 31002, 31003].map((port) => mapping(port, 'Flux_App_gone')));
+        routerHas([31_000, 31_001, 31_002, 31_003].map((port) => mapping(port, 'Flux_App_gone')));
 
         await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
 
         expect(indexesAsked().slice(-4)).to.deep.equal([3, 2, 1, 0]);
-        expect(removeMappingStub.getCalls().map((call) => call.args[0].public.port)).to.deep.equal([31000, 31001, 31002, 31003]);
+        expect(removeMappingStub.getCalls().map((call) => call.args[0].public.port)).to.deep.equal([31_000, 31_001, 31_002, 31_003]);
       });
 
       it('misses no entry when another machine removes one while it reads', async () => {
-        routerHas([mapping(16999, 'theirs', { local: false }), ...[31000, 31001, 31002, 31003].map((port) => mapping(port, 'Flux_App_gone'))]);
+        routerHas([mapping(16_999, 'theirs', { local: false }), ...[31_000, 31_001, 31_002, 31_003].map((port) => mapping(port, 'Flux_App_gone'))]);
         let reads = 0;
         getMappingsStub.callsFake(async () => {
           reads += 1;
@@ -1787,11 +1787,11 @@ describe('upnpService tests', () => {
 
         await upnpService.removeStaleMappings(async () => [], BUDGET_MS);
 
-        expect(removeMappingStub.getCalls().map((call) => call.args[0].public.port)).to.deep.equal([31000, 31001, 31002, 31003]);
+        expect(removeMappingStub.getCalls().map((call) => call.args[0].public.port)).to.deep.equal([31_000, 31_001, 31_002, 31_003]);
       });
 
       it('lets a request waiting for the router run between two of its entries', async () => {
-        routerHas([31000, 31001, 31002].map((port) => mapping(port, 'Flux_App_gone')));
+        routerHas([31_000, 31_001, 31_002].map((port) => mapping(port, 'Flux_App_gone')));
         const order = [];
         let release;
         let started;
@@ -2171,7 +2171,7 @@ describe('upnpService tests', () => {
 
     it('should show the router\'s whole table, in table order', async () => {
       const entry = (port) => ({ public: { host: '', port }, private: { host: '192.168.1.10', port }, protocol: 'tcp', description: 'Flux_App_web', local: true });
-      getMappingsSpy.resolves([entry(31000), entry(31001), entry(31002)]);
+      getMappingsSpy.resolves([entry(31_000), entry(31_001), entry(31_002)]);
       verifyPrivilegeStub.resolves(true);
       const req = {
         params: {
@@ -2187,7 +2187,7 @@ describe('upnpService tests', () => {
 
       const listed = res.json.firstCall.args[0];
       expect(listed.status).to.equal('success');
-      expect(listed.data.map((m) => m.public.port)).to.deep.equal([31000, 31001, 31002]);
+      expect(listed.data.map((m) => m.public.port)).to.deep.equal([31_000, 31_001, 31_002]);
     });
   });
 

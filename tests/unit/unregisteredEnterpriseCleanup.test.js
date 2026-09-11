@@ -14,7 +14,7 @@ describe('unregisteredEnterpriseCleanup', () => {
   let log;
 
   const leftover = (change = {}) => ({
-    version: 8, name: 'fluxnode3865700434', owner: '1H1r6VtV4LVUhUe3HLTvT47dxcm9nKHJSk', enterprise: 'blob', compose: [], contacts: [], expire: 22060, ...change,
+    version: 8, name: 'fluxnode3865700434', owner: '1H1r6VtV4LVUhUe3HLTvT47dxcm9nKHJSk', enterprise: 'blob', compose: [], contacts: [], expire: 22_060, ...change,
   });
   const container = (name, image = 'org/image:latest') => ({ Names: [`/${name}`], Image: image });
 
@@ -68,7 +68,7 @@ describe('unregisteredEnterpriseCleanup', () => {
     ['on an Arcane node', () => ({ isArcane: true })],
     ['an app that is not enterprise', () => { installed = [leftover({ enterprise: '' })]; }],
     ['an app of a version before 8', () => { installed = [leftover({ version: 7 })]; }],
-    ['an app with a height', () => { installed = [leftover({ height: 3033163 })]; }],
+    ['an app with a height', () => { installed = [leftover({ height: 3_033_163 })]; }],
     ['an app with a height of zero', () => { installed = [leftover({ height: 0 })]; }],
     ['an app with a global specification', () => { globalSpecs = ['fluxnode3865700434']; }],
     ['an app with a global specification under another case', () => { globalSpecs = ['FluxNode3865700434']; }],

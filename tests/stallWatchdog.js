@@ -16,7 +16,7 @@ const titleBytes = new Uint8Array(shared, 8);
 const decoder = new TextDecoder();
 
 const now = () => process.hrtime.bigint();
-const ms = (ns) => Number(ns / 1000000n);
+const ms = (ns) => Number(ns / 1_000_000n);
 
 function currentTest() {
   const end = titleBytes.indexOf(0);
@@ -25,7 +25,7 @@ function currentTest() {
 
 function report(line) {
   const { rss } = process.memoryUsage();
-  fs.writeSync(2, `run-unit: ${line}; load ${os.loadavg().map((l) => l.toFixed(2)).join(' ')}, rss ${Math.round(rss / 1048576)} MB\n`);
+  fs.writeSync(2, `run-unit: ${line}; load ${os.loadavg().map((l) => l.toFixed(2)).join(' ')}, rss ${Math.round(rss / 1_048_576)} MB\n`);
 }
 
 let lastTick = now();

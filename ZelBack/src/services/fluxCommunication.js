@@ -597,7 +597,7 @@ async function handleContentManifestIndexResponse(message, peerKey) {
     if (!contentManifestSyncService.isPeerInActiveRound(peerKey)) return;
     if (!message.data || message.data.type !== 'fluxappcontentmanifestindex') return;
     const { index } = message.data;
-    if (!Array.isArray(index) || index.length > 100000) return;
+    if (!Array.isArray(index) || index.length > 100_000) return;
     contentManifestSyncService.depositIndex(peerKey, index);
   } catch (error) {
     log.error(error);
@@ -748,7 +748,7 @@ async function handleAppRunningMessage(message, fromIP, port, announcer = null) 
       fluxEventBus.publish('network:apprunning', { ip: message.data.ip, apps: message.data.apps || [{ name: message.data.name }] });
     }
     const currentTimeStamp = Date.now();
-    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240000);
+    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240_000);
     if (isNewer && timestampOK) {
       announceToPeers(message, `${fromIP}:${port}`);
     }
@@ -1098,7 +1098,7 @@ async function handleIPChangedMessage(message, fromIP, port) {
       await arcaneLink.noteMoveTaken(message.data.newIP, message.pubKey, message.data.broadcastedAt + messageStore.IP_CHANGED_VALIDITY_MS);
     }
     const currentTimeStamp = Date.now();
-    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240000);
+    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240_000);
     if (rebroadcastToPeers === true && timestampOK) {
       announceToPeers(message, `${fromIP}:${port}`);
     }
@@ -1126,7 +1126,7 @@ async function handleAppRemovedMessage(message, fromIP, port) {
       messageStore.removedAppNames(message.data).forEach((name) => fluxEventBus.publish('network:appremoved', { ip: message.data.ip, name }));
     }
     const currentTimeStamp = Date.now();
-    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240000);
+    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240_000);
     if (rebroadcastToPeers === true && timestampOK) {
       announceToPeers(message, `${fromIP}:${port}`);
     }
@@ -1147,7 +1147,7 @@ async function handleAppRemovedMessage(message, fromIP, port) {
 async function handleGrantGenerationMessage(message, fromIP, port) {
   try {
     const currentTimeStamp = Date.now();
-    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240000);
+    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240_000);
     if (!timestampOK) {
       return;
     }
@@ -1184,7 +1184,7 @@ async function handleGrantGenerationMessage(message, fromIP, port) {
 async function handleMasterleaseMessage(message, fromIP, port, announcer) {
   try {
     const currentTimeStamp = Date.now();
-    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240000);
+    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240_000);
     if (!timestampOK) {
       return;
     }
@@ -1219,7 +1219,7 @@ async function handleMasterleaseMessage(message, fromIP, port, announcer) {
 async function handleNodeDownMessage(message, fromIP, port) {
   try {
     const currentTimeStamp = Date.now();
-    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240000);
+    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240_000);
     if (!timestampOK) {
       return;
     }
@@ -2499,7 +2499,7 @@ let linkShortfalls = 0;
 
 function discoveryRetryMs() {
   linkShortfalls = 0;
-  return config.fluxapps.discoveryRetryMs ?? 60000;
+  return config.fluxapps.discoveryRetryMs ?? 60_000;
 }
 
 function linksShort() {
@@ -2513,7 +2513,7 @@ function linksShort() {
  */
 function linkRecoveryDelay(afterShortPass = false) {
   if (afterShortPass) linkShortfalls += 1;
-  const retryMs = config.fluxapps.discoveryRetryMs ?? 60000;
+  const retryMs = config.fluxapps.discoveryRetryMs ?? 60_000;
   const wait = Math.min(retryMs, LINK_RECOVERY_BASE_MS * 2 ** linkShortfalls);
   return wait + Math.floor(Math.random() * LINK_RECOVERY_JITTER_MS);
 }
@@ -2562,7 +2562,7 @@ function takeArcanePeers(msg, peer) {
  */
 function dialForLink(socketAddress) {
   const key = `${extractIp(socketAddress)}:${extractPort(socketAddress)}`;
-  const timeoutMs = (config.fluxapps.wsHandshakeTimeoutMs ?? 10000) + config.fluxapps.linkHandshakeDeadlineMs + 5000;
+  const timeoutMs = (config.fluxapps.wsHandshakeTimeoutMs ?? 10_000) + config.fluxapps.linkHandshakeDeadlineMs + 5000;
   return new Promise((resolve) => {
     let timer = null;
     let joined = null;
@@ -2662,7 +2662,7 @@ async function runDiscoveryPass() {
   discoveryDueAt = Infinity;
   discoveryInPass = true;
   const epoch = discoveryEpoch;
-  let nextMs = config.fluxapps.discoveryFailRetryMs ?? 120000;
+  let nextMs = config.fluxapps.discoveryFailRetryMs ?? 120_000;
   try {
     nextMs = await fluxDiscovery();
   } finally {

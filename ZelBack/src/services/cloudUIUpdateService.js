@@ -85,7 +85,7 @@ function getLocalVersionTag() {
 async function getRemoteVersionInfo() {
   try {
     const response = await axios.get(RELEASE_API, {
-      timeout: 30000,
+      timeout: 30_000,
       headers: {
         'User-Agent': 'FluxOS',
       },

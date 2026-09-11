@@ -25,7 +25,7 @@ describe('leavingCopy tests', () => {
     serviceHelper = { delay: sinon.stub().callsFake(async (ms) => clock.tick(ms)) };
     fluxEventBus = { checkpoint: sinon.stub().resolves(), Checkpoint: { LEAVING_COPY_BEFORE_SCAN: 'leavingCopy:beforeScan' } };
     leavingCopy = proxyquire('../../ZelBack/src/services/appLifecycle/leavingCopy', {
-      config: { syncthing: { leavingCopyWaitMs: 60000, leavingCopyPollMs: 1000 } },
+      config: { syncthing: { leavingCopyWaitMs: 60_000, leavingCopyPollMs: 1000 } },
       '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
       '../serviceHelper': serviceHelper,
       '../utils/fluxEventBus': fluxEventBus,
@@ -98,14 +98,14 @@ describe('leavingCopy tests', () => {
   it('gives the scan only what is left of the wait', async () => {
     await leavingCopy.stopAndProve([component], async () => true);
 
-    sinon.assert.calledOnceWithExactly(syncthingService.scanFolder, 'fluxweb_app', { timeoutMs: 60000 });
+    sinon.assert.calledOnceWithExactly(syncthingService.scanFolder, 'fluxweb_app', { timeoutMs: 60_000 });
   });
 
   it('refuses at the deadline when no peer holds the copy', async () => {
     const result = await leavingCopy.stopAndProve([component], async () => false);
 
     expect(result).to.include({ proven: false, code: 'COPY_NOT_HELD' });
-    expect(Date.now() - 1_000_000).to.equal(60000);
+    expect(Date.now() - 1_000_000).to.equal(60_000);
   });
 
   it('asks only about what is still unproven', async () => {

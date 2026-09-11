@@ -18,7 +18,7 @@ describe('the temporary messages route', () => {
     timestamp: 1,
     signature: 'sig',
     clientTag: 'd'.repeat(64),
-    clientTagHeight: 3081600,
+    clientTagHeight: 3_081_600,
     clientTagCap: 100,
     originKey: '04aa',
   };

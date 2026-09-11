@@ -30,7 +30,7 @@ let fluxdWait = null;
 let fluxdWaitingFor = null;
 let fluxdLogin = null;
 const FLUXD_POLL_MS = 5000;
-const FLUXD_LOG_MS = 60000;
+const FLUXD_LOG_MS = 60_000;
 const RPC_IN_WARMUP = -28;
 const FLUXD_RPC_PORT_UNPUBLISHED = 'FLUXD_RPC_PORT_UNPUBLISHED';
 

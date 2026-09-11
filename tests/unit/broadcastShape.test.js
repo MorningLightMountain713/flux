@@ -6,7 +6,7 @@ const without = (data, field) => Object.fromEntries(Object.entries(data).filter(
 const HASH = 'a'.repeat(64);
 
 describe('broadcastShape', () => {
-  const broadcastedAt = 1793960000000;
+  const broadcastedAt = 1_793_960_000_000;
   const ip = '1.2.3.4:16127';
   const running = {
     type: 'fluxapprunning', version: 2, ip, broadcastedAt, osUptime: 10, staticIp: true, apps: [{ name: 'a', hash: HASH, runningSince: '2026-11-01T00:00:00.000Z' }],

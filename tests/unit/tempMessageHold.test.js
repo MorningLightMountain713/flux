@@ -115,7 +115,7 @@ describe('tempMessageHold', () => {
   });
 
   it('gives the message back in the text it was signed over', async () => {
-    const data = message('a', { zeta: 1, alpha: { yankee: [2, { beta: 3 }], bravo: null }, epoch: 1793960000000 });
+    const data = message('a', { zeta: 1, alpha: { yankee: [2, { beta: 3 }], bravo: null }, epoch: 1_793_960_000_000 });
     const frame = frameOf(JSON.parse(JSON.stringify(data)));
     await hold.hold([{ message: frame.data, relay: { message: frame, from: 'p' } }]);
     globalState.dbReady = true;
