@@ -135,7 +135,7 @@ async function buildFluxdClient() {
 
   const rpcPort = await fluxdRpcPort();
 
-  const rpcHost = config.daemon.host;
+  const rpcHost = config.get('daemon.host');
   const client = new fluxRpc.FluxRpc(`http://${rpcHost}:${rpcPort}`, {
     auth, timeout: 40_000,
   });

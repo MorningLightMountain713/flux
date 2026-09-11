@@ -15,7 +15,7 @@ const appMessageChain = require('./utils/appMessageChain');
 const fluxEventBus = require('./utils/fluxEventBus');
 
 const { MongoClient } = mongodb;
-const mongoUrl = `mongodb://${config.database.url}:${config.database.port}/`;
+const mongoUrl = `mongodb://${config.get('database.url')}:${config.get('database.port')}/`;
 
 /**
  * @type {mongodb.MongoClient}

@@ -9,7 +9,7 @@ const log = require('../lib/log');
 const globalState = require('./utils/globalState');
 
 const REPO = 'RunOnFlux/fluxos-frontend';
-const RELEASE_API = `${config.github.apiBaseUrl}/repos/${REPO}/releases/latest`;
+const RELEASE_API = `${config.get('github.apiBaseUrl')}/repos/${REPO}/releases/latest`;
 const PROJECT_ROOT = path.join(__dirname, '..', '..', '..');
 const CLOUDUI_DIR = path.join(PROJECT_ROOT, 'CloudUI');
 const VERSION_FILE = path.join(CLOUDUI_DIR, 'version');
@@ -201,7 +201,7 @@ function startUpdateScript({ ifIdle = false, force = false } = {}) {
     // source of truth for every endpoint a node reaches, so a hardcoded URL in the script,
     // or one taken from the environment, would sit outside it and be unreachable by the
     // harness.
-    const args = ['run', 'update:cloudui', '--', config.github.apiBaseUrl];
+    const args = ['run', 'update:cloudui', '--', config.get('github.apiBaseUrl')];
     if (ifIdle) args.push('--if-idle');
     if (force) args.push('--force');
     const child = spawn('npm', args, {

@@ -7,6 +7,7 @@ const natUpnp = require('@runonflux/nat-upnp');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire');
+const { asConfig } = require('./fixtures/config');
 const log = require('../../ZelBack/src/lib/log');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const portReconciler = require('../../ZelBack/src/services/portReconciler');
@@ -59,7 +60,7 @@ const fluxadmPortStub = {
 
 const upnpService = proxyquire(
   '../../ZelBack/src/services/upnpService',
-  { config, './fluxadmPort': fluxadmPortStub },
+  { config: asConfig(config), './fluxadmPort': fluxadmPortStub },
 );
 
 // the options each nat-upnp client was constructed with
@@ -73,7 +74,7 @@ class RecordingClient extends natUpnp.Client {
 const recordingService = proxyquire(
   '../../ZelBack/src/services/upnpService',
   {
-    config,
+    config: asConfig(config),
     './fluxadmPort': fluxadmPortStub,
     './portReconciler': proxyquire(
       '../../ZelBack/src/services/portReconciler',
@@ -91,7 +92,7 @@ const GATEWAY_URL = 'http://192.168.1.1:5000/rootDesc.xml';
 const upnpServiceAtGatewayUrl = proxyquire(
   '../../ZelBack/src/services/upnpService',
   {
-    config,
+    config: asConfig(config),
     './fluxadmPort': fluxadmPortStub,
     './portReconciler': proxyquire(
       '../../ZelBack/src/services/portReconciler',

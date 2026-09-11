@@ -91,7 +91,7 @@ let mapping = null;
  */
 function isUPNP() {
   const { apiport, upnp } = globalThis.userconfig?.initial ?? {};
-  return upnp === true || Boolean(apiport && Number(apiport) !== config.server.apiport);
+  return upnp === true || Boolean(apiport && Number(apiport) !== config.get('server.apiport'));
 }
 
 /**
@@ -192,7 +192,7 @@ async function adjustFirewallForUPNP() {
         const rules = [
           ['prepend', 'allow', 'from', routerIP, 'port', '1900', 'to', 'any', 'proto', 'udp'],
           ['prepend', 'allow', 'from', routerIP, 'to', 'any', 'proto', 'udp'],
-          ...config.server.allowedPorts.flatMap((port) => [
+          ...config.get('server.allowedPorts').flatMap((port) => [
             ['prepend', 'allow', 'in', 'proto', 'tcp', 'from', 'any', 'to', routerIP, 'port', String(port)],
             ['prepend', 'allow', 'in', 'proto', 'udp', 'from', 'any', 'to', routerIP, 'port', String(port)],
           ]),
@@ -218,7 +218,7 @@ async function adjustFirewallForUPNP() {
  * @param {number} apiport Port number.
  * @returns {Promise<boolean>} True if port mappings can be set. Otherwise false.
  */
-async function verifyUPNPsupport(apiport = config.server.apiport) {
+async function verifyUPNPsupport(apiport = config.get('server.apiport')) {
   try {
     if (userconfig.initial.routerIP) {
       await adjustFirewallForUPNP();
@@ -464,7 +464,7 @@ async function matchFluxadmMapping(client, port, enabled) {
  * @param {number} apiport Port number.
  * @returns {Promise<boolean>} True if port mappings can be set. Otherwise false.
  */
-async function setupUPNP(apiport = config.server.apiport) {
+async function setupUPNP(apiport = config.get('server.apiport')) {
   if (socketPath()) return true;
   try {
     const corePortMappings = [

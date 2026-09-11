@@ -384,7 +384,7 @@ function startRouterAddressUpkeep() {
 async function startFluxFunctions() {
   try {
     const apiPort = publicPorts.getApiPort();
-    if (!config.server.allowedPorts.includes(+apiPort)) {
+    if (!config.get('server.allowedPorts').includes(+apiPort)) {
       log.error(`Flux port ${apiPort} is not supported. Shutting down.`);
       process.exit(systemdNotify.EXIT_CONFIG);
     }
@@ -976,7 +976,7 @@ async function startFluxFunctions() {
     log.info('Starting setting Node Geolocation');
     geolocationService.setNodeGeolocation();
     setTimeout(() => {
-      const { daemon: { zmqport } } = config;
+      const zmqport = config.get('daemon.zmqport');
       log.info(`Ensuring zmq is enabled for fluxd on port: ${zmqport}`);
       try {
         systemService.enableFluxdZmq(`tcp://127.0.0.1:${zmqport}`);

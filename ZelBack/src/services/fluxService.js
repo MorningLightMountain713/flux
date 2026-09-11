@@ -1208,7 +1208,7 @@ function getEnterpriseAppOwners(req, res) {
  * @returns {object} Message.
  */
 function getMarketplaceURL(req, res) {
-  const marketPlaceUrl = `${config.stats.baseUrl}/marketplace/listapps`;
+  const marketPlaceUrl = `${config.get('stats.baseUrl')}/marketplace/listapps`;
   const message = messageHelper.createDataMessage(marketPlaceUrl);
   return res ? res.json(message) : message;
 }
@@ -2166,7 +2166,7 @@ async function streamChainPreparation(req, res) {
     // blocks to finish. Both bounds come from fluxd and are configured rather than
     // written here, because they moved at the PON upgrade and this check did not.
     const blocksSinceConfirmed = blockCount - fluxNodeInfo.last_confirmed_height;
-    const opensIn = config.confirmation.confirmWindowOpensBlocks - blocksSinceConfirmed;
+    const opensIn = config.get('confirmation.confirmWindowOpensBlocks') - blocksSinceConfirmed;
 
     if (fluxNodeInfo.status === 'CONFIRMED' && fluxNodeInfo.last_confirmed_height > 0
       && opensIn < MAINTENANCE_MARGIN_BLOCKS) {

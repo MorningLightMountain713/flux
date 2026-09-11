@@ -261,7 +261,7 @@ function start() {
     });
     return;
   }
-  const bindAddress = config.server.fluxNodeServiceAddress;
+  const bindAddress = config.get('server.fluxNodeServiceAddress');
   server = app.listen(16101, bindAddress, () => {
     log.info(`Server listening on port: 16101 address: ${bindAddress}`);
   });

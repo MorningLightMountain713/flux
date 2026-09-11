@@ -26,7 +26,7 @@ const serviceHelper = require('./serviceHelper');
 const verificationHelper = require('./verificationHelper');
 const { Privilege, authOf } = require('./utils/privileges');
 
-const syncthingURL = `http://${config.syncthing.ip}:${config.syncthing.port}`;
+const syncthingURL = `http://${config.get('syncthing.ip')}:${config.get('syncthing.port')}`;
 
 // Sent rather than inherited, so the page size a caller totals against is the one
 // it asked for. syncthing's own default is this value; a default is not a contract.

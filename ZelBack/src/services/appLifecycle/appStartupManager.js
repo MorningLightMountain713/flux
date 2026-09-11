@@ -38,10 +38,10 @@ const { localAppsInformation, NODE_DOWN_GRACE_MS } = require('../utils/appConsta
 const { parseContainerName } = require('../utils/appUtilities');
 const { untilSucceeds, BOOT_STEP_RETRY_MS } = require('../utils/untilSucceeds');
 
-const SYNC_TIMEOUT_MS = config.system.bootSyncTimeoutMs ?? 300000;
+const SYNC_TIMEOUT_MS = config.get('system.bootSyncTimeoutMs');
 // How long boot takes to decide the apps it finds stopped, start to end; past it
 // every app is removed.
-const BOOT_APPS_RECONCILE_TIMEOUT_MS = config.system.bootAppsReconcileTimeoutMs ?? 300000;
+const BOOT_APPS_RECONCILE_TIMEOUT_MS = config.get('system.bootAppsReconcileTimeoutMs');
 
 // The router taking this node's ports ends the hold boot put on it for not taking them.
 routerEvents.on('upnpReady', () => {
@@ -547,7 +547,7 @@ async function manageAppsOnBoot(bootContext) {
     }
 
     // Locations still valid — wait for daemon + sync then reconcile.
-    const DAEMON_TIMEOUT_MS = config.system.bootDaemonTimeoutMs ?? 300000;
+    const DAEMON_TIMEOUT_MS = config.get('system.bootDaemonTimeoutMs');
     try {
       if (await awaitWithin(unlessTakenOut(globalState.waitForDaemonReady()), DAEMON_TIMEOUT_MS, 'daemon_timeout') === OUT_OF_SERVICE) {
         leaveToItsRemoval();
