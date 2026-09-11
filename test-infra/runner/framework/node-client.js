@@ -464,7 +464,6 @@ export function nodeClient(nodeNum) {
         'appmessage:quorum',
         'network:ingressattestation',
         'network:ipchanged',
-        'network:sigterm',
         'shutdown:started',
         'shutdown:drained',
         'ephemeralSync:requested',
