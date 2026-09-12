@@ -9,6 +9,7 @@ const { appsFolder } = require('../utils/appConstants');
 const { OWNED_FOLDER_SETTINGS } = require('./syncthingMonitorHelpers');
 const volumeService = require('../utils/volumeService');
 const appsRuntimeState = require('../appManagement/appsRuntimeState');
+const { ConfigMethod } = require('../utils/syncthingConstants');
 
 // Every write FluxOS makes to an app folder's syncthing config goes through this
 // module, one at a time per folder.
@@ -414,7 +415,7 @@ async function patchNow(folderId, fields) {
   }
   const before = fields.devices ? await sharedDevices() : null;
   if (fields.devices) await syncthingDroppedDevices.dropped(devicesRemoved(before, [{ id: folderId, devices: fields.devices }]));
-  const response = await syncthingService.adjustConfigFolders('patch', fields, folderId);
+  const response = await syncthingService.adjustConfigFolders({ method: ConfigMethod.PATCH, config: fields, id: folderId });
   if (response.status === 'success' && fields.type) recordType(folderId, fields.type);
   if (response.status === 'success') await reconnectAddedDevices(devicesAdded(before, [{ id: folderId, devices: fields.devices }]));
   return response;
@@ -443,7 +444,7 @@ async function putFolders(folders) {
     if (globalState.shutdownInProgress) return SHUTDOWN_REFUSAL;
     const before = await sharedDevices();
     await syncthingDroppedDevices.dropped(devicesRemoved(before, folders));
-    const put = await syncthingService.adjustConfigFolders('put', folders);
+    const put = await syncthingService.adjustConfigFolders({ method: ConfigMethod.PUT, config: folders });
     if (put.status === 'success') {
       folders.forEach((folder) => recordType(folder.id, folder.type));
       await reconnectAddedDevices(devicesAdded(before, folders));
@@ -474,7 +475,7 @@ async function patchFolder(folderId, fields) {
  */
 function deleteFolder(folderId) {
   return exclusive([folderId], async () => {
-    const response = await syncthingService.adjustConfigFolders('delete', undefined, folderId);
+    const response = await syncthingService.adjustConfigFolders({ method: ConfigMethod.DELETE, id: folderId });
     if (response.status === 'success') {
       globalState.promotedFolderIds?.delete(folderId);
       recordedTypes.delete(folderId);
