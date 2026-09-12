@@ -30,9 +30,9 @@ const globalState = require('./utils/globalState');
 
 const docker = new Docker();
 
-const PROBE_TIMEOUT_MS = config.fluxapps.dockerProbeTimeoutMs;
-const STOP_SLACK_MS = config.fluxapps.dockerStopSlackMs;
-const REQUEST_TIMEOUT_MS = config.fluxapps.dockerRequestTimeoutMs;
+const PROBE_TIMEOUT_MS = config.get('fluxapps.dockerProbeTimeoutMs');
+const STOP_SLACK_MS = config.get('fluxapps.dockerStopSlackMs');
+const REQUEST_TIMEOUT_MS = config.get('fluxapps.dockerRequestTimeoutMs');
 // docker's own stop deadline when a stop names none, and no container sets its own.
 const DEFAULT_STOP_SECONDS = 10;
 
@@ -368,6 +368,7 @@ async function getDockerContainer(identifier, options = {}) {
     const containers = await docker.listContainers({
       all: true,
       filters: JSON.stringify({ id: [identifier] }),
+      abortSignal: deadline(PROBE_TIMEOUT_MS),
     });
     match = containers.find((container) => container.Id === identifier);
   } else {
@@ -375,6 +376,7 @@ async function getDockerContainer(identifier, options = {}) {
     const containers = await docker.listContainers({
       all: true,
       filters: JSON.stringify({ name: [getAppIdentifier(identifier)] }),
+      abortSignal: deadline(PROBE_TIMEOUT_MS),
     });
     match = containers.find((container) => container.Names[0] === dockerName);
   }
@@ -395,7 +397,10 @@ async function dockerContainerInspect(idOrName, options = {}) {
   const { identifierType, ...inspectOptions } = options;
   const dockerContainer = await getDockerContainer(idOrName, { identifierType });
   if (!dockerContainer) return null;
-  const response = await dockerContainer.inspect(inspectOptions);
+  const response = await dockerContainer.inspect({
+    ...inspectOptions,
+    abortSignal: deadline(PROBE_TIMEOUT_MS),
+  });
   return response;
 }
 
@@ -1756,6 +1761,9 @@ async function appDockerStop(idOrName, timeout) {
   const token = acquireTransitionLease(dockerName, 'stopping', `stop ${dockerName}`);
 
   try {
+    // The bound is this stop's own SIGKILL deadline plus slack: the daemon
+    // answers nothing until the container exits, so anything shorter aborts a
+    // healthy stop.
     const opts = timeout !== undefined ? { t: timeout } : {};
     opts.abortSignal = deadline(stopBudgetMs(timeout));
     await dockerContainer.stop(opts);
@@ -2220,7 +2228,7 @@ function isContainerDetachedFromNetwork(attachment) {
  * call may have failed while docker is fine - and the caller acts destructively
  * on the answer, so absence is never inferred from an error. On an inspect
  * failure we probe the daemon with a list call and use its ANSWER, not just its
- * success (the same pattern the reconciler's dockerActual uses):
+ * success (the same pattern the reconciler's observedContainerState uses):
  *   - list throws          -> 'unknown'  (docker is unhappy: the caller defers)
  *   - the network IS listed -> 'exists'  (the inspect failure was transient)
  *   - NOT listed            -> 'absent'  (docker itself confirms absence)
