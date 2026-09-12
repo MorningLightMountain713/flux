@@ -316,10 +316,11 @@ async function signBroadcast(dataToBroadcast) {
  * @param {string} serialised The signed broadcast.
  * @param {object} [options]
  * @param {string} [options.requireCapability] Only send to peers advertising this capability.
+ * @param {string} [options.excludeCapability] Skip peers advertising this capability.
  * @returns {Promise<void>}
  */
-async function sendToAll(serialised, { requireCapability } = {}) {
-  await peerManager.broadcast(serialised, { requireCapability });
+async function sendToAll(serialised, { requireCapability, excludeCapability } = {}) {
+  await peerManager.broadcast(serialised, { requireCapability, excludeCapability });
 }
 
 /**
@@ -327,6 +328,7 @@ async function sendToAll(serialised, { requireCapability } = {}) {
  * @param {object} dataToBroadcast Data to broadcast.
  * @param {object} [options]
  * @param {string} [options.requireCapability] Only send to peers advertising this capability.
+ * @param {string} [options.excludeCapability] Skip peers advertising this capability.
  * @returns {Promise<object|null>} The signed broadcast, null when this node cannot sign
  */
 async function broadcastMessageToAll(dataToBroadcast, options = {}) {

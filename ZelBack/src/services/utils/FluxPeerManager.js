@@ -1478,9 +1478,13 @@ class FluxPeerManager extends EventEmitter {
    * @param {string} [options.exclude] - peer key to skip
    * @param {number} [options.delayMs=25] - delay between sends
    * @param {string} [options.requireCapability] - only send to peers advertising this capability
+   * @param {string} [options.excludeCapability] - skip peers advertising this capability, so a
+   *   message and its capability-gated replacement can be sent to disjoint sets
    */
   async broadcast(data, options = {}) {
-    const { direction, exclude, delayMs = 25, requireCapability } = options;
+    const {
+      direction, exclude, delayMs = 25, requireCapability, excludeCapability,
+    } = options;
     // The keys are taken once, and each is looked up again at the moment it is
     // sent to. This loop awaits between sends, so the peer map is free to change
     // under it - a peer dropped by the monitor, a peer this loop evicts itself -
@@ -1494,6 +1498,10 @@ class FluxPeerManager extends EventEmitter {
       const peer = this.#peers.get(key);
       if (!peer) continue;
       if (requireCapability && !peer.remoteCapabilities.has(requireCapability)) continue;
+      // The negative gate. A peer that can read the replacement must not also be
+      // sent the thing it replaces: two messages for one fact, converging only by
+      // a timestamp offset arranged for that purpose.
+      if (excludeCapability && peer.remoteCapabilities.has(excludeCapability)) continue;
       try {
         await serviceHelper.delay(delayMs);
         if (!peer.send(data)) {
