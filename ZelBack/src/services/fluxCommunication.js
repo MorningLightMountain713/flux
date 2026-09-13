@@ -12,6 +12,7 @@ const messageStore = require('./appMessaging/messageStore');
 const admissionQuorum = require('./appMessaging/admissionQuorum');
 const nodeDownService = require('./nodeDownService');
 const messageVerifier = require('./appMessaging/messageVerifier');
+const appsRepository = require('./appDatabase/appsRepository');
 const ingressAttestationService = require('./appMessaging/ingressAttestationService');
 const ingressAttestationSyncService = require('./appMessaging/ingressAttestationSyncService');
 const verificationHelper = require('./verificationHelper');
@@ -177,7 +178,7 @@ async function handleAppProposal(msg, peer) {
     refuse('its envelope is outside the broadcast window');
     return;
   }
-  if (await messageVerifier.checkAppMessageExistence(appHash) || await messageVerifier.checkAppTemporaryMessageExistence(appHash)) {
+  if (await appsRepository.getPermanentMessage(appHash) || await appsRepository.getTempMessage(appHash)) {
     admissionQuorum.answerProposal(appHash, RECEIPT_STATE.HELD);
     return;
   }

@@ -15,6 +15,7 @@ const log = require('../../lib/log');
 const dockerService = require('../dockerService');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const upnpService = require('../upnpService');
+const portReconciler = require('../portReconciler');
 const { systemArchitecture } = require('../appRequirements/hwRequirements');
 const { verifyRepository } = require('../appSecurity/imageManager');
 const registryCredentialHelper = require('../utils/registryCredentialHelper');
@@ -126,8 +127,8 @@ async function openHostPorts(ports, appName, status = null) {
     }
     if (isUPNP) {
       // eslint-disable-next-line no-await-in-loop
-      const mapped = await upnpService.mapUpnpPort(port, `Flux_App_${appName}`);
-      if (mapped !== true) {
+      const { mapped } = await portReconciler.want(port, `Flux_App_${appName}`);
+      if (!mapped) {
         throw new Error(`Error: Port ${port} FAILed to map.`);
       }
     }

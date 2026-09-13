@@ -14,6 +14,7 @@ const telemetryConfigService = require('../telemetryConfigService');
 const log = require('../../lib/log');
 const config = require('config');
 const upnpService = require('../upnpService');
+const portReconciler = require('../portReconciler');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
 const { socketAddressesMatch } = require('../utils/socketAddressUtils');
@@ -276,7 +277,7 @@ async function denyPorts(ports, appName, options = {}) {
     }
     if (isUPNP) {
       // eslint-disable-next-line no-await-in-loop
-      await upnpService.removeMapUpnpPort(port, `Flux_App_${appName}`);
+      await portReconciler.release(port, `Flux_App_${appName}`);
     }
   }
   status(`Ports of ${entityName} denied`);

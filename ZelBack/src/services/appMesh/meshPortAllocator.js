@@ -21,6 +21,7 @@ const crypto = require('node:crypto');
 
 const log = require('../../lib/log');
 const upnpService = require('../upnpService');
+const portReconciler = require('../portReconciler');
 const meshPorts = require('./meshPorts');
 
 const MESH_PORT_START = 16_226;
@@ -64,7 +65,7 @@ async function mappingIsMine(port) {
 }
 
 async function mapAndVerify(port, instance) {
-  const mapped = await upnpService.mapUpnpPort(port, `Flux_Mesh_${instance}`);
+  const { mapped } = await portReconciler.want(port, `Flux_Mesh_${instance}`);
   if (!mapped) return false;
   const mine = await mappingIsMine(port);
   if (mine === null) {
@@ -118,7 +119,7 @@ async function ensureTransportPort(instance, { startOffset } = {}) {
     const mine = await mappingIsMine(existing);
     if (mine !== false) {
       // Verified ours, or unverifiable: refresh the mapping in place.
-      await upnpService.mapUpnpPort(existing, `Flux_Mesh_${instance}`);
+      await portReconciler.want(existing, `Flux_Mesh_${instance}`);
       return existing;
     }
     log.error(`meshPortAllocator - the router's mapping for port ${existing} (${instance}) now points elsewhere; allocating a new port`);
@@ -157,7 +158,7 @@ async function releaseTransportPort(instance) {
   if (upnpService.isUPNP()) {
     const mine = await mappingIsMine(port);
     // Never remove a mapping that verifies as someone else's.
-    if (mine !== false) await upnpService.removeMapUpnpPort(port);
+    if (mine !== false) await portReconciler.release(port, `Flux_Mesh_${instance}`);
   }
   await meshPorts.removePort(instance);
 }

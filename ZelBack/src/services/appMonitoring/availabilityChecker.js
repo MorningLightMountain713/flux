@@ -8,6 +8,7 @@ const nodeConfirmationService = require('../nodeConfirmationService');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const daemonServiceMiscRpcs = require('../daemonService/daemonServiceMiscRpcs');
 const upnpService = require('../upnpService');
+const portReconciler = require('../portReconciler');
 const networkStateService = require('../networkStateService');
 const fluxHttpTestServer = require('../utils/fluxHttpTestServer');
 const appsRepository = require('../appDatabase/appsRepository');
@@ -177,8 +178,8 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
     }
 
     if (isUpnp) {
-      const upnpMapResult = await upnpService.mapUpnpPort(dosState.testingPort, 'Flux_Test_App');
-      if (!upnpMapResult) {
+      const upnpMapResult = await portReconciler.want(dosState.testingPort, 'Flux_Test_App');
+      if (!upnpMapResult.mapped) {
         if (dosState.lastUPNPMapFailed) {
           // eslint-disable-next-line no-param-reassign
           dosState.dosStateValue += 4;

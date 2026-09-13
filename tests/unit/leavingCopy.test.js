@@ -17,7 +17,7 @@ describe('leavingCopy tests', () => {
   beforeEach(() => {
     clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     appReconciler = {
-      dockerActual: sinon.stub().resolves(stoppedAt(500)),
+      observedContainerState: sinon.stub().resolves(stoppedAt(500)),
       holdLeavingCopy: sinon.stub().resolves(true),
       releaseLeavingCopy: sinon.stub(),
     };
@@ -46,7 +46,7 @@ describe('leavingCopy tests', () => {
 
     expect(result).to.include({ proven: true, code: 'PROVEN' });
     sinon.assert.calledOnceWithExactly(appReconciler.holdLeavingCopy, 'web_app');
-    sinon.assert.callOrder(appReconciler.holdLeavingCopy, appReconciler.dockerActual, syncthingService.scanFolder, held);
+    sinon.assert.callOrder(appReconciler.holdLeavingCopy, appReconciler.observedContainerState, syncthingService.scanFolder, held);
   });
 
   it('scans once, however long the proof takes', async () => {
@@ -76,7 +76,7 @@ describe('leavingCopy tests', () => {
     ['indeterminate', { reachable: true, running: false, indeterminate: true }],
   ].forEach(([name, actual]) => {
     it(`refuses before any scan when the stop is not confirmed: ${name}`, async () => {
-      appReconciler.dockerActual.onCall(0).resolves(actual);
+      appReconciler.observedContainerState.onCall(0).resolves(actual);
 
       const result = await leavingCopy.stopAndProve([component], async () => true);
 
@@ -110,8 +110,8 @@ describe('leavingCopy tests', () => {
 
   it('asks only about what is still unproven', async () => {
     const other = { identifier: 'db_app', folderId: 'fluxdb_app', unsyncedSubdirs: [] };
-    appReconciler.dockerActual.reset();
-    appReconciler.dockerActual.resolves(stoppedAt(500));
+    appReconciler.observedContainerState.reset();
+    appReconciler.observedContainerState.resolves(stoppedAt(500));
     const held = sinon.stub();
     held.withArgs(component).resolves(true);
     held.withArgs(other).onFirstCall().resolves(false);
@@ -124,7 +124,7 @@ describe('leavingCopy tests', () => {
   });
 
   it('refuses a copy that ran again after its scan, though it reads stopped', async () => {
-    appReconciler.dockerActual.onCall(1).resolves(stoppedAt(900));
+    appReconciler.observedContainerState.onCall(1).resolves(stoppedAt(900));
 
     const result = await leavingCopy.stopAndProve([component], async () => true);
 
@@ -132,7 +132,7 @@ describe('leavingCopy tests', () => {
   });
 
   it('refuses a copy running again at the decision', async () => {
-    appReconciler.dockerActual.onCall(1).resolves({ reachable: true, running: true, finishedAt: 500 });
+    appReconciler.observedContainerState.onCall(1).resolves({ reachable: true, running: true, finishedAt: 500 });
 
     const result = await leavingCopy.stopAndProve([component], async () => true);
 

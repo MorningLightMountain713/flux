@@ -55,7 +55,7 @@ async function stopAndProve(components, isHeldElsewhere) {
     // eslint-disable-next-line no-await-in-loop
     await appReconciler.holdLeavingCopy(identifier);
     // eslint-disable-next-line no-await-in-loop
-    const actual = await appReconciler.dockerActual(identifier);
+    const actual = await appReconciler.observedContainerState(identifier);
     if (!actual.reachable || actual.indeterminate || actual.running) {
       return refused(AttemptCode.NOT_STOPPED, `${identifier} is not confirmed stopped`);
     }
@@ -90,7 +90,7 @@ async function stopAndProve(components, isHeldElsewhere) {
   // eslint-disable-next-line no-restricted-syntax
   for (const { identifier } of components) {
     // eslint-disable-next-line no-await-in-loop
-    const actual = await appReconciler.dockerActual(identifier);
+    const actual = await appReconciler.observedContainerState(identifier);
     if (!actual.reachable || actual.indeterminate || actual.running || actual.finishedAt !== lastStop.get(identifier)) {
       return refused(AttemptCode.RESTARTED, `${identifier} ran again after its scan`);
     }
