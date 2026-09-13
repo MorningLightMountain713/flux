@@ -123,6 +123,7 @@ module.exports = {
         syncthingDroppedDevices: 'syncthingdroppeddevices', // each device this node took out of an app folder and has not added back
         unannouncedRemovals: 'unannouncedremovals', // removals this node could not announce when it made them, until their location row would have expired
         quorumGrants: 'quorumgrants', // the grantor's per-key register: promised epochs and accepted grants, journaled before any reply
+        fileOperations: 'fileoperations', // in-flight file operations: the container and staging directory each one owns, so boot recovery can tell a live operation from a previous process's debris
         foundingCommittees: 'foundingcommittees', // the materialized founding committee per mesh app: the photo, not the album
       },
     },
