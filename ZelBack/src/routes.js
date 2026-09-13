@@ -79,6 +79,7 @@ const backupRestoreService = require('./services/backupRestoreService');
 const appTamperingDetectionService = require('./services/appTamperingDetectionService');
 const uplinkService = require('./services/uplinkService');
 const kernelService = require('./services/kernelService');
+const routesV2 = require('./routesV2');
 
 /**
  * Whether a permanent message lookup names no message hash. One that does reads a single message;
@@ -99,6 +100,11 @@ const permanentMessageQueryLimit = limitConcurrent(1, 'This node is already answ
 const permanentMessageLogLimit = limitConcurrent(4, 'This node is already serving as many message logs as it allows', { perCaller: 1 });
 
 module.exports = (app) => {
+  // Mounted FIRST, and it terminates its own surface with a 404, so nothing
+  // under /v2 can fall through into the frozen v1 routes below and answer in
+  // the wrong envelope. Everything below this line is v1 and stays as it is.
+  app.use('/v2', routesV2);
+
   // GET PUBLIC methods
   app.get('/daemon/help/:command?', cache('1 hour'), asyncRoute((req, res) => { // accept both help/command and ?command=getinfo. If ommited, default help will be displayed. Other calls works in similar way
     return daemonServiceControlRpcs.help(req, res);
