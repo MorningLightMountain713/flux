@@ -1,3 +1,5 @@
+'use strict';
+
 const { callerAddress } = require('../services/utils/apiSocket');
 
 /**
