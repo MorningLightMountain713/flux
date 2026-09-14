@@ -11,7 +11,7 @@ describe('networkPath tests', () => {
     const ecdh = crypto.createECDH('secp256k1');
     ecdh.setPrivateKey(privateKey);
     const ripe = crypto.createHash('ripemd160').update(crypto.createHash('sha256').update(ecdh.getPublicKey(null, 'compressed')).digest()).digest();
-    const address = bitcoinMessage.sign('x', privateKey, true) && require('bs58check').encode(Buffer.concat([Buffer.from([0]), ripe]));
+    const address = bitcoinMessage.sign('x', privateKey, true) && require('bs58check').default.encode(Buffer.concat([Buffer.from([0]), ripe]));
     return bitcoinMessage.verify(text, address, signature);
   };
   const message = () => ({

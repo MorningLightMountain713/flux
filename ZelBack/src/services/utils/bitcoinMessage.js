@@ -1,4 +1,4 @@
-const bs58check = require('bs58check');
+const bs58check = require('bs58check').default;
 const createHash = require('create-hash');
 const secp256k1 = require('secp256k1');
 
