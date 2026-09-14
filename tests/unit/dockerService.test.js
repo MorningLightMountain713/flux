@@ -13,6 +13,7 @@ const dockerService = require('../../ZelBack/src/services/dockerService');
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const appVolumeService = require('../../ZelBack/src/services/appLifecycle/appVolumeService');
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
+const globalState = require('../../ZelBack/src/services/utils/globalState');
 
 chai.use(chaiAsPromised);
 const { expect } = chai;

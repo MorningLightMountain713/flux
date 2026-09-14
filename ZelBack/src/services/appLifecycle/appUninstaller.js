@@ -1014,14 +1014,6 @@ async function uninstallApplication(appName, options = {}) {
       // app as gone with zero filtering. A whole-app removal already deleted
       // every row above.
       await appsRepository.removeInstalledApp(appName);
-      // The app is gone for good: nothing reconciles an app with no row, so its
-      // removal records have no reader left. Only this full-uninstall path clears
-      // them - a soft removal deletes the row too, but as one step of a redeploy
-      // whose containers are coming straight back, and its records are exactly
-      // what stops a teardown that fails part way being read as tampering.
-      // A sibling replica keeps the row, so the records keep the reader that
-      // makes them worth holding: only the last identity's removal clears them.
-      dockerService.clearFluxRemovedContainers(appName);
       status('Database cleaned');
     }
 
