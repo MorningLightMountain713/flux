@@ -58,10 +58,11 @@ const unsettledInHand = new Set();
 const testListCache = new LRUCache(LRUTest); */
 
 const {
-  FluxPeerManager, DIRECTION, FLUX_VERSION, FLUX_CAPABILITIES, isValidPeerKey,
+  FluxPeerManager, DIRECTION, FLUX_VERSION, isValidPeerKey,
 } = require('./utils/FluxPeerManager');
 const { NetworkStateManager } = require('./utils/networkStateManager');
 const { arrivedAuthenticated } = require('./utils/FluxPeerSocket');
+const { FLUX_CAPABILITIES } = require('./utils/peerCapabilities');
 const { NAK_REASON, buildSyncSignatureMessage, encodeHashRequest } = require('./utils/peerCodec');
 const { networkHealthMonitor } = require('./utils/NetworkHealthMonitor');
 const announcementFetch = require('./utils/announcementFetch');

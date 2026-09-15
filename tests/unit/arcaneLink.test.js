@@ -139,7 +139,7 @@ describe('arcaneLink tests', () => {
     const capabilities = (arcane) => {
       if (arcane) process.env.FLUXOS_PATH = '/flux';
       else delete process.env.FLUXOS_PATH;
-      return proxyquireCallThru('../../ZelBack/src/services/utils/FluxPeerSocket', {}).FLUX_CAPABILITIES;
+      return proxyquireCallThru('../../ZelBack/src/services/utils/peerCapabilities', {}).FLUX_CAPABILITIES;
     };
     try {
       expect(capabilities(true)).to.include('arcaneLink');
