@@ -26,6 +26,7 @@ module.exports = {
             "syncthingDroppedDevices": "syncthingdroppeddevices",
             "unannouncedRemovals": "unannouncedremovals",
             "quorumGrants": "quorumgrants",
+            "fileOperations": "fileoperations",
             "foundingCommittees": "foundingcommittees"
         }
     },
