@@ -102,10 +102,11 @@ describe('syncthing asks a peer once per pass, not once per folder', function ()
     stub = env.stubPeerClients.get(stubIndex);
     await stub.clear();
 
-    // Claiming both folders is what keeps the subject asking: with the writable
-    // copy already held there is nothing to seed, so the subject stays receiveonly
-    // and asks again every pass instead of promoting once and falling silent. The
-    // claim stands before either app is placed, so neither can seed first.
+    // Claiming both folders is what holds the subject in the deciding state: a
+    // peer that already has the writable copy blocks promotion, so the subject
+    // stays receiveonly and asks again every pass instead of promoting once and
+    // falling silent. Claimed before either app installs: an app that reaches
+    // its election before the claim is in place wins it and promotes.
     await stub.setPromotedFolders({ ready: true, folders: heldFolders });
 
     // Two r: apps on one node, both waiting on sync before they may start. No
