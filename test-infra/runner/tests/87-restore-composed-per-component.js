@@ -1,4 +1,4 @@
-import { describe, it, before, beforeEach } from 'mocha';
+import { describe, it, before, after, beforeEach } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer } from '../framework/container.js';
@@ -8,12 +8,11 @@ import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.
 import {
   setSynced, resetSyncState, resetFolderWrites, getPauseWrites, getFolderWrites, getFolderConfig,
 } from '../framework/syncthing-control.js';
-import { waitFor, waitForFolderTakenOn } from '../framework/wait.js';
+import { START_ACTIONS, waitFor, waitForReconcileActuated } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A composed app has one syncthing folder PER COMPONENT - flux<component>_<app>.
 // The app name addresses none of them, so the restore's "stop syncthing for this
@@ -93,15 +92,20 @@ describe('a restore acts on the components it was asked for, by their own folder
 
     const installAfter = env.clients[0].getLastEventId();
     await installOnNodes(env, app, [0]);
-    // data goes down once the sync layer has taken each folder on, or the
-    // phantom-index guard holds the components down
-    await Promise.all([compA, compB].map((comp) => waitForFolderTakenOn(
-      env.clients[0], `${comp}_${appName}`, 90000, { afterId: installAfter },
+    // data goes down only after the sync layer's first-run reset has cleared
+    // appdata - which removes the directory - and the component's next start
+    // has recreated it; written before that, the marker has nowhere to land.
+    const cleared = await Promise.all([compA, compB].map((comp) => waitForReconcileActuated(
+      env.clients[0], `${comp}_${appName}`, 'dataCleared', 90000, { afterId: installAfter },
     )));
-    // A restore finding a folder paused leaves that pause to its owner, so each
-    // case starts from unpaused folders.
+    await Promise.all([compA, compB].map((comp, i) => waitForReconcileActuated(
+      env.clients[0], `${comp}_${appName}`, START_ACTIONS, 90000, { afterId: cleared[i].id },
+    )));
+    // A folder is held paused until its clear is done and resumed by the next
+    // pass. A restore finding it paused leaves that pause to its owner, so each
+    // case starts from folders that pass has resumed.
     await waitFor(async () => (await Promise.all([compA, compB].map(async (comp) => (await getFolderConfig(nodeIp, folderOf(comp)))?.paused === false)))
-      .every(Boolean), { timeout: 120000, interval: 1000, label: 'both folders unpaused' });
+      .every(Boolean), { timeout: 120000, interval: 1000, label: 'both folders resumed after their clear' });
     for (const comp of [compA, compB]) {
       // eslint-disable-next-line no-await-in-loop
       const r = await execInContainer(env.clients[0].container,
@@ -113,7 +117,8 @@ describe('a restore acts on the components it was asked for, by their own folder
     auth = await authenticate(env.clients[0].url, appOwnerKey());
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await resetSyncState().catch(() => {});
     await env?.teardown();
   });
