@@ -5,7 +5,7 @@ const proxyquire = require('proxyquire').noCallThru();
 const { asConfig } = require('./fixtures/config');
 
 const { makeStickyDosDouble } = require('./stickyDosTestDouble');
-const { StickyDosOwner } = require('../../ZelBack/src/services/nodeDosState');
+const { StickyDosOwner } = require('../../ZelBack/src/services/fluxNetworkHelper');
 
 describe('peerSetStabilityService', () => {
   const OWNER = StickyDosOwner.PEER_SET_STABILITY;
@@ -13,21 +13,21 @@ describe('peerSetStabilityService', () => {
   let clock;
   let peerEmitter;
   let logStub;
-  let nodeDosStateStub;
+  let fluxNetworkHelperStub;
 
-  function makeDosState() {
+  function makeNetworkHelper() {
     return makeStickyDosDouble();
   }
 
   // Why the node is out of service, as a reader of /flux/info sees it.
-  const stickyMessage = () => nodeDosStateStub.getStickyDosMessage();
-  const heldByUs = () => nodeDosStateStub.isStickyDosHeldBy(OWNER);
+  const stickyMessage = () => fluxNetworkHelperStub.getStickyDosMessage();
+  const heldByUs = () => fluxNetworkHelperStub.isStickyDosHeldBy(OWNER);
 
   function load(fluxappsOverrides) {
     return proxyquire('../../ZelBack/src/services/peerSetStabilityService', {
       config: asConfig({ fluxapps: fluxappsOverrides }),
       '../lib/log': logStub,
-      './nodeDosState': nodeDosStateStub,
+      './nodeDosState': fluxNetworkHelperStub,
       './utils/fluxEventBus': { publish: sinon.stub() },
     });
   }
@@ -50,7 +50,7 @@ describe('peerSetStabilityService', () => {
     clock = sinon.useFakeTimers({ now: 1_600_000_000_000, shouldAdvanceTime: false });
     peerEmitter = new EventEmitter();
     logStub = { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() };
-    nodeDosStateStub = makeDosState();
+    fluxNetworkHelperStub = makeNetworkHelper();
     service = load({ peerSetDipDosThreshold: 5, peerSetDipWindowMinutes: 120 });
   });
 
@@ -213,7 +213,7 @@ describe('peerSetStabilityService', () => {
     const OTHER_REASON = 'Residential node not running ArcaneOS. Migrate this node.';
 
     it('records its own verdict beside another owner\'s', () => {
-      nodeDosStateStub.holds.set(OTHER, OTHER_REASON);
+      fluxNetworkHelperStub.holds.set(OTHER, OTHER_REASON);
       startService(service, { alreadyUp: true });
 
       for (let i = 0; i < 5; i += 1) dipAndRecover(service);
@@ -226,7 +226,7 @@ describe('peerSetStabilityService', () => {
     it('releases its own verdict and leaves another owner\'s standing', () => {
       startService(service, { alreadyUp: true });
       for (let i = 0; i < 5; i += 1) dipAndRecover(service);
-      nodeDosStateStub.holds.set(OTHER, OTHER_REASON);
+      fluxNetworkHelperStub.holds.set(OTHER, OTHER_REASON);
 
       clock.tick(service.WINDOW_MS + service.EVALUATE_INTERVAL_MS);
 
