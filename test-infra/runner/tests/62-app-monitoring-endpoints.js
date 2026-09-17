@@ -12,7 +12,7 @@
  * trailing arguments the handlers dereferenced, and no test noticed because the
  * suite asserted that a response happened, which the catch block satisfies.
  */
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { nodeKey, appOwnerKey } from '../framework/keys.js';
@@ -26,7 +26,7 @@ import {
   waitForAppInstalled, waitForAppSpecStored,
 } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
+import { componentIdentifier } from '../framework/container.js';
 
 function localRegistryCompose(appName) {
   return [{
@@ -65,7 +65,7 @@ describe('App monitoring endpoints', function () {
   let env;
   dumpLogsOnFailure(() => env);
   const appName = `e2emon${Date.now()}`;
-  const component = `${appName}_${appName}`;
+  const component = componentIdentifier(appName);
   let node;
   let ownerAuth;
 
@@ -104,7 +104,8 @@ describe('App monitoring endpoints', function () {
     }, { timeout: 60000, interval: 2000, label: 'monitoring samples collected' });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

@@ -34,7 +34,7 @@ describe('app volume file operations - where the image comes from', function () 
 
   const ts = Date.now();
   const appName = `e2efileimg${ts}`;
-  const root = volumeRoot(appName);
+  let root;
 
   const post = (node, path, body) => node.request('POST', path, { body, headers: { zelidauth: auth.zelidauth } });
   const get = (node, path) => node.request('GET', path, { headers: { zelidauth: auth.zelidauth } });
@@ -162,6 +162,7 @@ describe('app volume file operations - where the image comes from', function () 
       }],
     });
     await installOnNodes(env, app, [0]);
+    root = await volumeRoot(env.clients[0].container, appName);
 
     auth = await authenticate(env.clients[0].url, appOwnerKey());
     await waitFor(async () => exists(env.clients[0].container, root), {

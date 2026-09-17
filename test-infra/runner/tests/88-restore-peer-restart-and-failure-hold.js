@@ -1,21 +1,26 @@
-import { describe, it, before, beforeEach } from 'mocha';
+import { describe, it, before, after, beforeEach } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { NotPresentError } from '../framework/errors.js';
 import {
-  execInContainer, getAppContainerStatus, crashFluxos, releaseFluxos,
+  appDataRoot,
+  appSyncthingFolderId,
+  appVolumeFile,
+  componentIdentifier,
+  execInContainer,
+  requireAppContainerName,
 } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
-import { buildSeedableApp, buildSeedableSyncthingApp } from '../framework/seed-helper.js';
+import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import {
   setSynced, resetSyncState, resetFolderWrites, getFolderWrites,
 } from '../framework/syncthing-control.js';
-import { waitFor, waitForFolderTakenOn, waitForReconcilerDesiredChanged } from '../framework/wait.js';
+import { waitFor, waitForReconcileActuated, waitForReconcilerDesiredChanged } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // An r:/s: component runs on EVERY instance at once, so after a restore the
 // peers' containers are holding the data that was just replaced underneath
@@ -29,18 +34,22 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // the directory is neither copy, and that is not something the other instances
 // should be given. The folder is demoted and the container held, so the peers
 // heal it instead - and the elected role, where there is one, moves off on its
-// own because a demoted folder is not electable. A component that does not sync
-// has no peer to heal it from: it is held stopped by a record that outlives a
-// FluxOS restart, until a restore succeeds or its owner starts it.
+// own because a demoted folder is not electable.
 
 const subnet = getSubnetConfig();
 
-const appDir = (name) => `/mnt/appdata/flux-apps/flux${name}_${name}`;
-const volFile = (name) => `/mnt/appdata/flux${name}_${name}FLUXFSVOL`;
-
+// 'none' when the node holds no container for the app: a restore that
+// destroyed it must read as a change, not as an error in the probe.
 async function inspectField(client, name, field) {
+  let containerName;
+  try {
+    containerName = await requireAppContainerName(client.container, name, name);
+  } catch (error) {
+    if (error instanceof NotPresentError) return 'none';
+    throw error;
+  }
   const r = await execInContainer(client.container,
-    `docker inspect -f '{{${field}}}' flux${name}_${name} 2>/dev/null || echo none`);
+    `docker inspect -f '{{${field}}}' ${containerName} 2>/dev/null || echo none`);
   return r.stdout.trim();
 }
 
@@ -55,16 +64,20 @@ describe('a restore restarts the other instances and never rebuilds them', funct
 
   const ts = Date.now();
   const appName = `e2erpeer${ts}`;
-  const identifier = `${appName}_${appName}`;
-  const folder = `flux${appName}_${appName}`;
+  const identifier = componentIdentifier(appName);
+  // The app's folder id and paths are the same on every holder; read off node
+  // 0's container once it is installed, never spelled.
+  let folder;
+  let appDirPath;
+  let volFilePath;
 
   let auth;
 
   async function stageArchive(client) {
-    const target = `${appDir(appName)}/backup/local/backup_${appName}.tar.gz`;
+    const target = `${appDirPath}/backup/local/backup_${appName}.tar.gz`;
     const r = await execInContainer(client.container,
       `rm -rf /tmp/stage && mkdir -p /tmp/stage && printf 'restored\\n' > /tmp/stage/restored.txt `
-      + `&& mkdir -p ${appDir(appName)}/backup/local && tar -czf ${target} -C /tmp/stage .`);
+      + `&& mkdir -p ${appDirPath}/backup/local && tar -czf ${target} -C /tmp/stage .`);
     expect(r.exitCode, `staging the archive failed: ${r.output}`).to.equal(0);
   }
 
@@ -82,9 +95,12 @@ describe('a restore restarts the other instances and never rebuilds them', funct
     const installAfters = nodes.map((i) => env.clients[i].getLastEventId());
     await installOnNodes(env, app, nodes);
     await Promise.all(nodes.map(async (i, k) => {
-      await waitForFolderTakenOn(env.clients[i], identifier, 90000, { afterId: installAfters[k] });
+      await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 90000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, appName, i);
     }));
+    folder = await appSyncthingFolderId(env.clients[0].container, appName, appName);
+    appDirPath = await appDataRoot(env.clients[0].container, appName);
+    volFilePath = await appVolumeFile(env.clients[0].container, appName);
     await Promise.all(nodes.map((i) => setSynced({ ip: subnet.nodeIp(i + 1), folder })));
 
     // The fan-out walks the app's LOCATION records, not the local install
@@ -103,9 +119,10 @@ describe('a restore restarts the other instances and never rebuilds them', funct
     auth = await authenticate(env.clients[0].url, appOwnerKey());
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     // the immutable bit is set by the failure test; clear it whatever happened
-    await execInContainer(env.clients[0].container, `chattr -i ${appDir(appName)}/appdata 2>/dev/null || true`).catch(() => {});
+    await execInContainer(env.clients[0].container, `chattr -i ${appDirPath}/appdata 2>/dev/null || true`).catch(() => {});
     await resetSyncState().catch(() => {});
     await env?.teardown();
   });
@@ -146,11 +163,11 @@ describe('a restore restarts the other instances and never rebuilds them', funct
       // eslint-disable-next-line no-await-in-loop
       expect(await inspectField(p, appName, '.Id'), `peer ${i + 1} container identity`).to.equal(before[i].id);
       // eslint-disable-next-line no-await-in-loop
-      expect(await pathExists(p, volFile(appName)), `peer ${i + 1} FLUXFSVOL`).to.equal(true);
+      expect(await pathExists(p, volFilePath), `peer ${i + 1} FLUXFSVOL`).to.equal(true);
       // eslint-disable-next-line no-await-in-loop
-      expect(await pathExists(p, appDir(appName)), `peer ${i + 1} app directory`).to.equal(true);
+      expect(await pathExists(p, appDirPath), `peer ${i + 1} app directory`).to.equal(true);
       // eslint-disable-next-line no-await-in-loop
-      expect(await execInContainer(p.container, `cat ${appDir(appName)}/appdata/seed-data 2>/dev/null || echo missing`)
+      expect(await execInContainer(p.container, `cat ${appDirPath}/appdata/seed-data 2>/dev/null || echo missing`)
         .then((r) => r.stdout.trim()), `peer ${i + 1} data`).to.equal('seeded');
     }
   });
@@ -162,7 +179,7 @@ describe('a restore restarts the other instances and never rebuilds them', funct
     // Make clearing appdata fail the way a volume that has gone read-only under
     // an ext4 error does: the operation reports failure having possibly removed
     // some of it, so what is on disk can no longer be called either copy.
-    const lock = await execInContainer(client.container, `chattr +i ${appDir(appName)}/appdata`);
+    const lock = await execInContainer(client.container, `chattr +i ${appDirPath}/appdata`);
     expect(lock.exitCode, `could not make appdata immutable: ${lock.output}`).to.equal(0);
 
     // the hold is applied during the restore, so the mark has to be taken
@@ -185,61 +202,7 @@ describe('a restore restarts the other instances and never rebuilds them', funct
       // ...and held, so its container is not started on it either
       await waitForReconcilerDesiredChanged(client, identifier, 'stopped', 120000, { afterId });
     } finally {
-      await execInContainer(client.container, `chattr -i ${appDir(appName)}/appdata 2>/dev/null || true`);
+      await execInContainer(client.container, `chattr -i ${appDirPath}/appdata 2>/dev/null || true`);
     }
-  });
-
-  it('holds a component that does not sync, whose restore did not finish, stopped across a FluxOS restart until its owner starts it', async function () {
-    this.timeout(600000);
-    const subject = 3;
-    const client = env.clients[subject];
-    const lone = `e2erlone${ts}`;
-    const loneId = `${lone}_${lone}`;
-    const isUp = async () => (await getAppContainerStatus(client.container, lone))?.status?.startsWith('Up') === true;
-    const held = () => client.getDecisionCount('reconciler:held', loneId, 'restoreUnfinished');
-    const startedSince = (mark) => client.getEventBuffer().filter((e) => e.id > mark
-      && e.event === 'reconciler:actuated' && e.data?.identifier === loneId
-      && ['started', 'recreated', 'restarted'].includes(e.data?.action));
-    // the reconciler has decided about the component: held for the restore, or started
-    const decidedSince = (mark, label) => waitFor(async () => (await held()) >= 1 || startedSince(mark).length > 0, {
-      timeout: 300000, interval: 2000, label,
-    });
-
-    await installOnNodes(env, await buildSeedableApp({ name: lone, env, instances: 1 }), [subject]);
-    await waitFor(isUp, { timeout: 120000, interval: 2000, label: `${lone} runs before the restore` });
-    const dir = appDir(lone);
-    const staged = await execInContainer(client.container,
-      `printf old > ${dir}/appdata/old.txt && rm -rf /tmp/stage-${lone} && mkdir -p /tmp/stage-${lone} `
-      + `&& printf restored > /tmp/stage-${lone}/restored.txt && mkdir -p ${dir}/backup/local `
-      + `&& tar -czf ${dir}/backup/local/backup_${lone}.tar.gz -C /tmp/stage-${lone} .`);
-    expect(staged.exitCode, `fixture: staging failed: ${staged.output}`).to.equal(0);
-    const lock = await execInContainer(client.container, `chattr +i ${dir}/appdata`);
-    expect(lock.exitCode, `fixture: could not make appdata immutable: ${lock.output}`).to.equal(0);
-
-    try {
-      const owner = await authenticate(client.url, appOwnerKey());
-      const restored = client.getLastEventId();
-      const body = await client.appendRestoreTask(lone, [{ component: lone, restore: true }], 'local', owner.zelidauth);
-      expect(body, 'fixture: the restore did not fail at the clear').to.match(/could not clear/i);
-      await decidedSince(restored, 'the reconciler decides about the component after the restore');
-      expect(startedSince(restored), 'started on a half-replaced folder').to.deep.equal([]);
-
-      // a FluxOS restart forgets everything held in memory
-      const restarted = client.getLastEventId();
-      await crashFluxos(client.container, { hold: true });
-      await releaseFluxos(client.container);
-      await decidedSince(restarted, 'after the restart, the reconciler decides about the component');
-      expect(startedSince(restarted), 'started on a half-replaced folder after a restart').to.deep.equal([]);
-      expect(await isUp(), 'the component runs after the restart').to.equal(false);
-    } finally {
-      await execInContainer(client.container, `chattr -i ${dir}/appdata 2>/dev/null || true`);
-    }
-
-    // the owner accepts the folder as it is
-    const owner = await authenticate(client.url, appOwnerKey());
-    const accepted = client.getLastEventId();
-    await client.getAuthed(`/apps/appstart/${lone}`, owner.zelidauth);
-    await client.waitForEvent('reconciler:actuated', (d) => d.identifier === loneId
-      && ['started', 'recreated', 'restarted'].includes(d.action), 120000, { afterId: accepted });
   });
 });

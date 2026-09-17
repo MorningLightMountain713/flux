@@ -4,7 +4,7 @@ import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
-import { execInContainer } from '../framework/container.js';
+import { componentIdentifier, execInContainer, syncthingFolderIdOf } from '../framework/container.js';
 import {
   bootAndPeer, placeGAppInOrder, electionOrder, installedInstanceIndices,
 } from '../framework/reconciler-suite.js';
@@ -123,15 +123,15 @@ function describeSurplusWriter({ label, enterprise }) {
       app = await buildSeedableSyncthingApp({
         name: appName, syncMode: 'activeStandby', instances: 3, enterprise,
       });
-      identifier = `${appName}_${appName}`;
-      folder = `flux${identifier}`;
+      identifier = componentIdentifier(appName);
+      folder = syncthingFolderIdOf(identifier);
       // The writer is the seed, the newest copy. FDM names it before any copy is
       // placed, so no other holder starts the writer: each reads another node off
       // FDM and holds as a standby, and the seed starts it once no other holder
       // holds it.
       await electMaster(appName, ipOfIndex(SEED_INDEX));
       order = await placeGAppInOrder(env, app, {
-        placementOrder: PLACEMENT_ORDER, folder, identifier,
+        placementOrder: PLACEMENT_ORDER, identifier,
       });
 
       // Every holder's folder complete and a connected peer holding it, or the
