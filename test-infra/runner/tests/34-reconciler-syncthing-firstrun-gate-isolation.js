@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -10,12 +10,12 @@ import { electMaster, resetFdm } from '../framework/fdm-control.js';
 import { setSynced, resetSyncState } from '../framework/syncthing-control.js';
 import { getSubnetConfig, REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import {
-  waitFor, waitForReconcileActuated, waitForFolderTakenOn, waitForReconcilerDesiredChanged,
+  START_ACTIONS,
+  waitFor, waitForReconcileActuated, waitForReconcilerDesiredChanged,
 } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // One app whose volume can never be mounted must not stop the rest of the node
 // working. The syncthing monitor's first-run mount-safety pass sets
@@ -76,10 +76,11 @@ describe('one unmountable app does not block g: election node-wide', function ()
     const gApp = await buildSeedableSyncthingApp({ name: gName, syncMode: 'activeStandby' });
     const installAfters = [0, 1].map((i) => env.clients[i].getLastEventId());
     await installOnNodes(env, gApp, [0, 1]);
-    // real data on disk before the index claims bytes, once the sync layer has
-    // taken the folder on - without it the phantom-index guard holds the app down
+    // real data on disk before the index claims bytes, and only after the sync
+    // layer's first-run reset has cleared appdata - the ordering suites 35/61
+    // established, without which the phantom-index guard holds the app down
     await Promise.all([0, 1].map(async (i, k) => {
-      await waitForFolderTakenOn(env.clients[i], gIdentifier, 60000, { afterId: installAfters[k] });
+      await waitForReconcileActuated(env.clients[i], gIdentifier, 'dataCleared', 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, gName, i);
     }));
     await Promise.all([0, 1].map((i) => setSynced({ ip: subnet.nodeIp(i + 1), folder: gFolder })));
@@ -111,7 +112,8 @@ describe('one unmountable app does not block g: election node-wide', function ()
     await waitFor(() => isUp(env.clients[0], gName), { timeout: 90000, interval: 2000, label: 'g: app running on node 0' });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await resetFdm().catch(() => {});
     await resetSyncState().catch(() => {});
     await env?.teardown();
@@ -159,7 +161,7 @@ describe('one unmountable app does not block g: election node-wide', function ()
       await unblockPeerAccess(a.container, cut, 16127);
     }
 
-    await waitForReconcileActuated(b, gIdentifier, 'started', 120000);
+    await waitForReconcileActuated(b, gIdentifier, START_ACTIONS, 120000);
     await waitFor(() => isUp(b, gName), { timeout: 90000, interval: 2000, label: 'new primary running after failover' });
   });
 

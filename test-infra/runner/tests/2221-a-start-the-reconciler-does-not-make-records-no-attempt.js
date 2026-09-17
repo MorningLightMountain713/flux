@@ -1,4 +1,4 @@
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -6,7 +6,7 @@ import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
 import { getAppContainerStatus, crashAppContainer } from '../framework/container.js';
 import { resetFdm, electMaster } from '../framework/fdm-control.js';
 import {
-  waitFor, waitForFolderTakenOn, waitForReconcilerDesiredChanged, waitForElectionDecisions, electionDecisionCount,
+  START_ACTIONS, waitFor, waitForReconcileActuated, waitForReconcilerDesiredChanged, waitForElectionDecisions, electionDecisionCount,
   assertNoEvent,
 } from '../framework/wait.js';
 import { setSynced, resetSyncState, injectSyncthingEvent } from '../framework/syncthing-control.js';
@@ -15,7 +15,6 @@ import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/re
 import { dbClient } from '../framework/db-client.js';
 import { appId, destroyVolume } from '../framework/volume-fixture.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A reconcile pass that does not start a component records no restart attempt.
 // The pass restarting a primary whose container died is held just before it
@@ -55,7 +54,7 @@ describe('a start the reconciler does not make records no attempt', function () 
     const installAfters = [0, 1].map((i) => env.clients[i].getLastEventId());
     holders = await installOnNodes(env, app, [0, 1]);
     await Promise.all(holders.map(async (i, k) => {
-      await waitForFolderTakenOn(env.clients[i], identifier, 60000, { afterId: installAfters[k] });
+      await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, appName, i);
     }));
     await Promise.all(holders.map((i) => setSynced({ ip: subnet.nodeIp(i + 1), folder })));
@@ -65,7 +64,8 @@ describe('a start the reconciler does not make records no attempt', function () 
     });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await resetFdm().catch(() => {});
     await env?.teardown();
   });
@@ -98,7 +98,7 @@ describe('a start the reconciler does not make records no attempt', function () 
     const beforeRelease = client.getLastEventId();
     await client.releaseCheckpoint(BEFORE_START, identifier);
 
-    await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === identifier && d.action === 'started', 20000, { afterId: beforeRelease });
+    await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === identifier && START_ACTIONS.includes(d.action), 20000, { afterId: beforeRelease });
     expect(await isUp(client, appName), 'the held pass started the container').to.equal(false);
     expect(await dbClient(primary + 1).restartAttempts(identifier), 'a start the pass did not make was recorded as an attempt').to.deep.equal(before);
   });
