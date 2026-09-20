@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 3
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -12,12 +13,11 @@ import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
 import { setSynced, resetSyncState } from '../framework/syncthing-control.js';
-import { waitFor, waitForFolderTakenOn, waitForReconcilerDesiredChanged } from '../framework/wait.js';
+import { waitFor, waitForReconcileActuated, waitForReconcilerDesiredChanged } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Every other restore suite has somewhere for the data to come back from. This
 // one does not: one instance, no peers.
@@ -106,12 +106,15 @@ describe('a restore with no peer to fall back on', function () {
       // eslint-disable-next-line no-await-in-loop
       await installOnNodes(env, spec, [0]);
       if (data.startsWith('r:')) {
-        // seeded once the sync layer has taken the folder on
+        // the sync layer clears appdata on a clean install, and seeding before
+        // that lands would have the seed wiped out from under the test
         // eslint-disable-next-line no-await-in-loop
-        await waitForFolderTakenOn(client, idOf(app), 120000, { afterId: after });
+        await waitForReconcileActuated(client, idOf(app), 'dataCleared', 120000, { afterId: after });
       } else {
-        // A component with no sync flag has no folder to take on. Its container
-        // running is the readiness that exists for this shape of app.
+        // A component with no sync flag never enters the syncthing clean-install
+        // path, so it never emits dataCleared - waiting for it here waits for an
+        // event that cannot arrive. Its container running is the readiness that
+        // exists for this shape of app.
         // eslint-disable-next-line no-await-in-loop
         await waitFor(async () => {
           const status = await getAppContainerStatus(client.container, app);
@@ -126,7 +129,8 @@ describe('a restore with no peer to fall back on', function () {
     auth = await authenticate(client.url, appOwnerKey());
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     for (const app of [syncedApp, plainApp]) {
       // eslint-disable-next-line no-await-in-loop
       await execInContainer(client.container, `chattr -i ${await dirOf(app)}/appdata 2>/dev/null || true`).catch(() => {});
@@ -170,9 +174,6 @@ describe('a restore with no peer to fall back on', function () {
     expect(lock.exitCode, `could not make appdata immutable: ${lock.output}`).to.equal(0);
 
     const afterId = client.getLastEventId();
-    const startedSince = () => client.getEventBuffer().filter((e) => e.id > afterId
-      && e.event === 'reconciler:actuated' && e.data?.identifier === idOf(plainApp)
-      && ['started', 'recreated', 'restarted'].includes(e.data?.action));
     try {
       const body = await client.appendRestoreTask(
         plainApp, [{ component: `${plainApp}c`, restore: true }], 'local', auth.zelidauth,
@@ -182,13 +183,8 @@ describe('a restore with no peer to fall back on', function () {
       // Nothing here syncs, so there is no folder to demote and nothing that
       // could ever repair the directory. The container must still be held: what
       // is on disk is not a copy anyone chose, and starting on it writes new
-      // state over the wreckage. The reconciler decides about it: held for the
-      // unfinished restore, or started.
-      await waitFor(async () => (await client.getDecisionCount('reconciler:held', idOf(plainApp), 'restoreUnfinished')) >= 1
-        || startedSince().length > 0, {
-        timeout: 120000, interval: 2000, label: 'the reconciler decides about the component after the restore',
-      });
-      expect(startedSince(), 'started on a half-replaced directory').to.deep.equal([]);
+      // state over the wreckage.
+      await waitForReconcilerDesiredChanged(client, idOf(plainApp), 'stopped', 120000, { afterId });
     } finally {
       await execInContainer(client.container, `chattr -i ${await dirOf(plainApp)}/appdata 2>/dev/null || true`);
     }

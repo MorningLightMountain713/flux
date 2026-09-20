@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 14
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { dbClient } from '../framework/db-client.js';
@@ -11,7 +12,6 @@ import {
   waitFor, waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed, waitForOrchestratorState,
 } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A sync response is carried through in slices, so a response has to be longer
 // than one slice for these to mean anything - a forged event landing inside the
@@ -250,7 +250,8 @@ describe('Sync response: pruning and forged events', function () {
       .to.include('keptapp');
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

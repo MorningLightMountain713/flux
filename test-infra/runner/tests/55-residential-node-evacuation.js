@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 5
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { dbClient } from '../framework/db-client.js';
 import {
@@ -20,7 +21,6 @@ import {
 } from '../framework/residential-fleet.js';
 import { keysOf, turnOwner, untilOwnedTurnEndsMs } from '../framework/handback-turns.js';
 import { allowFromNow } from '../framework/time-budget.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Where an app runs, as node 2 derives it from its app state event log and
 // serves it: rows carry the holder's ip:port.
@@ -38,7 +38,8 @@ describe('Residential node evacuation: classification', function () {
     env = await bootResidentialFleet(this);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(120000);
     await clearSystemSecure().catch(() => {});
     await stopTicker().catch(() => {});
     if (env) await env.teardown();
@@ -154,7 +155,8 @@ describe('Residential node evacuation', function () {
     env = await bootResidentialFleet(this, { nodes: 3 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(120000);
     await clearSystemSecure().catch(() => {});
     await stopTicker().catch(() => {});
     if (env) await env.teardown();
@@ -501,7 +503,8 @@ describe('Residential node evacuation: one holder at a time', function () {
     env = await bootResidentialFleet(this, { nodes: 3 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(120000);
     await clearSystemSecure().catch(() => {});
     await stopTicker().catch(() => {});
     if (env) await env.teardown();
@@ -597,7 +600,8 @@ describe('Residential node evacuation: standing down as the elected primary', fu
     env = await bootResidentialFleet(this, { nodes: 3 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(120000);
     await clearSystemSecure().catch(() => {});
     await stopTicker().catch(() => {});
     if (env) await env.teardown();
@@ -868,7 +872,8 @@ describe('Residential node evacuation: a stand-down that cannot finish', functio
     env = await bootResidentialFleet(this, { nodes: 3 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(120000);
     await clearSystemSecure().catch(() => {});
     await stopTicker().catch(() => {});
     if (env) await env.teardown();

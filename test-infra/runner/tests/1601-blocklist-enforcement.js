@@ -1,10 +1,11 @@
-import { describe, it, before } from 'mocha';
+// fleet: 3
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { nodeKey } from '../framework/keys.js';
 import { buildAppSpec, registerAndConfirm } from '../framework/app-helper.js';
-import { pushTestApp } from '../framework/registry-helper.js';
+import { pushImage } from '../framework/registry-helper.js';
 import { stopTicker } from '../framework/daemon-control.js';
 import { setBlocklist } from '../framework/external-http-control.js';
 import {
@@ -13,7 +14,6 @@ import {
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { dbClient } from '../framework/db-client.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 const REGISTRY = REGISTRY_REPO_HOST;
 
@@ -49,9 +49,7 @@ describe('Blocklist enforcement over the published policy document', function ()
       // come from a peer, which is the path production actually uses.
       nodeConfigOverrides: { [SOURCE_NODE]: { policy: { refreshIntervalMs: 5000 } } },
     });
-    // test-app exits on SIGTERM, so the removal timed below is the node acting on
-    // the document, not docker's stop timeout.
-    await pushTestApp(repoName, 'v1');
+    await pushImage(repoName, 'v1');
     await bootAndPeer(env);
 
     const spec = buildAppSpec({
@@ -89,7 +87,8 @@ describe('Blocklist enforcement over the published policy document', function ()
     expect(hostIndex).to.be.gte(0);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await setBlocklist([]).catch(() => {});
     await stopTicker().catch(() => {});
     await env?.teardown();

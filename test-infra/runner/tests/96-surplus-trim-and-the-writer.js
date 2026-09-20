@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 6
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -14,7 +15,6 @@ import { electMaster, resetFdm } from '../framework/fdm-control.js';
 import { advanceBlock, driveUntil, startTicker, stopTicker } from '../framework/daemon-control.js';
 import { waitFor, waitForGiveUpConsidered, waitForStartedGiveUpPasses } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Trimming a surplus copy, when the surplus copy is the one WRITING.
 //
@@ -239,7 +239,8 @@ function describeSurplusWriter({ label, enterprise }) {
       });
     });
 
-    afterTeardown(async function () {
+    after(async function () {
+      this.timeout(120000);
       held?.stop();
       await startTicker().catch(() => {});
       await resetFdm().catch(() => {});

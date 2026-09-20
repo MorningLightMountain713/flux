@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 3
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appDataRoot, execInContainer, getAppContainerStatus } from '../framework/container.js';
@@ -9,7 +10,6 @@ import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A version <= 3 app has no compose array: its one component's fields sit flat
 // on the specification. The restore reached for `.compose` and threw before it
@@ -58,7 +58,7 @@ describe('a restore of a legacy app, which has no compose array', function () {
     expect(app.spec.version, 'legacy version').to.be.at.most(3);
 
     await installOnNodes(env, app, [0]);
-    // no sync flag, so no folder to take on - the container being up is the readiness
+    // no sync flag, so no dataCleared - the container being up is the readiness
     await waitFor(async () => {
       const status = await getAppContainerStatus(client.container, appName);
       return Boolean(status && /up/i.test(status.status ?? ''));
@@ -68,7 +68,8 @@ describe('a restore of a legacy app, which has no compose array', function () {
     auth = await authenticate(client.url, appOwnerKey());
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

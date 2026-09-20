@@ -1,4 +1,5 @@
-import { describe, it, before, beforeEach } from 'mocha';
+// fleet: 3
+import { describe, it, before, beforeEach, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage, mirrorExecutorImage, executorImageReference } from '../framework/registry-helper.js';
@@ -13,7 +14,6 @@ import {
   APP_UID, APP_GID, volumeRoot, resetVolume, seedVolumeTree, seedLargeFile,
   ownerOf, treeOf, contentOf, exists, stagingEntries,
 } from '../framework/volume-fixture.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The contract of the four long file operations, over HTTP, against a real
 // volume.
@@ -114,7 +114,8 @@ describe('app volume file operations - the contract', function () {
     });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await env?.teardown();
   });
 

@@ -1,10 +1,11 @@
-import { describe, it, before } from 'mocha';
+// fleet: 3
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appDataRoot, appSyncthingFolderId, componentIdentifier, execInContainer } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
-import { waitFor, waitForFolderTakenOn, waitForUp } from '../framework/wait.js';
+import { waitFor, waitForReconcileActuated, waitForUp } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import {
   isDaemonUp, getDeviceId, getVersion, getConnectedDevices, listFolderFiles, getFolders,
@@ -12,7 +13,6 @@ import {
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The restore no longer tells the other instances to rebuild themselves; it
 // relies on syncthing carrying the restored folder to them. Every other suite
@@ -70,7 +70,7 @@ describe('a restore reaches the other instances through syncthing', function () 
     const installAfters = nodes.map((i) => env.clients[i].getLastEventId());
     await installOnNodes(env, app, nodes);
     await Promise.all(nodes.map(async (i, k) => {
-      await waitForFolderTakenOn(env.clients[i], identifier, 120000, { afterId: installAfters[k] });
+      await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 120000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, appName, i);
     }));
     folder = await appSyncthingFolderId(env.clients[0].container, appName, appName);
@@ -79,7 +79,8 @@ describe('a restore reaches the other instances through syncthing', function () 
     auth = await authenticate(env.clients[0].url, appOwnerKey());
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.teardown();
   });
 

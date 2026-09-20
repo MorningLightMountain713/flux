@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 5
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -15,7 +16,6 @@ import {
 } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { peerSetSweepsPerWindow, PARTITION_PEERS } from '../framework/coupled-knobs.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 const subnet = getSubnetConfig();
 
@@ -161,7 +161,8 @@ describe('A peer set lost to the network is counted; the node\'s own teardown is
     [node] = env.clients;
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.healPartition(ISOLATED, REST).catch(() => {});
     await env?.teardown();
   });
@@ -245,7 +246,8 @@ describe('Losing confirmation tears the peer set down and is not counted against
     nodeIp = subnet.nodeIp(1);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await clearAllNodeStatus().catch(() => {});
     await env?.teardown();
   });
@@ -320,7 +322,8 @@ describe('The DOS a collapsing peer set earns takes the apps off the node', func
     await waitForAppInstalled(node, appName, 240000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.healPartition(ISOLATED, REST).catch(() => {});
     await env?.teardown();
   });
@@ -378,7 +381,8 @@ describe('Coming back needs the peer set up, not merely quiet', function () {
     await waitForPeerSetDos(node, () => true, 180000, { afterId: anchor });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.healPartition(ISOLATED, REST).catch(() => {});
     await env?.teardown();
   });

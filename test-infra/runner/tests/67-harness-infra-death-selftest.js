@@ -1,10 +1,10 @@
-import { describe, it, before } from 'mocha';
+// fleet: 1
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { getContainerRuntimeClient } from 'testcontainers';
 import { createTestEnv } from '../framework/test-env.js';
 import { infraDeathError } from '../framework/infra-death.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A self-test of the harness's own infra-death kill-switch (framework/infra-death.js
 // plus the death watch in test-env.js). Every other suite trusts that an infra
@@ -83,7 +83,8 @@ describe('harness infra-death guard', function () {
     mongoId = mongoEntry.container.getId();
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     // Idempotent: the teardown test below already ran this on a green run, and
     // this is the only teardown on a red one.
     await env?.teardown().catch(() => {});
@@ -225,7 +226,8 @@ describe('harness infra-death guard does not leak into the next env', function (
     env = await createTestEnv({ hookCtx: this, nodes: 1 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.teardown();
   });
 
