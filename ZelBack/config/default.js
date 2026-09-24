@@ -179,7 +179,6 @@ module.exports = {
         rateMessages: 'ratemessages',
         priceModifierMessages: 'pricemodifiermessages',
         oracleKeyMessages: 'oraclekeymessages',
-        marketplacePricingMessages: 'marketplacepricingmessages',
         policyGroupMessages: 'policygroupmessages',
       },
     },
@@ -496,9 +495,8 @@ module.exports = {
     publicepochstart: net.fluxapps.publicepochstart,
     explorerInsightSkipRanges: net.fluxapps.explorerInsightSkipRanges,
     // Authority for the v9 foundation soft-fork messages (PriceMessage,
-    // PriceModifierMessage, OracleKeyMessage, MarketplacePricingMessage,
-    // PolicyGroupMessage). Deliberately separate from the payment-collection
-    // addresses above. Empty = fail-closed (those messages are rejected).
+    // PriceModifierMessage, OracleKeyMessage, PolicyGroupMessage). Deliberately
+    // separate from the payment-collection addresses above. Empty = fail-closed (those messages are rejected).
     // TEST VALUE (a key we control on the dev oracle server) — MUST be changed
     // to the production foundation authority address before mainnet.
     // See fluxModels PRICING_ORACLE / ROLLOUT docs.
