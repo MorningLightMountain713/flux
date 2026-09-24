@@ -58,7 +58,7 @@ const unsettledInHand = new Set();
 const testListCache = new LRUCache(LRUTest); */
 
 const {
-  FluxPeerManager, DIRECTION, FLUX_VERSION, isValidPeerKey,
+  DIRECTION, FLUX_VERSION, isValidPeerKey,
 } = require('./utils/FluxPeerManager');
 const { NetworkStateManager } = require('./utils/networkStateManager');
 const { arrivedAuthenticated } = require('./utils/FluxPeerSocket');
@@ -1788,8 +1788,6 @@ peerManager.on('authenticatedLinkGained', onAuthenticatedPeer);
 peerManager.on('authenticatedLinkLost', () => {
   // eslint-disable-next-line no-use-before-define
   scheduleArcaneReport();
-  // eslint-disable-next-line no-use-before-define
-  if (peerManager.acceptingConnections && linksShort()) scheduleDiscovery(linkRecoveryDelay());
 });
 peerManager.linkMessageDispatcher = dispatchLinkMessage;
 announcementFetch.wire({
@@ -2165,15 +2163,13 @@ async function initiateAndHandleConnection(connection, source = PEER_SOURCE.RAND
     // refresh into it from the one place the node learns what it is - and the
     // peer manager already answers this exact question for the sync draw.
     // Asking benchmark is an uncached RPC (executeCall), and this runs on every
-    // dial: discovery's deterministic loop, the reconnect queue, the random
-    // draw, the manual add and /flux/addpeer. It also made all five hard
-    // dependent on benchd answering, which only discovery already was.
+    // dial: the ring reconciler's duties and top-ups, the random draw, the
+    // manual add and /flux/addpeer. Left to each caller it also made all of
+    // them hard dependent on benchd answering.
     //
-    // Fresh enough by construction: fluxDiscovery refreshes it once per cycle
-    // before it dials anything, and so do the availability checker and the
-    // address-change handler. That is a bound the form this replaces did not
-    // have - it read the port once per process and never again, so after an
-    // address change a node announced a stale one for as long as it ran.
+    // Fresh enough by construction: the availability checker and the
+    // address-change handler refresh it, so after an address change a node
+    // does not announce a stale port for as long as it runs.
     let localSocketAddr = peerManager.getOwnSocketAddress?.() || null;
 
     if (!localSocketAddr) {
@@ -2190,11 +2186,10 @@ async function initiateAndHandleConnection(connection, source = PEER_SOURCE.RAND
     }
     myPort = extractPort(localSocketAddr);
 
-    // Never ourselves, and refused HERE rather than by each caller. fluxDiscovery
-    // filters its own address before dialling, but it is one of four ways in -
-    // manual, deterministic, reconnect and random all arrive through this
-    // function, and the reconnect queue in particular re-dials whatever it holds
-    // without asking whose address it is. A self-connection is not merely a
+    // Never ourselves, and refused HERE rather than by each caller: manual,
+    // deterministic, reconnect and random dials all arrive through this
+    // function, and a re-dial of a held duty in particular does not ask whose
+    // address it is. A self-connection is not merely a
     // wasted socket: it occupies a peer slot, is offered back as a peer to
     // gossip and to sync from, and answers every question with what this node
     // already knows.
@@ -2498,35 +2493,8 @@ const ARCANE_PEERS_TYPE = 'arcanepeers';
 const ARCANE_PEERS_MAX = 32;
 // Changes to the authenticated links are reported together, at most this often.
 const ARCANE_REPORT_DEBOUNCE_MS = 2000;
-// The first wait before a pass a lost link or new marks bring forward; it doubles
-// while passes end short of the target, up to discoveryRetryMs.
-const LINK_RECOVERY_BASE_MS = 5000;
-// Spread over this, so nodes that lose links together do not dial together.
-const LINK_RECOVERY_JITTER_MS = 2000;
 
 let arcaneReportTimer = null;
-let linkShortfalls = 0;
-
-function discoveryRetryMs() {
-  linkShortfalls = 0;
-  return config.fluxapps.discoveryRetryMs ?? 60_000;
-}
-
-function linksShort() {
-  return isArcane && peerManager.authenticatedIpCount() < config.fluxapps.admissionLinkTarget;
-}
-
-/**
- * How long until a pass that should hold more authenticated links.
- * @param {boolean} [afterShortPass] A pass just ended short of the target.
- * @returns {number}
- */
-function linkRecoveryDelay(afterShortPass = false) {
-  if (afterShortPass) linkShortfalls += 1;
-  const retryMs = config.fluxapps.discoveryRetryMs ?? 60_000;
-  const wait = Math.min(retryMs, LINK_RECOVERY_BASE_MS * 2 ** linkShortfalls);
-  return wait + Math.floor(Math.random() * LINK_RECOVERY_JITTER_MS);
-}
 
 /**
  * Tell an authenticated peer which other peers this node has authenticated.
@@ -2560,131 +2528,7 @@ function takeArcanePeers(msg, peer) {
   const own = peerManager.getOwnSocketAddress();
   const reported = msg.peers.slice(0, ARCANE_PEERS_MAX)
     .filter((key) => isValidPeerKey(key) && key !== own);
-  const marked = networkStateService.replaceArcaneReport(peer.key, reported);
-  // eslint-disable-next-line no-use-before-define
-  if (marked > 0 && linksShort()) scheduleDiscovery(linkRecoveryDelay());
-}
-
-/**
- * Dial a marked node for an authenticated link.
- * @param {string} socketAddress
- * @returns {Promise<boolean>} Whether the link authenticated.
- */
-function dialForLink(socketAddress) {
-  const key = `${extractIp(socketAddress)}:${extractPort(socketAddress)}`;
-  const timeoutMs = (config.fluxapps.wsHandshakeTimeoutMs ?? 10_000) + config.fluxapps.linkHandshakeDeadlineMs + 5000;
-  return new Promise((resolve) => {
-    let timer = null;
-    let joined = null;
-    let left = null;
-    const done = (authenticated) => {
-      clearTimeout(timer);
-      peerManager.off('peerConnected', joined);
-      peerManager.off('peerDisconnected', left);
-      resolve(authenticated);
-    };
-    joined = (joinedKey) => {
-      if (joinedKey !== key) return;
-      const peer = peerManager.get(key);
-      if (peer?.link?.authenticated) {
-        done(true);
-        return;
-      }
-      if (peer?.source === PEER_SOURCE.ARCANE) peer.close(CLOSE_CODES.NOT_ARCANE_LINK, 'not an Arcane link');
-      done(false);
-    };
-    left = (leftKey) => { if (leftKey === key) done(false); };
-    peerManager.on('peerConnected', joined);
-    peerManager.on('peerDisconnected', left);
-    timer = setTimeout(() => done(false), timeoutMs);
-    // eslint-disable-next-line no-use-before-define
-    initiateAndHandleConnection(socketAddress, PEER_SOURCE.ARCANE).catch(() => done(false));
-  });
-}
-
-/**
- * Dial marked nodes until this node holds admissionLinkTarget authenticated
- * links on distinct IPs, or a pass has made its attempts.
- * @param {string} localSocketAddr
- * @param {string} myIpGroup
- * @param {function(string): Promise<boolean>} [dial] Dials a node for a link.
- * @returns {Promise<boolean>} Whether the target is held.
- */
-async function holdAuthenticatedLinks(localSocketAddr, myIpGroup, dial = dialForLink) {
-  const attempts = config.fluxapps.admissionLinkTarget * 2;
-  const reporters = new Set();
-  const ipGroups = new Set();
-  for (let attempt = 0; attempt < attempts && linksShort(); attempt += 1) {
-    const linkedIps = new Set(peerManager.getAuthenticatedPeers().map((peer) => peer.ip));
-    // eslint-disable-next-line no-await-in-loop
-    const candidate = await networkStateService.getRandomArcaneSocketAddress(localSocketAddr, (socketAddress, reporter) => {
-      const ip = extractIp(socketAddress);
-      const port = extractPort(socketAddress);
-      return linkedIps.has(ip)
-        || ipGroups.has(FluxPeerManager.getIpGroup(ip))
-        || (reporter !== NetworkStateManager.SELF_REPORTED && reporters.has(reporter))
-        || peerManager.isPending(`${ip}:${port}`)
-        || !peerManager.canAcceptPeer(ip, port, DIRECTION.OUTBOUND, myIpGroup);
-    });
-    if (!candidate) break;
-    reporters.add(candidate.reporter);
-    ipGroups.add(FluxPeerManager.getIpGroup(extractIp(candidate.socketAddress)));
-    log.info(`Dialling ${candidate.socketAddress} for an authenticated link`);
-    // eslint-disable-next-line no-await-in-loop
-    if (!await dial(candidate.socketAddress)) networkStateService.unmarkArcane(candidate.socketAddress);
-  }
-  return !linksShort();
-}
-
-// --- The discovery schedule ---
-//
-// One pass at a time and one timer: an earlier request replaces a later one, and
-// a request made during a pass runs once the pass ends.
-
-let discoveryTimer = null;
-let discoveryDueAt = Infinity;
-let discoveryInPass = false;
-let discoveryRequestedMs = null;
-// Moves on at each stopDiscovery: a pass, or a start waiting on the node list,
-// begun before a stop schedules nothing after it.
-let discoveryEpoch = 0;
-
-/**
- * Run a discovery pass in `ms`, unless one is already due sooner.
- * @param {number} ms
- */
-function scheduleDiscovery(ms) {
-  if (discoveryInPass) {
-    discoveryRequestedMs = discoveryRequestedMs === null ? ms : Math.min(discoveryRequestedMs, ms);
-    return;
-  }
-  const dueAt = Date.now() + ms;
-  if (discoveryTimer && discoveryDueAt <= dueAt) return;
-  clearTimeout(discoveryTimer);
-  discoveryDueAt = dueAt;
-  // eslint-disable-next-line no-use-before-define
-  discoveryTimer = setTimeout(runDiscoveryPass, ms);
-}
-
-async function runDiscoveryPass() {
-  fluxEventBus.count('discovery:pass');
-  discoveryTimer = null;
-  discoveryDueAt = Infinity;
-  discoveryInPass = true;
-  const epoch = discoveryEpoch;
-  let nextMs = config.fluxapps.discoveryFailRetryMs ?? 120_000;
-  try {
-    nextMs = await fluxDiscovery();
-  } finally {
-    discoveryInPass = false;
-    const requested = discoveryRequestedMs;
-    discoveryRequestedMs = null;
-    if (epoch === discoveryEpoch) {
-      scheduleDiscovery(requested === null ? nextMs : Math.min(nextMs, requested));
-    } else if (requested !== null) {
-      scheduleDiscovery(requested);
-    }
-  }
+  networkStateService.replaceArcaneReport(peer.key, reported);
 }
 
 function startDiscovery() {
@@ -2716,32 +2560,6 @@ function startDiscovery() {
     },
     peerManager,
   });
-  // Driven by the node list arriving rather than by a retry that happens to
-  // land after it. A peer holds one socket in either direction, so peers that
-  // dial us while we are waiting take the very sockets we would have dialled
-  // them on, and a late first pass then has nothing left to connect to.
-  const epoch = discoveryEpoch;
-  networkStateService.onReady(() => {
-    if (epoch === discoveryEpoch) scheduleDiscovery(0);
-  });
-}
-
-/**
- * Stop discovery: cancel the pass due and the report of this node's
- * authenticated links due to its peers. A pass in flight finishes without
- * scheduling another, and a start still waiting on the node list never
- * schedules its first. Discovery runs again from the next scheduleDiscovery or
- * startDiscovery.
- */
-function stopDiscovery() {
-  discoveryEpoch += 1;
-  discoveryRunning = false;
-  clearTimeout(discoveryTimer);
-  discoveryTimer = null;
-  discoveryDueAt = Infinity;
-  discoveryRequestedMs = null;
-  clearTimeout(arcaneReportTimer);
-  arcaneReportTimer = null;
 }
 
 async function startDiscoveryApi(req, res) {
@@ -2758,75 +2576,13 @@ async function startDiscoveryApi(req, res) {
   }
 }
 
-// The discovery pass's last logged position/peer-count line, so an unchanged
-// pass logs nothing
-let lastDiscoveryStatus = null;
-
-/**
- * To discover and connect to other randomly selected FluxNodes. Maintains connections with 1-2% of nodes on the Flux network. Ensures that FluxNode connections are not duplicated.
- * @returns {Promise<number>} How long to wait before the next pass.
- */
-async function fluxDiscovery() {
-  try {
-    const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-    if (!syncStatus.data.synced) {
-      throw new Error('Daemon not yet synced. Flux discovery is awaiting.');
-    }
-
-    if (!nodeConfirmationService.isConfirmed()) {
-      throw new Error('Node not confirmed. Flux discovery is awaiting.');
-    }
-
-    const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
-
-    if (!localSocketAddr) {
-      throw new Error('Flux IP not detected. Flux discovery is awaiting.');
-    }
-
-    // An unknown node list and an empty one are the same value below, and acting
-    // on the second when it is really the first sizes both deterministic loops
-    // to zero - the node then connects to nobody and reports no error.
-    if (!networkStateService.isReady()) {
-      throw new Error('Network state not yet known. Flux discovery is awaiting.');
-    }
-
-    // Selection is the ring reconciler's: duties are a pure function of the
-    // committed list, so there is nothing to discover — this loop is the
-    // housekeeping backstop (pruning, a sweep for missed events). The
-    // reconciler is the ONE engine that initiates connections: it re-dials
-    // lost duties and top-ups on its own pass with per-target backoff, so
-    // there is no reconnect queue — a second dialing engine is a second
-    // opinion about who to hold, and two opinions fight.
-    peerManager.numberOfFluxNodes = networkStateService.nodeCount();
-
-    // one line per discovery pass, and only when something changed since the
-    // last pass - steady state stays out of the journal
-    const discoveryStatus = `Discovery: ${peerManager.numberOfFluxNodes} nodes, ${peerManager.outboundCount} outgoing, ${peerManager.inboundCount} incoming`;
-    if (discoveryStatus !== lastDiscoveryStatus) {
-      log.info(discoveryStatus);
-      lastDiscoveryStatus = discoveryStatus;
-    }
-
-    // Prune expired unstable node entries periodically
-    peerManager.pruneUnstableList();
-
-    await nodeDownService.sweep();
-
-    const myIpGroup = FluxPeerManager.getIpGroup(extractIp(localSocketAddr));
-    // eslint-disable-next-line no-use-before-define
-    const linksHeld = await holdAuthenticatedLinks(localSocketAddr, myIpGroup);
-    // eslint-disable-next-line no-use-before-define
-    return linksHeld ? discoveryRetryMs() : linkRecoveryDelay(true);
-  } catch (error) {
-    log.warn(error.message || error);
-    return config.get('fluxapps.discoveryFailRetryMs');
-  }
-}
-
 function initializeDiscovery() {
+  // The connection caps are sized from the fleet; read live, so they follow
+  // the list rather than a copy taken on some schedule.
+  peerManager.setFleetSizeSource(() => networkStateService.nodeCount());
   nodeConfirmationService.onConfirmationChange((confirmed) => {
     if (!confirmed) {
-      log.info('fluxDiscovery - Confirmation lost, disconnecting all peers');
+      log.info('Confirmation lost, disconnecting all peers');
       peerManager.disconnectAll();
       return;
     }
@@ -3048,15 +2804,7 @@ module.exports = {
   connectedPeersInfo,
   peerResponsiveness,
   keepConnectionsAlive,
-  fluxDiscovery,
-  scheduleDiscovery,
-  holdAuthenticatedLinks,
-  dialForLink,
-  linkRecoveryDelay,
-  discoveryRetryMs,
-  takeArcanePeers,
   startDiscovery,
-  stopDiscovery,
   initializeDiscovery,
   startDiscoveryApi,
   handleAppMessages,
