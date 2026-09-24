@@ -21,7 +21,7 @@ import { fluxTeamKey } from './keys.js';
 import {
   waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed, waitForAppInstalled, waitFor,
   waitForInstallSettled,
-  waitForReconcileActuated, waitForBootSettled, waitForDeltaApplied,
+  waitForReconcileActuated, waitForBootSettled, waitForDeltaApplied, waitForHashSyncComplete,
 } from './wait.js';
 import { throwIfInfraDead, sleepUnlessInfraDead } from './infra-death.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from './subnet-config.js';
@@ -127,6 +127,11 @@ export async function retireApp(env, app, { timeout = 120000 } = {}) {
 // as the flux team (adminandfluxteam) since these are seeded global specs.
 // Returns the indices it installed on.
 export async function installOnNodes(env, app, indices, { timeout = 120000 } = {}) {
+  // A delivered app and a direct install both need the global app table to be
+  // past its boot rebuild, which drops the table and reinserts it from stored
+  // messages. hashSync:complete is published when that rebuild is done;
+  // boot:settled says nothing about it.
+  await Promise.all(indices.map((i) => waitForHashSyncComplete(env.clients[i])));
   await deliverApp(env, app, indices);
   return installSeededOnNodes(env, app, indices, { timeout });
 }
