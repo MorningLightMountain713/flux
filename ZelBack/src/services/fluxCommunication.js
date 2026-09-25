@@ -16,7 +16,6 @@ const appsRepository = require('./appDatabase/appsRepository');
 const ingressAttestationService = require('./appMessaging/ingressAttestationService');
 const ingressAttestationSyncService = require('./appMessaging/ingressAttestationSyncService');
 const verificationHelper = require('./verificationHelper');
-const daemonServiceMiscRpcs = require('./daemonService/daemonServiceMiscRpcs');
 const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSender');
 const policyStore = require('./policyStore');
 const fluxCommunicationUtils = require('./fluxCommunicationUtils');
@@ -132,13 +131,7 @@ async function handleAppMessages(message, fromIP, port) {
     schedulePromotion(storeResult.promotion);
     if (storeResult.rebroadcast) {
       fluxEventBus.publish('network:appmessage', { hash: message.data.hash, type: message.data.type, name: message.data.appSpecifications?.name });
-      const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-      const daemonHeight = syncStatus.data.height || 0;
-      if (daemonHeight >= config.get('messagesBroadcastRefactorStart')) {
-        peerManager.broadcastHash(hash(message.data), `${fromIP}:${port}`);
-      } else {
-        fluxCommunicationMessagesSender.relay(serviceHelper.ensureString(message), `${fromIP}:${port}`);
-      }
+      announceToPeers(message, `${fromIP}:${port}`);
     }
   } catch (error) {
     log.error(error);
@@ -783,13 +776,7 @@ async function handleAppInstallingMessage(message, fromIP, port) {
     const currentTimeStamp = Date.now();
     const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp);
     if (rebroadcastToPeers === true && timestampOK) {
-      const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-      const daemonHeight = syncStatus.data.height || 0;
-      if (daemonHeight >= config.get('messagesBroadcastRefactorStart')) {
-        peerManager.broadcastHash(hash(message.data), `${fromIP}:${port}`);
-      } else {
-        fluxCommunicationMessagesSender.relay(serviceHelper.ensureString(message), `${fromIP}:${port}`);
-      }
+      announceToPeers(message, `${fromIP}:${port}`);
     }
   } catch (error) {
     log.error(error);
@@ -814,13 +801,7 @@ async function handleAppInstallingErrorMessage(message, fromIP, port) {
     const currentTimeStamp = Date.now();
     const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp);
     if (rebroadcastToPeers === true && timestampOK) {
-      const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-      const daemonHeight = syncStatus.data.height || 0;
-      if (daemonHeight >= config.get('messagesBroadcastRefactorStart')) {
-        peerManager.broadcastHash(hash(message.data), `${fromIP}:${port}`);
-      } else {
-        fluxCommunicationMessagesSender.relay(serviceHelper.ensureString(message), `${fromIP}:${port}`);
-      }
+      announceToPeers(message, `${fromIP}:${port}`);
     }
   } catch (error) {
     log.error(error);
@@ -1160,13 +1141,7 @@ async function handleGrantGenerationMessage(message, fromIP, port) {
       { message: message.data, envelope },
     );
 
-    const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-    const daemonHeight = syncStatus.data.height || 0;
-    if (daemonHeight >= config.get('messagesBroadcastRefactorStart')) {
-      peerManager.broadcastHash(hash(message.data), `${fromIP}:${port}`);
-    } else {
-      fluxCommunicationMessagesSender.relay(serviceHelper.ensureString(message), `${fromIP}:${port}`);
-    }
+    announceToPeers(message, `${fromIP}:${port}`);
   } catch (error) {
     log.error(error);
   }
@@ -1197,13 +1172,7 @@ async function handleMasterleaseMessage(message, fromIP, port, announcer) {
       { message: message.data, envelope, announcer },
     );
 
-    const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-    const daemonHeight = syncStatus.data.height || 0;
-    if (daemonHeight >= config.get('messagesBroadcastRefactorStart')) {
-      peerManager.broadcastHash(hash(message.data), `${fromIP}:${port}`);
-    } else {
-      fluxCommunicationMessagesSender.relay(serviceHelper.ensureString(message), `${fromIP}:${port}`);
-    }
+    announceToPeers(message, `${fromIP}:${port}`);
   } catch (error) {
     log.error(error);
   }
@@ -1230,13 +1199,7 @@ async function handleNodeDownMessage(message, fromIP, port) {
     const result = await nodeDownService.onCertificateBroadcast(message.data, envelope);
     if (!result.rebroadcast) return;
 
-    const syncStatus = daemonServiceMiscRpcs.isDaemonSynced();
-    const daemonHeight = syncStatus.data.height || 0;
-    if (daemonHeight >= config.get('messagesBroadcastRefactorStart')) {
-      peerManager.broadcastHash(hash(message.data), `${fromIP}:${port}`);
-    } else {
-      fluxCommunicationMessagesSender.relay(serviceHelper.ensureString(message), `${fromIP}:${port}`);
-    }
+    announceToPeers(message, `${fromIP}:${port}`);
   } catch (error) {
     log.error(error);
   }
