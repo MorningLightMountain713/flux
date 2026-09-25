@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * What a removal attempt did, for a caller that has to decide what to do next.
  *
