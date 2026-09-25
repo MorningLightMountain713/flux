@@ -1232,6 +1232,26 @@ async function handleNodeDownMessage(message, fromIP, port) {
 // How long a broadcast this node could not verify, because its database did
 // not answer, waits before it is dispatched again.
 const BROADCAST_VERIFY_RETRY_MS = 30 * 1000;
+// Senders whose last verdict was a repeat already said. Bounded by the jurors that
+// push to this node.
+const duplicateVerdictSenders = new Set();
+
+/**
+ * Wire contract: a verdict rides only an ephemeral connection. One arriving down a
+ * peering is ignored, so the gossip plane can never be used to inject verdicts - and
+ * said once per connection, on the first, so a juror whose verdicts never count can be
+ * found.
+ * @param {object} msgObj
+ * @param {import('./utils/FluxPeerSocket').FluxPeerSocket} peerSocket
+ */
+function handleNodeDownVerdictMessage(msgObj, peerSocket) {
+  if (peerSocket.source === PEER_SOURCE.EPHEMERAL) {
+    nodeDownService.onVerdictMessage(msgObj);
+  } else if (!peerSocket.verdictOnPeeringSeen) {
+    peerSocket.verdictOnPeeringSeen = true;
+    log.warn(`Verdict from ${msgObj.pubKey} arrived on a ${peerSocket.direction} peering (${peerSocket.key}), ignored: verdicts ride ephemeral connections only`);
+  }
+}
 
 const RECENT_NETWORK_PATHS = 256;
 const recentNetworkPaths = [];
@@ -1432,10 +1452,18 @@ async function dispatchFluxMessage(msgObj, peerSocket) {
   // at a time, but it never marks the message, so the authenticated copy after it is handled.
   const claimedSlot = declaredIntent(msgObj.data.type) === INTENT.ANNOUNCE;
   const settles = !(isArcane && APP_MESSAGE_TYPES.has(msgObj.data.type) && !arrivedAuthenticated(msgObj));
+  const isVerdict = msgObj.data.type === 'fluxnodedownverdict';
   if (claimedSlot) {
     if (announcementSeen.has(messageHash)) {
       if (announcementFetch.copyWhileVerifying(messageHash, peerSocket.key)) {
         fluxEventBus.count('gossip:copyWhileVerifying', messageHash, peerSocket.ip);
+      }
+      // Gossip repeats by design and says nothing. A verdict does not: each is pushed
+      // once, point to point, so a repeat is a fact worth one line - the first time per
+      // sender, and again only after a fresh one from that sender has come through.
+      if (isVerdict && !duplicateVerdictSenders.has(pubKey)) {
+        duplicateVerdictSenders.add(pubKey);
+        log.warn(`Verdict from ${pubKey} via ${peerSocket.direction} peer ${peerSocket.key} already seen, dropped (subject ${msgObj.data.verdict?.subject ?? '?'})`);
       }
       return;
     }
@@ -1445,6 +1473,7 @@ async function dispatchFluxMessage(msgObj, peerSocket) {
       if (unsettledInHand.has(messageHash)) return;
       unsettledInHand.add(messageHash);
     }
+    if (isVerdict) duplicateVerdictSenders.delete(pubKey);
   }
   const releaseSlot = () => {
     if (!claimedSlot) return;
@@ -1498,8 +1527,8 @@ async function dispatchFluxMessage(msgObj, peerSocket) {
       if (!handler) {
         log.warn(`Unrecognised message type of ${msgObj.data.type}`);
       } else if (isOrdered(msgObj.data.type)) {
-        // It reached the wrong pipeline: the socket routes these to the per-peer queue
-        // when they are wanted, so arriving here means nobody asked for it.
+        // It reached the wrong pipeline: the socket hands these to the sync dispatcher,
+        // so arriving here means nobody asked for it.
         log.warn(`Unsolicited ${msgObj.data.type} from ${peerSocket.direction} peer ${peerSocket.key}`);
       } else if (!wellFormed(msgObj.data)) {
         // Signed, so it says nothing of the peer relaying it.
@@ -1508,6 +1537,7 @@ async function dispatchFluxMessage(msgObj, peerSocket) {
           ip: peerSocket.ip, port: peerSocket.port, type: msgObj.data.type, reason: 'malformed',
         });
       } else {
+        // A handler that throws and one that rejects are the same failure.
         setImmediate(() => {
           // A copy that cannot settle the message lets the next one in once it is handled.
           Promise.resolve()
@@ -1682,24 +1712,13 @@ register('fluxappinstalling', (msg, peer) => handleAppInstallingMessage(msg, pee
 register('fluxappinstallingerror', (msg, peer) => handleAppInstallingErrorMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxlimitcounterrecord', (msg) => limitCounter.acceptRecord(msg.data), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxmasterlease', (msg, peer, announcer) => handleMasterleaseMessage(msg, peer.ip, peer.port, announcer), ROUTE.GOSSIP, INTENT.ANNOUNCE);
-register('fluxgrantgeneration', (msg, peer) => handleGrantGenerationMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxnodedown', (msg, peer) => handleNodeDownMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
-// Pushed point to point, but a juror's signed statement: the same bytes twice are one
-// verdict, so it is filtered on content like an announcement. It rides only an
-// ephemeral connection; one arriving down a peering is ignored, so the gossip plane
-// cannot inject a verdict — and said once per connection, on the first, so a juror
-// whose verdicts never count can be found.
-register('fluxnodedownverdict', (msg, peer) => {
-  if (peer.source === PEER_SOURCE.EPHEMERAL) {
-    nodeDownService.onVerdictMessage(msg);
-  } else if (!peer.verdictOnPeeringSeen) {
-    // eslint-disable-next-line no-param-reassign
-    peer.verdictOnPeeringSeen = true;
-    log.warn(`Verdict from ${msg.pubKey} arrived on a ${peer.direction} peering (${peer.key}), ignored: verdicts ride ephemeral connections only`);
-  }
-}, ROUTE.GOSSIP, INTENT.ANNOUNCE);
+register('fluxgrantgeneration', (msg, peer) => handleGrantGenerationMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxappcontentmanifest', (msg) => contentSlotService.handleIncomingManifest(msg), ROUTE.GOSSIP, INTENT.ANNOUNCE);
 register('fluxappingress', (msg, peer) => handleIngressAttestation(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE);
+// Pushed point to point, but a juror's signed statement: the same bytes twice are one
+// verdict, so it is filtered on content like an announcement.
+register('fluxnodedownverdict', handleNodeDownVerdictMessage, ROUTE.GOSSIP, INTENT.ANNOUNCE);
 // An ask delivered by broadcast. Delivery is not the classifier: it goes to every peer,
 // and it is still a question from one node that each of them answers separately.
 register('fluxapprequest', (msg, peer) => fluxCommunicationMessagesSender.respondWithAppMessage(msg, peer), ROUTE.GOSSIP, INTENT.ASK);

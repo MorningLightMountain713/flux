@@ -753,10 +753,13 @@ class FluxPeerSocket {
       return;
     }
 
-    // Around the gossip pipeline: these keep their arrival order.
-    // Whether one was wanted is the sync dispatcher's to decide, per type.
-    if (isOrdered(msgObj.data?.type) && manager.syncResponseDispatcher) {
-      setImmediate(() => manager.syncResponseDispatcher(msgObj, this));
+    // A sync response is never gossip: it keeps its arrival order around the
+    // gossip pipeline, and whether one was wanted is the sync dispatcher's to
+    // decide, per type.
+    if (isOrdered(msgObj.data?.type)) {
+      if (manager.syncResponseDispatcher) {
+        setImmediate(() => manager.syncResponseDispatcher(msgObj, this));
+      }
       return;
     }
 

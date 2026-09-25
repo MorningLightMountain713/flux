@@ -17,6 +17,13 @@ const freshTable = () => {
   return table;
 };
 
+// Questions one peer puts to another: each asker is answered, so none is filtered on content.
+const ASK_TYPES = [
+  'fluxapprequest', 'fluxpolicyrequest',
+  'fluxappcontentmanifestindexrequest', 'fluxappcontentmanifestrequest',
+  'fluxappingressindexrequest', 'fluxappingressrequest',
+];
+
 const GOSSIP_TYPES = [
   'zelappregister', 'zelappupdate', 'fluxappregister', 'fluxappupdate',
   'fluxapprunning', 'fluxipchanged', 'fluxappremoved', 'fluxappinstalling',
@@ -73,10 +80,14 @@ describe('messageRoutes tests', () => {
       });
     });
 
-    // Pushed point to point, but a juror's signed statement: the same bytes arriving
-    // twice are one verdict, so it is filtered as an announcement.
+    // A verdict is pushed point to point, but it is the juror's signed statement: the same
+    // bytes arriving twice are one verdict, so it is filtered as an announcement.
     it('filters a verdict on its content', () => {
       expect(declaredIntent('fluxnodedownverdict')).to.equal(INTENT.ANNOUNCE);
+    });
+
+    it('declares every question an ask', () => {
+      ASK_TYPES.forEach((type) => expect(declaredIntent(type), type).to.equal(INTENT.ASK));
     });
 
     it('claims nothing it was not given', () => {
