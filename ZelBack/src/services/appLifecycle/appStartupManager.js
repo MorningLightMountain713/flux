@@ -551,7 +551,7 @@ async function manageAppsOnBoot(bootContext) {
     // Locations still valid — wait for daemon + sync then reconcile.
     const DAEMON_TIMEOUT_MS = config.get('system.bootDaemonTimeoutMs');
     try {
-      if (await awaitWithin(unlessTakenOut(globalState.waitForDaemonReady()), DAEMON_TIMEOUT_MS, 'daemon_timeout') === OUT_OF_SERVICE) {
+      if (await awaitWithin(unlessTakenOut(capabilities.whenUp('daemonReachable')), DAEMON_TIMEOUT_MS, 'daemon_timeout') === OUT_OF_SERVICE) {
         leaveToItsRemoval();
         return;
       }

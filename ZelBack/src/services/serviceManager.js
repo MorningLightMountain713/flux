@@ -586,10 +586,13 @@ async function startFluxFunctions() {
     log.info('Syncthing service started');
 
     // Wait for fluxd, and for what it reports about itself — manageAppsOnBoot
-    // (above) is fire-and-forget and gates on waitForDaemonReady() internally
-    // with a 5-min timeout. It must be running before daemonReady is set so its
+    // (above) is fire-and-forget and waits on daemonReachable internally with a
+    // 5-min timeout. It must be running before daemonReachable rises so its
     // timeout/removal logic can trigger.
     await daemonServiceUtils.waitForFluxd();
+    // Before daemonReachable rises (the first chain reading below), so
+    // manageAppsOnBoot's wait for fluxd ends on the hold.
+    const addressIndexed = fluxNetworkHelper.checkInsightExplorerAllowed(daemonServiceMiscRpcs.isInsightExplorer());
 
     // After fluxd is reached — capability detection decides which topics this
     // daemon actually publishes. Consumers registered their interest at require
@@ -600,9 +603,6 @@ async function startFluxFunctions() {
     // awaited so isDaemonSynced is populated before hash sync reads it. Takes the push
     // path where the daemon offers it, and the old 30s poll where it does not.
     await chainTipSource.start();
-    // Before daemonReady, so manageAppsOnBoot's wait for fluxd ends on the hold.
-    const addressIndexed = fluxNetworkHelper.checkInsightExplorerAllowed(daemonServiceMiscRpcs.isInsightExplorer());
-    globalState.daemonReady = true;
 
     // Boot ends here without fluxd's address index: the steps below place app
     // payments in chain order from it and bootstrap the explorer from it. The
@@ -820,7 +820,7 @@ async function startFluxFunctions() {
     // costs is the interval: the next tick is twelve hours away and nothing brings it
     // forward, so a node on the blocklist goes unenforced for twelve hours per restart.
     capabilities.whenUp('policyCurrent')
-      .then(() => appTamperingBlocklistService.start({ blockEmitter: explorerService.getBlockEmitter() }))
+      .then(() => appTamperingBlocklistService.start())
       .catch((err) => log.error(`appTamperingBlocklist start error: ${err.message}`));
     // Not awaited, and started ahead of setNodeGeolocation below on purpose: the
     // first tick reads geolocation from the db when there is one, and otherwise

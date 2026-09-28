@@ -5,6 +5,7 @@ const messageHelper = require('../messageHelper');
 const daemonServiceUtils = require('./daemonServiceUtils');
 const log = require('../../lib/log');
 const fluxEventBus = require('../utils/fluxEventBus');
+const capabilities = require('../utils/capabilities');
 
 let currentDaemonHeight = 0;
 let currentDaemonHeader = config.daemon.initialHeaderFloor;
@@ -34,6 +35,37 @@ function elapsedSinceChainUpdateMs() {
   return Number(process.hrtime.bigint() - lastChainUpdateAt) / 1_000_000;
 }
 
+let staleTimer = null;
+
+/**
+ * Publish `daemonSynced` from the readings `isDaemonSynced` answers from. Called on
+ * every new reading, and once more when the last one ages past the stale bound: a
+ * daemon that has gone quiet is no longer known to be synced, and no reading
+ * arrives to say so.
+ */
+function publishDaemonSynced() {
+  const handle = capabilities.claim('daemonSynced', 'daemonServiceMiscRpcs');
+  // eslint-disable-next-line no-use-before-define
+  const { synced } = isDaemonSynced().data;
+  if (synced) handle.raise(`at ${currentDaemonHeight} of ${currentDaemonHeader}`);
+  else handle.lower(`at ${currentDaemonHeight} of ${currentDaemonHeader}, or no recent reading`);
+  if (staleTimer) clearTimeout(staleTimer);
+  staleTimer = null;
+  if (lastChainUpdateAt !== null) {
+    staleTimer = setTimeout(publishDaemonSynced, CHAIN_STALE_AFTER_MS + 1);
+    staleTimer.unref?.();
+  }
+}
+
+/**
+ * Publish `daemonReachable`.
+ * @param {boolean} reachable Whether the daemon's RPC just answered.
+ */
+function publishDaemonReachable(reachable) {
+  const handle = capabilities.claim('daemonReachable', 'daemonServiceMiscRpcs');
+  if (reachable) handle.raise('RPC answered'); else handle.lower('RPC did not answer');
+}
+
 /**
  * Records a new chain tip seen on the push socket.
  *
@@ -53,6 +85,7 @@ function recordChainTip(height) {
   if (height > currentDaemonHeader) currentDaemonHeader = height;
   lastChainUpdateAt = process.hrtime.bigint();
   notifyHeight(height);
+  publishDaemonSynced();
 }
 
 /**
@@ -107,6 +140,7 @@ async function fluxDaemonBlockchainInfo() {
     // height that no longer exists.
     currentDaemonHeader = daemonBlockChainInfo.data.headers;
     lastChainUpdateAt = process.hrtime.bigint();
+    publishDaemonSynced();
     fluxEventBus.publish('daemon:polled', { height: currentDaemonHeight, headers: currentDaemonHeader });
     notifyHeight(currentDaemonHeight);
     log.info(`Daemon Sync status: ${currentDaemonHeight}/${currentDaemonHeader}`);
@@ -126,6 +160,7 @@ async function daemonBlockchainInfoService() {
     const succeeded = await fluxDaemonBlockchainInfo();
     if (reachable !== succeeded) {
       reachable = succeeded;
+      publishDaemonReachable(succeeded);
       fluxEventBus.publish(succeeded ? 'daemon:recovered' : 'daemon:unreachable', {});
     }
   }
