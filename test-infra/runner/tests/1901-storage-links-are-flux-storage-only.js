@@ -20,7 +20,7 @@
  * fetched and lands in the container, a foreign one is refused before a request
  * is made, and a message on chain validates whatever its link says.
  */
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { nodeKey } from '../framework/keys.js';
@@ -40,7 +40,7 @@ import {
   waitForAppInstalled, waitForAppSpecStored,
 } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
+import { bootAndPeer } from '../framework/reconciler-suite.js';
 
 // What the staged payload puts into the container. Read back off the container
 // itself rather than out of the stub, so what is asserted is what the node did
@@ -65,21 +65,6 @@ function composeWith(appName, environmentParameters) {
   }];
 }
 
-async function bootAndPeer(env) {
-  for (const client of env.clients) await waitForDaemonReady(client);
-  await Promise.all(env.clients.map(
-    (c) => waitForNodeStatus(c, (d) => d.confirmed === true, 30000),
-  ));
-  await advanceBlock();
-  for (const client of env.clients) {
-    await waitForBlockProcessed(client, (d) => d.height > env.initialHeight, 50000);
-  }
-  await env.startDiscovery();
-  await env.clients[0].waitForEvent('peers:added', (d) => d.outbound >= 4, 120000);
-  await env.clients[0].waitForEvent('peers:added', (d) => d.inbound >= 2, 120000);
-  await startTicker();
-}
-
 // The container is found by its labels, as the node finds it: its docker name
 // is minted, not spelled from the app's name.
 async function containerEnv(container, appName, componentName) {
@@ -102,7 +87,8 @@ describe('1901 a storage link addresses Flux storage or nothing', function suite
     await bootAndPeer(env);
   });
 
-  afterTeardown(async function hook() {
+  after(async function hook() {
+    this.timeout(30000);
     await env?.teardown();
   });
 
