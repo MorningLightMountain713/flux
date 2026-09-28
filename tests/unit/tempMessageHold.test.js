@@ -7,7 +7,7 @@ const sinon = require('sinon');
 const config = require('config');
 const proxyquire = require('proxyquire');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
-const globalState = require('../../ZelBack/src/services/utils/globalState');
+const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 const { requireMongo, releaseMongo } = require('./dbTestHelper');
 const { MongoNetworkTimeoutError } = require('mongodb');
 
@@ -33,20 +33,14 @@ describe('tempMessageHold', () => {
   let hold;
   let rows;
   let relay;
-  // Every copy of the module loaded, each stopped after every test.
-  const loaded = [];
 
-  const loadHold = () => {
-    const loadedHold = proxyquire('../../ZelBack/src/services/appMessaging/tempMessageHold', {
-      './messageStore': { storeAppTemporaryMessage: (...args) => store(...args) },
-      './unpaidAdmission': { admitUnpaid: (...args) => admit(...args) },
-    });
-    loaded.push(loadedHold);
-    return loadedHold;
-  };
+  const loadHold = () => proxyquire('../../ZelBack/src/services/appMessaging/tempMessageHold', {
+    './messageStore': { storeAppTemporaryMessage: (...args) => store(...args) },
+    './unpaidAdmission': { admitUnpaid: (...args) => admit(...args) },
+  });
 
-  before(async function () {
-    await requireMongo.call(this);
+  before(async () => {
+    await requireMongo();
     hold = loadHold();
   });
 
@@ -56,7 +50,7 @@ describe('tempMessageHold', () => {
     rows = database.collection(config.database.appsglobal.collections.appsHeldMessages);
     await rows.deleteMany({});
     await rows.createIndex({ key: 1 }, { unique: true });
-    globalState.dbReady = false;
+    capabilities.setForTests('appRegistryConsistent', false);
     store = sinon.stub().resolves(true);
     // an unpaid message is taken, untagged, unless a case says
     admit = sinon.stub().resolves({ fields: {} });
@@ -64,9 +58,8 @@ describe('tempMessageHold', () => {
     await hold.start(relay);
   });
 
-  afterEach(async () => {
-    await Promise.all(loaded.map((loadedHold) => loadedHold.stop()));
-    globalState.dbReady = false;
+  afterEach(() => {
+    capabilities.setForTests('appRegistryConsistent', false);
     sinon.restore();
   });
 
@@ -79,7 +72,7 @@ describe('tempMessageHold', () => {
 
   it('checks what it holds once the registry is ready, and removes it', async () => {
     await hold.hold([{ message: message('a') }, { message: message('b') }]);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(async () => await rows.countDocuments({}) === 0);
     expect(store.args.map(([m]) => m.hash).sort()).to.deep.equal(['a', 'b']);
   });
@@ -88,7 +81,7 @@ describe('tempMessageHold', () => {
     const batch = ['a', 'b', 'c'].map((h) => ({ message: message(h) }));
     await Promise.all([1, 2, 3, 4, 5, 6].map(() => hold.hold(batch)));
     expect(await rows.countDocuments({})).to.equal(3);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(async () => await rows.countDocuments({}) === 0);
     sinon.assert.callCount(store, 3);
   });
@@ -101,7 +94,7 @@ describe('tempMessageHold', () => {
   it('checks a message by the route it arrived on, with its frame', async () => {
     const frame = frameOf(message('a'));
     await hold.hold([{ message: frame.data, authenticated: true, relay: { message: frame, from: 'p' } }]);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(() => store.called);
     expect(store.firstCall.args[1]).to.deep.include({ furtherVerification: true, authenticated: true, frame });
   });
@@ -109,7 +102,7 @@ describe('tempMessageHold', () => {
   it('hands over the frame around the message it checks, as a live frame carries it', async () => {
     const frame = frameOf(message('a'));
     await hold.hold([{ message: frame.data, relay: { message: frame, from: 'p' } }]);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(() => store.called);
     expect(store.firstCall.args[1].frame.data).to.equal(store.firstCall.args[0]);
   });
@@ -118,7 +111,7 @@ describe('tempMessageHold', () => {
     const data = message('a', { zeta: 1, alpha: { yankee: [2, { beta: 3 }], bravo: null }, epoch: 1_793_960_000_000 });
     const frame = frameOf(JSON.parse(JSON.stringify(data)));
     await hold.hold([{ message: frame.data, relay: { message: frame, from: 'p' } }]);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(() => store.called);
     expect(JSON.stringify(store.firstCall.args[1].frame.data)).to.equal(JSON.stringify(data));
   });
@@ -137,7 +130,7 @@ describe('tempMessageHold', () => {
     const hop = [5, `${'a'.repeat(87)}=`];
     const frame = { ...frameOf(message('a'), 's', [hop]), padding: 'x'.repeat(1000) };
     await hold.hold([{ message: frame.data, relay: { message: frame, from: 'p' } }]);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(() => relay.called);
     const passedOn = relay.firstCall.args[0].message;
     expect(passedOn).to.not.have.property('padding');
@@ -183,7 +176,7 @@ describe('tempMessageHold', () => {
     const restarted = loadHold();
     await restarted.start(relay);
     expect(restarted.isEmpty()).to.equal(false);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(() => store.called);
   });
 
@@ -198,7 +191,7 @@ describe('tempMessageHold', () => {
       { message: message('fromsync') },
       { message: message('refused'), relay: { message: frameOf(message('refused')), from: 'p' } },
     ]);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(async () => await rows.countDocuments({}) === 0);
     sinon.assert.calledWith(relay, { message: frameOf(message('good')), from: 'p' }, true);
     sinon.assert.calledWith(relay, { message: frameOf(message('refused')), from: 'p' }, sinon.match.instanceOf(Error));
@@ -208,14 +201,14 @@ describe('tempMessageHold', () => {
   it('relays nothing the store did not take as new', async () => {
     store.resolves(false);
     await hold.hold([{ message: message('known'), relay: { message: frameOf(message('known')), from: 'p' } }]);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(async () => await rows.countDocuments({}) === 0);
     sinon.assert.calledOnceWithExactly(relay, { message: frameOf(message('known')), from: 'p' }, false);
   });
 
   it('stops while the registry is rebuilt, and carries on when it opens', async () => {
-    globalState.dbReady = true;
-    store.callsFake(async () => { globalState.dbReady = false; return true; });
+    capabilities.setForTests('appRegistryConsistent', true);
+    store.callsFake(async () => { capabilities.setForTests('appRegistryConsistent', false); return true; });
     await hold.hold([1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ message: message(`m${i}`) })));
     await until(() => store.callCount >= 1);
     await new Promise((resolve) => { setTimeout(resolve, 30); });
@@ -223,7 +216,7 @@ describe('tempMessageHold', () => {
     expect(await rows.countDocuments({}), 'the drain ran on past the registry closing').to.be.above(0);
     store.resolves(true);
     store.callsFake(async () => true);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(async () => await rows.countDocuments({}) === 0);
     expect(store.callCount).to.be.above(whileClosed - 1);
   });
@@ -236,7 +229,7 @@ describe('tempMessageHold', () => {
     const waited = hold.drained();
     await new Promise((resolve) => { setTimeout(resolve, 5); });
     await hold.hold(['a', 'b', 'c', 'd', 'last'].map((h) => ({ message: message(h) })));
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await waited;
     expect(await rows.countDocuments({ 'message.hash': 'last' })).to.equal(1);
     release(true);
@@ -262,11 +255,12 @@ describe('tempMessageHold', () => {
     await database.collection(hashes).deleteMany({ hash: { $in: ['paid', 'stored'] } });
   });
 
+  // Last: its retry timer outlives the test.
   it('keeps a row the database could not check, and removes one that failed its checks', async () => {
     store.withArgs(sinon.match({ hash: 'down' })).rejects(new MongoNetworkTimeoutError('timed out'));
     store.withArgs(sinon.match({ hash: 'bad' })).rejects(new Error('Invalid'));
     await hold.hold([{ message: message('down') }, { message: message('bad') }]);
-    globalState.dbReady = true;
+    capabilities.setForTests('appRegistryConsistent', true);
     await until(async () => await rows.countDocuments({}) === 1);
     expect((await rows.findOne({})).message.hash).to.equal('down');
   });
@@ -280,7 +274,7 @@ describe('tempMessageHold', () => {
       await hold.hold([{ message: fresh('a'), authenticated: true }]);
 
       expect((await rows.findOne({})).admission).to.deep.equal(fields);
-      globalState.dbReady = true;
+      capabilities.setForTests('appRegistryConsistent', true);
       await until(() => store.called);
       expect(store.firstCall.args[1].admitted).to.deep.equal(fields);
     });

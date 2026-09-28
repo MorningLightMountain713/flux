@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const config = require('config');
 const log = require('../../lib/log');
 const dbHelper = require('../dbHelper');
-const globalState = require('../utils/globalState');
+const capabilities = require('../utils/capabilities');
 const messageStore = require('./messageStore');
 const unpaidAdmission = require('./unpaidAdmission');
 const { temporaryMessageExpiry } = require('./temporaryMessageRecord');
@@ -234,7 +234,7 @@ async function check(row) {
 function drainWhenDbReady() {
   if (awaitingDb) return;
   awaitingDb = true;
-  globalState.waitForDbReady().then(() => {
+  capabilities.whenUp('appRegistryConsistent').then(() => {
     awaitingDb = false;
     // eslint-disable-next-line no-use-before-define
     if (!stopped) drain();
@@ -269,7 +269,7 @@ async function drain() {
     // a message held or a registry opening at any moment is picked up by this pass.
     do {
       drainAgain = false;
-      while (globalState.dbReady && !databaseDown) {
+      while (capabilities.isUp('appRegistryConsistent') && !databaseDown) {
         // eslint-disable-next-line no-await-in-loop
         const batch = await rows().find({}).sort({ heldAt: 1 }).limit(CHECKS_AT_ONCE)
           .toArray();
@@ -284,9 +284,9 @@ async function drain() {
       }
       // eslint-disable-next-line no-await-in-loop
       await settleWaiters();
-    } while (!databaseDown && (drainAgain || (globalState.dbReady && backlog)));
+    } while (!databaseDown && (drainAgain || (capabilities.isUp('appRegistryConsistent') && backlog)));
     if (databaseDown) retryLater();
-    else if (!globalState.dbReady) drainWhenDbReady();
+    else if (!capabilities.isUp('appRegistryConsistent')) drainWhenDbReady();
   } catch (error) {
     log.error(`Held messages not checked: ${error.message}`);
     retryLater();

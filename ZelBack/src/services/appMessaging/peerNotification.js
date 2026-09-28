@@ -172,9 +172,10 @@ function initialize() {
     if (underway) moveUnannounced = true;
   });
   networkStateService.onUpdated(onListUpdated);
-  capabilities.onUpChange('nodeMessageCapable', (capable) => {
+  capabilities.onDown('nodeMessageCapable', () => { listUpdatesDue = 0; });
+  capabilities.onUp('nodeMessageCapable', () => {
     listUpdatesDue = 0;
-    if (!capable || !broadcasting) return;
+    if (!broadcasting) return;
     if (moveUnannounced) {
       listUpdatesDue = LIST_UPDATES_AFTER_MOVE;
       return;
