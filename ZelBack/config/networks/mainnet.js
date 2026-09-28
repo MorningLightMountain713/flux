@@ -138,7 +138,13 @@ module.exports = {
         '13hNSga7fSDRYiJ1GWvssxPfTStbqP5LWF',
       ],
     }],
-    usersToExtend: ['1MCBJn6qsy3YRY2YasdYMYdJcdhy1ev8Rd'], // addresses that can extend applications on behalf of app owners (expire-only updates) addresses cannot be deleted over time, just adding new ones
+    // Addresses that may sign an expire-only update on behalf of an app's owner,
+    // by the height from which each list is in force. A later entry replaces
+    // the one before it, as teamSupportAddress's do.
+    usersToExtend: [{
+      height: 0,
+      addresses: ['1MCBJn6qsy3YRY2YasdYMYdJcdhy1ev8Rd'],
+    }],
     appSpecsEnforcementHeights,
     // Flux storage is the only host a storage link may address. The node
     // dereferences F_S_ENV and F_S_CMD with its own signed identity before it
