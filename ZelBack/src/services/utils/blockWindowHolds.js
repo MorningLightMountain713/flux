@@ -1,4 +1,4 @@
-const daemonServiceMiscRpcs = require('../daemonService/daemonServiceMiscRpcs');
+const daemonStatus = require('../daemonService/daemonStatus');
 
 // A rule that counts what happened to this node over a window of blocks and
 // holds the node for a number of blocks. Counted in blocks, every window and hold
@@ -71,7 +71,7 @@ function blockWindowRule({
 
   async function passOnce(change) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const height = daemonServiceMiscRpcs.chainHeight();
+      const height = daemonStatus.chainHeight();
       // eslint-disable-next-line no-await-in-loop
       const before = await load();
       const after = judge(change ? change(structuredClone(before), height) : structuredClone(before), height);
@@ -103,7 +103,7 @@ function blockWindowRule({
    */
   function watch(onError) {
     const judgeNow = () => pass().catch(onError);
-    const stop = daemonServiceMiscRpcs.onDaemonHeight(judgeNow);
+    const stop = daemonStatus.onDaemonHeight(judgeNow);
     judgeNow();
     return stop;
   }

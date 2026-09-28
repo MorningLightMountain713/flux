@@ -4,7 +4,7 @@ const fs = require('fs').promises;
 const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
-const daemonServiceMiscRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceMiscRpcs');
+const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const networkStateService = require('../../ZelBack/src/services/networkStateService');
@@ -822,7 +822,7 @@ describe('fluxNetworkHelper own address tests', () => {
     };
 
     beforeEach(() => {
-      height = sinon.stub(daemonServiceMiscRpcs, 'chainHeight');
+      height = sinon.stub(daemonStatus, 'chainHeight');
       chainAt(HEIGHT);
       sinon.stub(appUninstaller, 'removeAppLocally').resolves();
       restart();
@@ -1070,7 +1070,7 @@ describe('fluxNetworkHelper own address tests', () => {
     it('holds a node from boot and at each height the daemon reports, until the chain passes the hold', async () => {
       await records.insertOne({ _id: 'own', socketAddress: '198.51.100.70:16127', movedFrom: null, ipChangeHold: { fromHeight: HEIGHT } });
       let reportHeight;
-      sinon.stub(daemonServiceMiscRpcs, 'onDaemonHeight').callsFake((listener) => { reportHeight = listener; return () => {}; });
+      sinon.stub(daemonStatus, 'onDaemonHeight').callsFake((listener) => { reportHeight = listener; return () => {}; });
 
       const stop = fluxNetworkHelper.startIpChangeHoldWatch();
       try {
@@ -1094,7 +1094,7 @@ describe('fluxNetworkHelper own address tests', () => {
   describe('the collision check', () => {
     beforeEach(() => {
       sinon.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true });
-      sinon.stub(daemonServiceMiscRpcs, 'isDaemonSynced').returns({ data: { synced: true } });
+      sinon.stub(daemonStatus, 'isDaemonSynced').returns({ data: { synced: true } });
       sinon.stub(networkStateService, 'isReady').returns(true);
     });
 

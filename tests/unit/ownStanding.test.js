@@ -4,7 +4,7 @@ const config = require('config');
 const fs = require('fs').promises;
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
-const daemonServiceMiscRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceMiscRpcs');
+const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const daemonServiceNetworkRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceNetworkRpcs');
 const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
@@ -62,7 +62,7 @@ describe('fluxNetworkHelper own standing tests', () => {
     sinon.stub(networkStateService, 'getRandomExternalObserver').resolves('1.2.3.4:16127');
     sinon.stub(daemonServiceFluxnodeRpcs, 'getFluxNodeStatus').resolves({ status: 'error' });
     sinon.stub(daemonServiceFluxnodeRpcs, 'createConfirmationTransaction').resolves({ status: 'success' });
-    sinon.stub(daemonServiceMiscRpcs, 'isDaemonSynced').returns({ data: { synced: true } });
+    sinon.stub(daemonStatus, 'isDaemonSynced').returns({ data: { synced: true } });
     // fluxd has decided no address, so the node's address is benchmark's.
     sinon.stub(daemonServiceNetworkRpcs, 'getNetworkInfo').resolves({ status: 'success', data: { connections: 8 } });
     sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(false);
@@ -290,7 +290,7 @@ describe('fluxNetworkHelper own standing tests', () => {
       const records = dbHelper.databaseConnection().db(config.database.local.database).collection(config.database.local.collections.ownAddress);
       await records.deleteMany({});
       await records.insertOne({ _id: 'own', socketAddress: OWN, movedFrom: null, ipChangeHold: { fromHeight: 1000 } });
-      const height = sinon.stub(daemonServiceMiscRpcs, 'chainHeight');
+      const height = sinon.stub(daemonStatus, 'chainHeight');
       const chainAt = (at) => height.returns(at);
       chainAt(3399);
       try {

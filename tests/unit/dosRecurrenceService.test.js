@@ -42,7 +42,7 @@ describe('dosRecurrenceService tests', () => {
         return { matchedCount: upserted ? 0 : 1, upsertedCount: upserted ? 1 : 0 };
       },
     };
-    const daemonServiceMiscRpcs = {
+    const daemonStatus = {
       chainHeight: () => height,
       onDaemonHeight: (listener) => { heightListener = listener; return () => { heightListener = null; }; },
     };
@@ -59,7 +59,7 @@ describe('dosRecurrenceService tests', () => {
       },
       './utils/fluxEventBus': { publish: () => {}, snapshot: () => {} },
       './utils/blockWindowHolds': proxyquire('../../ZelBack/src/services/utils/blockWindowHolds', {
-        '../daemonService/daemonServiceMiscRpcs': daemonServiceMiscRpcs,
+        '../daemonService/daemonStatus': daemonStatus,
       }),
     });
   }

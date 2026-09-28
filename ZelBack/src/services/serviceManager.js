@@ -72,7 +72,7 @@ const containerRuntimeService = require('./containerRuntimeService');
 const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSender');
 const appQueryService = require('./appQuery/appQueryService');
 const chainTipSource = require('./daemonService/chainTipSource');
-const daemonServiceMiscRpcs = require('./daemonService/daemonServiceMiscRpcs');
+const daemonStatus = require('./daemonService/daemonStatus');
 const daemonSubscriptionService = require('./daemonService/daemonSubscriptionService');
 const fluxnodeStatusSource = require('./daemonService/fluxnodeStatusSource');
 const daemonUsageReporter = require('./daemonService/daemonUsageReporter');
@@ -615,7 +615,7 @@ async function startFluxFunctions() {
     await daemonServiceUtils.waitForFluxd();
     // Before daemonReachable rises (the first chain reading below), so
     // manageAppsOnBoot's wait for fluxd ends on the hold.
-    const addressIndexed = fluxNetworkHelper.checkInsightExplorerAllowed(daemonServiceMiscRpcs.isInsightExplorer());
+    const addressIndexed = fluxNetworkHelper.checkInsightExplorerAllowed(daemonStatus.isInsightExplorer());
 
     // After fluxd is reached — capability detection decides which topics this
     // daemon actually publishes. Consumers registered their interest at require

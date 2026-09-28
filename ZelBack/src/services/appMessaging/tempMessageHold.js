@@ -6,7 +6,7 @@ const capabilities = require('../utils/capabilities');
 const messageStore = require('./messageStore');
 const unpaidAdmission = require('./unpaidAdmission');
 const { temporaryMessageExpiry } = require('./temporaryMessageRecord');
-const daemonServiceMiscRpcs = require('../daemonService/daemonServiceMiscRpcs');
+const daemonStatus = require('../daemonService/daemonStatus');
 const fluxEventBus = require('../utils/fluxEventBus');
 const { envelopeOf } = require('../utils/fluxBroadcastHelper');
 const { validPath } = require('../utils/networkPath');
@@ -142,7 +142,7 @@ async function hold(arrivals) {
   const valid = arrivals.filter(({ message }) => message && typeof message === 'object' && typeof message.hash === 'string');
   if (!valid.length) return 0;
   const paid = await paidOf([...new Set(valid.map(({ message }) => message.hash))]);
-  const daemonHeight = daemonServiceMiscRpcs.isDaemonSynced().data.height;
+  const daemonHeight = daemonStatus.isDaemonSynced().data.height;
   const operations = [];
   const places = [];
   try {

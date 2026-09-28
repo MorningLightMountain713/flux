@@ -10,7 +10,7 @@ describe('blockWindowHolds tests', () => {
     height = 1000;
     heightListener = null;
     holds = proxyquire('../../ZelBack/src/services/utils/blockWindowHolds', {
-      '../daemonService/daemonServiceMiscRpcs': {
+      '../daemonService/daemonStatus': {
         chainHeight: () => height,
         onDaemonHeight: (listener) => { heightListener = listener; return () => { heightListener = null; }; },
       },
