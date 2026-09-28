@@ -564,7 +564,7 @@ async function manageAppsOnBoot(bootContext) {
       throw error;
     }
 
-    if (await unlessTakenOut(nodeConfirmationService.waitForConfirmationStatus()) === OUT_OF_SERVICE) {
+    if (await unlessTakenOut(capabilities.whenUp('confirmationStatusKnown')) === OUT_OF_SERVICE) {
       leaveToItsRemoval();
       return;
     }

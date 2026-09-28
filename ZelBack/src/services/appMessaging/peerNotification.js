@@ -3,6 +3,7 @@
 const os = require('os');
 const nodeConfirmationService = require('../nodeConfirmationService');
 const networkStateService = require('../networkStateService');
+const capabilities = require('../utils/capabilities');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const geolocationService = require('../geolocationService');
 const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
@@ -171,7 +172,7 @@ function initialize() {
     if (underway) moveUnannounced = true;
   });
   networkStateService.onUpdated(onListUpdated);
-  nodeConfirmationService.onMessageCapabilityChange((capable) => {
+  capabilities.onUpChange('nodeMessageCapable', (capable) => {
     listUpdatesDue = 0;
     if (!capable || !broadcasting) return;
     if (moveUnannounced) {
@@ -232,10 +233,6 @@ async function checkAndNotifyPeersOfRunningApps() {
       throw new Error('Unable to detect Flux IP address');
     }
 
-    // STAMPED WHERE THE TABLE IS READ. broadcastedAt says when these apps were held
-    // here and peers order it against other nodes' messages, so a stamp taken after
-    // the reads below would out-rank a removal that happened while they ran.
-    const snapshotAt = Date.now();
     const installedSpecs = await appsRepository.listInstalledApps();
 
     // Resolve each installed spec to its cleartext view for component/syncthing
