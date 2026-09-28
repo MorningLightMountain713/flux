@@ -33,7 +33,7 @@ const GOSSIP_TYPES = [
   'fluxlimitcounterrecord',
   'fluxpolicyrequest', 'fluxpolicyseq', 'fluxpolicy',
   'fluxlinknonce', 'fluxlinkconfirm', 'fluxmasterlease', 'fluxgrantgeneration',
-  'fluxnodedown', 'fluxnodedownverdict',
+  'fluxnodedown', 'fluxnodedownverdict', 'fluxnodealive',
 ];
 
 const ORDERED_TYPES = [
