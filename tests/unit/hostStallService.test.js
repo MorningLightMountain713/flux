@@ -6,8 +6,8 @@ const path = require('path');
 const config = require('config');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
-const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 const hostStallService = require('../../ZelBack/src/services/hostStallService');
+const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 
 const { stuckIntervals, readIntervalMs } = config.hostStall;
 
@@ -61,13 +61,6 @@ describe('hostStallService tests', () => {
   }
   const placementHeld = () => fluxNetworkHelper.isPlacementHeld();
   const outOfService = () => nodeDosState.isStickyDosHeldBy(nodeDosState.StickyDosOwner.HOST_STALL);
-  // Calls `listener` each time the node is newly held for a host stall.
-  let stopListening = [];
-  const onHostStallHold = (listener) => {
-    stopListening.push(nodeDosState.onStickyDos((owner) => {
-      if (owner === nodeDosState.StickyDosOwner.HOST_STALL) listener();
-    }));
-  };
 
   beforeEach(() => {
     procRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hoststall-'));
@@ -80,8 +73,6 @@ describe('hostStallService tests', () => {
   });
 
   afterEach(async () => {
-    stopListening.forEach((stop) => stop());
-    stopListening = [];
     await hostStallService.stop();
     fluxNetworkHelper.clearPlacementHold(fluxNetworkHelper.PlacementHoldOwner.HOST_STALL);
     nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.HOST_STALL);
@@ -221,10 +212,10 @@ describe('hostStallService tests', () => {
     expect(outOfService()).to.equal(true);
   });
 
-  describe('the hold', () => {
+  describe('onTrip', () => {
     it('tells a listener the moment the node goes out of service, and not before', async () => {
       const listener = sinon.stub();
-      onHostStallHold(listener);
+      hostStallService.onTrip(listener);
       stuckMongod();
       await readTimes(stuckIntervals);
       sinon.assert.notCalled(listener);
@@ -241,7 +232,7 @@ describe('hostStallService tests', () => {
       await readTimes(stuckIntervals + 1);
       const listener = sinon.stub();
 
-      onHostStallHold(listener);
+      hostStallService.onTrip(listener);
 
       sinon.assert.calledOnce(listener);
     });
@@ -252,7 +243,7 @@ describe('hostStallService tests', () => {
       hostStallService.stop();
       nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.HOST_STALL);
       const listener = sinon.stub();
-      onHostStallHold(listener);
+      hostStallService.onTrip(listener);
 
       await hostStallService.start(paths);
 
@@ -540,13 +531,13 @@ describe('hostStallService tests', () => {
       });
     });
 
-    it('takes the node out of service, holding it, when the state cannot be kept', async () => {
+    it('takes the node out of service and tells its listeners when the state cannot be kept', async () => {
       const writeFile = fs.promises.writeFile.bind(fs.promises);
       sinon.stub(fs.promises, 'writeFile').callsFake((file, ...rest) => (file.startsWith(paths.stateFile)
         ? Promise.reject(new Error('read-only'))
         : writeFile(file, ...rest)));
       const listener = sinon.stub();
-      onHostStallHold(listener);
+      hostStallService.onTrip(listener);
       stuckMongod();
 
       await readTimes(stuckIntervals + 1);
