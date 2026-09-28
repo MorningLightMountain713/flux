@@ -1,7 +1,7 @@
 'use strict';
 
 const log = require('../../lib/log');
-const globalState = require('../utils/globalState');
+const capabilities = require('../utils/capabilities');
 const fluxEventBus = require('../utils/fluxEventBus');
 const { AsyncGate } = require('../utils/asyncGate');
 
@@ -177,7 +177,7 @@ function runReconcile(identifier) {
  */
 function enqueueComponent(identifier) {
   if (stopped) return null;
-  if (!globalState.bootContainerStateSettled) {
+  if (!capabilities.isUp('bootReconcileDecided')) {
     bootPending.add(identifier);
     return null;
   }

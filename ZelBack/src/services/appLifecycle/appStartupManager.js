@@ -32,6 +32,7 @@ const telemetrySinkCache = require('../telemetrySinkCache');
 const telemetryConfigService = require('../telemetryConfigService');
 const telemetryIdentityService = require('../telemetryIdentityService');
 const globalState = require('../utils/globalState');
+const capabilities = require('../utils/capabilities');
 const fluxEventBus = require('../utils/fluxEventBus');
 const nodeConfirmationService = require('../nodeConfirmationService');
 const { localAppsInformation, NODE_DOWN_GRACE_MS } = require('../utils/appConstants');
@@ -505,6 +506,7 @@ const OUT_OF_SERVICE = Symbol('outOfService');
  * @returns {Promise<void>}
  */
 async function manageAppsOnBoot(bootContext) {
+  capabilities.claim('bootReconcileDecided', 'appStartupManager').starting('deciding what this node keeps');
   let stopWatching = () => {};
   const takenOut = new Promise((resolve) => {
     stopWatching = nodeDosState.onStickyDos(() => resolve(OUT_OF_SERVICE));
@@ -638,7 +640,7 @@ async function manageAppsOnBoot(bootContext) {
     }
   } finally {
     stopWatching();
-    globalState.bootContainerStateSettled = true;
+    capabilities.claim('bootReconcileDecided', 'appStartupManager').raise('boot reconcile has decided what this node keeps');
     fluxEventBus.publish('boot:settled', {});
     log.info('appStartupManager - Boot container state settled');
   }

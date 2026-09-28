@@ -10,6 +10,7 @@ const log = require('../../lib/log');
 const upnpService = require('../upnpService');
 const portReconciler = require('../portReconciler');
 const localRemovalQueue = require('../appLifecycle/localRemovalQueue');
+const capabilities = require('../utils/capabilities');
 const serviceHelper = require('../serviceHelper');
 const publicPorts = require('../utils/publicPorts');
 const { socketPath } = require('../utils/apiSocket');
@@ -300,7 +301,7 @@ async function restoreAppsPortsPass() {
  */
 async function removeStaleUpnpMappings() {
   try {
-    await globalState.waitForBootContainerStateSettled();
+    await capabilities.whenUp('bootReconcileDecided');
     await serviceHelper.delay(upnpService.msUntilCleanupSlot(listeningApiPort()));
     if (!upnpService.isUPNP() || globalState.shutdownInProgress) return;
     const removed = await upnpService.removeStaleMappings(async () => {
@@ -329,7 +330,7 @@ async function removeStaleUpnpMappings() {
 async function refreshPortsInSlot() {
   try {
     const cycleMs = config.fluxapps.portRestoreIntervalMs;
-    await globalState.waitForBootContainerStateSettled();
+    await capabilities.whenUp('bootReconcileDecided');
     let waitMs = upnpService.msUntilRefreshSlot(listeningApiPort(), cycleMs);
     while (!globalState.shutdownInProgress) {
       // eslint-disable-next-line no-await-in-loop
