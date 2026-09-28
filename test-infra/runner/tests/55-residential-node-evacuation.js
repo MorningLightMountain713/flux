@@ -351,7 +351,7 @@ describe('Residential node evacuation', function () {
     // Palworld and Minecraft worlds on the real fleet, which sit at exactly two
     // instances. Nothing reports holding a copy of it.
     await retireSeededApps(env);
-    await seedApp(env, 'worldapp', { instances: env.nodeCount, containerData: 's:/appdata' });
+    await seedApp(env, 'worldapp', { instances: env.nodeCount, syncMode: 'sync' });
 
     // A synced folder has to be DECLARED before the app can run. The stub's
     // default for a folder nobody has spoken about is "no evidence", and a
