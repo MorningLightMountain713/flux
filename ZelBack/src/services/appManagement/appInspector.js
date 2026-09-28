@@ -610,10 +610,14 @@ function startAppMonitoring(appName) {
   };
   sample = async () => {
     try {
+      // The tick holds the session it started with: a stop or a restart can land
+      // during any await below, and a tick that outlives its session drops its
+      // sample rather than writing into a deleted or replaced one.
       if (appsMonitored[appName] !== session) {
         log.error(`Monitoring of ${appName} already stopped`);
         return;
       }
+      const superseded = () => appsMonitored[appName] !== session || session.oneMinuteInterval === null;
       // Inspected, not listed. getDockerContainer resolves the listing entry and
       // then returns a dockerode HANDLE built from its id - an object carrying
       // modem, id and defaultOptions and nothing else - so reading `.State` off
@@ -630,11 +634,12 @@ function startAppMonitoring(appName) {
       // a container that is created, exited or dead reports no usage; sampling it
       // fills the store with empty readings and gives the throttler nothing to
       // read. Paused counts as not running, exactly as the reconciler reads it.
-      if (!inspect.State?.Running || inspect.State.Paused) {
+      if (!inspect.State?.Running || inspect.State.Paused || superseded()) {
         return;
       }
       const statsNow = await dockerService.dockerContainerStats(appName);
       statsNow.disk_stats = await getContainerStorage(appName);
+      if (superseded()) return;
       // the inspect above answers the allocation too; it is read once, and every
       // limit FluxOS sets after that is carried onto the session by recordCpuLimit
       if (session.nanoCpus === null) {
