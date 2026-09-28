@@ -44,6 +44,7 @@ const log = require('./ZelBack/src/lib/log');
 const serviceHelper = require('./ZelBack/src/services/serviceHelper');
 const upnpService = require('./ZelBack/src/services/upnpService');
 const dnsLookup = require('./ZelBack/src/services/utils/dnsLookup');
+const capabilities = require('./ZelBack/src/services/utils/capabilities');
 const requestHistoryStore = require('./ZelBack/src/services/utils/requestHistory');
 const globalState = require('./ZelBack/src/services/utils/globalState');
 const fluxEventBus = require('./ZelBack/src/services/utils/fluxEventBus');
@@ -185,9 +186,13 @@ async function logErrorAndExit(msg, options = {}) {
 async function loadUpnpIfRequired() {
   try {
     if (!upnpService.isUPNP()) return;
-    // The first attempt is awaited, so a router that answers has the node's own
-    // ports mapped before it listens; one that does not is asked again until it
-    // does, and the node waits for that at boot (appStartupManager).
+    // upnpMapped follows the router taking this node's own ports: up on its
+    // upnpReady edge, down on upnpLost. startMapping asks again until the router
+    // answers, and boot waits for it (appStartupManager), not the listener.
+    const mapped = capabilities.claim('upnpMapped', 'upnpService');
+    mapped.starting(`mapping port ${apiPort} on the router`);
+    upnpService.routerEvents.on('upnpReady', () => mapped.raise(`port ${apiPort} mapped on the router`));
+    upnpService.routerEvents.on('upnpLost', () => mapped.lower(`the router no longer maps port ${apiPort}`));
     await upnpService.startMapping(apiPort);
   } catch (error) {
     log.error(error);
@@ -225,7 +230,9 @@ async function initiate() {
 
   dnsLookup.install();
 
-  await loadUpnpIfRequired();
+  // Beside the API, not in front of it: listening needs no mapping, and only
+  // other nodes reaching this one from outside waits on `upnpMapped`.
+  loadUpnpIfRequired();
 
   const socketPath = apiSocket.socketPath();
   if (socketPath) {
@@ -286,6 +293,7 @@ async function initiate() {
   // Ready means the API answers. Mongo, Docker and fluxd come up behind this,
   // each with its own unit. Not awaited: nothing below depends on it.
   systemdNotify.notifyReady();
+  capabilities.claim('apiListening', 'apiServer').raise(`listening on ${apiPort} and ${apiPortHttps}`);
 
   setAxiosDefaults([httpServer.socketIo, httpsServer.socketIo]);
 
