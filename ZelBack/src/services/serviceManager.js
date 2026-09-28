@@ -474,6 +474,8 @@ async function startDaemon() {
   // awaited so isDaemonSynced is populated before hash sync reads it. Takes the push
   // path where the daemon offers it, and the old 30s poll where it does not.
   await chainTipSource.start();
+  // Confirmation is the daemon's verdict on this node and needs nothing else.
+  await fluxnodeStatusSource.start();
 }
 
 /**
@@ -854,6 +856,7 @@ async function startFluxFunctions() {
         policyStore.start().catch((err) => log.error(`policyStore start error: ${err.message}`));
         capabilities.onUp('nodeMessageCapable', () => orchestrator.onMessageCapabilityChange(true));
         capabilities.onDown('nodeMessageCapable', () => orchestrator.onMessageCapabilityChange(false));
+        if (capabilities.isUp('nodeMessageCapable')) orchestrator.onMessageCapabilityChange(true);
         // A grantor referees from the records this orchestrator's sync delivers,
         // so it refuses to referee until the orchestrator is READY — the live
         // level, read per ask; fail-closed until this line runs.
@@ -874,6 +877,7 @@ async function startFluxFunctions() {
         // harness's.
         grantorController.seedDelistedHolders().catch((error) => log.warn(`delisted-holder sweep failed: ${error.message}`));
         capabilities.onUp('nodeMessageCapable', () => meshOrdinals.noteReturnFromUnreachability());
+        if (capabilities.isUp('nodeMessageCapable')) meshOrdinals.noteReturnFromUnreachability();
         peerNotification.initialize();
         // Serve the flux-shutdownd drain socket (Arcane-only, best-effort).
         drainServer.start();
@@ -949,7 +953,6 @@ async function startFluxFunctions() {
         uplinkService.start();
         log.info('Flux checks operational');
         fluxCommunication.initializeDiscovery();
-        await fluxnodeStatusSource.start();
         daemonUsageReporter.start();
         if (config.get('fluxapps.discoveryAutostart') !== false) {
           fluxCommunication.startDiscovery();
