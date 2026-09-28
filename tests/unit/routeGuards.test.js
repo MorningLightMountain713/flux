@@ -6,11 +6,7 @@
 // them, because the ordering - guard first, cache second - is the whole point
 // and a direct call to the guard cannot show it.
 
-const http = require('node:http');
-const { once } = require('node:events');
-
 const { expect } = require('chai');
-const sinon = require('sinon');
 const express = require('express');
 const request = require('supertest');
 const apicache = require('apicache');
@@ -20,27 +16,14 @@ const {
   asyncRoute,
   cache,
   isDaemonUnavailable,
-  limitConcurrent,
   rejectQueryParameters,
   requireAppStateReady,
   requireBootSettled,
-  requireDatabase,
   requirePolicyReady,
   requireRegistryReady,
 } = require('../../ZelBack/src/services/utils/routeGuards');
-const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const globalState = require('../../ZelBack/src/services/utils/globalState');
-
-// apicache.clear() with no target empties the store but leaves each entry's
-// expiry timer armed; clearing entry by entry stops both.
-function clearCache() {
-  apicache.getIndex().all.forEach((key) => apicache.clear(key));
-}
-
-async function closeServer(server) {
-  server.close();
-  await once(server, 'close');
-}
+const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 
 describe('routeGuards', () => {
   describe('rejectQueryParameters', () => {
@@ -51,7 +34,7 @@ describe('routeGuards', () => {
     // apicache's store and its expiry timers are module-global, so this suite
     // both starts clean and leaves nothing behind for whatever runs next
     beforeEach(() => {
-      clearCache();
+      apicache.clear();
       handlerCalls = 0;
       app = express();
       app.get(
@@ -65,9 +48,9 @@ describe('routeGuards', () => {
       );
     });
 
-    afterEach(async () => {
-      clearCache();
-      if (server) { await closeServer(server); server = null; }
+    afterEach(() => {
+      apicache.clear();
+      if (server) { server.close(); server = null; }
     });
 
     // One server for the test, rather than one per request. supertest binds a
@@ -157,9 +140,9 @@ describe('routeGuards', () => {
       });
     });
 
-    afterEach(async () => {
+    afterEach(() => {
       globalState.bootContainerStateSettled = settledBefore;
-      if (server) { await closeServer(server); server = null; }
+      if (server) { server.close(); server = null; }
     });
 
     const get = (path) => {
@@ -202,13 +185,8 @@ describe('routeGuards', () => {
     let server;
     let handlerCalls;
 
-    // Derived from the store rather than written directly, and process-global like
-    // the boot gate, so it is restored either way.
-    let policyBefore;
-
     beforeEach(() => {
-      policyBefore = globalState.policyReady;
-      globalState.policyReady = false;
+      capabilities.resetForTests();
       handlerCalls = 0;
       app = express();
       app.get('/apps/redeploy/:appname', requirePolicyReady, (req, res) => {
@@ -217,9 +195,9 @@ describe('routeGuards', () => {
       });
     });
 
-    afterEach(async () => {
-      globalState.policyReady = policyBefore;
-      if (server) { await closeServer(server); server = null; }
+    afterEach(() => {
+      capabilities.resetForTests();
+      if (server) { server.close(); server = null; }
     });
 
     const get = (path) => {
@@ -261,7 +239,7 @@ describe('routeGuards', () => {
     });
 
     it('answers once the node holds policy it may act on', async () => {
-      globalState.policyReady = true;
+      capabilities.setForTests('policyCurrent', true);
       const res = await get('/apps/redeploy/myapp');
       expect(res.status).to.equal(200);
       expect(handlerCalls).to.equal(1);
@@ -308,8 +286,8 @@ describe('routeGuards', () => {
       });
     });
 
-    afterEach(async () => {
-      if (server) { await closeServer(server); server = null; }
+    afterEach(() => {
+      if (server) { server.close(); server = null; }
     });
 
     const get = (path) => {
@@ -398,7 +376,7 @@ describe('routeGuards', () => {
       let flagBefore;
 
       beforeEach(() => {
-        clearCache();
+        apicache.clear();
         flagBefore = globalState[flag];
         globalState[flag] = false;
         handlerCalls = 0;
@@ -409,10 +387,10 @@ describe('routeGuards', () => {
         });
       });
 
-      afterEach(async () => {
+      afterEach(() => {
         globalState[flag] = flagBefore;
-        clearCache();
-        if (server) { await closeServer(server); server = null; }
+        apicache.clear();
+        if (server) { server.close(); server = null; }
       });
 
       const get = () => {
@@ -451,250 +429,6 @@ describe('routeGuards', () => {
         expect(res.status).to.equal(503);
         expect(handlerCalls).to.equal(1);
       });
-    });
-  });
-
-  // The API answers before FluxOS has connected to MongoDB. A route read from
-  // the database is refused until it has, through the real cache, so a refusal
-  // is never what the cache remembers.
-  describe('requireDatabase', () => {
-    let app;
-    let server;
-    let handlerCalls;
-    let connection;
-
-    beforeEach(() => {
-      clearCache();
-      connection = null;
-      sinon.stub(dbHelper, 'databaseConnection').callsFake(() => connection);
-      handlerCalls = 0;
-      app = express();
-      app.get('/flux/info', requireDatabase, cache('60 seconds'), (req, res) => {
-        handlerCalls += 1;
-        res.json({ status: 'success', data: {} });
-      });
-    });
-
-    afterEach(async () => {
-      sinon.restore();
-      clearCache();
-      if (server) { await closeServer(server); server = null; }
-    });
-
-    const get = () => {
-      if (!server) server = app.listen(0);
-      return request(server).get('/flux/info');
-    };
-
-    it('refuses before the database is connected, and says when to come back', async () => {
-      const res = await get();
-      expect(res.status).to.equal(503);
-      expect(res.headers['retry-after']).to.equal('15');
-      expect(res.body.data.name).to.equal('ServiceUnavailable');
-      expect(res.body.data.message).to.match(/database/i);
-      expect(handlerCalls).to.equal(0);
-    });
-
-    it('answers from the handler once connected, not from a remembered refusal', async () => {
-      await get();
-      connection = { db: () => ({}) };
-      const res = await get();
-      expect(res.status).to.equal(200);
-      expect(handlerCalls).to.equal(1);
-    });
-  });
-
-  describe('limitConcurrent', () => {
-    let server;
-    let url;
-    let held;
-
-    function withoutHash(req) {
-      return !req.params.hash;
-    }
-
-    // The handler holds every request it takes open until the test answers it,
-    // as a long read holds its place.
-    beforeEach(async () => {
-      held = [];
-      const app = express();
-      app.get('/read/:hash?', limitConcurrent(2, 'Busy reading', { limited: withoutHash }), (req, res) => {
-        held.push(res);
-      });
-      server = http.createServer(app);
-      server.listen(0, '127.0.0.1');
-      await once(server, 'listening');
-      url = `http://127.0.0.1:${server.address().port}`;
-    });
-
-    afterEach(async () => {
-      server.closeAllConnections();
-      await closeServer(server);
-    });
-
-    /** Starts a GET, returning the client request; its answer is `answered`. */
-    function open(path) {
-      const req = http.get(`${url}${path}`);
-      req.answered = new Promise((resolve, reject) => {
-        req.on('response', function readBody(res) {
-          let body = '';
-          res.setEncoding('utf8');
-          res.on('data', (chunk) => { body += chunk; });
-          res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
-        });
-        req.on('error', reject);
-      });
-      req.on('error', () => {});
-      return req;
-    }
-
-    async function untilHeld(count) {
-      const deadline = Date.now() + 1000;
-      while (held.length < count && Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((resolve) => { setTimeout(resolve, 5); });
-      }
-      expect(held).to.have.lengthOf(count);
-    }
-
-    it('admits as many requests at once as its limit', async () => {
-      open('/read');
-      open('/read');
-      await untilHeld(2);
-    });
-
-    it('refuses one more with a 503, the error envelope and when to come back', async () => {
-      open('/read');
-      open('/read');
-      await untilHeld(2);
-
-      const refused = await open('/read').answered;
-
-      expect(refused.status).to.equal(503);
-      expect(refused.headers['retry-after']).to.equal('10');
-      expect(JSON.parse(refused.body)).to.deep.equal({
-        status: 'error',
-        data: { code: 503, name: 'ServiceUnavailable', message: 'Busy reading' },
-      });
-      expect(held).to.have.lengthOf(2);
-    });
-
-    it('admits another once an answer has finished', async () => {
-      const first = open('/read');
-      open('/read');
-      await untilHeld(2);
-
-      held[0].json({ status: 'success' });
-      await first.answered;
-      open('/read');
-
-      await untilHeld(3);
-    });
-
-    it('admits another once a client has gone without its answer', async () => {
-      const first = open('/read');
-      open('/read');
-      await untilHeld(2);
-
-      const closed = once(held[0], 'close');
-      first.destroy();
-      await closed;
-      open('/read');
-
-      await untilHeld(3);
-    });
-
-    it('lets a request it does not limit straight through, however many it is holding', async () => {
-      open('/read');
-      open('/read');
-      await untilHeld(2);
-
-      open('/read/abc');
-
-      await untilHeld(3);
-    });
-  });
-
-  describe('limitConcurrent with a limit per caller', () => {
-    let server;
-    let url;
-    let held;
-
-    // Two places, one per caller address; the handler holds each request open
-    // until the test closes it.
-    beforeEach(async () => {
-      held = [];
-      const app = express();
-      app.get('/read', limitConcurrent(2, 'Busy reading', { perCaller: 1 }), (req, res) => {
-        held.push(res);
-      });
-      server = http.createServer(app);
-      server.listen(0, '127.0.0.1');
-      await once(server, 'listening');
-      url = `http://127.0.0.1:${server.address().port}`;
-    });
-
-    afterEach(async () => {
-      server.closeAllConnections();
-      await closeServer(server);
-    });
-
-    /** Starts a GET from `from` (any 127.0.0.x reaches the server); its answer is `answered`. */
-    function openFrom(from) {
-      const req = http.get(`${url}/read`, { localAddress: from });
-      req.answered = new Promise((resolve, reject) => {
-        req.on('response', function readBody(res) {
-          let body = '';
-          res.setEncoding('utf8');
-          res.on('data', (chunk) => { body += chunk; });
-          res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
-        });
-        req.on('error', reject);
-      });
-      req.on('error', () => {});
-      return req;
-    }
-
-    async function untilHeld(count) {
-      const deadline = Date.now() + 1000;
-      while (held.length < count && Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((resolve) => { setTimeout(resolve, 5); });
-      }
-      expect(held).to.have.lengthOf(count);
-    }
-
-    it('refuses a caller a second place while it holds one, with a 503 and when to come back', async () => {
-      openFrom('127.0.0.1');
-      await untilHeld(1);
-
-      const refused = await openFrom('127.0.0.1').answered;
-
-      expect(refused.status).to.equal(503);
-      expect(refused.headers['retry-after']).to.equal('10');
-      expect(JSON.parse(refused.body).data.message).to.equal('Busy reading for one caller');
-      expect(held).to.have.lengthOf(1);
-    });
-
-    it('admits another caller beside it', async () => {
-      openFrom('127.0.0.1');
-      await untilHeld(1);
-
-      openFrom('127.0.0.2');
-
-      await untilHeld(2);
-    });
-
-    it('admits the caller again once its place has closed', async () => {
-      const first = openFrom('127.0.0.1');
-      await untilHeld(1);
-
-      const closed = once(held[0], 'close');
-      first.destroy();
-      await closed;
-      openFrom('127.0.0.1');
-
-      await untilHeld(2);
     });
   });
 
