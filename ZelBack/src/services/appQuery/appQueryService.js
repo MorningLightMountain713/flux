@@ -30,6 +30,7 @@ const log = require('../../lib/log');
 const globalState = require('../utils/globalState');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const fluxCommunicationUtils = require('../fluxCommunicationUtils');
+const appReconciler = require('../appMonitoring/appReconciler');
 
 const FOLDER_RECORDS_LIMIT = 101;
 const FOLDER_RECORDS_AT_ONCE = 8;
@@ -259,8 +260,6 @@ async function ownHoldings() {
     .map((container) => (container.Names?.[0] || '').replace(/^\//, ''))
     .filter((name) => name.slice(0, 3) === 'zel' || name.slice(0, 4) === 'flux');
 
-  // eslint-disable-next-line global-require
-  const appReconciler = require('../appMonitoring/appReconciler');
   const committed = [...appReconciler.committedIdentifiers(), ...primaryRoleChanges.promotingIdentifiers()]
     .map((identifier) => dockerService.getAppIdentifier(identifier));
 
