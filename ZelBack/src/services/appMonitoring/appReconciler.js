@@ -899,22 +899,6 @@ async function desiredRunState(identifier) {
  * @param {object} op The rebuild operation holding the app.
  * @returns {Promise<void>}
  */
-/**
- * Whether any component of an app has run here: its own runtime record, or that of
- * any component the installed specification names.
- * Rejects when a record or the installed specification cannot be read.
- * @param {string} mainAppName
- * @param {string} identifier The component asking, counted whatever the specification names.
- * @returns {Promise<boolean>}
- */
-async function appHasRunHere(mainAppName, identifier) {
-  const installed = await appQueryService.installedApps(mainAppName);
-  if (installed?.status !== 'success') throw new Error(`the installed specification of ${mainAppName} could not be read`);
-  const ids = new Set([identifier, ...await componentIdsOf(installed.data)]);
-  const states = await Promise.all([...ids].map((id) => appsRuntimeState.getState(id)));
-  return states.some((state) => state?.hasSuccessfullyStarted === true);
-}
-
 async function recreateMissing(identifier, app, op) {
   const mainAppName = app.name;
 
