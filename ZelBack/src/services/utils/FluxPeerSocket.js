@@ -11,12 +11,7 @@ const rateLimit = require('./rateLimit');
 const { isHandshake, isOrdered } = require('./messageRoutes');
 const linkCrypto = require('./linkCrypto');
 const fluxEventBus = require('./fluxEventBus');
-
-let _fluxNetworkHelper;
-function getFluxNetworkHelper() {
-  if (!_fluxNetworkHelper) _fluxNetworkHelper = require('../fluxNetworkHelper');
-  return _fluxNetworkHelper;
-}
+const clockDrift = require('../clockDrift');
 
 /**
  * Milliseconds from a clock that only moves forward.
@@ -708,7 +703,7 @@ class FluxPeerSocket {
         const ts = Number(tsStr);
         if (ts > 0) {
           let delay = Date.now() - ts;
-          const localOffset = getFluxNetworkHelper().getLocalClockOffsetMs();
+          const localOffset = clockDrift.getLocalClockOffsetMs();
           if (localOffset !== null && this.remoteClockOffsetMs !== null) {
             delay -= (localOffset - this.remoteClockOffsetMs);
           }
