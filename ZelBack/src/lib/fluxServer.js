@@ -10,8 +10,7 @@ const fs = require('node:fs/promises');
 const routes = require('../routes');
 const serviceHelper = require('../services/serviceHelper');
 const apiSocket = require('../services/utils/apiSocket');
-const { analyticsMiddleware, startFlushTimer } = require('../services/analyticsService');
-const { MESSAGE_LOG_CONTENT_TYPE } = require('../services/appMessaging/permanentMessageLog');
+const { lazyFunction, load } = require('./moduleLoader');
 
 const { socketHandlers, admitUpgrade } = require('./socketHandlers');
 const socketIoHandlers = require('./socketIoHandlers');
@@ -34,7 +33,8 @@ class FluxServer {
   static shouldCompress(req, res) {
     if (apiSocket.socketPath()) return false;
     const contentType = String(res.getHeader('Content-Type') ?? '').split(';')[0].trim();
-    return contentType === MESSAGE_LOG_CONTENT_TYPE || compression.filter(req, res);
+    return contentType === load('services/appMessaging/permanentMessageLog').MESSAGE_LOG_CONTENT_TYPE
+      || compression.filter(req, res);
   }
 
   static defaultMode = 'http';
@@ -47,7 +47,7 @@ class FluxServer {
     compression({ filter: FluxServer.shouldCompress }),
     bodyParser,
     cors(),
-    analyticsMiddleware,
+    lazyFunction('services/analyticsService', 'analyticsMiddleware'),
   ];
 
   static defaultRouteBuilder = routes;
@@ -199,7 +199,6 @@ class FluxServer {
         })
         .once('listening', () => {
           this.server.removeAllListeners('error');
-          startFlushTimer();
           resolve(null);
         });
       this.server.listen(target);
