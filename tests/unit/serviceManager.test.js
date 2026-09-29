@@ -1,3 +1,5 @@
+'use strict';
+
 const chai = require('chai');
 const chaiAsPromised = require('chai-as-promised');
 const sinon = require('sinon');
@@ -19,6 +21,9 @@ const messageStore = require('../../ZelBack/src/services/appMessaging/messageSto
 const enterpriseRows = require('../../ZelBack/src/services/migrations/enterpriseRows');
 const upnpService = require('../../ZelBack/src/services/upnpService');
 const portManager = require('../../ZelBack/src/services/appNetwork/portManager');
+const serviceManager = require('../../ZelBack/src/services/serviceManager');
+const nodeDownService = require('../../ZelBack/src/services/nodeDownService');
+const appStartupManager = require('../../ZelBack/src/services/appLifecycle/appStartupManager');
 
 describe('untilSucceeds', () => {
   afterEach(() => sinon.restore());
@@ -200,5 +205,22 @@ describe('serviceManager router address upkeep', () => {
     sinon.assert.calledTwice(portManager.callOtherNodeToKeepUpnpPortsOpen);
     clock.tick(60 * 60 * 1000);
     sinon.assert.calledOnce(upnpService.adjustFirewallForUPNP);
+  });
+});
+
+describe('serviceManager tests', () => {
+  afterEach(() => {
+    sinon.restore();
+  });
+
+  describe('wireServices', () => {
+    it('hands the node-down service the placement check that removes apps', () => {
+      const setPlacementCheck = sinon.stub(nodeDownService, 'setPlacementCheck');
+
+      serviceManager.wireServices();
+
+      sinon.assert.calledOnce(setPlacementCheck);
+      expect(setPlacementCheck.firstCall.args[0]).to.equal(appStartupManager.enforceNodePlacement);
+    });
   });
 });
