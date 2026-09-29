@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const runtimePaths = require('../../../runtimePaths');
+const config = require('config');
 
 const DEFAULT_CONFIG = {
   initial: {
@@ -72,8 +73,6 @@ class ConfigManager {
     if (!initial || typeof initial !== 'object') return 'config has no initial section';
     if (typeof initial.zelid !== 'string' || !initial.zelid) return 'initial.zelid is missing';
 
-    // eslint-disable-next-line global-require
-    const config = require('config');
     if (initial.apiport !== undefined && initial.apiport !== ''
       && !config.get('server.allowedPorts').includes(Number(initial.apiport))) {
       return `initial.apiport ${initial.apiport} is not an allowed port`;
