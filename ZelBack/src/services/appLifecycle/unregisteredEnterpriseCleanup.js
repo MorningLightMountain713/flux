@@ -11,9 +11,10 @@
 const config = require('config');
 const dbHelper = require('../dbHelper');
 const log = require('../../lib/log');
+const globalState = require('../utils/globalState');
 const { RemovalOutcome } = require('../utils/removalOutcome');
 const {
-  globalAppsInformation, globalAppsMessages, isArcane,
+  globalAppsInformation, globalAppsMessages,
 } = require('../utils/appConstants');
 const appQueryService = require('../appQuery/appQueryService');
 const volumeService = require('../utils/volumeService');
@@ -70,7 +71,7 @@ async function componentsOnNode(name) {
  */
 async function removeUnregisteredEnterpriseApps() {
   const removed = [];
-  if (isArcane) return removed;
+  if (globalState.isArcane()) return removed;
   const removals = [];
   try {
     const installed = await appQueryService.installedApps();

@@ -25,7 +25,7 @@ const fluxNetworkHelper = require('./fluxNetworkHelper');
 const arcaneLink = require('./arcaneLink');
 const messageHelper = require('./messageHelper');
 const { peerManager, PEER_SOURCE, CLOSE_CODES } = require('./utils/peerState');
-const { isArcane } = require('./utils/appConstants');
+const globalState = require('./utils/globalState');
 const limitCounter = require('./utils/limitCounter');
 const cacheManager = require('./utils/cacheManager').default;
 const networkStateService = require('./networkStateService');
@@ -1506,7 +1506,7 @@ async function dispatchFluxMessage(msgObj, peerSocket) {
   // is still dropped when the message is already marked, and copies like it are handled one
   // at a time, but it never marks the message, so the authenticated copy after it is handled.
   const claimedSlot = declaredIntent(msgObj.data.type) === INTENT.ANNOUNCE;
-  const settles = !(isArcane && APP_MESSAGE_TYPES.has(msgObj.data.type) && !arrivedAuthenticated(msgObj));
+  const settles = !(globalState.isArcane() && APP_MESSAGE_TYPES.has(msgObj.data.type) && !arrivedAuthenticated(msgObj));
   const isVerdict = msgObj.data.type === 'fluxnodedownverdict';
   if (claimedSlot) {
     if (announcementSeen.has(messageHash)) {
@@ -2567,7 +2567,7 @@ function scheduleArcaneReport() {
  * @param {object} peer
  */
 function takeArcanePeers(msg, peer) {
-  if (!isArcane || !Array.isArray(msg.peers)) return;
+  if (!globalState.isArcane() || !Array.isArray(msg.peers)) return;
   const own = peerManager.getOwnSocketAddress();
   const reported = msg.peers.slice(0, ARCANE_PEERS_MAX)
     .filter((key) => isValidPeerKey(key) && key !== own);

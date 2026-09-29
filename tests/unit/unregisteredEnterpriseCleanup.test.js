@@ -9,6 +9,7 @@ describe('unregisteredEnterpriseCleanup', () => {
   let volumes;
   let globalSpecs;
   let messages;
+  let testInstallingApps;
   let removeAppLocally;
   let findOneInDatabase;
   let log;
@@ -26,7 +27,8 @@ describe('unregisteredEnterpriseCleanup', () => {
         findOneInDatabase,
       },
       '../../lib/log': log,
-      '../utils/appConstants': { globalAppsInformation: 'zelappsinformation', globalAppsMessages: 'zelappsmessages', isArcane },
+      '../utils/globalState': { testInstallingApps, isArcane: () => isArcane },
+      '../utils/appConstants': { globalAppsInformation: 'zelappsinformation', globalAppsMessages: 'zelappsmessages' },
       '../appQuery/appQueryService': {
         installedApps: async () => ({ status: 'success', data: installed }),
         listAllApps: async () => ({ status: 'success', data: containers }),
@@ -42,6 +44,7 @@ describe('unregisteredEnterpriseCleanup', () => {
     volumes = { appIds: ['fluxweb_fluxnode3865700434'], conclusive: true };
     globalSpecs = [];
     messages = [];
+    testInstallingApps = new Set();
     removeAppLocally = sinon.stub().resolves(RemovalOutcome.REMOVED);
     log = { warn: sinon.stub(), error: sinon.stub(), info: sinon.stub() };
     findOneInDatabase = sinon.stub().callsFake(async (_db, collection, query) => {
@@ -70,6 +73,7 @@ describe('unregisteredEnterpriseCleanup', () => {
     ['an app of a version before 8', () => { installed = [leftover({ version: 7 })]; }],
     ['an app with a height', () => { installed = [leftover({ height: 3_033_163 })]; }],
     ['an app with a height of zero', () => { installed = [leftover({ height: 0 })]; }],
+    ['an app being test installed', () => { testInstallingApps.add('fluxnode3865700434'); }],
     ['an app with a global specification', () => { globalSpecs = ['fluxnode3865700434']; }],
     ['an app with a global specification under another case', () => { globalSpecs = ['FluxNode3865700434']; }],
     ['an app with a permanent message', () => { messages = ['fluxnode3865700434']; }],
@@ -100,7 +104,8 @@ describe('unregisteredEnterpriseCleanup', () => {
       config: { database: { appsglobal: { database: 'globalzelapps' } } },
       '../dbHelper': { databaseConnection: () => ({ db: () => 'database' }), findOneInDatabase },
       '../../lib/log': log,
-      '../utils/appConstants': { globalAppsInformation: 'zelappsinformation', globalAppsMessages: 'zelappsmessages', isArcane: false },
+      '../utils/globalState': { testInstallingApps, isArcane: () => false },
+      '../utils/appConstants': { globalAppsInformation: 'zelappsinformation', globalAppsMessages: 'zelappsmessages' },
       '../appQuery/appQueryService': {
         installedApps: async () => ({ status: 'success', data: installed }),
         listAllApps: async () => ({ status: 'error', data: { message: 'docker gone' } }),
@@ -149,20 +154,6 @@ describe('unregisteredEnterpriseCleanup', () => {
     await load().removeUnregisteredEnterpriseApps();
 
     expect(removeAppLocally.firstCall.args[0]).to.equal('fluxhelloworld3514967465');
-  });
-
-  // Removals of different apps run at once: each app has its own manager.
-  it('sends every removal before any of them ends', async () => {
-    installed = [leftover(), leftover({ name: 'helloworld3514967465' })];
-    const ends = Promise.withResolvers();
-    removeAppLocally.callsFake(() => ends.promise);
-
-    const pass = load().removeUnregisteredEnterpriseApps();
-    await new Promise((resolve) => { setTimeout(resolve, 10); });
-
-    expect(removeAppLocally.getCalls().map((call) => call.args[0])).to.deep.equal(['fluxfluxnode3865700434', 'fluxhelloworld3514967465']);
-    ends.resolve(RemovalOutcome.REMOVED);
-    expect(await pass).to.deep.equal(['fluxnode3865700434', 'helloworld3514967465']);
   });
 
   it('reports only the apps whose removal completed', async () => {

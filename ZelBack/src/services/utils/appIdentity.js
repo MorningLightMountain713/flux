@@ -37,6 +37,7 @@ function verifyAppNameAndOwner(name, owner) {
 function appNameRegex(appName) {
   return new RegExp(`^${String(appName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
 }
+
 module.exports = {
   appNameRegex,
   isValidAppNameAndOwner,
