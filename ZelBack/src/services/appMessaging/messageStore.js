@@ -310,6 +310,7 @@ async function storeAppTemporaryMessage(message, options = {}) {
     value.contentHash = serialized.contentHash;
     value.extend = serialized.extend;
   }
+  if (serialized.contentManifest !== undefined) value.contentManifest = serialized.contentManifest;
 
   const appsDatabase = db.db(config.get('database.appsglobal.database'));
   await dbHelper.insertOneToDatabase(appsDatabase, globalAppsTempMessages, value).catch((error) => {
