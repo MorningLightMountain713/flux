@@ -2,6 +2,7 @@ const config = require('config');
 const dbHelper = require('../dbHelper');
 const log = require('../../lib/log');
 const { globalAppsTempMessages } = require('../utils/appConstants');
+const temporaryPoolSweep = require('./temporaryPoolSweep');
 
 // How long a pending app message is held, from the time it was signed.
 const TEMPORARY_MESSAGE_LIFETIME_MS = (config.fluxapps.tempMsgTtlS ?? 3600) * 1000;
@@ -24,12 +25,9 @@ function temporaryMessageExpiry(timestamp) {
  * @param {object} [admissionFields] What admission recorded: clientTag,
  *   clientTagHeight, clientTagCap when a submitter range granted one, origin,
  *   originKey.
- * @param {object} [options]
- * @param {boolean} [options.paid] A paid message waits for its promotion, whatever its age.
  * @returns {Promise<boolean>} false when another copy was stored first.
  */
-async function insertTemporaryMessage(message, admissionFields = {}, { paid = false } = {}) {
-  const receivedAt = Date.now();
+async function insertTemporaryMessage(message, admissionFields = {}) {
   const record = {
     appSpecifications: message.appSpecifications,
     type: message.type,
@@ -37,8 +35,10 @@ async function insertTemporaryMessage(message, admissionFields = {}, { paid = fa
     hash: message.hash,
     timestamp: message.timestamp,
     signature: message.signature,
-    receivedAt: new Date(receivedAt),
-    expireAt: new Date(paid ? receivedAt + TEMPORARY_MESSAGE_LIFETIME_MS : temporaryMessageExpiry(message.timestamp)),
+    receivedAt: new Date(),
+    // The pool is swept by the chain (temporaryPoolSweep): a row leaves once its
+    // payment window has closed MAX_REORG_LENGTH blocks back.
+    payableUntil: temporaryPoolSweep.payableUntil(message.timestamp),
     arcaneSender: message.arcaneSender,
     ...admissionFields,
   };

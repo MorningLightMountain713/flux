@@ -157,6 +157,7 @@ module.exports = {
         appsTemporaryMessages: 'zelappstemporarymessages', // storages for all flux apps messages that are not yet confirmed on the flux network
         appsHeldMessages: 'zelappsheldmessages', // temp app messages received and not yet checked
         appsMessagesStaging: 'zelappsmessagesstaging', // messages fetched from peers in bulk, held until this node has verified them
+        appsUnpayableMessages: 'appsunpayablemessages', // v9 messages this node dropped from the pool with no payment inside their window: the chain can no longer pay them
         appsInstallingLocations: 'appsinstallinglocations', // stores install location of flux apps as documents containing name, ip, obtainedAt
         limitCounterRecords: 'limitcounterrecords', // gossiped record of one caller's use of a limited feature, keyed by the counter's hash; self-reaping on its own endsAt
         appsInstallingErrorsLocations: 'appsInstallingErrorsLocations', // stores install errors location of flux apps as documents containing name, hash, ip, obtainedAt
@@ -833,7 +834,7 @@ module.exports = {
     // key kept the old mechanism's number for three months while nothing read
     // it. The 24h the code has actually run since is the value.
     installErrorTtlS: 86_400,
-    tempMsgTtlS: 3600, // from the time a temp message was signed, or was received by a node holding it for checking
+    tempMsgTtlS: 3600, // how long an unpaid app message held for checking waits, from the time it was signed (tempMessageHold)
     tempCheckConcurrency: 4,
     // How many unpaid app messages a node holds, within tempMsgTtlS, from one
     // client (by its client tag) and from one admitting operator (by the key that

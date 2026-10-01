@@ -55,6 +55,7 @@ const ordinalRegister = require('./quorumGrant/ordinalRegister');
 const ordinalRegisterSeam = require('./appMesh/ordinalRegisterSeam');
 const meshOrdinals = require('./appMesh/meshOrdinals');
 const messageStore = require('./appMessaging/messageStore');
+const temporaryPoolSweep = require('./appMessaging/temporaryPoolSweep');
 const crontabAndMountsCleanup = require('./appLifecycle/crontabAndMountsCleanup');
 const appJanitor = require('./appLifecycle/appJanitor');
 const meshReconciler = require('./appMesh/meshReconciler');
@@ -232,11 +233,12 @@ async function prepareDatabaseSchema() {
   await explorerService.prepareCollections();
   log.info('Local database prepared');
   log.info('Preparing temporary database...');
-  // no need to drop temporary messages
+  // The pool's rows are kept across a restart: the chain, not a clock,
+  // decides when one leaves.
   const databaseTemp = db.db(config.get('database.appsglobal.database'));
+  // The pool is swept by the chain, not by a TTL (temporaryPoolSweep).
+  await temporaryPoolSweep.prepareCollection();
   await dbHelper.ensureIndexes(databaseTemp.collection(config.get('database.appsglobal.collections.appsTemporaryMessages')), [
-    { key: { expireAt: 1 }, expireAfterSeconds: 0 },
-    { key: { receivedAt: 1 } },
     // every check of whether a pending message is held
     { key: { hash: 1 }, unique: true, recover: dbHelper.dedupeByKey },
     // the unpaid allowances, appMessaging/unpaidAdmission.js
@@ -607,12 +609,13 @@ async function startFluxFunctions() {
         // not reject.
         explorerService.initiateBlockProcessor({ deepRestore: true });
         log.info('Flux Block Processing Service started');
-        // Decides stored app messages whenever chain state is consistent, and
-        // derives the app registry from the decisions. The decisions collection
-        // is prepared with the local database.
+        // Decides stored app messages whenever chain state is consistent,
+        // derives the app registry from the decisions, and sweeps the pool as
+        // the scan moves. The collections are prepared with the local database.
         capabilities.onFirstUp('localDbPrepared', () => {
           appRegistry.start();
           decider.start();
+          temporaryPoolSweep.start();
         });
       }),
       runOwner('apps', async () => {

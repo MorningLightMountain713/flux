@@ -162,6 +162,7 @@ const harnessOverrides = {
         appsTemporaryMessages: 'zelappstemporarymessages', // storages for all flux apps messages that are not yet confirmed on the flux network
         appsHeldMessages: 'zelappsheldmessages', // temp app messages received and not yet checked
         appsMessagesStaging: 'zelappsmessagesstaging', // messages fetched from peers in bulk, held until this node has verified them
+        appsUnpayableMessages: 'appsunpayablemessages',
         appsInstallingLocations: 'appsInstallingLocations',
         appsInstallingErrorsLocations: 'appsInstallingErrorsLocations', // stores install errors location of flux apps as documents containing name, hash, ip, obtainedAt
         appStateEvents: 'appstateevents',
