@@ -65,7 +65,7 @@ describe('before the version floor an Arcane node short of its quorum admits as 
       nodeKey(ENTRY + 1),
       buildAppSpec({ name: `e2eshortquorum${stamp}`, ownerKey: owner }),
       'fluxappregister',
-      { ownerKey: owner },
+      { signerKey: owner },
     );
 
     expect(result.status, JSON.stringify(result)).to.equal('success');

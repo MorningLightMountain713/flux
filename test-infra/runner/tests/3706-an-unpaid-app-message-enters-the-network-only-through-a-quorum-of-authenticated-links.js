@@ -72,7 +72,7 @@ describe('an unpaid app message enters the network only through a quorum of auth
     nodeKey(index + 1),
     buildAppSpec({ name, ownerKey: owner }),
     'fluxappregister',
-    { ownerKey: owner },
+    { signerKey: owner },
   );
 
   // A pending message as a relay carries it: the admitter's signature over it.

@@ -68,7 +68,7 @@ describe('a banned caller is refused at every route that takes an app message', 
       nodeKey(entry + 1),
       buildAppSpec({ name: `e2eban${registrations}x${stamp}`, ownerKey: owner }),
       'fluxappregister',
-      { ownerKey: owner, headers: { 'x-forwarded-for': caller } },
+      { signerKey: owner, headers: { 'x-forwarded-for': caller } },
     );
   };
 

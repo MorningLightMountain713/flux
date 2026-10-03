@@ -95,7 +95,7 @@ describe('an unpaid app message keeps its client tag and admitting operator on e
       nodeKey(ENTRY + 1),
       buildAppSpec({ name: `e2eoriginreg${stamp}`, ownerKey: owner }),
       'fluxappregister',
-      { ownerKey: owner, headers: { 'x-forwarded-for': CLIENT } },
+      { signerKey: owner, headers: { 'x-forwarded-for': CLIENT } },
     );
     expect(result.status, JSON.stringify(result)).to.equal('success');
     registered = result.data;

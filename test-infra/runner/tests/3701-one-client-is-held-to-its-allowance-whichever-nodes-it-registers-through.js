@@ -62,7 +62,7 @@ describe('one client is held to its allowance of unpaid app messages, whichever 
     nodeKey(entry + 1),
     buildAppSpec({ name: `e2eallow${label}${stamp}`, ownerKey: owner }),
     'fluxappregister',
-    { ownerKey: owner, headers: { 'x-forwarded-for': client } },
+    { signerKey: owner, headers: { 'x-forwarded-for': client } },
   );
 
   const taken = (result) => {

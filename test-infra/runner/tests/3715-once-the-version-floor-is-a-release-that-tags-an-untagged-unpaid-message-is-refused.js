@@ -112,7 +112,7 @@ describe('once the version floor is a release that tags, an untagged unpaid mess
       nodeKey(ENTRY + 1),
       buildAppSpec({ name: `e2efloorreg${stamp}`, ownerKey: owner }),
       'fluxappregister',
-      { ownerKey: owner },
+      { signerKey: owner },
     );
 
     expect(result.status, JSON.stringify(result)).to.equal('error');

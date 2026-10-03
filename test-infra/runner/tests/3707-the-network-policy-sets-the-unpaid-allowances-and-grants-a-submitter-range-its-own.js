@@ -63,7 +63,7 @@ describe('the network policy sets the unpaid allowances, and grants a submitter 
     nodeKey(entry + 1),
     buildAppSpec({ name: `e2epolicy${label}${stamp}`, ownerKey: owner }),
     'fluxappregister',
-    { ownerKey: owner, headers: { 'x-forwarded-for': caller } },
+    { signerKey: owner, headers: { 'x-forwarded-for': caller } },
   );
 
   const realClients = () => env.clients.filter((_, i) => i !== STUB);
