@@ -35,6 +35,7 @@ const OPERATION_NAMES = Object.freeze({
   heal: 'heal',
   giveup: 'hand-back',
   rebuild: 'container rebuild',
+  move: 'move onto its identity',
 });
 
 class OperationPreemptedError extends Error {
