@@ -53,9 +53,11 @@ module.exports = {
         "database": "node13_globalzelapps",
         "collections": {
             "appsMessages": "zelappsmessages",
+            "appDecisions": "appdecisions",
             "appsInformation": "zelappsinformation",
             "appsTemporaryMessages": "zelappstemporarymessages",
             "appsHeldMessages": "zelappsheldmessages",
+            "appsUnpayableMessages": "appsunpayablemessages",
             "appsInstallingLocations": "appsinstallinglocations",
             "limitCounterRecords": "limitcounterrecords",
             "appsInstallingErrorsLocations": "appsInstallingErrorsLocations",
