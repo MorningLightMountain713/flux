@@ -564,7 +564,7 @@ async function observedContainerState(identifier) {
 // The operations that build or tear down an app's containers. A backup or restore
 // is not one: it holds run-state through operationDesired and the reconciler keeps
 // actuating.
-const CONSTRUCTING = new Set(['install', 'remove', 'redeploy', 'rebuild', 'reconcile']);
+const CONSTRUCTING = new Set(['install', 'remove', 'redeploy', 'rebuild', 'reconcile', 'move']);
 
 // app -> its component identifiers whose pass waits for the operation holding the
 // app to end
@@ -607,8 +607,8 @@ async function reconcileNetworkMembership(identifier, spec, actual) {
 }
 
 /**
- * Whether the app is being built or torn down: an install, removal, redeploy or
- * rebuild of it holds it, or a removal of it is pending - the operation it stops
+ * Whether the app is being built or torn down: an install, removal, redeploy,
+ * rebuild or move of it holds it, or a removal of it is pending - the operation it stops
  * releases the app to that removal, never to a start.
  * @param {string|null} appName
  * @returns {boolean}

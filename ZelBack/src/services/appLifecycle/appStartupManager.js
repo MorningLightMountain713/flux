@@ -300,7 +300,7 @@ async function confirmHeldApps(holds, localSocketAddr) {
  *   question can be answered, then decided as above (confirmHeldApps).
  * @returns {Promise<Object>} Results of the reconciliation
  */
-async function reconcileAppsOnBoot() {
+async function reconcileAppsOnBoot({ placement: decided = null } = {}) {
   const results = {
     appsChecked: 0,
     appsEnqueued: [],
@@ -366,8 +366,9 @@ async function reconcileAppsOnBoot() {
 
     // The node-level question, for every installed app whatever its
     // containers are doing — a FluxOS restart with nothing stopped included:
-    // a node the network moved on from starts nothing and keeps nothing.
-    const placement = await enforceNodePlacement('boot');
+    // a node the network moved on from starts nothing and keeps nothing. The
+    // boot asks it before the migrations and hands the answer in.
+    const placement = decided ?? await enforceNodePlacement('boot');
     if (placement.placed === false) {
       results.appsRemoved.push(...placement.removed);
       results.appsFailed.push(...placement.failed);
@@ -618,6 +619,15 @@ async function manageAppsOnBoot(bootContext) {
       log.warn(`appStartupManager - off-list boot sweep failed, the register starts empty: ${error.message}`);
     }
 
+    // The node-level question first: a node the network has moved on from
+    // removes every app and migrates nothing. One whose rows cannot be read
+    // (placed: null) goes on: the reconcile holds its apps until it can answer.
+    const placement = await enforceNodePlacement('boot');
+    if (placement.placed === false) {
+      log.info(`appStartupManager - the network has moved on from this node; ${placement.removed.length} app(s) removed, nothing to start`);
+      return;
+    }
+
     // Anything that would rather act on a container while it is down runs here:
     // FluxOS keeps every container on RestartPolicy 'no', so after a host reboot
     // nothing is running until the reconcile below starts it. Never allowed to stop
@@ -631,7 +641,7 @@ async function manageAppsOnBoot(bootContext) {
     // the mappings, which follow in the background.
     await portManager.declareInstalledAppsPorts();
     try {
-      await reconcileAppsOnBoot();
+      await reconcileAppsOnBoot({ placement });
     } catch (error) {
       if (!(error instanceof BootAppsReconcileTimeout)) throw error;
       log.error(`appStartupManager - ${error.message}, removing all apps`);
