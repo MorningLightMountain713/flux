@@ -99,7 +99,7 @@ describe('a copy leaving an r: or s: app takes its last writes with it', functio
     env = await createTestEnv({
       hookCtx: this,
       nodes: 4,
-      syncthing: 'binary',
+      syncthing: 'real',
       tickerAutostart: false,
       configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1 }, syncthing: { leavingCopyWaitMs: 30000 } },
     });

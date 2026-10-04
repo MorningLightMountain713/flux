@@ -67,7 +67,7 @@ describe('a device added back to a folder on one side gets what it missed', func
     env = await createTestEnv({
       hookCtx: this,
       nodes: 3,
-      syncthing: 'binary',
+      syncthing: 'real',
       tickerAutostart: false,
       configOverrides: {
         fluxapps: {

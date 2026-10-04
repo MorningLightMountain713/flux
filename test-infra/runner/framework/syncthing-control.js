@@ -170,7 +170,7 @@ export async function setSyncState({
       `setSyncState(${folder}): receiveOnlyChangedFiles must be stated. It is what the node's own `
       + 'disk would report, and the stub cannot read a disk. If the folder genuinely holds nothing, '
       + 'pass 0; if the app declares an f:/m:/ml: mount, a real daemon would count that scaffolding '
-      + 'and this suite belongs on syncthing: \'binary\' instead.',
+      + 'and this suite belongs on syncthing: \'real\' instead.',
     );
   }
   const result = await post('/sync-state', {
@@ -375,7 +375,7 @@ export async function setFolderPatchDelay({ ip = '*', ms = 0 }) {
 // and no connected peer holding the data. Set before install, so the first election
 // sees it rather than the stub's default phantom-synced peer. Honest only for a bare
 // g:/r: component: an f:/m:/ml: mount leaves FluxOS scaffolding on the volume that a
-// real daemon counts and the stub cannot see, so those shapes run on syncthing: 'binary'.
+// real daemon counts and the stub cannot see, so those shapes run on syncthing: 'real'.
 export async function pinColdStart(holders, folder) {
   const subnet = getSubnetConfig();
   await Promise.all(holders.map((i) => Promise.all([

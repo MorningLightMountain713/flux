@@ -1,5 +1,5 @@
 // Reads a node's OWN syncthing daemon, for suites booted with
-// `createTestEnv({ syncthing: 'binary' })`.
+// `createTestEnv({ syncthing: 'real' })`.
 //
 // Observers, apart from the actions a machine itself takes on its daemon
 // (start, stop, scan, pause a folder). The stub's control surface
@@ -22,7 +22,7 @@ async function apiKey(client) {
   const r = await execInContainer(client.container,
     `sed -n 's|.*<apikey>\\(.*\\)</apikey>.*|\\1|p' ${CONFIG_XML} | head -1`);
   const key = r.stdout.trim();
-  if (!key) throw new Error('syncthing-real: no api key in the node\'s config.xml - is this env booted with syncthing: "binary"?');
+  if (!key) throw new Error('syncthing-real: no api key in the node\'s config.xml - is this env booted with syncthing: "real"?');
   return key;
 }
 

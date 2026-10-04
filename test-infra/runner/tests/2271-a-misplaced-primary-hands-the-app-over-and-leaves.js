@@ -85,7 +85,7 @@ describe('a misplaced primary hands the app over and leaves', function () {
     env = await createTestEnv({
       hookCtx: this,
       nodes: NODES,
-      syncthing: 'binary',
+      syncthing: 'real',
       tickerAutostart: false,
       locationTable: { domains: 1 },
       nodeConfigOverrides: { [TICKING_NODE]: { policy: { refreshIntervalMs: 15000 } } },
