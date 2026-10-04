@@ -15,6 +15,7 @@
  * Type 0x21 — requestAppRunning   [type:1][sinceTs:8]          = 9 bytes
  * Type 0x22 — requestAppInstalling [type:1][sinceTs:8]         = 9 bytes
  * Type 0x23 — requestAppInstallingErrors [type:1][sinceTs:8]  = 9 bytes
+ * Type 0x24 — stateSyncReady      [type:1]                     = 1 byte
  * Type 0x30 — linkNonce           signed, see Link handshake below
  * Type 0x31 — linkConfirm         signed, see Link handshake below
  * Type 0x32 — linkNoConfirm       signed, see Link handshake below
@@ -32,6 +33,7 @@ const MSG_TYPE = Object.freeze({
   REQUEST_APP_RUNNING: 0x21,
   REQUEST_APP_INSTALLING: 0x22,
   REQUEST_APP_INSTALLING_ERRORS: 0x23,
+  STATE_SYNC_READY: 0x24,
   LINK_NONCE: 0x30,
   LINK_CONFIRM: 0x31,
   LINK_NO_CONFIRM: 0x32,
@@ -369,6 +371,15 @@ function decodeLinkFrame(buf) {
   };
 }
 
+/**
+ * "This node can answer the state-sync request it declined." Sent once to each
+ * peer it declined, when its own app state becomes authoritative.
+ * @returns {Buffer}
+ */
+function encodeStateSyncReady() {
+  return Buffer.from([MSG_TYPE.STATE_SYNC_READY]);
+}
+
 function decodeSyncTimestamp(buf) {
   if (buf.length < 9) return 0;
   return Number(buf.readBigUInt64BE(1));
@@ -398,6 +409,7 @@ module.exports = {
   encodeRequestAppRunning,
   encodeRequestAppInstalling,
   encodeRequestAppInstallingErrors,
+  encodeStateSyncReady,
   LINK_FRAME_MAX_BYTES,
   isLinkFrame,
   encodeLinkFrame,
