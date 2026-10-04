@@ -1667,8 +1667,7 @@ class FluxPeerManager extends EventEmitter {
     // The path port is the caller's to choose, and a connection is one per
     // ip:port: held to the ports a node can serve on, one address holds at most
     // as many connections as there are of them.
-    if (typeof optionalPort === 'string'
-      && (!allowedPortsSet.has(Number(optionalPort)) || String(Number(optionalPort)) !== optionalPort)) {
+    if (typeof port !== 'string' || !allowedPortsSet.has(Number(port)) || String(Number(port)) !== port) {
       ws.close(CLOSE_CODES.PORT_NOT_ALLOWED, 'port not allowed');
       return;
     }
