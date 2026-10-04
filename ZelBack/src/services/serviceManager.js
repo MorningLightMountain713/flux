@@ -1045,7 +1045,6 @@ async function startFluxFunctions() {
             .catch((error) => log.error(`Unregistered enterprise cleanup failed: ${error.message || error}`));
           // Warm the marketplace template cache (best-effort; cache-miss fetch covers any gaps).
           marketplaceTemplateCache.bootstrapCache().catch((error) => log.error(error));
-          specReconciler.requestFullConvergence({ reason: 'boot' });
           // Driven by the policy bundle from here: a pass when the gate opens and on every
           // change while it is open. Nothing waits on it.
           imageManager.startComplianceSweeps();
