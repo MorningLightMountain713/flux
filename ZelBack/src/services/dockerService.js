@@ -2257,7 +2257,7 @@ async function dockerNetworkState(networkName) {
 async function dockerNetworkId(networkName) {
   if (!networkName) return null;
   try {
-    const info = await docker.getNetwork(networkName).inspect();
+    const info = await inspectNetwork(networkName);
     return info?.Id ?? null;
   } catch (err) {
     return null;
@@ -2784,7 +2784,7 @@ async function appDockerNetworkDisconnect(componentIdentifier, networkName) {
  */
 async function isFluxAppNetwork(networkName) {
   try {
-    const info = await docker.getNetwork(networkName).inspect();
+    const info = await inspectNetwork(networkName);
     const { LABEL_KEYS } = await getSpecBackend();
     return !!(info && info.Labels
       && Object.prototype.hasOwnProperty.call(info.Labels, LABEL_KEYS.APP_NETWORK));
@@ -2807,7 +2807,7 @@ async function isFluxAppNetwork(networkName) {
  */
 async function fluxDockerNetworkExists(networkName) {
   try {
-    await docker.getNetwork(networkName).inspect();
+    await inspectNetwork(networkName);
     return true;
   } catch (error) {
     if (error.statusCode === 404) {
