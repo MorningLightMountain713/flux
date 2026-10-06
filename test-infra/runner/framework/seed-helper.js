@@ -313,7 +313,7 @@ export async function buildSeedableUpdate(app, mutate, { height = null, signer =
 }
 
 /**
- * A seedable LEGACY app - version <= 3, which has no compose array at all: the
+ * A seedable LEGACY app - version 3, which has no compose array at all: the
  * one component's fields sit flat on the specification itself.
  *
  * That shape is why a restore of such an app used to throw before it did
@@ -332,7 +332,6 @@ export async function buildSeedableUpdate(app, mutate, { height = null, signer =
  */
 export async function buildSeedableLegacyApp({
   name,
-  version = 3,
   containerData = '/appdata',
   // Chain-relative, same as buildSeedableApp above and for the same reason its
   // comment gives: a literal height seeds an app already expired on any suite
@@ -342,14 +341,16 @@ export async function buildSeedableLegacyApp({
   // below version 8 a specification asks for at least 3, as every one on the chain does
   instances = 3,
   owner = null,
-  expire = 22000,
   allowExternalRepotag = false,
 }) {
   const ownerKey = appOwnerKey();
   const appOwner = owner ?? ownerKey.zelid;
 
+  // The fields of a version 3 specification, in an order its messages are
+  // signed in: the node hashes the forms the library knows, and a spec spelt
+  // any other way is a message whose contents do not hash to its hash.
   const spec = {
-    version,
+    version: 3,
     name,
     description: `Seeded legacy test app ${name}`,
     owner: appOwner,
@@ -369,7 +370,6 @@ export async function buildSeedableLegacyApp({
     // every version 3 specification on the chain carries it, as false
     tiered: false,
     instances,
-    expire,
   };
 
   const type = 'fluxappregister';
