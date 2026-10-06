@@ -219,3 +219,59 @@ export async function deliverToFleet(env, app) {
     throw new Error(`${error.message}: the fleet did not store ${name} (${app.hash}) from its payment in a block`);
   }
 }
+
+/**
+ * Hands a node a paid message it is missing. The node answers that it has
+ * recorded no payment until its scan reaches the paying block, so the hand-over
+ * is repeated until the node takes the message or refuses it.
+ */
+async function hand(client, message, name, timeout) {
+  let refusal = null;
+  await waitFor(async () => {
+    const { status, data } = await client.request('POST', '/v2/apps/messages', { body: message });
+    if (status === 422) {
+      refusal = data?.error?.message ?? 'no reason given';
+      return true;
+    }
+    return status === 201 || status === 200;
+  }, { timeout, interval: 1000, label: `node ${client.num} takes the message of ${name} once its scan has the payment` });
+  if (refusal !== null) throw new Error(`node ${client.num} refused the message of ${name}: ${refusal}`);
+}
+
+/**
+ * Waits for a node to decide a message it holds. The registry row of an
+ * applied message is written before its decision is, so an applied answer
+ * means the node lists the app.
+ */
+async function applied(client, message, name, timeout) {
+  let verdict = null;
+  await waitFor(async () => {
+    const { status, data } = await client.request('GET', `/v2/apps/messages/${message.hash}/decision`);
+    if (status !== 200 || data.data.decision === 'undecided') return false;
+    verdict = data.data;
+    return true;
+  }, { timeout, interval: 1000, label: `node ${client.num} decides the message of ${name}` });
+  if (verdict.decision !== 'applied') {
+    throw new Error(`node ${client.num} decided the message of ${name} ${verdict.decision}${verdict.reason ? `: ${verdict.reason}` : ''}`);
+  }
+}
+
+/**
+ * Hands each of the given nodes a message whose payment the chain already
+ * carries, through the node's message route. Resolves once every one of them
+ * has applied it; a node that refuses the message, or decides against it, fails
+ * the call with the node's own reason.
+ *
+ * @param {object} env - the test environment
+ * @param {object} message - the message as signed
+ * @param {number[]} indices - the nodes to hand it to; an index with no node is passed over
+ * @param {{timeout?: number}} [options] - how long each node is given
+ */
+export async function handAppMessage(env, message, indices, { timeout = 120000 } = {}) {
+  const clients = indices.map((i) => env.clients[i]).filter(Boolean);
+  const { name } = message.appSpecifications;
+  await Promise.all(clients.map(async (client) => {
+    await hand(client, message, name, timeout);
+    await applied(client, message, name, timeout);
+  }));
+}
