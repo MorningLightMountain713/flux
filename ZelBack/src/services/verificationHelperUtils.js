@@ -238,14 +238,17 @@ async function verifyNodeOperatorOrFluxTeamSession(zelidauth) {
 /**
  * Verifies app owner session
  * @param {string|object} zelidauth - the value of the zelidauth header
+ * @param {string} [appName] - the app, whose owner is read from its record
+ * @param {string} [owner] - the app's owner as the caller already holds it, a
+ *   container's owner label; the record is not read when it is given
  *
  * @returns {Promise<boolean>}
  */
-async function verifyAppOwnerSession(zelidauth, appName) {
-  if (!zelidauth || !appName) return false;
+async function verifyAppOwnerSession(zelidauth, appName, owner = null) {
+  if (!zelidauth || (!appName && !owner)) return false;
   const auth = serviceHelper.ensureObject(zelidauth);
   if (!auth.zelid || !auth.signature || !auth.loginPhrase) return false;
-  const ownerFluxID = await appsRepository.getApplicationOwner(appName);
+  const ownerFluxID = owner ?? await appsRepository.getApplicationOwner(appName);
   if (auth.zelid !== ownerFluxID) return false;
 
   const db = dbHelper.databaseConnection();
@@ -325,21 +328,24 @@ async function ownsInstalledApp(zelid, appName) {
  * fleet, and exposed with the operator's zelid rather than with their machine.
  *
  * @param {string|object} zelidauth - the value of the zelidauth header
- * @param {string} appName
+ * @param {string} [appName] - the app, whose owner is read from its record
+ * @param {string} [owner] - the app's owner as the caller already holds it, a
+ *   container's owner label; the record is not read when it is given
  * @returns {Promise<boolean>} authorized
  */
-async function verifyAppOwnerOrFluxTeamSession(zelidauth, appName) {
-  if (!zelidauth || !appName) return false;
+async function verifyAppOwnerOrFluxTeamSession(zelidauth, appName, owner = null) {
+  if (!zelidauth || (!appName && !owner)) return false;
   const auth = serviceHelper.ensureObject(zelidauth);
   if (!auth.zelid || !auth.signature || !auth.loginPhrase) return false;
-  const ownerFluxID = await appsRepository.getApplicationOwner(appName);
+  const ownerFluxID = owner ?? await appsRepository.getApplicationOwner(appName);
   const isTeam = auth.zelid === config.get('fluxTeamFluxID') || isFluxSupportTeamZelid(auth.zelid);
   if (auth.zelid !== ownerFluxID && !isTeam) return false;
-  // What is on THIS node belongs to whoever it was installed for. The registry
-  // answers for the name now; a name released and registered again by someone
-  // else leaves the old install here until the node removes it, and its files
-  // are not the new registrant's.
-  if (!isTeam && !await ownsInstalledApp(auth.zelid, appName)) return false;
+  // What is on THIS node belongs to whoever it was installed for: the owner
+  // stamped on the container when the caller has it, else the installed record.
+  // The registry answers for the name now; a name released and registered again
+  // by someone else leaves the old install here until the node removes it, and
+  // its files are not the new registrant's.
+  if (!isTeam && owner == null && !await ownsInstalledApp(auth.zelid, appName)) return false;
 
   const db = dbHelper.databaseConnection();
   const database = db.db(config.get('database.local.database'));
