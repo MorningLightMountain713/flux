@@ -11,10 +11,9 @@
 // belongs to the election/reconciler designs, with evidence).
 const log = require('../../lib/log');
 const syncthingService = require('../syncthingService');
-const dockerService = require('../dockerService');
 const operationRegistry = require('../utils/operationRegistry');
+const appRecords = require('../appDatabase/appRecords');
 const { isPathMounted, nudgeFolderDevices } = require('./syncthingFolderStateMachine');
-const { appsFolder } = require('../utils/appConstants');
 const {
   HEALTH_NUDGE_THRESHOLD_MS,
   HEALTH_WARNING_THRESHOLD_MS,
@@ -142,19 +141,21 @@ async function monitorFolderHealth(params) {
     for (const folderConfig of foldersConfiguration) {
       const folderId = folderConfig.id;
 
+      // eslint-disable-next-line no-await-in-loop
+      const ledger = await appRecords.ledgers().bySyncFolderId(folderId);
       // A held app's folders are its operation's: a nudge pauses and resumes a
       // folder a backup or restore holds paused.
-      const base = dockerService.getBaseAppName(folderId);
-      if (operationRegistry.isHeld(base.includes('_') ? base.split('_')[1] : base)) {
+      if (ledger && operationRegistry.isHeld(ledger.name)) {
         log.info(`monitorFolderHealth - Skipping ${folderId}, an operation holds its app`);
         // eslint-disable-next-line no-continue
         continue;
       }
-
-      // Skip folders whose mounts are not ready
-      const folderPath = `${appsFolder}${folderId}`;
+      // Skip folders whose mounts are not ready. A folder's directory is the
+      // one the installed ledger records for it: for an app registered before
+      // v9 it is not named by the folder's id.
+      const folderPath = ledger?.blockOfSyncFolder(folderId)?.syncFolder.path ?? null;
       // eslint-disable-next-line no-await-in-loop
-      const isMounted = await isPathMounted(folderPath);
+      const isMounted = folderPath ? await isPathMounted(folderPath) : null;
       if (isMounted === false) {
         // Check if folder exists but not mounted (unmounted loop device)
         try {
