@@ -6,6 +6,7 @@ import { pushImage } from '../framework/registry-helper.js';
 import { dbClient } from '../framework/db-client.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
+import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import {
   startTicker, advanceBlock, advanceBlocks, queueAppTx,
@@ -130,12 +131,13 @@ describe('Ephemeral connections resolve hashes via stub peers', function () {
       }],
     });
 
-    const dc0 = dbClient(1);
-    await dc0.seedAppHash(app.hash, app.permanentMessage.height, false);
-
+    // The stub peers hold the message; the chain then carries its payment, and
+    // a node that records it has to fetch the message it is missing.
     for (const [, stub] of env.stubPeerClients) {
       await stub.loadMessage(app.permanentMessage);
     }
+    const dc0 = dbClient(1);
+    await queueAppTx(app.hash);
 
     await advanceBlocks(3);
 

@@ -577,20 +577,6 @@ export function dbClient(nodeNum) {
       );
     },
 
-    async seedAppHash(hash, height, resolved = false) {
-      const explorerDb = await db('explorer');
-      await explorerDb.collection('zelappshashes').insertOne({
-        hash,
-        height,
-        txid: hash,
-        txIndex: 0,
-        value: 200000000,
-        message: resolved,
-        messageNotFound: false,
-        createdAt: new Date(),
-      });
-    },
-
     // The node's record of an app payment, including its position in the block.
     async appHashRecord(hash) {
       const explorerDb = await db('explorer');

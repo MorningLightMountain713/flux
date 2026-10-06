@@ -111,7 +111,6 @@ describe('State sync: hash resolution', function () {
     await bootAndPeer(env, initial);
     await waitForOrchestratorState(env.clients[0], 'READY', 120000);
 
-    // Seed permanent message on all 10 nodes (but NOT the spec — that comes from hash resolution)
     await pushImage(appName, 'v1');
     const app = await buildSeedableApp({
       name: appName,
@@ -129,13 +128,9 @@ describe('State sync: hash resolution', function () {
         repoauth: '',
       }],
     });
-    for (let i = 1; i <= 10; i++) {
-      const dc = dbClient(i);
-      await dc.seedPermanentMessage(app.permanentMessage);
-      await dc.seedAppHash(app.hash, app.permanentMessage.height, true);
-    }
-
-    // Put hash in a block so late-joiner's explorer finds it
+    // The ten nodes hold the app, and a block carries its payment, where a late
+    // joiner's explorer finds it and resolves the hash from its peers.
+    await deliverApp(env, app, initial);
     await queueAppTx(app.hash);
     await advanceBlock();
   });
@@ -369,11 +364,9 @@ describe('State sync: failed sync peer is replaced', function () {
       }],
     });
 
+    await deliverApp(env, app, SOURCES);
     for (const i of SOURCES) {
       const dc = dbClient(i + 1);
-      await dc.seedGlobalAppSpec(app.spec);
-      await dc.seedPermanentMessage(app.permanentMessage);
-      await dc.seedAppHash(app.hash, app.permanentMessage.height, true);
       await dc.seedAppLocation({
         name: appName,
         ip: `${subnet.base}.${101 + i}:16127`,

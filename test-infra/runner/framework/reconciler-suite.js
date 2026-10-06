@@ -1,8 +1,8 @@
 // Shared bootstrap for the reconciler integration suites. bootAndPeer brings a
 // fleet to the peered/ticking state. Two deployment interfaces are available and
 // shared by all suites:
-//   - SPAWNER path: seedAndInstall / seedAndInstallMany / seedSimpleApp — seed the
-//     global spec and let the spawner self-select nodes (exercises real placement).
+//   - SPAWNER path: seedAndInstall / seedAndInstallMany / seedSimpleApp — give the
+//     fleet the app and let the spawner self-select nodes (exercises real placement).
 //   - TARGETED path: installOnNodes — install on specific chosen nodes via the
 //     node's installapplocally endpoint (deterministic, fast, you pick the nodes).
 import { pushImage, pushTestApp } from './registry-helper.js';
@@ -122,11 +122,25 @@ export async function retireApp(env, app, { timeout = 120000 } = {}) {
   });
 }
 
+// Give the named nodes a pre-built app the way the network does: each holds the
+// owner's message and then its payment (deliverApp), and stores the app as it
+// does any app the network has.
+export async function seedGlobalSpec(env, app, indices) {
+  await deliverApp(env, app, indices);
+}
+
+// The chain now carries a newer specification for an app these nodes already
+// hold, delivered the same way, and each applies it over the app's row. The
+// periodic reinstall pass compares the hash installed with the hash the row now
+// carries and acts.
+export async function seedSpecUpdate(env, updated, indices) {
+  await deliverApp(env, updated, indices);
+}
+
 // TARGETED deployment: install a pre-built app on exactly the given node indices
 // via each node's installapplocally endpoint (real install: pull + create + start
 // + syncthing config). Deterministic and fast — no spawner-placement timing. Auth
-// as the flux team (adminandfluxteam) since these are seeded global specs.
-// Returns the indices it installed on.
+// as the flux team (adminandfluxteam). Returns the indices it installed on.
 export async function installOnNodes(env, app, indices, { timeout = 120000 } = {}) {
   // A delivered app and a direct install both need the global app table to be
   // past its boot rebuild, which drops the table and reinserts it from stored
@@ -153,7 +167,7 @@ export async function installSeededOnNodes(env, app, indices, { timeout = 120000
     const auth = await authenticate(client.url, teamKey);
     // WHAT THIS PROMISES IS THAT THE NODE HOLDS THE APP, not that this call is what put it
     // there, so the app:installed event decides and the response body never does. A node's
-    // own spawner goes after any app short of instances - which is every app a suite seeds
+    // own spawner goes after any app short of instances - which is every app a suite delivers
     // and then installs - so it can be installing this one already and refuse the explicit
     // call, or have finished and answer "already installed". Both keep the promise by the
     // other route.
@@ -541,8 +555,8 @@ export async function redialAndPeer(env, indices, markers, { minPeers = 1 } = {}
   )));
 }
 
-// Seed a pre-built app (buildSeedableApp / buildSeedableSyncthingApp) into every
-// node's DB and wait until it installs on some node; resolves that node index.
+// Give every node a pre-built app (buildSeedableApp / buildSeedableSyncthingApp)
+// and wait until it installs on some node; resolves that node index.
 export async function seedAndInstall(env, app, { timeout = 120000 } = {}) {
   await deliverToFleet(env, app);
   return Promise.any(env.clients.map(async (c, i) => {
@@ -551,7 +565,7 @@ export async function seedAndInstall(env, app, { timeout = 120000 } = {}) {
   }));
 }
 
-// Seed a pre-built app into every node and wait until at least `minCount` nodes
+// Give every node a pre-built app and wait until at least `minCount` nodes
 // install it; resolves the sorted list of those node indices. Used by the
 // multi-node gates (g: election needs >= 2 holders).
 export async function seedAndInstallMany(env, app, minCount, { timeout = 150000 } = {}) {
