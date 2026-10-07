@@ -625,6 +625,7 @@ async function respondWithTempMessages(peer, sinceTimestamp = 0) {
       // row IS the wire shape, with an unpaid message's admission fields.
       await answer.add(msg);
     }
+    fluxEventBus.count('sync:answered', peer.key);
     await answer.finish();
   } catch (error) {
     log.error(error);
@@ -674,6 +675,7 @@ async function streamBatchedSync(peer, { sinceTimestamp, collectionName, validit
     for await (const doc of cursor) {
       await answer.add(doc);
     }
+    fluxEventBus.count('sync:answered', peer.key);
     await answer.finish();
   } catch (error) {
     log.error(error);
