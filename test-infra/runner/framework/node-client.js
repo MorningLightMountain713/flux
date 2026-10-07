@@ -240,6 +240,8 @@ export function nodeClient(nodeNum) {
         'daemon:rpcAvailable',
         'daemon:stale',
         'hashSync:ephemeralRound',
+        'ipLocation:baselineInstalled',
+        'ipLocation:baselineAdopted',
         'daemon:recovered',
         'daemon:reorg',
         'daemon:resync',
