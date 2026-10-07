@@ -239,6 +239,7 @@ export function nodeClient(nodeNum) {
         'daemon:polled',
         'daemon:rpcAvailable',
         'daemon:stale',
+        'hashSync:ephemeralRound',
         'daemon:recovered',
         'daemon:reorg',
         'daemon:resync',
