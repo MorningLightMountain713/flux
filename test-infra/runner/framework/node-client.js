@@ -422,6 +422,7 @@ export function nodeClient(nodeNum) {
         // a scan asked for since that record was set has finished
         'restore:scanned',
         'shutdown:paused',
+        'capability:changed',
         'system:packages-checked',
         'system:apt-command',
         'spawner:blocked',
