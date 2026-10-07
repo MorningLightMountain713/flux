@@ -202,7 +202,6 @@ describe('an app sold while it runs is restarted by nothing, and its terminal an
     // Graceful, so the daemon holds a plan for it; writing log lines, so its
     // stream has something to follow.
     app = await buildSeedableApp({
-      pinnedTo: [NODE_IDX],
       name: appName,
       instances: 1,
       compose: [{
