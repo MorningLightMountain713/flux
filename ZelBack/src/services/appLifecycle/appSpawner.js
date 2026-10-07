@@ -1034,17 +1034,6 @@ async function trySpawningGlobalApplication() {
       }
     }
 
-    // ensure ports unused
-    // Get apps running specifically on this IP
-    const appsRunningAtOurIp = await registryManager.getRunningAppIpList(localIp);
-    const runningAppsNames = appsRunningAtOurIp.map((app) => app.name);
-
-    // eslint-disable-next-line no-restricted-syntax
-    for (const identityDeployment of deployments) {
-      // eslint-disable-next-line no-await-in-loop
-      await portManager.ensureApplicationPortsNotUsed(identityDeployment, runningAppsNames);
-    }
-
     // double check if app is installed on the number of instances requested
     runningAppList = await registryManager.appLocation(appToRun);
     installingAppList = await registryManager.appInstallingLocation(appToRun);
@@ -1383,6 +1372,20 @@ async function trySpawningGlobalApplication() {
         address: sibling.address,
       });
       return shortDelayTime;
+    }
+
+    // Then this node's own installed apps, and the ports the network reports
+    // running on this host: what a sibling that could not be asked still shows
+    // through what it broadcasts. After the sibling ask, because the host's
+    // running list includes every sibling's apps, and a sibling's port is
+    // answered above as a deferral rather than raised here.
+    const appsRunningAtOurIp = await registryManager.getRunningAppIpList(localIp);
+    const runningAppsNames = appsRunningAtOurIp.map((app) => app.name);
+
+    // eslint-disable-next-line no-restricted-syntax
+    for (const identityDeployment of deployments) {
+      // eslint-disable-next-line no-await-in-loop
+      await portManager.ensureApplicationPortsNotUsed(identityDeployment, runningAppsNames);
     }
 
     // Retract this node's installing claim, network-wide. A silent back-out
