@@ -93,6 +93,7 @@ module.exports = {
     coingeckoBaseUrl: 'http://25.192.0.6:3000',
   },
   mongodb: { signingKeyBaseUrl: 'http://25.192.0.6:3000' },
+  marketplace: { apiBaseUrl: 'http://25.192.0.6:3000' },
   // the stub serves iplocation.bin.gz, so harness nodes exercise the real
   // table reader rather than skipping it. Its default artifact puts the whole
   // harness range in ONE organisation, which is the single-fault-domain
@@ -139,7 +140,7 @@ module.exports = {
   // .8. The prod default.js (blobApiUrl: '') is not on the node config search
   // path, so this default is what default-base runs resolve; non-default bases
   // get the base-derived override from test-env infraOverride.
-  fluxDrive: { blobApiUrl: 'http://31.200.0.8:16140' },
+  fluxDrive: { blobApiUrl: 'http://25.192.0.8:16140' },
   // The network arcane-attestation pubkeys the node verifies against. Both
   // override production constants with the benchmark stub's deterministic test
   // keys (benchCrypto), so the gates stay real and exercised: appAttestationPubkey
