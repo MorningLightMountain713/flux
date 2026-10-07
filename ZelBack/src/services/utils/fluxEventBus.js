@@ -215,6 +215,9 @@ const Checkpoint = Object.freeze({
   // A backup holds its app stopped and has not yet archived a component. Keyed by
   // the app name.
   BACKUP_BEFORE_ARCHIVE: 'backup:beforeArchive',
+  // The spawner has chosen an app to attempt and has not yet judged its instance
+  // count; keyed by the app's name. Held, the node attempts nothing for that app.
+  SPAWNER_BEFORE_ATTEMPT: 'spawner:beforeAttempt',
 });
 const CHECKPOINT_NAMES = new Set(Object.values(Checkpoint));
 // Holds a key for every key of its checkpoint.

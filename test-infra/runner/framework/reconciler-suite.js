@@ -137,6 +137,54 @@ export async function seedSpecUpdate(env, updated, indices) {
   await deliverApp(env, updated, indices);
 }
 
+/**
+ * Hold every running node's spawner at its attempt on this app, except the nodes
+ * named: a held node chooses the app and then waits, so the nodes left free place
+ * it. Release with releaseSpawnerHolds.
+ */
+export async function holdSpawnerExcept(env, appName, indices) {
+  const free = new Set(indices);
+  await Promise.all(onlineNodes(env).filter((i) => !free.has(i))
+    .map((i) => env.clients[i].holdCheckpoint('spawner:beforeAttempt', appName)));
+}
+
+/** Release every running node's spawner for this app; a released node judges the app afresh. */
+export async function releaseSpawnerHolds(env, appName, indices = onlineNodes(env)) {
+  await Promise.all(indices.map((i) => env.clients[i].releaseCheckpoint('spawner:beforeAttempt', appName)));
+}
+
+/**
+ * Place an app on the nodes named, and nowhere else, while every running node
+ * knows it: every other node's spawner is held at its attempt while the app is
+ * delivered to the fleet and installed, and released once the named nodes hold
+ * it, so it judges the instance count filled. The app stays free to be placed
+ * anywhere later.
+ */
+export async function placeOnNodes(env, app, indices, { timeout = 120000 } = {}) {
+  await holdSpawnerExcept(env, app.spec.name, indices);
+  try {
+    const online = onlineNodes(env);
+    await Promise.all(online.map((i) => waitForHashSyncComplete(env.clients[i])));
+    await deliverApp(env, app, online);
+    const teamKey = fluxTeamKey();
+    await Promise.all(indices.map(async (i) => {
+      const client = env.clients[i];
+      await waitForBootSettled(client);
+      const auth = await authenticate(client.url, teamKey);
+      const mark = client.getLastEventId();
+      const body = await client.installAppLocally(app.spec.name, auth.zelidauth);
+      try {
+        await waitForInstallSettled(client, app.spec.name, timeout, { afterId: mark });
+      } catch (error) {
+        throw new Error(`node ${i} does not hold ${app.spec.name}: ${error.message} :: ${body.slice(-400)}`);
+      }
+    }));
+  } finally {
+    await releaseSpawnerHolds(env, app.spec.name);
+  }
+  return indices;
+}
+
 // TARGETED deployment: install a pre-built app on exactly the given node indices
 // via each node's installapplocally endpoint (real install: pull + create + start
 // + syncthing config). Deterministic and fast — no spawner-placement timing. Auth
@@ -254,52 +302,62 @@ export async function placeGAppInOrder(env, app, {
     },
   )));
 
-  for (const i of placementOrder) {
-    const installAfter = env.clients[i].getLastEventId();
-    // eslint-disable-next-line no-await-in-loop
-    await installOnNodes(env, app, [i]);
-    // Every holder enters the election empty, as a newborn app's holders do: the
-    // sync layer's first-run reset has cleared the volume before the next holder is
-    // placed. A folder a suite pins synced later gets its bytes from the synced-data
-    // keeper.
-    // eslint-disable-next-line no-await-in-loop
-    await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 60000, { afterId: installAfter });
+  // THE ORDER IS HELD, NOT RACED: every holder's spawner waits at its attempt on
+  // this app until its turn, so the runningSince stamps follow placementOrder
+  // whatever the fleet's own spawners would have done.
+  await holdSpawnerExcept(env, app.spec.name, []);
+  try {
+    for (const i of placementOrder) {
+      const installAfter = env.clients[i].getLastEventId();
+      // eslint-disable-next-line no-await-in-loop
+      await releaseSpawnerHolds(env, app.spec.name, [i]);
+      // eslint-disable-next-line no-await-in-loop
+      await installOnNodes(env, app, [i]);
+      // Every holder enters the election empty, as a newborn app's holders do: the
+      // sync layer's first-run reset has cleared the volume before the next holder is
+      // placed. A folder a suite pins synced later gets its bytes from the synced-data
+      // keeper.
+      // eslint-disable-next-line no-await-in-loop
+      await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 60000, { afterId: installAfter });
 
-    // WAITED FOR, not slept past. The ordering these placements exist to create
-    // is the runningSince stamps, and a fixed gap produces it only while every
-    // install finishes inside the gap. Under a parallel gate they do not: suite
-    // 96 lost a run to a holder that registered after the next one had already
-    // been placed, so "the newest copy" named a different node than the fixture
-    // had arranged and the suite refused on its own precondition.
-    //
-    // THE STAMP is the fact the order is ranked on, not the record carrying it.
-    // A location present without a runningSince sorts as the MOST SENIOR holder
-    // - electionOrder puts holders carrying none first - so a holder waited for
-    // on presence alone can be placed last and still rank oldest, handing "the
-    // newest copy" to whoever was placed before it. Observed exactly that: the
-    // three containers started 11:32:55, 11:33:44, 11:34:39 in the order asked
-    // for, and the suite still refused on its own precondition because the last
-    // one's record had arrived without its stamp.
-    //
-    // Waiting for the stamp makes the order what the caller asked for at any
-    // speed. The gap below stays: it separates two stamps that would otherwise
-    // land in the same millisecond and fall through to the ip tiebreak.
-    // eslint-disable-next-line no-await-in-loop
-    await waitFor(async () => {
-      const res = await env.clients[i].getAppLocations(app.spec.name);
-      if (res?.status !== 'success' || !Array.isArray(res.data)) return false;
-      const mine = getSubnetConfig().nodeIp(i + 1);
-      return res.data.some(
-        (location) => location.ip.split(':')[0] === mine && location.runningSince,
-      );
-    }, {
-      timeout: 120000,
-      interval: 1000,
-      label: `holder ${i} registered WITH a runningSince before the next is placed`,
-    });
+      // WAITED FOR, not slept past. The ordering these placements exist to create
+      // is the runningSince stamps, and a fixed gap produces it only while every
+      // install finishes inside the gap. Under a parallel gate they do not: suite
+      // 96 lost a run to a holder that registered after the next one had already
+      // been placed, so "the newest copy" named a different node than the fixture
+      // had arranged and the suite refused on its own precondition.
+      //
+      // THE STAMP is the fact the order is ranked on, not the record carrying it.
+      // A location present without a runningSince sorts as the MOST SENIOR holder
+      // - electionOrder puts holders carrying none first - so a holder waited for
+      // on presence alone can be placed last and still rank oldest, handing "the
+      // newest copy" to whoever was placed before it. Observed exactly that: the
+      // three containers started 11:32:55, 11:33:44, 11:34:39 in the order asked
+      // for, and the suite still refused on its own precondition because the last
+      // one's record had arrived without its stamp.
+      //
+      // Waiting for the stamp makes the order what the caller asked for at any
+      // speed. The gap below stays: it separates two stamps that would otherwise
+      // land in the same millisecond and fall through to the ip tiebreak.
+      // eslint-disable-next-line no-await-in-loop
+      await waitFor(async () => {
+        const res = await env.clients[i].getAppLocations(app.spec.name);
+        if (res?.status !== 'success' || !Array.isArray(res.data)) return false;
+        const mine = getSubnetConfig().nodeIp(i + 1);
+        return res.data.some(
+          (location) => location.ip.split(':')[0] === mine && location.runningSince,
+        );
+      }, {
+        timeout: 120000,
+        interval: 1000,
+        label: `holder ${i} registered WITH a runningSince before the next is placed`,
+      });
 
-    // eslint-disable-next-line no-await-in-loop
-    await sleepUnlessInfraDead(gapMs);
+      // eslint-disable-next-line no-await-in-loop
+      await sleepUnlessInfraDead(gapMs);
+    }
+  } finally {
+    await releaseSpawnerHolds(env, app.spec.name);
   }
   return placementOrder;
 }
