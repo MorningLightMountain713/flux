@@ -486,6 +486,7 @@ export function nodeClient(nodeNum) {
         'ephemeralSync:peerUnverified',
         'ephemeralSync:peerWriteFailed',
         'ephemeralSync:peerDisconnected',
+        'ephemeralSync:peerCrossed',
         'ephemeralSync:budgetSpent',
         'sync:chunkVerified',
         // events of a sync answer over gossipMessageMaxBytes, left out
