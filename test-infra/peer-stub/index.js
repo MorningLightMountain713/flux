@@ -31,6 +31,12 @@ const ANSWERING_APP_STATE_SYNC = process.env.ANSWERING_APP_STATE_SYNC === 'true'
 // node in the first wave of a rollout.
 const POLICY_UNAWARE = process.env.POLICY_UNAWARE === 'true';
 const DIAL_TARGETS = (process.env.DIAL_TARGETS || '').split(',').filter(Boolean);
+// The nodes this stub is declared a peer of: the ones it asks to dial it, and
+// the only ones whose standing peering it accepts.
+const DECLARED_PEERS = new Set(DIAL_TARGETS);
+// FluxPeerSocket CLOSE_CODES.BLOCKED_INBOUND: a node reads it as a policy
+// refusal, retries nothing and accuses nobody.
+const BLOCKED_INBOUND = 4003;
 // What this peer advertises at the handshake, which is the only thing deciding
 // which form a node sends it. The fleet runs one image, so every pairing where
 // the two ends claim different sets is unreachable without this. Unset keeps
@@ -70,6 +76,7 @@ const closes = [];
 const clients = new Set();
 
 let connectionsReceived = 0;
+let peeringsRefused = 0;
 let requestsReceived = 0;
 let messagesServed = 0;
 // What this peer answers a policy ask with, and how many it has answered. `null` is a peer
@@ -543,8 +550,19 @@ function adoptConnection(ws, peerIp, capabilitiesHeader) {
 }
 
 wss.on('connection', (ws, req) => {
+  // A standing peering is accepted only from a node this stub is declared a
+  // peer of. A short-lived connection says so in its handshake
+  // (X-Flux-Ephemeral) and is accepted from anyone: it is how a node reaches
+  // a peer it does not hold.
+  const ephemeral = Boolean(req.headers['x-flux-ephemeral']);
+  const from = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  if (!ephemeral && !DECLARED_PEERS.has(from)) {
+    peeringsRefused++;
+    ws.close(BLOCKED_INBOUND, 'not a declared peer of this stub');
+    return;
+  }
   connectionsReceived++;
-  adoptConnection(ws, (req.socket.remoteAddress || '').replace('::ffff:', ''), req.headers['x-flux-capabilities']);
+  adoptConnection(ws, from, req.headers['x-flux-capabilities']);
 });
 
 // Dials `target` (ip:port) as a machine reaching a node does, and carries the
@@ -863,6 +881,7 @@ const controlServer = http.createServer(async (req, res) => {
             peerIp: link.peerIp, handshakes: link.handshakes, authenticated: link.authenticated, gaveUp: link.gaveUp,
           };
         }),
+        peeringsRefused,
         requestsReceived,
         messagesServed,
         unverifiableResponsesSent,
@@ -1144,6 +1163,7 @@ const controlServer = http.createServer(async (req, res) => {
       messages.clear();
       requestLog.length = 0;
       connectionsReceived = 0;
+      peeringsRefused = 0;
       requestsReceived = 0;
       messagesServed = 0;
       promotedFolderRequests.length = 0;
