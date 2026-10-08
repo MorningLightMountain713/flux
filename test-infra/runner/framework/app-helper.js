@@ -133,20 +133,34 @@ function endpointForType(type) {
   return type === 'fluxappupdate' || type === 'zelappupdate' ? 'appupdate' : 'appregister';
 }
 
-// `headers` are sent with the submission: a suite whose node trusts the runner as
-// a balancer names the client it registers for with `x-forwarded-for`.
-export async function registerApp(nodeUrl, adminKeypair, spec, type = 'fluxappregister', { signerKey, headers = {} } = {}) {
+/**
+ * Hand a signed app message to a node through its submission door, as a client
+ * does. The node answers with the message's hash, which is the hash the signer
+ * computed when the spec is in the spelling the node signs.
+ *
+ * @param {string} nodeUrl
+ * @param {object} adminKeypair the key that logs in, any user's
+ * @param {{type: string, version: number, appSpecification: object, timestamp: number,
+ *   signature: string}} signed the message as its owner signed it
+ * @param {{headers?: object}} [options] sent with the submission: a suite whose node
+ *   trusts the runner as a balancer names the client it registers for with
+ *   `x-forwarded-for`
+ */
+export async function submitSignedApp(nodeUrl, adminKeypair, signed, { headers = {} } = {}) {
   const auth = await authenticate(nodeUrl, adminKeypair);
-  const signed = await signAppSpec(spec, type, signerKey);
-
   // Updates have their own door — the register route accepts only register types.
-  const res = await fetch(`${nodeUrl}/apps/${endpointForType(type)}`, {
+  const res = await fetch(`${nodeUrl}/apps/${endpointForType(signed.type)}`, {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'text/plain', zelidauth: auth.zelidauth },
     body: JSON.stringify(signed),
   });
   const data = await res.json();
   return { ...data, auth };
+}
+
+export async function registerApp(nodeUrl, adminKeypair, spec, type = 'fluxappregister', { signerKey, headers = {} } = {}) {
+  const signed = await signAppSpec(spec, type, signerKey);
+  return submitSignedApp(nodeUrl, adminKeypair, signed, { headers });
 }
 
 /**
