@@ -10,7 +10,7 @@ const daemonStatus = require('../daemonService/daemonStatus');
 const fluxEventBus = require('../utils/fluxEventBus');
 const { envelopeOf } = require('../utils/fluxBroadcastHelper');
 const { validPath } = require('../utils/networkPath');
-const { appsHashesCollection } = require('../utils/appConstants');
+const appRecords = require('../appDatabase/appRecords');
 
 const { appsHeldMessages } = config.database.appsglobal.collections;
 const HOLD_MS = (config.fluxapps.tempMsgTtlS ?? 3600) * 1000;
@@ -69,9 +69,8 @@ function arrivalOf(signed) {
  * @returns {Promise<Set<string>>}
  */
 async function paidOf(hashes) {
-  const database = dbHelper.databaseConnection().db(config.database.daemon.database);
-  const paid = await dbHelper.findInDatabase(database, appsHashesCollection, { hash: { $in: hashes } }, { projection: { _id: 0, hash: 1 } });
-  return new Set(paid.map((doc) => doc.hash));
+  const records = await appRecords.messages().byHashes(hashes);
+  return new Set(records.filter((record) => record.isPaid).map((record) => record.hash));
 }
 
 /**
@@ -189,9 +188,8 @@ async function hold(arrivals) {
  * @returns {Promise<boolean>}
  */
 async function isPaidAndMissing(hash) {
-  const database = dbHelper.databaseConnection().db(config.database.daemon.database);
-  const paid = await dbHelper.findOneInDatabase(database, appsHashesCollection, { hash }, { projection: { _id: 0, message: 1 } });
-  return Boolean(paid && !paid.message);
+  const record = await appRecords.messages().byHash(hash);
+  return Boolean(record?.isPaid && !record.isHeld);
 }
 
 async function settleWaiters() {

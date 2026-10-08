@@ -7,7 +7,7 @@ const fluxCommunicationUtils = require('../fluxCommunicationUtils');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const { clientTagFor, tagHeightIsCurrent } = require('../utils/clientTag');
 const unpaidAllowances = require('../utils/unpaidAllowances');
-const { globalAppsTempMessages, appsHashesCollection } = require('../utils/appConstants');
+const appRecords = require('../appDatabase/appRecords');
 
 // Whether a node takes an unpaid app message, by how many it already holds from
 // the same client and from the same admitting operator.
@@ -164,20 +164,16 @@ async function storedUnpaid(query) {
   const db = dbHelper.databaseConnection();
   const appsGlobal = db.db(config.database.appsglobal.database);
   const heldQuery = Object.fromEntries(Object.entries(query).map(([field, value]) => [`admission.${field}`, value]));
-  const [stored, held] = await Promise.all([
-    dbHelper.findInDatabase(appsGlobal, globalAppsTempMessages, query, { projection: { _id: 0, hash: 1 } }),
+  const matches = (form) => Object.entries(query).every(([field, value]) => form[field] === value);
+  const [pooled, held] = await Promise.all([
+    appRecords.messages().pool(),
     dbHelper.findInDatabase(appsGlobal, config.database.appsglobal.collections.appsHeldMessages, heldQuery, { projection: { _id: 0, 'message.hash': 1 } }),
   ]);
-  const hashes = [...new Set([...stored.map((doc) => doc.hash), ...held.map((doc) => doc.message?.hash)])]
+  const stored = pooled.filter((record) => matches(record.temporaryForm())).map((record) => record.hash);
+  const hashes = [...new Set([...stored, ...held.map((doc) => doc.message?.hash)])]
     .filter((hash) => typeof hash === 'string');
   if (hashes.length === 0) return [];
-  const paid = await dbHelper.findInDatabase(
-    db.db(config.database.daemon.database),
-    appsHashesCollection,
-    { hash: { $in: hashes } },
-    { projection: { _id: 0, hash: 1 } },
-  );
-  const paidHashes = new Set(paid.map((doc) => doc.hash));
+  const paidHashes = new Set((await appRecords.messages().byHashes(hashes)).filter((record) => record.isPaid).map((record) => record.hash));
   return hashes.filter((hash) => !paidHashes.has(hash));
 }
 

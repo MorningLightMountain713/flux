@@ -1,5 +1,5 @@
 // Removes, on a node that is not Arcane, every installed enterprise app that was
-// never registered: no height, no global specification and no permanent message
+// never registered: no height, no global specification and no applied message
 // under its name. Only an unpaid test install by an earlier release leaves such a
 // row. Its stored specification cannot be decrypted here, so it is removed by the
 // components its containers and volume images on this node name, each with no
@@ -13,9 +13,8 @@ const dbHelper = require('../dbHelper');
 const log = require('../../lib/log');
 const globalState = require('../utils/globalState');
 const { RemovalOutcome } = require('../utils/removalOutcome');
-const {
-  globalAppsInformation, globalAppsMessages,
-} = require('../utils/appConstants');
+const { globalAppsInformation } = require('../utils/appConstants');
+const appHistory = require('../appDecisions/appHistory');
 const appQueryService = require('../appQuery/appQueryService');
 const volumeService = require('../utils/volumeService');
 const appUninstaller = require('./appUninstaller');
@@ -23,7 +22,9 @@ const appUninstaller = require('./appUninstaller');
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Whether a name has no global specification and no permanent message, in any case.
+ * Whether a name has no global specification and no applied message, in any case. The
+ * applied message is read as stored: a specification this node cannot decrypt is still
+ * one the chain accepted.
  * @param {string} name
  * @returns {Promise<boolean>}
  */
@@ -32,7 +33,7 @@ async function neverRegistered(name) {
   const byName = new RegExp(`^${escapeRegex(name)}$`, 'i');
   const [specification, message] = await Promise.all([
     dbHelper.findOneInDatabase(database, globalAppsInformation, { name: byName }, { projection: { _id: 0, name: 1 } }),
-    dbHelper.findOneInDatabase(database, globalAppsMessages, { 'appSpecifications.name': byName }, { projection: { _id: 0, hash: 1 } }),
+    appHistory.latestApplied(name),
   ]);
   return !specification && !message;
 }

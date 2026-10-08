@@ -8,6 +8,7 @@ const serviceHelper = require('./serviceHelper');
 const verificationHelper = require('./verificationHelper');
 const messageHelper = require('./messageHelper');
 const dbHelper = require('./dbHelper');
+const appRecords = require('./appDatabase/appRecords');
 const { peerManager } = require('./utils/peerState');
 const cacheManager = require('./utils/cacheManager').default;
 const { serialiseAndSignFluxBroadcast, getFluxMessageSignature } = require('./utils/fluxBroadcastHelper');
@@ -604,13 +605,7 @@ async function respondWithTempMessages(peer, sinceTimestamp = 0) {
       return;
     }
 
-    const globalAppsTempMessages = config.get('database.appsglobal.collections.appsTemporaryMessages');
-    const db = dbHelper.databaseConnection();
-    const database = db.db(config.get('database.appsglobal.database'));
-    const query = sinceTimestamp > 0 ? { receivedAt: { $gt: new Date(sinceTimestamp) } } : {};
-    const cursor = database.collection(globalAppsTempMessages)
-      .find(query, { projection: { _id: 0, receivedAt: 0, payableUntil: 0, windowClosedAt: 0 } })
-      .sort({ receivedAt: 1 });
+    const pooled = await appRecords.messages().pool({ receivedAfter: sinceTimestamp > 0 ? new Date(sinceTimestamp) : null });
 
     const answer = syncAnswerBatches(
       peer,
@@ -619,11 +614,13 @@ async function respondWithTempMessages(peer, sinceTimestamp = 0) {
       }, peer, { awaitDrain: true }),
       'respondWithTempMessages',
     );
-    for await (const msg of cursor) {
-      // The row is served whole: messageStore writes it from the typed event's
-      // serialize() and the projection strips the storage-only fields, so the
-      // row IS the wire shape, with an unpaid message's admission fields.
-      await answer.add(msg);
+    for (const record of pooled) {
+      // The contents as they were signed, with the hash they state and an unpaid
+      // message's admission fields; the pool's storage-only fields stay here.
+      const {
+        receivedAt: _received, payableUntil: _payable, windowClosedAt: _closed, ...wire
+      } = record.temporaryForm();
+      await answer.add(wire);
     }
     fluxEventBus.count('sync:answered', peer.key);
     await answer.finish();

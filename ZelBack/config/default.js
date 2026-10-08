@@ -134,7 +134,7 @@ module.exports = {
       collections: {
         scannedHeight: 'scannedheight',
         fluxnodeAddresses: 'fluxnodeaddresses',
-        appsHashes: 'zelappshashes',
+        appsHashes: 'zelappshashes', // the payment index of nodes not yet past the app-messages migration, which moves it and drops this
       },
     },
     appslocal: {
@@ -153,10 +153,11 @@ module.exports = {
     appsglobal: {
       database: `${dbPrefix}globalzelapps`,
       collections: {
-        appsMessages: 'zelappsmessages', // storage for all flux apps messages done on flux network
+        appMessages: 'appmessages', // one record per app message hash: the chain's payment and the verified contents, in the states the app-messages migration leaves
+        appsMessages: 'zelappsmessages', // the permanent messages of nodes not yet past the app-messages migration, which moves them and drops this
         appDecisions: 'appdecisions', // one decision per paid app message: applied, or refused with its reason
         appsInformation: 'zelappsinformation', // stores actual state of flux app configuration info - initial state and its overwrites with update messages
-        appsTemporaryMessages: 'zelappstemporarymessages', // storages for all flux apps messages that are not yet confirmed on the flux network
+        appsTemporaryMessages: 'zelappstemporarymessages', // the temporary pool of nodes not yet past the app-messages migration, which moves it and drops this
         appsHeldMessages: 'zelappsheldmessages', // temp app messages received and not yet checked
         appsMessagesStaging: 'zelappsmessagesstaging', // messages fetched from peers in bulk, held until this node has verified them
         appsUnpayableMessages: 'appsunpayablemessages', // v9 messages this node dropped from the pool with no payment inside their window: the chain can no longer pay them

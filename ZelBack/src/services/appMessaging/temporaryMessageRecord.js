@@ -1,7 +1,6 @@
 const config = require('config');
-const dbHelper = require('../dbHelper');
 const log = require('../../lib/log');
-const { globalAppsTempMessages } = require('../utils/appConstants');
+const appRecords = require('../appDatabase/appRecords');
 const temporaryPoolSweep = require('./temporaryPoolSweep');
 
 // How long a pending app message is held, from the time it was signed.
@@ -28,26 +27,26 @@ function temporaryMessageExpiry(timestamp) {
  * @returns {Promise<boolean>} false when another copy was stored first.
  */
 async function insertTemporaryMessage(message, admissionFields = {}) {
-  const record = {
+  const contents = {
     appSpecifications: message.appSpecifications,
     type: message.type,
     version: message.version,
     hash: message.hash,
     timestamp: message.timestamp,
     signature: message.signature,
+  };
+  const { stored } = await appRecords.messages().storeContents(contents, {
     receivedAt: new Date(),
-    // The pool is swept by the chain (temporaryPoolSweep): a row leaves once its
+    // The pool is swept by the chain (temporaryPoolSweep): a record leaves once its
     // payment window has closed MAX_REORG_LENGTH blocks back.
     payableUntil: temporaryPoolSweep.payableUntil(message.timestamp),
     arcaneSender: message.arcaneSender,
     ...admissionFields,
-  };
-  const database = dbHelper.databaseConnection().db(config.database.appsglobal.database);
-  const inserted = await dbHelper.insertOneToDatabase(database, globalAppsTempMessages, record).catch((error) => {
+  }).catch((error) => {
     log.error(error);
     throw error;
   });
-  return Boolean(inserted);
+  return stored;
 }
 
 /**
@@ -56,9 +55,8 @@ async function insertTemporaryMessage(message, admissionFields = {}) {
  * @returns {Promise<boolean>}
  */
 async function holdsTemporaryMessage(hash) {
-  const database = dbHelper.databaseConnection().db(config.database.appsglobal.database);
-  const found = await dbHelper.findOneInDatabase(database, globalAppsTempMessages, { hash }, { projection: { _id: 0, hash: 1 } });
-  return Boolean(found);
+  const record = await appRecords.messages().byHash(hash);
+  return Boolean(record?.isHeld && !record.isPaid);
 }
 
 module.exports = { insertTemporaryMessage, holdsTemporaryMessage, temporaryMessageExpiry };
