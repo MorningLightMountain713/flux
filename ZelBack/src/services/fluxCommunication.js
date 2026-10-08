@@ -12,6 +12,7 @@ const dbHelper = require('./dbHelper');
 const messageStore = require('./appMessaging/messageStore');
 const admissionQuorum = require('./appMessaging/admissionQuorum');
 const nodeDownService = require('./nodeDownService');
+const nodeStartupRepository = require('./appDatabase/nodeStartupRepository');
 const messageVerifier = require('./appMessaging/messageVerifier');
 const appsRepository = require('./appDatabase/appsRepository');
 const ingressAttestationService = require('./appMessaging/ingressAttestationService');
@@ -2625,6 +2626,9 @@ async function startDiscoveryApi(req, res) {
       return res.json(messageHelper.errUnauthorizedMessage());
     }
     startDiscovery();
+    // An operator's word outlives this process: a node that does not start
+    // discovery on its own starts it at its next boot once told to.
+    await nodeStartupRepository.markDiscoveryStarted();
     return res.json(messageHelper.createSuccessMessage('Discovery started'));
   } catch (error) {
     log.error(error);
