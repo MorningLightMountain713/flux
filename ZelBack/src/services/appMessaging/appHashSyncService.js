@@ -40,9 +40,12 @@ async function getMissingHashes(options = {}) {
   const { force = false, currentHeight = 0 } = options;
   const db = dbHelper.databaseConnection();
   const database = db.db(config.get('database.daemon.database'));
-  // A payment whose transaction is not on the chain (notOnChain) has no message to fetch, and one
-  // whose block a reorganisation replaced has none until a block pays it again.
-  const query = { message: false, notOnChain: { $ne: true }, replaced: { $exists: false } };
+  // A payment whose transaction is not on the chain (notOnChain) has no message to fetch, one
+  // whose block a reorganisation replaced has none until a block pays it again, and a voided
+  // one takes none.
+  const query = {
+    message: false, notOnChain: { $ne: true }, replaced: { $exists: false }, voided: { $ne: true },
+  };
   if (!force) {
     query.messageNotFound = { $ne: true };
     query.$or = [
