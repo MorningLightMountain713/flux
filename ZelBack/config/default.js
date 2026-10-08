@@ -963,7 +963,6 @@ module.exports = {
     // booting node to settle, bounded so a genuinely wedged one is not hammered.
     globalCmdBootRetries: 8,
     discoveryAutostart: true,
-    nodeDownSweepIntervalMs: 60_000,
     discoveryConnectionDelayMs: 500,
     // The random peers discovery keeps beyond the deterministic ring: it dials
     // until a node holds discoveryMaxOutbound outbound (discoveryMinUniqueOutboundIps
