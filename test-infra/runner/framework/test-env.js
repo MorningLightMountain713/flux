@@ -235,6 +235,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // sees what the node will actually run rather than only what the suite set.
 const sharedFluxapps = loadSharedConfig().fluxapps ?? {};
 const sharedNetworkState = loadSharedConfig().networkState ?? {};
+const sharedPeers = loadSharedConfig().peers ?? {};
 const fixturesDir = join(__dirname, '..', '..', 'fixtures');
 const manifest = JSON.parse(readFileSync(join(fixturesDir, 'node-manifest.json'), 'utf-8'));
 // Identity for the fake-blockchain node list (collateral/pubkey/tier). Base-independent;
@@ -2354,7 +2355,10 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     // stopped tracking the give-up pass. Throws rather than warns: a fleet
     // whose ratio has inverted still runs and still goes green, having quietly
     // stopped testing the thing the suite is named after.
-    assertCoupledRatios({ ...sharedFluxapps, ...(nodeConfig.fluxapps ?? {}) });
+    assertCoupledRatios(
+      { ...sharedFluxapps, ...(nodeConfig.fluxapps ?? {}) },
+      { ...sharedPeers, ...(nodeConfig.peers ?? {}) },
+    );
     assertListRefreshesEveryBlock({ ...sharedNetworkState, ...(nodeConfig.networkState ?? {}) });
     // Handed over as a file rather than as NODE_CONFIG. The config package merges
     // that variable over every file, which is a redirect no hash can see, so the
