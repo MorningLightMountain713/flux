@@ -35,8 +35,11 @@ async function bootToSpawnerReady(env) {
   await waitForOrchestratorState(env.clients[0], 'READY', 120000);
   // The burst crosses two client tag epochs, and a message is tagged at the entry
   // node's last poll of the tip: every node polls the tip before anything is registered.
+  // READY by the block backstop says nothing about the scan, which the advance left
+  // behind the daemon; the registration door is closed until it catches up.
   const { currentHeight } = await getState();
   await Promise.all(env.clients.map((c, i) => c.waitForEvent('daemon:polled', (d) => d.height >= currentHeight, 60000, { afterId: beforeBurst[i] })));
+  await waitForBlockProcessed(env.clients[0], (d) => d.height >= currentHeight, 60000);
 }
 
 describe('Spawner error caching: local install failure', function () {
@@ -71,7 +74,7 @@ describe('Spawner error caching: local install failure', function () {
       }],
     });
     const result = await registerAndConfirm(env.clients[0].url, nodeKey(1), spec, env.clients);
-    expect(result.status).to.equal('success');
+    expect(result.status, JSON.stringify(result.data)).to.equal('success');
     await waitForBlockProcessed(env.clients[0], (d) => d.height >= result.targetHeight, 60000);
     await waitForAppSpecStored(env.clients[0], appName);
   });
