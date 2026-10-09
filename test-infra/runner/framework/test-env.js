@@ -517,6 +517,12 @@ async function removeNetwork(networkName) {
 // image pull fails for real - marks it through testcontainers' own pre-stop hook,
 // which StartedGenericContainer.stop() awaits before it stops the container, so
 // the `die` that follows is never read as a death.
+function infraLog(env, name) {
+  const collector = createLogCollector();
+  env.infraCollectors.set(name, collector);
+  return collector;
+}
+
 function watchInfra(env, name, container) {
   const entry = { name, container, expected: false };
   container.containerIsStopping = async () => { entry.expected = true; };
@@ -669,6 +675,10 @@ function makeEnvShell(networkName) {
   const volumeNames = [];
   const eventSnapshots = new Map(); // node index -> SSE events captured at teardown
   const infraContainers = []; // { name, container, expected } - infra only, never nodes
+  // One log collector per infra container, attached before it starts: a container
+  // whose start wait fails is never registered above, and its log is the only
+  // account of why it did not answer.
+  const infraCollectors = new Map();
   let infraLogSnapshot = null; // infra logs captured at teardown when the run is void
   let tornDown = false;
 
@@ -688,6 +698,7 @@ function makeEnvShell(networkName) {
     nodeConfigs,
     volumeNames,
     infraContainers,
+    infraCollectors,
     stubPeerClients: new Map(),
     stubContainers: new Map(),
     // Node index -> the listed indices cutOff has cut it off from.
@@ -741,9 +752,18 @@ function makeEnvShell(networkName) {
     // while the containers exist; the teardown snapshot afterwards. Never rejects:
     // the caller is already reporting a failure and must not lose it to this.
     async infraDiagnostics() {
-      if (infraLogSnapshot) return infraLogSnapshot;
-      return readInfraLogs(diagnosedContainers())
+      const read = infraLogSnapshot ?? await readInfraLogs(diagnosedContainers())
         .catch((err) => [{ name: 'infra', text: '', error: err.message }]);
+      // The daemon's log of a running container, else the stream captured since
+      // its creation: a container that never started, or one already removed.
+      const byName = new Map(read.map((entry) => [entry.name, entry]));
+      for (const [name, collector] of infraCollectors) {
+        const have = byName.get(name);
+        if (have && !have.error && have.text) continue;
+        const lines = collector.getLines();
+        if (lines.length) byName.set(name, { name, text: lines.join('\n') });
+      }
+      return [...byName.values()];
     },
 
     async teardown() {
@@ -1071,7 +1091,8 @@ export const SYNCTHING_FAULT = Object.freeze({ PORT_TAKEN: 'portTaken', NOT_STAR
  * threshold, and for the nodes that start synced. Pure: createTestEnv applies it,
  * and anything checking a fleet's shape reads the same answer.
  * @param {object} fleet createTestEnv's options, and its stubs' peerings.
- * @returns {{peerlessOverrides: object, syncedOverrides: object}}
+ * @returns {{peerlessOverrides: object, syncedOverrides: object, establishedNodes: number[]}}
+ *   establishedNodes: the nodes that start synced, the seed the rest sync from.
  */
 export function fleetSyncOverrides({
   nodes, deferredNodes = 0, stubPeers = [], syncedNodes = null, configOverrides = null, nodeConfigOverrides = {},
@@ -1166,7 +1187,7 @@ export function fleetSyncOverrides({
       nodeConfigOverrides[index] ?? null,
     );
   }
-  return { peerlessOverrides, syncedOverrides };
+  return { peerlessOverrides, syncedOverrides, establishedNodes };
 }
 
 // Each dependency the harness can stand in for is one option named after it,
@@ -1469,7 +1490,7 @@ export async function createTestEnv({
   }
   // What the fleet runs when no suite sets them - see deriveReadinessThresholds.
   const readiness = deriveReadinessThresholds(nodes, stubPeers.length + deferredNodes, sharedFluxapps);
-  const { peerlessOverrides, syncedOverrides } = fleetSyncOverrides({
+  const { peerlessOverrides, syncedOverrides, establishedNodes } = fleetSyncOverrides({
     nodes, deferredNodes, stubPeers, syncedNodes, configOverrides, nodeConfigOverrides, collateralOf, answeringSyncPeers, stubPeerings,
   });
 
@@ -1683,6 +1704,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
   // makes a ten-node fleet's setup take about a minute; on tmpfs, a few seconds.
   // The data lives as long as the container, which is the fleet's lifetime.
   const mongoContainer = new StaticIpContainer(MONGO_IMAGE)
+    .withLogConsumer(infraLog(env, 'mongo'))
     .withCommand(MONGO_ARGS)
     .withUlimits({ nofile: { soft: 65536, hard: 65536 } })
     .withTmpFs({ '/data/db': 'rw,size=4g' })
@@ -1711,6 +1733,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
   });
 
   const daemonStub = await new StaticIpContainer(image('flux-e2e-daemon-stub'))
+    .withLogConsumer(infraLog(env, 'daemonStub'))
     .withStaticIp(networkName, DAEMON_IP)
     .withEnvironment({
       FLUX_TEST_HARNESS: 'true',
@@ -1809,6 +1832,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
   }
 
   const syncthingStub = await new StaticIpContainer(image('flux-e2e-syncthing-stub'))
+    .withLogConsumer(infraLog(env, 'syncthingStub'))
     .withStaticIp(networkName, SYNCTHING_IP)
     .withEnvironment({ SYNCTHING_PORT: '8384', CONTROL_PORT: '8385' })
     .withWaitStrategy(new HttpPollWaitStrategy(`http://${SYNCTHING_IP}:8384/rest/noauth/health`))
@@ -1818,6 +1842,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
   watchInfra(env, 'syncthingStub', syncthingStub);
 
   const externalStub = await new StaticIpContainer(image('flux-e2e-external-http-stub'))
+    .withLogConsumer(infraLog(env, 'externalStub'))
     // Also answers as Flux storage: the alias resolves through Docker's embedded
     // DNS, and the cert under /certs is signed by the CA the nodes trust.
     .withStaticIp(networkName, EXTERNAL_STUB_IP, [STORAGE_HOST])
@@ -1830,6 +1855,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
   watchInfra(env, 'externalStub', externalStub);
 
   const fdmStub = await new StaticIpContainer(image('flux-e2e-fdm-stub'))
+    .withLogConsumer(infraLog(env, 'fdmStub'))
     .withStaticIp(networkName, FDM_IP)
     .withEnvironment({ FDM_PORT: '16130', CONTROL_PORT: '16131' })
     .withWaitStrategy(new HttpPollWaitStrategy(`http://${FDM_IP}:16131/health`))
@@ -1843,6 +1869,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
   // service does.
   const nodeUrls = Array.from({ length: nodes }, (_, i) => `http://${subnet.nodeIp(i + 1)}:16127`).join(',');
   const fluxDriveStub = await new StaticIpContainer(image('flux-e2e-fluxdrive-stub'))
+    .withLogConsumer(infraLog(env, 'fluxDriveStub'))
     .withStaticIp(networkName, FLUXDRIVE_IP)
     .withEnvironment({ FLUXDRIVE_PORT: '16140', CONTROL_PORT: '16141', FLUX_NODE_URLS: nodeUrls })
     .withWaitStrategy(new HttpPollWaitStrategy(`http://${FLUXDRIVE_IP}:16141/health`))
@@ -1957,6 +1984,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
   // node dockerd pulls fluxregistry.test:5000/... and TLS verifies DNS:fluxregistry.test, so
   // the registry works under any subnet base without regenerating the cert.
   const registry = await new StaticIpContainer('registry:2')
+    .withLogConsumer(infraLog(env, 'registry'))
     .withStaticIp(networkName, REGISTRY_IP, [REGISTRY_ALIAS])
     .withBindMounts([{
       source: registryTlsDir,
