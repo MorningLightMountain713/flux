@@ -5,6 +5,7 @@ import { execInContainer } from './container.js';
 import { SYNCTHING_HOME } from './syncthing-real.js';
 import { thawEveryNode } from './host-stall.js';
 import failedHooksModule from './failed-hooks.cjs';
+import { eventLines } from './event-lines.js';
 
 // DUMP_LOGS=always dumps per-node logs after every test (pass or fail), not just
 // failures, to measure timing on green runs. DUMP_LOGS_SUITES=507,1503 does the
@@ -259,8 +260,8 @@ async function dump(label, envs) {
       const parts = [`=== Node ${index} (ip ${ip ?? '?'}) — ${lines.length} log lines ===`];
       parts.push(...lines);
       if (events.length) {
-        parts.push('', `=== Node ${index} SSE events (${events.length}) ===`);
-        events.forEach((ev) => parts.push(`${ev.event}: ${JSON.stringify(ev.data)}`));
+        parts.push('', `=== Node ${index} SSE events (${events.length}; #id, received at, replay = served again after a reconnect) ===`);
+        parts.push(...eventLines(events));
       }
       const file = join(dir, `${prefix}node-${String(index).padStart(2, '0')}.log`);
       writeFileSync(file, `${parts.join('\n')}\n`);
@@ -302,14 +303,15 @@ export const mochaHooks = {
   },
 
   async afterEach() {
-    // One line per test in the TAP, whatever its outcome: when it started and how
-    // long it ran. The gap between one test's end and the next one's start is the
-    // hooks and fleet boots between them.
+    // One line per test in the TAP, whatever its outcome: when it started, when
+    // it ended and how long it ran. The gap between one test's end and the next
+    // one's start is the hooks and fleet boots between them.
     const test = this.currentTest;
     const started = test.startedAtMs ?? Date.now();
-    console.log(`# timing ${new Date(started).toISOString()} ${Date.now() - started}ms ${test.state} ${test.fullTitle()}`);
+    const ended = Date.now();
+    console.log(`# timing start=${new Date(started).toISOString()} end=${new Date(ended).toISOString()} ${ended - started}ms ${test.state} ${test.fullTitle()}`);
 
-    if (!dumpsEveryTest(this.currentTest) && this.currentTest.state !== 'failed') return;
+    if (!dumpsEveryTest(test) && this.currentTest.state !== 'failed') return;
     await dump(this.currentTest.fullTitle(), envsFor(this.currentTest.parent));
   },
 
