@@ -158,9 +158,11 @@ export async function releaseSpawnerHolds(env, appName, indices = onlineNodes(en
  * knows it: every other node's spawner is held at its attempt while the app is
  * delivered to the fleet and installed, and released once the named nodes hold
  * it, so it judges the instance count filled. The app stays free to be placed
- * anywhere later.
+ * anywhere later. With `release: false` the holds stay until the suite calls
+ * releaseSpawnerHolds, so an instance still owed is left for a node that boots
+ * later, which holds none.
  */
-export async function placeOnNodes(env, app, indices, { timeout = 120000 } = {}) {
+export async function placeOnNodes(env, app, indices, { timeout = 120000, release = true } = {}) {
   await holdSpawnerExcept(env, app.spec.name, indices);
   try {
     const online = onlineNodes(env);
@@ -179,8 +181,11 @@ export async function placeOnNodes(env, app, indices, { timeout = 120000 } = {})
         throw new Error(`node ${i} does not hold ${app.spec.name}: ${error.message} :: ${body.slice(-400)}`);
       }
     }));
+  } catch (error) {
+    if (!release) await releaseSpawnerHolds(env, app.spec.name);
+    throw error;
   } finally {
-    await releaseSpawnerHolds(env, app.spec.name);
+    if (release) await releaseSpawnerHolds(env, app.spec.name);
   }
   return indices;
 }

@@ -44,13 +44,14 @@ async function waitForHashResolved(nodeNum, initialResolved, timeout = 120000) {
 
 describe('Hash sync: late-joining node', function () {
   let env;
+  let appHash;
 
   before(async function () {
     this.timeout(300000);
     env = await createTestEnv({ hookCtx: this, nodes: 10, deferredNodes: 1, tickerAutostart: false });
     await bootAndPeer(env);
 
-    await registerApp(env);
+    ({ appHash } = await registerApp(env));
 
     await waitFor(async () => {
       const counts = await dbClient(1).hashCounts();

@@ -29,6 +29,7 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import { execInContainer, getAppContainerId } from '../framework/container.js';
 import { dbClient } from '../framework/db-client.js';
 import { deliverApp } from '../framework/app-delivery.js';
+import { advanceBlock } from '../framework/daemon-control.js';
 import { REGISTRY_REPO_HOST, STORAGE_HOST } from '../framework/subnet-config.js';
 import {
   stageStoragePayload, stageStorageRedirect, storageUrl,
