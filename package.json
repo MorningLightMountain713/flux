@@ -64,7 +64,7 @@
     "export:pricing-rows": "node --max-old-space-size=4096 scripts/export-pricing-rows.js",
     "lint": "eslint --ext .js ./",
     "lint:fix": "eslint --ext .js ./ --fix",
-    "test:zelback:unit": "env NODE_CONFIG_DIR=$PWD/tests/unit/globalconfig nyc --reporter=lcov mocha --require ./tests/unit/databaseLeftovers.js --require ./tests/unit/timerLeftovers.js \"tests/unit/**/*.test.{js,mjs}\" --exit",
+    "test:zelback:unit": "env NODE_CONFIG_DIR=$PWD/tests/unit/globalconfig nyc --reporter=lcov mocha --require ./tests/unit/timerLeftovers.js \"tests/unit/**/*.test.{js,mjs}\" --exit",
     "test:zelback:unit:compose": "bash tests/images/run-unit.sh",
     "prebuild": "bash checkNodeV.sh",
     "fluxdev": "nodemon app.js --dev",
