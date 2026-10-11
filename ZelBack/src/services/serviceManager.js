@@ -76,6 +76,7 @@ const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSend
 const appQueryService = require('./appQuery/appQueryService');
 const chainTipSource = require('./daemonService/chainTipSource');
 const daemonStatus = require('./daemonService/daemonStatus');
+const daemonServiceBlockchainRpcs = require('./daemonService/daemonServiceBlockchainRpcs');
 const daemonSubscriptionService = require('./daemonService/daemonSubscriptionService');
 const fluxnodeStatusSource = require('./daemonService/fluxnodeStatusSource');
 const daemonUsageReporter = require('./daemonService/daemonUsageReporter');
@@ -439,6 +440,17 @@ let addressIndexed = false;
  */
 async function startDaemon() {
   await daemonServiceUtils.waitForFluxd();
+  // Before anything follows the daemon's chain: every height this node reads is
+  // a position on its own configured chain.
+  const blockchainInfo = await daemonServiceBlockchainRpcs.getBlockchainInfo();
+  if (blockchainInfo.status !== 'success') {
+    throw new Error(`the daemon did not say which chain it runs: ${blockchainInfo.data?.message ?? 'no answer'}`);
+  }
+  const mismatch = daemonStatus.daemonChainMismatch(blockchainInfo.data);
+  if (mismatch) {
+    log.error(mismatch);
+    process.exit(1);
+  }
   // Before daemonReachable rises (the first chain reading below), so
   // manageAppsOnBoot's wait for fluxd ends on the hold.
   addressIndexed = fluxNetworkHelper.checkInsightExplorerAllowed(daemonStatus.isInsightExplorer());
@@ -1083,4 +1095,5 @@ module.exports = {
   wireServices,
   // testing exports
   dosState,
+  startDaemon,
 };

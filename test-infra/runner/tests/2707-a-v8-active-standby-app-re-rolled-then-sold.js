@@ -148,7 +148,7 @@ describe('a v8 activeStandby app re-rolled, then sold', function () {
     await pushImage(name, 'v1');
     registered = await buildSeedableEnterpriseApp({
       name,
-      pinnedTo: [first, second, FRESH],
+      nodes: [first, second, FRESH].map(nodeOutpoint),
       instances: 3,
       compose: [{
         name,

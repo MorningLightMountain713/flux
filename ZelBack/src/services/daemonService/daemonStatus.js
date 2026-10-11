@@ -6,6 +6,7 @@ const daemonServiceUtils = require('./daemonServiceUtils');
 const log = require('../../lib/log');
 const fluxEventBus = require('../utils/fluxEventBus');
 const capabilities = require('../utils/capabilities');
+const { nodeChain } = require('../utils/nodeChain');
 
 let currentDaemonHeight = 0;
 let currentDaemonHeader = config.daemon.initialHeaderFloor;
@@ -184,6 +185,19 @@ function onDaemonHeight(listener) {
   return () => { heightListeners.delete(listener); };
 }
 
+/**
+ * Why this node cannot run on the daemon it reached, or null when it can: the
+ * daemon must run the chain this node reads every height on.
+ *
+ * @param {{chain: string}} daemonInfo - the daemon's getblockchaininfo answer
+ * @returns {?string}
+ */
+function daemonChainMismatch(daemonInfo) {
+  const expected = nodeChain().name;
+  if (daemonInfo.chain === expected) return null;
+  return `The daemon runs chain "${daemonInfo.chain}" and this node is configured for "${expected}" (daemon.chain). Shutting down.`;
+}
+
 function setCurrentDaemonHeight(newValue) {
   currentDaemonHeight = newValue;
 }
@@ -245,6 +259,7 @@ module.exports = {
   daemonBlockchainInfoService,
   onDaemonHeight,
   recordChainTip,
+  daemonChainMismatch,
 
   // exports for testing purposes
   fluxDaemonBlockchainInfo,

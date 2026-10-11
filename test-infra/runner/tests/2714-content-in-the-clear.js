@@ -16,7 +16,8 @@ import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { confirmOnChain } from '../framework/app-helper.js';
-import { deliverAppMessage } from '../framework/app-delivery.js';
+import { handAppMessage } from '../framework/app-delivery.js';
+import { advanceBlocks, queueAppTx } from '../framework/daemon-control.js';
 import { deployContentApp } from '../framework/content-helper.js';
 import { buildCleartextV9Message, buildV9ContentSpec } from '../framework/content-crypto-v9.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -65,11 +66,14 @@ describe('content in the clear is refused by every node', function () {
       submissionSpec: buildV9ContentSpec({ ...slotSpec(clear), owner: owner.zelid }),
       ownerKey: owner,
     });
+    // Paid once, then handed to each node, which decides it against its own rules.
+    await queueAppTx(message.hash);
+    await advanceBlocks(1);
     const refusals = [];
     for (const i of [0, 1, 2]) {
       try {
         // eslint-disable-next-line no-await-in-loop
-        await deliverAppMessage(env, message, [i], { timeout: 120000 });
+        await handAppMessage(env, message, [i], { timeout: 120000 });
         refusals.push(null);
       } catch (error) {
         refusals.push(error.message);
