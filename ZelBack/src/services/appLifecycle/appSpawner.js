@@ -422,8 +422,8 @@ async function trySpawningGlobalApplication() {
     }
     globalState.fluxNodeWasAlreadyConfirmed = true;
 
-    const benchmarkResponse = await benchmarkService.getBenchmarks();
-    if (benchmarkResponse.status === 'error') {
+    const { value: benchmarks } = await benchmarkService.getBenchmarks();
+    if (!benchmarks) {
       log.info('FluxBench status Error. Global applications will not be installed');
       return installDelay;
     }

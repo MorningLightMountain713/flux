@@ -69,8 +69,8 @@ describe('fluxNetworkHelper own standing tests', () => {
     sinon.stub(fluxCommunicationUtils, 'getNodeCount').resolves(0);
     sinon.stub(fluxCommunicationUtils, 'deterministicFluxList').resolves([listing(OWN)]);
     sinon.stub(fluxCommunicationUtils, 'getFluxnodeFromFluxList').resolves(listing(OWN));
-    sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { ipaddress: OWN } });
-    sinon.stub(benchmarkService, 'getPublicIp').resolves({ status: 'error' });
+    sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { ipaddress: OWN } });
+    sinon.stub(benchmarkService, 'getPublicIp').resolves({ value: null, reason: { message: 'error' } });
     sinon.stub(serviceHelper, 'delay').resolves();
     axiosGet = sinon.stub(serviceHelper, 'axiosGet').resolves(reachable);
   });

@@ -1150,10 +1150,10 @@ async function getPublicIp() {
   const address = await getDecidedAddress();
   if (address) return messageHelper.createDataMessage(address);
   const probed = await benchmarkService.getPublicIp();
-  if (probed?.status === 'error' && probed.data?.code === RPC_METHOD_NOT_FOUND) {
+  if (probed.reason?.code === RPC_METHOD_NOT_FOUND) {
     return messageHelper.createWarningMessage('fluxd has no address for this node yet');
   }
-  return probed;
+  return messageHelper.messageOf(probed);
 }
 
 /**
@@ -1185,14 +1185,14 @@ async function getLocalSocketAddress(options = {}) {
     setLocalSocketAddress(`${decided}:${publicPorts.getApiPort()}`);
     return localSocketAddress;
   }
-  const benchmarkResponse = await benchmarkService.getBenchmarks();
-  const { status, data: { ipaddress = null } = {} } = benchmarkResponse;
+  const { value: benchmarks } = await benchmarkService.getBenchmarks();
+  const ipaddress = benchmarks?.ipaddress ?? null;
   // The benchmark IP can be a bare IP or ip:port depending on the node's API port,
   // and while fluxbench is still resolving it the value can be empty or a host-less
   // ":<port>" - the latter is truthy but useless. parseSocketAddress accepts a real
   // bare-IP or ip:port and rejects those unresolved forms, so callers (e.g. the
   // masterSlave election) never act on a bogus own-IP.
-  if (status !== 'success' || !parseSocketAddress(ipaddress)) {
+  if (!parseSocketAddress(ipaddress)) {
     setLocalSocketAddress(null);
     localSocketAddressEvents.emit('unresolved');
     return null;
@@ -1511,9 +1511,9 @@ async function checkFluxbenchVersionAllowed() {
     return versionOK;
   }
   try {
-    const benchmarkInfoResponse = await benchmarkService.getInfo();
-    if (benchmarkInfoResponse.status === 'success') {
-      const benchmarkVersion = benchmarkInfoResponse.data.version;
+    const { value: benchmarkInfo } = await benchmarkService.getInfo();
+    if (benchmarkInfo) {
+      const benchmarkVersion = benchmarkInfo.version;
       log.info(`Running benchmark version: ${benchmarkVersion}`);
       setStoredFluxBenchAllowed(benchmarkVersion);
       const versionOK = serviceHelper.semverAtLeast(benchmarkVersion, config.get('minimumFluxBenchAllowedVersion'));
