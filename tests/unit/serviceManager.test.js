@@ -242,7 +242,7 @@ describe('serviceManager tests', () => {
     });
 
     it('exits before following a daemon that runs another chain', async () => {
-      sinon.stub(daemonServiceBlockchainRpcs, 'getBlockchainInfo').resolves({ status: 'success', data: { blocks: 10, chain: 'labnet' } });
+      sinon.stub(daemonServiceBlockchainRpcs, 'getBlockchainInfo').resolves({ value: { blocks: 10, chain: 'labnet' } });
       const subscribe = sinon.stub(daemonSubscriptionService, 'start');
 
       let thrown;
@@ -255,7 +255,7 @@ describe('serviceManager tests', () => {
     });
 
     it('follows a daemon that runs the configured chain', async () => {
-      sinon.stub(daemonServiceBlockchainRpcs, 'getBlockchainInfo').resolves({ status: 'success', data: { blocks: 10, chain: 'main' } });
+      sinon.stub(daemonServiceBlockchainRpcs, 'getBlockchainInfo').resolves({ value: { blocks: 10, chain: 'main' } });
       const subscribe = sinon.stub(daemonSubscriptionService, 'start').throws(new Error('followed'));
 
       let thrown;

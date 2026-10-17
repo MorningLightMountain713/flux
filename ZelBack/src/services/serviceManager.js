@@ -440,11 +440,11 @@ async function startDaemon() {
   await daemonServiceUtils.waitForFluxd();
   // Before anything follows the daemon's chain: every height this node reads is
   // a position on its own configured chain.
-  const blockchainInfo = await daemonServiceBlockchainRpcs.getBlockchainInfo();
-  if (blockchainInfo.status !== 'success') {
-    throw new Error(`the daemon did not say which chain it runs: ${blockchainInfo.data?.message ?? 'no answer'}`);
+  const { value: blockchainInfo, reason } = await daemonServiceBlockchainRpcs.getBlockchainInfo();
+  if (reason) {
+    throw new Error(`the daemon did not say which chain it runs: ${reason.message ?? 'no answer'}`);
   }
-  const mismatch = daemonStatus.daemonChainMismatch(blockchainInfo.data);
+  const mismatch = daemonStatus.daemonChainMismatch(blockchainInfo);
   if (mismatch) {
     log.error(mismatch);
     process.exit(1);
