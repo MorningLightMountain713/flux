@@ -72,7 +72,6 @@ const enterpriseConfig = require('./utils/enterpriseConfig');
 const policyStore = require('./policyStore');
 const containerRuntimeService = require('./containerRuntimeService');
 const fluxCommunicationMessagesSender = require('./fluxCommunicationMessagesSender');
-const appQueryService = require('./appQuery/appQueryService');
 const chainTipSource = require('./daemonService/chainTipSource');
 const daemonStatus = require('./daemonService/daemonStatus');
 const daemonServiceBlockchainRpcs = require('./daemonService/daemonServiceBlockchainRpcs');
@@ -1028,7 +1027,7 @@ async function startFluxFunctions() {
           appEnforcement.monitorSharedDBApps();
           // Judges an hour of samples, so its first pass is one interval out.
           setInterval(() => {
-            appInspector.checkApplicationsCpuUSage(globalState.appsMonitored, appQueryService.installedApps);
+            appInspector.checkApplicationsCpuUSage(globalState.appsMonitored);
           }, cpuCheckIntervalMs);
           imageReaper.pruneUnusedImages().catch((err) => log.error(`imageReaper boot run error: ${err.message}`));
           setInterval(() => {
