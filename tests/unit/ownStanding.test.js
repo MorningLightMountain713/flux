@@ -62,7 +62,7 @@ describe('fluxNetworkHelper own standing tests', () => {
     sinon.stub(networkStateService, 'getRandomExternalObserver').resolves('1.2.3.4:16127');
     sinon.stub(daemonServiceFluxnodeRpcs, 'getFluxNodeStatus').resolves({ status: 'error' });
     sinon.stub(daemonServiceFluxnodeRpcs, 'createConfirmationTransaction').resolves({ status: 'success' });
-    sinon.stub(daemonStatus, 'isDaemonSynced').returns({ data: { synced: true } });
+    sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true });
     // fluxd has decided no address, so the node's address is benchmark's.
     sinon.stub(daemonServiceNetworkRpcs, 'getNetworkInfo').resolves({ status: 'success', data: { connections: 8 } });
     sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(false);

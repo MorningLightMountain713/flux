@@ -141,7 +141,7 @@ async function hold(arrivals) {
   const valid = arrivals.filter(({ message }) => message && typeof message === 'object' && typeof message.hash === 'string');
   if (!valid.length) return 0;
   const paid = await paidOf([...new Set(valid.map(({ message }) => message.hash))]);
-  const daemonHeight = daemonStatus.isDaemonSynced().data.height;
+  const daemonHeight = daemonStatus.daemonSyncState().height;
   const operations = [];
   const places = [];
   try {
