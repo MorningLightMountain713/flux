@@ -546,7 +546,7 @@ async function removeAllApps(reason) {
  */
 async function awaitStatePull(deadline) {
   try {
-    await awaitWithin(capabilities.whenUp('appStateSynced'), Math.max(0, deadline - Date.now()), 'state_pull_timeout');
+    await awaitWithin(capabilities.whenUp('appStateSynced', { for: 'bootReconcileDecided' }), Math.max(0, deadline - Date.now()), 'state_pull_timeout');
     return true;
   } catch (error) {
     if (error.message !== 'state_pull_timeout') throw error;
@@ -652,7 +652,7 @@ async function manageAppsOnBoot(bootContext) {
     // Locations still valid — wait for daemon + sync then reconcile.
     const DAEMON_TIMEOUT_MS = config.get('system.bootDaemonTimeoutMs');
     try {
-      if (await awaitWithin(unlessTakenOut(capabilities.whenUp('daemonReachable')), DAEMON_TIMEOUT_MS, 'daemon_timeout') === OUT_OF_SERVICE) {
+      if (await awaitWithin(unlessTakenOut(capabilities.whenUp('daemonReachable', { for: 'bootReconcileDecided' })), DAEMON_TIMEOUT_MS, 'daemon_timeout') === OUT_OF_SERVICE) {
         leaveToItsRemoval();
         return;
       }
@@ -666,7 +666,7 @@ async function manageAppsOnBoot(bootContext) {
       throw error;
     }
 
-    if (await unlessTakenOut(capabilities.whenUp('confirmationStatusKnown')) === OUT_OF_SERVICE) {
+    if (await unlessTakenOut(capabilities.whenUp('confirmationStatusKnown', { for: 'bootReconcileDecided' })) === OUT_OF_SERVICE) {
       leaveToItsRemoval();
       return;
     }
@@ -696,7 +696,7 @@ async function manageAppsOnBoot(bootContext) {
     await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.BOOT_BEFORE_SYNC_WAIT);
     const upnpNode = upnpService.isUPNP();
     try {
-      if (await awaitWithin(unlessTakenOut(Promise.all([capabilities.whenUp('appRegistryConsistent'), upnpNode ? upnpService.whenUPNPReady() : null])), SYNC_TIMEOUT_MS, 'sync_timeout') === OUT_OF_SERVICE) {
+      if (await awaitWithin(unlessTakenOut(Promise.all([capabilities.whenUp('appRegistryConsistent', { for: 'bootReconcileDecided' }), upnpNode ? upnpService.whenUPNPReady() : null])), SYNC_TIMEOUT_MS, 'sync_timeout') === OUT_OF_SERVICE) {
         leaveToItsRemoval();
         return;
       }
