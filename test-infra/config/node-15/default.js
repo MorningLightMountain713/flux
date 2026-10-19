@@ -27,7 +27,8 @@ module.exports = {
             "unannouncedRemovals": "unannouncedremovals",
             "quorumGrants": "quorumgrants",
             "fileOperations": "fileoperations",
-            "foundingCommittees": "foundingcommittees"
+            "foundingCommittees": "foundingcommittees",
+            "capabilityTransitions": "capabilitytransitions"
         }
     },
     "daemon": {
