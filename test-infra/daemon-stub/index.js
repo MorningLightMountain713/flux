@@ -432,7 +432,7 @@ const rpcHandlers = {
   // headers is the chain's tip whatever the daemon holds: a daemon behind it
   // knows the headers before it has the blocks.
   getblockchaininfo: (params, sourceIp) => ({
-    chain: 'main',
+    chain: 'harness',
     blocks: localHeightFor(sourceIp),
     headers: currentHeight,
     bestblockhash: hashAt(localHeightFor(sourceIp)),

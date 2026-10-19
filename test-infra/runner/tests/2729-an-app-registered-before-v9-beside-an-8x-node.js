@@ -31,7 +31,8 @@ import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
-import { deliverAppMessage } from '../framework/app-delivery.js';
+import { handAppMessage } from '../framework/app-delivery.js';
+import { advanceBlock, queueAppTx } from '../framework/daemon-control.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
 import {
@@ -115,7 +116,9 @@ describe('an app registered before v9, beside an 8.20 node', function () {
     app = await buildSeedableSyncthingApp({ name, syncMode: 'activeStandby', instances: 3 });
     expect(app.registrationVersion, 'the app is registered before v9').to.be.below(9);
     legacyName = legacyFolderId(name);
-    await deliverAppMessage(env, app.message, [PRIMARY]);
+    await queueAppTx(app.message.hash);
+    await advanceBlock();
+    await handAppMessage(env, app.message, [PRIMARY]);
     await waitForInstallSettled(env.clients[PRIMARY], name, CONVERGE_MS);
     await waitFor(async () => (await view.containerOn(PRIMARY))?.running, {
       timeout: CONVERGE_MS, interval: 3000, label: 'the v9 node runs the component',

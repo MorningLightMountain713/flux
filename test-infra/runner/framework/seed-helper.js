@@ -15,6 +15,15 @@ import { harnessNow } from './harness-clock.js';
 
 const { DEFAULT_INITIAL_HEIGHT } = chainStart;
 
+// The message as its owner signed it, with no chain facts: what a node is handed.
+function signedMessage({
+  type, version, appSpecifications, hash, timestamp, signature,
+}) {
+  return {
+    type, version, appSpecifications, hash, timestamp, signature,
+  };
+}
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const deterministicList = JSON.parse(
   readFileSync(join(HERE, '..', '..', 'fixtures', 'deterministic-list.json'), 'utf-8'),
@@ -44,8 +53,8 @@ export function nodeOutpoint(index) {
  * @returns {object}
  */
 function signedSpelling(spec) {
-  // the harness fleet runs mainnet's chain: its stub daemon reports `main`
-  const parsed = deserializeSpec(spec, { chain: Chain.MAIN });
+  // the harness fleet runs the harness chain: its stub daemon reports `harness`
+  const parsed = deserializeSpec(spec, { chain: Chain.HARNESS });
   return typeof parsed.allSerializations === 'function' ? parsed.allSerializations()[0] : parsed.toCanonical();
 }
 
@@ -204,7 +213,7 @@ export async function buildSeedableApp(opts) {
   };
 
   return {
-    spec: specWithMeta, permanentMessage, hashEntry, hash, txid, uuid, identity, registrationVersion: spec.version,
+    spec: specWithMeta, permanentMessage, message: signedMessage(permanentMessage), hashEntry, hash, txid, uuid, identity, registrationVersion: spec.version,
   };
 }
 
@@ -322,6 +331,9 @@ export async function buildSeedableUpdate(app, mutate, { height = null, signer =
     permanentMessage: {
       type, version, appSpecifications: spec, hash, timestamp, signature, txid, height: at, valueSat: 200000000,
     },
+    message: {
+      type, version, appSpecifications: spec, hash, timestamp, signature,
+    },
     hashEntry: {
       hash, txid, height: at, value: 200000000, message: true, messageNotFound: false, createdAt: new Date(),
     },
@@ -428,6 +440,7 @@ export async function buildSeedableLegacyApp({
     },
     registrationVersion: spec.version,
     permanentMessage,
+    message: signedMessage(permanentMessage),
     hashEntry,
     hash,
     txid,

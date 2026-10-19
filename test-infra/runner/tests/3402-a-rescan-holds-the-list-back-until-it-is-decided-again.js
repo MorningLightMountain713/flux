@@ -20,7 +20,7 @@ import { authenticate } from '../auth.js';
 import { fluxTeamKey } from '../framework/keys.js';
 import { bootAndPeer, holdSpawnerExcept } from '../framework/reconciler-suite.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { deliverAppMessage } from '../framework/app-delivery.js';
+import { handAppMessage } from '../framework/app-delivery.js';
 import { advanceBlock, queueAppTx } from '../framework/daemon-control.js';
 import { capabilityStates, waitForCapabilityState } from '../framework/capability-state.js';
 import { dbClient } from '../framework/db-client.js';
@@ -76,7 +76,9 @@ describe('a rescan holds the app list back until it is decided again', function 
     meanwhile.app = await buildSeedableApp({ name: `${base}m`, instances: 3 });
     await holdSpawnerExcept(env, listed.app.spec.name, []);
     await holdSpawnerExcept(env, meanwhile.app.spec.name, []);
-    await deliverAppMessage(env, listed.app.message, [REGISTRAR]);
+    await queueAppTx(listed.app.message.hash);
+    await advanceBlock();
+    await handAppMessage(env, listed.app.message, [REGISTRAR]);
     await appliedOn(listed.app.hash, RUNNING, 'every node applies the registration the rescan reaches below');
     listed.identity = (await listedOn(RESCANNED, listed.app.spec.name)).row?.identity;
     expect(listed.identity, 'the node to be rescanned lists the app under an identity').to.be.a('string').and.not.equal('');
@@ -114,7 +116,9 @@ describe('a rescan holds the app list back until it is decided again', function 
 
   it('takes a registration relayed to it while the rescan is held', async function () {
     this.timeout(CONVERGE_MS);
-    await deliverAppMessage(env, meanwhile.app.message, [REGISTRAR]);
+    await queueAppTx(meanwhile.app.message.hash);
+    await advanceBlock();
+    await handAppMessage(env, meanwhile.app.message, [REGISTRAR]);
     await waitFor(async () => (await (await dbClient(RESCANNED + 1).messages()).findOne({ hash: meanwhile.app.hash, held: true })) !== null, {
       timeout: 60000, interval: 2000, label: 'the held node stores the registration relayed to it',
     });

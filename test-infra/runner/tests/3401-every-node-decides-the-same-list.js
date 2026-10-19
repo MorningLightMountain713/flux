@@ -29,7 +29,7 @@ import { loadSharedConfig } from '../framework/coupled-knobs.js';
 import { buyerKey } from '../framework/transfer-helper.js';
 import { bootAndPeer, holdSpawnerExcept } from '../framework/reconciler-suite.js';
 import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.js';
-import { deliverAppMessage } from '../framework/app-delivery.js';
+import { handAppMessage } from '../framework/app-delivery.js';
 import { confirmOnChain } from '../framework/app-helper.js';
 import { registerCleartextV9App } from '../framework/content-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
@@ -191,8 +191,10 @@ describe('every node decides the same app list', function () {
     await partition(env, [FETCHER], { cutChain: false });
     cutAt = Date.now();
     try {
-      await deliverAppMessage(env, ordered.registered.message, [REGISTRAR]);
-      await deliverAppMessage(env, ordered.updated.message, [REGISTRAR]);
+      await pay(ordered.registered.message);
+      await handAppMessage(env, ordered.registered.message, [REGISTRAR]);
+      await pay(ordered.updated.message);
+      await handAppMessage(env, ordered.updated.message, [REGISTRAR]);
       const connected = RUNNING.filter((i) => i !== POCKET && i !== FETCHER);
       await appliedOn(ordered.updated.hash, connected, 'every connected node takes the update from the node it was handed to');
       // What every node is held to below: the identity the node handed the
@@ -231,7 +233,8 @@ describe('every node decides the same app list', function () {
 
   it('refuses an update signed by a key that is not the owner\'s on every node, and the owner\'s row stands', async function () {
     this.timeout(CONVERGE_MS * 2);
-    await deliverAppMessage(env, forged.registered.message, [REGISTRAR]);
+    await pay(forged.registered.message);
+    await handAppMessage(env, forged.registered.message, [REGISTRAR]);
     await appliedOn(forged.registered.hash, RUNNING, 'every node applies the owner\'s registration');
     forged.identity = (await listedOn(REGISTRAR, forged.registered.spec.name)).identity;
     await pay(forged.updated.message);
