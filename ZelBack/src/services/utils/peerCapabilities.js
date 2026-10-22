@@ -43,6 +43,11 @@ const FLUX_CAPABILITIES = Object.freeze([
   // Only an Arcane node claims it: a legacy node's fluxbench cannot derive the
   // link secret.
   ...(process.env.FLUXOS_PATH ? [linkCrypto.CAPABILITY] : []),
+  // This build signs its stop: before it closes a held connection with a stop
+  // code it sends that peer its signed stop statement (utils/processIdentity),
+  // and as a juror it honours a stop code only with one. A peer that does not
+  // claim it is sent the close alone.
+  'processStop',
 ]);
 
 module.exports = { FLUX_CAPABILITIES };
