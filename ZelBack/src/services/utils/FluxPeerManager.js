@@ -1834,7 +1834,7 @@ class FluxPeerManager extends EventEmitter {
       log.info(`Admitted ${ipv4Peer}:${port} again (${answer.reason}, subject ${answer.subject})`);
     }
     try {
-      this.#admitInbound(ws, ipv4Peer, port, metadata, req);
+      this.#admitInbound(ws, ipv4Peer, port, metadata, req, { juror: answer.juror === true });
     } catch (error) {
       log.error(error);
     }
@@ -1872,12 +1872,18 @@ class FluxPeerManager extends EventEmitter {
     return { offered, sent, failed };
   }
 
-  /** Capacity, then the duplicate-peer policy, then registration. */
-  #admitInbound(ws, ipv4Peer, port, metadata, req) {
+  /**
+   * Capacity, then the duplicate-peer policy, then registration. The cap does
+   * not apply to one of this node's own jurors (the gate's `juror`): its
+   * peering is this node's guaranteed inbound, and a juror held off cannot
+   * watch.
+   */
+  #admitInbound(ws, ipv4Peer, port, metadata, req, { juror = false } = {}) {
     const maxCon = FluxPeerManager.incomingCap(this.numberOfFluxNodes);
     // An inbound connection still in its link handshake holds a socket and
-    // its queued frames as surely as one that has joined.
-    if (this.inboundCount + this.#handshakingInboundCount() > maxCon) {
+    // its queued frames as surely as one that has joined. A juror of this node
+    // is admitted past the cap.
+    if (!juror && this.inboundCount + this.#handshakingInboundCount() > maxCon) {
       this.#deferRefusal(ws, CLOSE_CODES.MAX_CONNECTIONS, `Max number of incomming connections ${maxCon} reached`);
       return;
     }
