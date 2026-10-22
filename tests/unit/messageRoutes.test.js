@@ -33,7 +33,7 @@ const GOSSIP_TYPES = [
   'fluxlimitcounterrecord',
   'fluxpolicyrequest', 'fluxpolicyseq', 'fluxpolicy',
   'fluxlinknonce', 'fluxlinkconfirm', 'fluxmasterlease', 'fluxgrantgeneration',
-  'fluxnodedown', 'fluxnodedownverdict', 'fluxnodealive',
+  'fluxnodedown', 'fluxnodedownverdict', 'fluxnodealive', 'fluxcourtesynote',
 ];
 
 const ORDERED_TYPES = [
@@ -121,7 +121,7 @@ describe('messageRoutes tests', () => {
 
     it('handles what lives in this process whatever is down', () => {
       // A node with no policy says so: that answer is how a new network starts.
-      ['fluxpolicyrequest', 'fluxpolicyseq', 'fluxpolicy', 'fluxnodedownverdict',
+      ['fluxpolicyrequest', 'fluxpolicyseq', 'fluxpolicy', 'fluxnodedownverdict', 'fluxcourtesynote',
         'fluxappcontentmanifestindex', 'fluxappingressindex'].forEach((type) => {
         expect(needsOf(type), type).to.deep.equal([]);
       });
