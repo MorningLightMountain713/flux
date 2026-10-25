@@ -65,6 +65,7 @@ const { Privilege, authOf } = require('./utils/privileges');
 const fluxEventBus = require('./utils/fluxEventBus');
 
 const globalState = require('./utils/globalState');
+const chainUtilities = require('./utils/chainUtilities');
 const residentialNodeDosService = require('./residentialNodeDosService');
 const appInspector = require('./appManagement/appInspector');
 const resourceQueryService = require('./appQuery/resourceQueryService');
@@ -1881,7 +1882,7 @@ async function getFluxInfo() {
       return null;
     });
   const appHashes = await registryManager.getAppHashes();
-  const hashesOk = appHashes.filter((data) => data.height >= config.get('fluxapps.epochstart'));
+  const hashesOk = appHashes.filter((data) => data.height >= chainUtilities.appPaymentsFrom());
   info.appsHashesTotal = hashesOk.length;
   const mesOK = hashesOk.filter((mes) => mes.message === true);
   info.hashesPresent = mesOK.length;

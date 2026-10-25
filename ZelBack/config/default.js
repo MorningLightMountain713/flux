@@ -503,23 +503,14 @@ module.exports = {
     // restartAlwaysOwners removed — all containers use restart policy 'no', FluxOS manages startup
     appSpecsEnforcementHeights: net.fluxapps.appSpecsEnforcementHeights,
     storageHost: net.fluxapps.storageHost,
-    // App-payment collection addresses, in activation-height order. A payment
-    // counts toward an app's fee when its receiver is one of these and the block
-    // is at or past that entry's activeFromHeight; new deployments pay to the
-    // latest active one. Entries flagged legacyMessageAuthority are also the
-    // pre-v9 soft-fork message signer (the v6+ multisigs); the t1 base address
-    // never was.
-    appPaymentAddresses: [
-      { address: net.fluxapps.address, activeFromHeight: 0 },
-      { address: net.fluxapps.addressMultisig, activeFromHeight: net.fluxapps.appSpecsEnforcementHeights[6], legacyMessageAuthority: true }, // v6
-      { address: net.fluxapps.addressMultisigB, activeFromHeight: net.fluxapps.multisigAddressChange, legacyMessageAuthority: true },
-    ],
-    epochstart: net.fluxapps.epochstart,
+    // The signers of the pre-v9 soft-fork messages (legacy `p_` prices): the
+    // foundation multisigs.
+    legacyMessageAuthorities: [net.fluxapps.addressMultisig, net.fluxapps.addressMultisigB],
     publicepochstart: net.fluxapps.publicepochstart,
     explorerInsightSkipRanges: net.fluxapps.explorerInsightSkipRanges,
     // Authority for the v9 foundation soft-fork messages (PriceMessage,
     // PriceModifierMessage, OracleKeyMessage, PolicyGroupMessage). Deliberately
-    // separate from the payment-collection addresses above. Empty = fail-closed (those messages are rejected).
+    // separate from the legacy authorities above. Empty = fail-closed (those messages are rejected).
     // TEST VALUE (a key we control on the dev oracle server) — MUST be changed
     // to the production foundation authority address before mainnet.
     // See fluxModels PRICING_ORACLE / ROLLOUT docs.
