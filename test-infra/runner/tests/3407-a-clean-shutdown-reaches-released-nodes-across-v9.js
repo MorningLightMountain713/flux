@@ -16,7 +16,7 @@ import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
-import { deliverAppMessage } from '../framework/app-delivery.js';
+import { deliverApp } from '../framework/app-delivery.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { execInContainer, holdFluxosDown, releaseFluxos } from '../framework/container.js';
@@ -81,7 +81,6 @@ describe('a clean shutdown reaches released nodes across v9', function () {
     await pushImage(name, 'v1');
     const app = await buildSeedableApp({
       name,
-      pinnedTo: [STOPPING],
       instances: 1,
       compose: [{
         name,
@@ -99,7 +98,7 @@ describe('a clean shutdown reaches released nodes across v9', function () {
         repoauth: '',
       }],
     });
-    await deliverAppMessage(env, app.message, [STOPPING]);
+    await deliverApp(env, app, [STOPPING]);
     await waitForInstallSettled(env.clients[STOPPING], name, 300000);
 
     // The released node holds the stopping node's rows, learned across the relay,
