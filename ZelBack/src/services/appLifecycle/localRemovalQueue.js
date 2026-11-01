@@ -1,3 +1,5 @@
+'use strict';
+
 // Removes installed apps this node is to give up, one at a time: those the registry no longer
 // lists, and those whose ports the router has refused for long enough (portManager).
 //

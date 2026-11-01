@@ -394,10 +394,6 @@ async function validateAppRegistration(appSpecification, meta = {}) {
   const daemonHeight = syncStatus.height;
 
   const { contentHash, timestamp, type } = meta;
-  if (appSpecification.version >= 8 && appSpecification.enterprise) {
-    verifyAppNameAndOwner(appSpecification.name, appSpecification.owner);
-  }
-
   verifyEncryptedSpec(appSpecification);
 
   const { spec, broadcastBlob } = await resolveSubmission(appSpecification, {
