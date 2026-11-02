@@ -7,7 +7,6 @@ const globalState = require('../utils/globalState');
 const folderStates = require('./folderStates');
 const syncthingDroppedDevices = require('./syncthingDroppedDevices');
 const fluxEventBus = require('../utils/fluxEventBus');
-const { appsFolder } = require('../utils/appConstants');
 const { OWNED_FOLDER_SETTINGS } = require('./syncthingMonitorHelpers');
 const volumeService = require('../utils/volumeService');
 const appsRuntimeState = require('../appManagement/appsRuntimeState');
@@ -370,11 +369,17 @@ async function written(write) {
 }
 
 /**
- * @param {string} folderId
- * @returns {Promise<boolean>} whether the folder's app directory has its volume mounted
+ * A folder is shared under its id over the directory its path names, and the two
+ * differ for an app registered before v9: the folder is that app's 8.x container
+ * name, the directory its identifier. A folder is found by its id, and its volume
+ * is the one mounted at its path.
+ * @param {string|null|undefined} folderPath
+ * @returns {Promise<boolean>} whether the folder's directory has its volume mounted;
+ *   false when its path is not known
  */
-function volumeMounted(folderId) {
-  return volumeService.isPathMounted(`${appsFolder}${folderId}`);
+async function volumeMounted(folderPath) {
+  if (!folderPath) return false;
+  return volumeService.isPathMounted(folderPath);
 }
 
 // A restore that stopped part way through replacing a component's data leaves a
@@ -409,6 +414,16 @@ async function restoreHolds(folderId) {
 
 /**
  * @param {string} folderId
+ * @returns {Promise<string|null>} the path syncthing holds the folder at, or null
+ */
+async function configuredPath(folderId) {
+  const folders = await syncthingService.getConfigFolders().catch(() => null);
+  if (!Array.isArray(folders)) return null;
+  return folders.find((f) => f.id === folderId)?.path ?? null;
+}
+
+/**
+ * @param {string} folderId
  * @returns {Promise<boolean>} whether the folder sends once unpaused: it is set to
  *   send, or its config cannot be read
  */
@@ -419,20 +434,27 @@ async function sendsOnceUnpaused(folderId) {
 
 /**
  * @param {string} folderId
+ * @param {string} [folderPath] The folder's path, when the caller has read it.
  * @returns {Promise<object|null>} the refusal that keeps the folder from sending, or null
  */
-async function sendRefusal(folderId) {
-  if (!(await volumeMounted(folderId))) return UNMOUNTED_REFUSAL;
+async function sendRefusal(folderId, folderPath = undefined) {
+  if (!(await volumeMounted(folderPath ?? await configuredPath(folderId)))) return UNMOUNTED_REFUSAL;
   if (await restoreHolds(folderId)) return RESTORE_UNFINISHED_REFUSAL;
   return null;
 }
 
-async function patchNow(folderId, fields) {
+/**
+ * @param {string} folderId
+ * @param {object} fields
+ * @param {string} [folderPath] The folder's path, when the caller has read it.
+ * @returns {Promise<object>} syncthing's response
+ */
+async function patchNow(folderId, fields, folderPath = undefined) {
   if (globalState.shutdownInProgress && fields.paused === false) return SHUTDOWN_REFUSAL;
   // an unpause sends from a folder that is set to send as surely as setting it to send
   if (fields.type === 'sendreceive'
     || (fields.type === undefined && fields.paused === false && await sendsOnceUnpaused(folderId))) {
-    const refusal = await sendRefusal(folderId);
+    const refusal = await sendRefusal(folderId, folderPath ?? fields.path);
     if (refusal) return refusal;
   }
   const before = fields.devices ? await sharedDevices() : null;
@@ -456,7 +478,7 @@ async function putFolders(folders) {
   }
   const sending = folders.filter((folder) => folder.type === 'sendreceive');
   const refused = (await Promise.all(sending.map(async (folder) => {
-    const refusal = await sendRefusal(folder.id);
+    const refusal = await sendRefusal(folder.id, folder.path);
     return refusal ? `${folder.id} (${refusal.data.message})` : null;
   }))).filter(Boolean);
   if (refused.length) {
@@ -551,14 +573,14 @@ function typesRecordedSince(since) {
  * @param {number} settleMs
  * @returns {Promise<boolean>}
  */
-async function folderTypeSettles(folderPath, folderType, settleMs) {
+async function folderTypeSettles(folderId, folderType, settleMs) {
   const deadline = Date.now() + settleMs;
   while (Date.now() < deadline) {
     // eslint-disable-next-line no-await-in-loop
     await serviceHelper.delay(FOLDER_TYPE_POLL_MS);
     // eslint-disable-next-line no-await-in-loop
     const folders = await syncthingService.getConfigFolders().catch(() => null);
-    if (folders?.find((f) => f.path === folderPath)?.type === folderType) return true;
+    if (folders?.find((f) => f.id === folderId)?.type === folderType) return true;
   }
   return false;
 }
@@ -570,10 +592,9 @@ async function folderTypeSettles(folderPath, folderType, settleMs) {
  *   cannot be read
  */
 async function folderConfig(folderId) {
-  const folderPath = `${appsFolder}${folderId}`;
   const folders = await syncthingService.getConfigFolders().catch(() => null);
   if (!Array.isArray(folders)) return null;
-  return folders.find((f) => f.path === folderPath) ?? null;
+  return folders.find((f) => f.id === folderId) ?? null;
 }
 
 /**
@@ -610,8 +631,7 @@ function refetchDeviceIndex(folderId, deviceId) {
  */
 async function scannedBeforeChange(folderId, folderType) {
   try {
-    const folderPath = `${appsFolder}${folderId}`;
-    const folder = (await syncthingService.getConfigFolders()).find((f) => f.path === folderPath);
+    const folder = (await syncthingService.getConfigFolders()).find((f) => f.id === folderId);
     if (!folder || folder.type === folderType) return true;
     await syncthingService.scanFolder(folderId, { timeoutMs: FOLDER_SCAN_TIMEOUT_MS });
     return true;
@@ -655,25 +675,24 @@ async function changeSyncthingFolderType(folderId, folderType, {
   const changed = await exclusive([folderId], async () => {
     try {
       if (abandonIf()) return false;
+
+      const folders = await syncthingService.getConfigFolders();
+      const folder = folders.find((f) => f.id === folderId);
+
+      if (!folder) {
+        log.error(`Syncthing folder not found: ${folderId}`);
+        return false;
+      }
+
       // asked of a folder already sending too: one whose volume went away, or
       // whose data a restore left part replaced, is not kept sending, and a start
       // over it waits
       if (folderType === 'sendreceive') {
-        const refusal = await sendRefusal(folderId);
+        const refusal = await sendRefusal(folderId, folder.path);
         if (refusal) {
           log.warn(`Syncthing folder ${folderId} is not made to send: ${refusal.data.message}`);
           return false;
         }
-      }
-      const folders = await syncthingService.getConfigFolders();
-
-      // Syncthing syncs the entire appId folder (includes all subdirectories)
-      const folderPath = `${appsFolder}${folderId}`;
-      const folder = folders.find((f) => f.path === folderPath);
-
-      if (!folder) {
-        log.error(`Syncthing folder not found for path: ${folderPath}`);
-        return false;
       }
 
       // The election asserts a folder's type on every pass, so an unchanged
@@ -685,7 +704,7 @@ async function changeSyncthingFolderType(folderId, folderType, {
       log.info(`Changing syncthing folder ${folderId} to ${folderType} mode${unpause ? ', unpaused' : ''}`);
 
       const patchData = { type: folderType, ...OWNED_FOLDER_SETTINGS, ...(unpause ? { paused: false } : {}) };
-      const updateResponse = await patchNow(folder.id, patchData);
+      const updateResponse = await patchNow(folder.id, patchData, folder.path);
 
       if (updateResponse.status === 'success') {
         log.info(`Successfully changed syncthing folder ${folderId} to ${folderType} mode`);
@@ -694,7 +713,7 @@ async function changeSyncthingFolderType(folderId, folderType, {
       }
       if (settleMs > 0 && updateResponse.data?.httpStatus === null) {
         log.warn(`Syncthing did not answer the change of folder ${folderId} to ${folderType} mode, waiting up to ${settleMs}ms for it to apply`);
-        if (await folderTypeSettles(folderPath, folderType, settleMs)) {
+        if (await folderTypeSettles(folderId, folderType, settleMs)) {
           log.info(`Syncthing folder ${folderId} is in ${folderType} mode`);
           recordType(folderId, folderType);
           covered = leavesSending(folderId, patchData);
