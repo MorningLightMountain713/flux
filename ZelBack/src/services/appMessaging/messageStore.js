@@ -1517,6 +1517,13 @@ function storeAppStateEvent(type, received) {
   }
 }
 
+/**
+ * Record a synced slice of verified running-apps announcements in the event log.
+ *
+ * @param {object[]} verifiedBroadcasts signed fluxapprunning broadcasts
+ * @param {Map<object, object>} announcers each broadcast's announcing node
+ * @returns {Promise<{stored: number, writeFailed?: boolean}>}
+ */
 async function storeBatchAppRunningEvents(verifiedBroadcasts, announcers = new Map()) {
   if (verifiedBroadcasts.length === 0) return { stored: 0 };
   const db = dbHelper.databaseConnection();
