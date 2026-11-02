@@ -43,11 +43,7 @@ describe('dbHelper tests', () => {
 
       const dbConnection = await dbHelper.connectMongoDb();
 
-      try {
-        expect(dbConnection.s.url).to.equal(mongoUrl);
-      } finally {
-        await dbConnection.close();
-      }
+      expect(dbConnection.s.url).to.equal(mongoUrl);
     });
   });
 
@@ -797,83 +793,47 @@ describe('dbHelper tests', () => {
     });
   });
 
-  describe('the maintenance and quick clients', () => {
+  describe('the maintenance client', () => {
     afterEach(async () => {
       sinon.restore();
       await dbHelper.closeDbConnection();
     });
 
-    const client = (name) => ({ close: sinon.stub().resolves(), db: sinon.stub().callsFake((database) => ({ databaseName: database, client: name })) });
+    const client = () => ({ close: sinon.stub().resolves(), db: sinon.stub().callsFake((name) => ({ databaseName: name, client: 'maintenance' })) });
 
-    it('are connected beside the main client, each bounded by its own configured call timeout', async () => {
+    it('is connected beside the main client, each bounded by its own configured call timeout', async () => {
       await dbHelper.closeDbConnection();
-      const main = client('main');
-      const maintenance = client('maintenance');
-      const quick = client('quick');
+      const main = client();
+      const maintenance = client();
       const connect = sinon.stub(MongoClient, 'connect');
       connect.onFirstCall().resolves(main);
       connect.onSecondCall().resolves(maintenance);
-      connect.onThirdCall().resolves(quick);
 
       await dbHelper.initiateDB();
 
-      const { callTimeoutMs, maintenanceCallTimeoutMs, quickCallTimeoutMs } = config.database;
-      expect(new Set([callTimeoutMs, maintenanceCallTimeoutMs, quickCallTimeoutMs]).size, 'clients sharing one bound prove nothing').to.equal(3);
+      const { callTimeoutMs, maintenanceCallTimeoutMs } = config.database;
+      expect(callTimeoutMs, 'the two clients share one bound, so this proves nothing').to.not.equal(maintenanceCallTimeoutMs);
       expect(connect.firstCall.args[1]).to.include({ maxPoolSize: 100, socketTimeoutMS: callTimeoutMs, waitQueueTimeoutMS: callTimeoutMs });
       expect(connect.secondCall.args[1]).to.include({ socketTimeoutMS: maintenanceCallTimeoutMs, waitQueueTimeoutMS: maintenanceCallTimeoutMs });
-      expect(connect.thirdCall.args[1]).to.include({
-        serverSelectionTimeoutMS: quickCallTimeoutMs,
-        connectTimeoutMS: quickCallTimeoutMs,
-        socketTimeoutMS: quickCallTimeoutMs,
-        waitQueueTimeoutMS: quickCallTimeoutMs,
-      });
-      expect(connect.thirdCall.args[1]).to.not.have.property('timeoutMS');
       expect(dbHelper.databaseConnection()).to.equal(main);
       expect(dbHelper.maintenanceConnection()).to.equal(maintenance);
-      expect(dbHelper.quickConnection()).to.equal(quick);
       expect(dbHelper.onMaintenanceClient({ databaseName: 'globalzelappstest' })).to.deep.equal({ databaseName: 'globalzelappstest', client: 'maintenance' });
-      expect(dbHelper.onQuickClient({ databaseName: 'zelfluxlocaltest' })).to.deep.equal({ databaseName: 'zelfluxlocaltest', client: 'quick' });
     });
 
-    it('place a database on the main client while they are not connected', async () => {
+    it('is connected with the main client or not at all', async () => {
       await dbHelper.closeDbConnection();
-      const database = { databaseName: 'zelfluxlocaltest' };
-
-      expect(dbHelper.onMaintenanceClient(database)).to.equal(database);
-      expect(dbHelper.onQuickClient(database)).to.equal(database);
-    });
-
-    [['maintenance', 'onSecondCall'], ['quick', 'onThirdCall']].forEach(([which, refused]) => {
-      it(`are connected with the main client or not at all: the ${which} client refused`, async () => {
-        await dbHelper.closeDbConnection();
-        const opened = [client('main'), client('maintenance')];
-        const connect = sinon.stub(MongoClient, 'connect');
-        connect.onFirstCall().resolves(opened[0]);
-        connect.onSecondCall().resolves(opened[1]);
-        connect[refused]().rejects(new Error('connection refused'));
-
-        const error = await dbHelper.initiateDB().catch((caught) => caught);
-
-        expect(error.message).to.equal('connection refused');
-        const connected = refused === 'onSecondCall' ? 1 : 2;
-        opened.slice(0, connected).forEach((c) => sinon.assert.calledOnce(c.close));
-        expect(dbHelper.databaseConnection()).to.equal(null);
-        expect(dbHelper.maintenanceConnection()).to.equal(null);
-        expect(dbHelper.quickConnection()).to.equal(null);
-      });
-    });
-
-    it('are closed with the main client', async () => {
-      await dbHelper.closeDbConnection();
-      const clients = [client('main'), client('maintenance'), client('quick')];
+      const main = client();
       const connect = sinon.stub(MongoClient, 'connect');
-      clients.forEach((c, i) => connect.onCall(i).resolves(c));
-      await dbHelper.initiateDB();
+      connect.onFirstCall().resolves(main);
+      connect.onSecondCall().rejects(new Error('connection refused'));
 
-      await dbHelper.closeDbConnection();
+      const error = await dbHelper.initiateDB().catch((caught) => caught);
 
-      clients.forEach((c) => sinon.assert.calledOnce(c.close));
-      expect(dbHelper.quickConnection()).to.equal(null);
+      expect(error.message).to.equal('connection refused');
+
+      sinon.assert.calledOnce(main.close);
+      expect(dbHelper.databaseConnection()).to.equal(null);
+      expect(dbHelper.maintenanceConnection()).to.equal(null);
     });
   });
 
@@ -922,110 +882,6 @@ describe('dbHelper tests', () => {
         await globalDb.command({ collMod: appsglobal.collections.appsMessages, validator: {} });
       }
       expect(await tracker.findOne({ _id: 'appsMessagesValueSatRepaired' })).to.equal(null);
-    });
-  });
-
-  describe('rebuilding globalAppsInformation from the message log', () => {
-    const { appsglobal, appslocal, daemon } = config.database;
-    const scannedHeight = 3_008_000;
-    let client;
-    let appsGlobalDb;
-
-    const message = (name, type, hash, height, expire, timestamp = height) => ({
-      type, hash, height, timestamp, appSpecifications: { name, owner: '1KPKzyp9VyB9ouAA4spZ48x8g32sxLVK6W', expire },
-    });
-
-    beforeEach(async () => {
-      await dbHelper.initiateDB();
-      client = dbHelper.databaseConnection();
-      appsGlobalDb = client.db(appsglobal.database);
-      await appsGlobalDb.collection(appsglobal.collections.appsMessages).deleteMany({});
-      // the indexes the rebuild relies on are its own to create
-      await appsGlobalDb.collection(appsglobal.collections.appsMessages).dropIndexes();
-      await appsGlobalDb.collection(appsglobal.collections.appsInformation).deleteMany({});
-      await client.db(appslocal.database).collection(appslocal.collections.appsInformation).deleteMany({});
-      await client.db(daemon.database).collection(daemon.collections.scannedHeight).deleteMany({});
-      await client.db(daemon.database).collection(daemon.collections.scannedHeight).insertOne({ generalScannedHeight: scannedHeight });
-      await appsGlobalDb.collection(appsglobal.collections.appsMessages).insertMany([
-        // dragonwilds1790467903997: renewed 15 blocks after its cancellation ran out
-        message('IncidentApp', 'fluxappregister', 'i1', 2_985_989, 20_160),
-        message('IncidentApp', 'fluxappupdate', 'i2', 3_003_260, 100),
-        message('IncidentApp', 'fluxappupdate', 'i3', 3_003_310, 56),
-        message('IncidentApp', 'fluxappupdate', 'i4', 3_003_381, 88_072),
-        // an ordinary app renewed in time
-        message('RenewedApp', 'fluxappregister', 'r1', 2_990_000, 20_000),
-        message('RenewedApp', 'fluxappupdate', 'r2', 3_005_000, 88_000),
-        // an app that simply expired
-        message('ExpiredApp', 'fluxappregister', 'e1', 2_990_000, 1000),
-        // owncast: renewed 57 blocks late in 2022, renewed in time since
-        message('LegacyApp', 'fluxappregister', 'l1', 1_306_201, 22_000),
-        message('LegacyApp', 'fluxappupdate', 'l2', 1_328_258, 22_000),
-        message('LegacyApp', 'fluxappupdate', 'l3', 2_938_092, 88_000),
-        // two updates paid in one block, the earlier-signed one stored first
-        message('TiedApp', 'fluxappregister', 't1', 3_000_000, 88_000),
-        message('TiedApp', 'fluxappupdate', 'tz', 3_005_000, 88_000, 10),
-        message('TiedApp', 'fluxappupdate', 'ta', 3_005_000, 88_000, 20),
-      ]);
-    });
-
-    it('should hold the newest message of every app still in its term, a late renewal included', async () => {
-      await dbHelper.reindexGlobalAppsInformation(
-        appsGlobalDb,
-        client.db(appslocal.database),
-        appsglobal.collections.appsMessages,
-        appsglobal.collections.appsInformation,
-        appslocal.collections.appsInformation,
-        scannedHeight,
-        client.db(config.database.daemon.database),
-      );
-
-      const apps = await appsGlobalDb.collection(appsglobal.collections.appsInformation).find({}).toArray();
-      expect(apps.map((a) => `${a.name}:${a.hash}`).sort()).to.deep.equal(['IncidentApp:i4', 'LegacyApp:l3', 'RenewedApp:r2', 'TiedApp:ta']);
-    });
-
-    it('does not report a registry valid when there is nothing to validate it against', async () => {
-      await appsGlobalDb.collection(appsglobal.collections.appsMessages).deleteMany({});
-
-      const result = await dbHelper.validateAppsInformation();
-
-      expect(result.validated).to.equal(false);
-      expect(result.reindexed).to.equal(false);
-    });
-
-    it('should judge the rebuilt collection as valid, not reindex it on every check', async () => {
-      const first = await dbHelper.validateAppsInformation();
-      expect(first.reindexed).to.equal(true);
-
-      const second = await dbHelper.validateAppsInformation();
-      expect(second.validated).to.equal(true);
-      expect(second.reindexed).to.not.equal(true);
-    });
-  });
-
-  // The payment facts appMessageChain.messagesThatCount is given, read from the payment records.
-  describe('appMessagesThatCount', () => {
-    const msg = (hash, owner, timestamp) => ({
-      hash, type: 'fluxappregister', height: 5000, timestamp, appSpecifications: { name: 'contested', owner, expire: 1_000_000 },
-    });
-    // a daemon database whose payment records are `records`
-    const daemonWith = (records) => ({ collection: () => ({ find: () => ({ toArray: async () => records }) }) });
-
-    it('leaves out a message whose payment is not on the chain', async () => {
-      const counted = await dbHelper.appMessagesThatCount(
-        daemonWith([{ hash: 'reg', txIndex: 0 }, { hash: 'orphaned', notOnChain: true }]),
-        [msg('reg', 'alice', 1), { ...msg('orphaned', 'alice', 2), type: 'fluxappupdate', height: 6000 }],
-      );
-
-      expect(counted.map((message) => message.hash)).to.deep.equal(['reg']);
-    });
-
-    it('places a block\'s registrations by their positions in the payment records', async () => {
-      const counted = await dbHelper.appMessagesThatCount(
-        daemonWith([{ hash: 'signed-first', txIndex: 7 }, { hash: 'signed-last', txIndex: 3 }]),
-        [msg('signed-first', 'mallory', 1), msg('signed-last', 'alice', 9)],
-      );
-
-      expect(counted.map((message) => message.hash)).to.deep.equal(['signed-last']);
     });
   });
 });

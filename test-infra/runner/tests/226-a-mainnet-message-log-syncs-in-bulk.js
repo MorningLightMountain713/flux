@@ -19,34 +19,36 @@
  * node holds; a node that is not Arcane accepts it without the comparison, as the slice's
  * buckyorbit renewal shows.
  */
-import { describe, it, before } from 'mocha';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { createTestEnv } from '../framework/test-env.js';
-import { loadMessageSlice } from '../framework/message-slice.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { waitForDaemonReady, waitForOrchestratorState, waitFor } from '../framework/wait.js';
 import { setSystemSecure, stopTicker } from '../framework/daemon-control.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
+import { Chain, expiresAtHeightFor } from '@runonflux/flux-spec';
 
+const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'fixtures', 'mainnet-message-slice');
 const JOINER = 3;
-// The chain's speed-up at the PON fork, as appMessageChain.appExpirationHeight counts it.
-const PON_FORK = 2020000;
-const BLOCKS_LASTING = 22000;
 
-function expirationHeight(height, expire) {
-  const end = height + (expire || (height >= PON_FORK ? BLOCKS_LASTING * 4 : BLOCKS_LASTING));
-  if (height < PON_FORK && end > PON_FORK) return PON_FORK + ((end - PON_FORK) * 4);
-  return end;
-}
+const readLines = (file) => gunzipSync(readFileSync(join(FIXTURE, file))).toString().trim().split('\n').map((line) => JSON.parse(line));
+
+// The height a v1-v8 app's term ends at on the harness chain, as flux-spec reads it.
+const expirationHeight = (height, expire) => expiresAtHeightFor({ height, expire, chain: Chain.HARNESS });
 
 describe('a node that joins takes a slice of the mainnet message log in bulk', function () {
   let env;
   dumpLogsOnFailure(() => env);
 
-  const { manifest, messages, records } = loadMessageSlice();
+  const manifest = JSON.parse(readFileSync(join(FIXTURE, 'manifest.json'), 'utf-8'));
+  const messages = readLines('messages.json.gz');
+  const records = readLines('hashes.json.gz');
   const recordOf = new Map(records.map((record) => [record.hash, record]));
   // The newest message of each app, at its record's height.
   const newest = new Map();
@@ -95,7 +97,8 @@ describe('a node that joins takes a slice of the mainnet message log in bulk', f
     await waitForOrchestratorState(joiner, 'READY', 600000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.teardown();
   });
 
