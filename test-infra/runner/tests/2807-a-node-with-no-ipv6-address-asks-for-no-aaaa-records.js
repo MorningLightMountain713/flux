@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 3
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
@@ -6,7 +7,6 @@ import { waitFor } from '../framework/wait.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { dnsRecordsServed } from '../framework/external-http-control.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A node with no IPv6 address but loopback and link-local asks for a host's A records only,
 // as getaddrinfo does for net.connect's dns.ADDRCONFIG; a node with a global IPv6 address asks
@@ -50,7 +50,8 @@ describe('a node with no IPv6 address asks for no AAAA records', function () {
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.teardown();
   });
 

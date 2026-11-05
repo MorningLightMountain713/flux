@@ -1,5 +1,5 @@
-// weight: heavy
-import { describe, it, before } from 'mocha';
+// fleet: 4
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer, isAppContainerRunning, crashFluxos, releaseFluxos } from '../framework/container.js';
@@ -16,7 +16,6 @@ import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // An owner stops a single-writer (g:) app on every node at once and starts it
 // on every node at once - the global stop and start the owner's tools send.
@@ -178,7 +177,8 @@ describe('an owner stop and start everywhere keeps the primary', function () {
     });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.teardown();
   });
 

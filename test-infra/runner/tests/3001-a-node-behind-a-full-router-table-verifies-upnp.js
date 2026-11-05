@@ -1,4 +1,4 @@
-// weight: light
+// fleet: 1
 import {
   describe, it, before,
 } from 'mocha';

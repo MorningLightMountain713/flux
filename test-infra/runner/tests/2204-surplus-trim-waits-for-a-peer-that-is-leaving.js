@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 3
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -19,7 +20,6 @@ import { dbClient } from '../framework/db-client.js';
 import { socketAddr } from '../framework/state-events.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A surplus copy is removed only when a connected peer holds all of its data -
 // and never on the strength of a peer that is shutting down.
@@ -152,7 +152,8 @@ describe('a surplus trim waits for a peer that is leaving', function () {
     });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await startTicker().catch(() => {});
     await env?.teardown();
   });

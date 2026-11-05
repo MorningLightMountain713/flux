@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 3
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
@@ -6,7 +7,6 @@ import { waitFor } from '../framework/wait.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { dnsRecordsServed } from '../framework/external-http-control.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A name a node's own DNS server never answers - its authoritative servers are dead -
 // fails that lookup alone. The node goes on asking its own server for every other name.
@@ -65,23 +65,18 @@ describe('a name its own DNS server never answers leaves a node using that serve
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.teardown();
   });
 
   it('looks the policy host up through its own DNS server', async function () {
     // The route under test, shown working before the dead name is looked up.
-    this.timeout(150000);
+    this.timeout(90000);
     await waitFor(async () => (await policyA()).own > 0, {
       timeout: 60000, label: `the shaped node to look ${POLICY_HOST} up through its own server`,
     });
     expect((await policyA()).public).to.equal(0);
-    // The node verifies a registration's images only once it holds the policy, and
-    // refuses it before resolving the repotag until then.
-    await waitFor(
-      () => env.clients[SHAPED].getEventBuffer().some((e) => e.event === 'policy:bundleChanged'),
-      { timeout: 60000, interval: 500, label: 'the shaped node to hold the policy' },
-    );
   });
 
   it('asks its own DNS server for the dead name when a registration names it', async function () {

@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 10
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -8,7 +9,7 @@ import {
 } from '../framework/container.js';
 import { resetFdm, electMaster } from '../framework/fdm-control.js';
 import {
-  waitFor, waitForFolderTakenOn, waitForReconcilerDesiredChanged, waitForElectionDecisions, electionDecisionCount,
+  waitFor, waitForReconcileActuated, waitForReconcilerDesiredChanged, waitForElectionDecisions, electionDecisionCount,
   assertNoEvent,
 } from '../framework/wait.js';
 import {
@@ -19,7 +20,6 @@ import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/re
 import { destroyVolume } from '../framework/volume-fixture.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A decider that writes a component's controller opinion while another is deciding
 // across awaits decided last, and its decision stands. After a FluxOS restart the
@@ -76,7 +76,7 @@ describe('a safety stop outranks a verdict decided while it landed', function ()
     const installAfters = [0, 1].map((i) => env.clients[i].getLastEventId());
     holders = await installOnNodes(env, app, [0, 1]);
     await Promise.all(holders.map(async (i, k) => {
-      await waitForFolderTakenOn(env.clients[i], identifier, 60000, { afterId: installAfters[k] });
+      await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, appName, i);
     }));
     await Promise.all(holders.map((i) => setSynced({ ip: subnet.nodeIp(i + 1), folder })));
@@ -86,7 +86,8 @@ describe('a safety stop outranks a verdict decided while it landed', function ()
     });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(30000);
     await resetFdm().catch(() => {});
     await env?.teardown();
   });

@@ -1,5 +1,5 @@
-// weight: heavy
-import { describe, it, before } from 'mocha';
+// fleet: 3
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushTestApp } from '../framework/registry-helper.js';
@@ -11,7 +11,6 @@ import { driveUntil, stopTicker } from '../framework/daemon-control.js';
 import { isDaemonUp, isFolderSynced, getFolderConfig } from '../framework/syncthing-real.js';
 import { gComponent, watchGComponents } from '../framework/g-components.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Specification updates move the first single-writer (g:) component of a running
 // app with two, on real syncthing daemons: one reverses the components, the next
@@ -118,7 +117,8 @@ describe('an update that moves the first g: component runs the app on one node',
     })));
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.teardown();
   });
 

@@ -1,4 +1,5 @@
 // upgrades-from: release
+// fleet: 10
 /*
  * A fleet part way through an upgrade decides a cold-start seed across both releases.
  *

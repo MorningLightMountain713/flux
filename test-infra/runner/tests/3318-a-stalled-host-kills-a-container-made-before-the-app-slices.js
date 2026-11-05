@@ -1,4 +1,6 @@
-import { describe, it, before } from 'mocha';
+// fleet: 3
+// base-image: FLUX_E2E_BASE_TAG
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer, restartFluxos } from '../framework/container.js';
@@ -11,7 +13,6 @@ import {
 } from '../framework/host-stall.js';
 import { failCommands } from '../framework/mongo-control.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A container made by a release that gave app containers no slice of their own runs
 // on through upgrades until it is recreated: it lives in its runtime's scope under
@@ -102,7 +103,8 @@ describe('a stalled host kills a container made before the app slices', function
     runnableAfterWindow = await canRun(container, scope);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await releaseDatabase?.().catch(() => {});
     if (container) await resumeDisk(container, DOCKER_ROOT).catch(() => {});
     if (client) await thawEveryNode([client]);

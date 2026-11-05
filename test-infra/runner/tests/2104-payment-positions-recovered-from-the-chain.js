@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 4
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -9,7 +10,6 @@ import { dbClient } from '../framework/db-client.js';
 import { confirmTwoUpdatesInOneBlock } from '../framework/same-block-updates.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { createRequire } from 'node:module';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 const { UNPOSITIONED } = createRequire(import.meta.url)('../../../ZelBack/src/services/utils/unpositionedPayments.js');
 
@@ -41,7 +41,8 @@ describe('payment positions a node never recorded are recovered from the chain a
     db = dbClient(NODE + 1);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.teardown();
   });
 

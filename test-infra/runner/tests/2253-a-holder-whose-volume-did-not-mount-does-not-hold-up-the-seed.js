@@ -1,4 +1,5 @@
-import { describe, it, before } from 'mocha';
+// fleet: 6
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { resetSyncState, pinColdStart } from '../framework/syncthing-control.js';
@@ -13,7 +14,6 @@ import { gComponent, watchGComponents } from '../framework/g-components.js';
 import { crashFluxos, releaseFluxos } from '../framework/container.js';
 import { destroyFolderVolume } from '../framework/volume-fixture.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A cold start of a g: app where one holder comes back from a restart with the
 // app's volume gone: the image is removed, so the mount check cannot repair it and
@@ -77,7 +77,8 @@ describe('a holder whose volume did not mount does not hold up the seed', functi
     );
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await client(LOWEST)?.releaseAllCheckpoints().catch(() => {});
     await resetSyncState().catch(() => {});
     await env?.teardown();

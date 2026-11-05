@@ -1,5 +1,5 @@
-// weight: heavy
-import { describe, it, before } from 'mocha';
+// fleet: 3
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -7,12 +7,11 @@ import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
 import { redirectOutbound, clearOutboundRedirect, getAppContainerStatus } from '../framework/container.js';
 import { electMaster, clearMaster, resetFdm } from '../framework/fdm-control.js';
 import {
-  waitFor, waitForFolderTakenOn, waitForUp, waitForElectionDecisions, electionDecisionCount,
+  waitFor, waitForReconcileActuated, waitForUp, waitForElectionDecisions, electionDecisionCount,
 } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import { isDaemonUp, listFolderFiles } from '../framework/syncthing-real.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A single-writer app on two nodes, the primary running it and the standby
 // holding a copy. The standby has proven who is at the primary's address, and
@@ -90,13 +89,13 @@ describe('a verified peer whose calls are redirected between the question and th
     await electMaster(appName, env.clients[B].ip);
     const primaryAfter = env.clients[B].getLastEventId();
     await installOnNodes(env, app, [B]);
-    await waitForFolderTakenOn(env.clients[B], identifier, 120000, { afterId: primaryAfter });
+    await waitForReconcileActuated(env.clients[B], identifier, 'dataCleared', 120000, { afterId: primaryAfter });
     await seedSyncScopedData(env, appName, B);
     await waitForUp(env.clients[B], appName, 'the primary is running', { timeout: 180000, interval: 3000 });
 
     const standbyAfter = env.clients[A].getLastEventId();
     await installOnNodes(env, app, [A]);
-    await waitForFolderTakenOn(env.clients[A], identifier, 120000, { afterId: standbyAfter });
+    await waitForReconcileActuated(env.clients[A], identifier, 'dataCleared', 120000, { afterId: standbyAfter });
 
     sampler = setInterval(() => {
       Promise.all([isUp(env.clients[A], appName), isUp(env.clients[B], appName)])
@@ -105,7 +104,8 @@ describe('a verified peer whose calls are redirected between the question and th
     }, 2000);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     clearInterval(sampler);
     await env?.clients[A].releaseAllCheckpoints().catch(() => {});
     if (env && redirectRules.length) await clearOutboundRedirect(env.clients[A].container, redirectRules).catch(() => {});
