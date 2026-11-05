@@ -73,7 +73,7 @@ export const PRODUCTION = Object.freeze({
  * must expire its locations exactly when a real node would, runs on these.
  */
 export const PRODUCTION_LOCATION_EXPIRIES = Object.freeze({
-  sigtermExpiryS: PRODUCTION.sigtermExpiryS,
+  nodeDownGraceS: PRODUCTION.nodeDownGraceS,
   locationTtlS: PRODUCTION.locationTtlS,
 });
 
