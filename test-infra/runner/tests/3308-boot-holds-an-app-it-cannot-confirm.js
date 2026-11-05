@@ -37,10 +37,10 @@ import { pushImage, pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import {
-  bootAndPeer, installOnNodes, installSeededOnNodes, installedInstanceIndices,
+  bootAndPeer, installOnNodes, installedInstanceIndices,
 } from '../framework/reconciler-suite.js';
 import {
-  crashFluxos, listAppContainers, releaseFluxos, stopAppContainer,
+  crashFluxos, listAppContainers, releaseFluxos, stopAppContainer, componentIdentifier,
 } from '../framework/container.js';
 import { waitFor } from '../framework/wait.js';
 import { failCommands } from '../framework/mongo-control.js';
@@ -96,10 +96,10 @@ describe('boot holds an app whose location it cannot read', function () {
   const mixedApp = `e2ebootmixed${stamp}`;
   // its record is gone
   const lapsedApp = `e2ebootlapsed${stamp}`;
-  const db = `db_${mixedApp}`;
-  const web = `web_${mixedApp}`;
-  const plain = `${plainApp}_${plainApp}`;
-  const lapsed = `${lapsedApp}_${lapsedApp}`;
+  let db;
+  let web;
+  let plain;
+  let lapsed;
   let holder;
   let holderDb;
   const activeStandby = watchGComponents(() => env, {
@@ -107,7 +107,7 @@ describe('boot holds an app whose location it cannot read', function () {
   });
 
   const isUp = async (identifier) => (await listAppContainers(holder.container))
-    .some((c) => c.name === `flux${identifier}` && c.status?.startsWith('Up'));
+    .some((c) => c.name === identifier && c.status?.startsWith('Up'));
   const installedNames = () => holderDb.localAppNames();
   const heardRemoved = (appName, afterIds) => env.clients.some((client, i) => i !== HOLDER && client
     && client.getEventBuffer().some((e) => e.id > afterIds[i] && e.event === 'network:appremoved'
@@ -183,6 +183,9 @@ describe('boot holds an app whose location it cannot read', function () {
       buildSeedableApp({ env, name: plainApp, instances: NODES, compose: [plainComponent(plainApp)] }),
       buildSeedableApp({ env, name: lapsedApp, instances: NODES, compose: [plainComponent(lapsedApp)] }),
     ]);
+    db = componentIdentifier(apps[0], 'db');
+    web = componentIdentifier(apps[0], 'web');
+    [plain, lapsed] = apps.slice(1).map((app) => componentIdentifier(app));
     for (const app of apps) {
       // eslint-disable-next-line no-await-in-loop
       await installOnNodes(env, app, [HOLDER]);
