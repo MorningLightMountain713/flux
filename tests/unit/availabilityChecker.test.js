@@ -20,6 +20,7 @@ const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper'
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const upnpService = require('../../ZelBack/src/services/upnpService');
+const portReconciler = require('../../ZelBack/src/services/portReconciler');
 const networkStateService = require('../../ZelBack/src/services/networkStateService');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const fluxHttpTestServer = require('../../ZelBack/src/services/utils/fluxHttpTestServer');
@@ -457,7 +458,7 @@ describe('availabilityChecker tests', () => {
         sinon.stub(fluxNetworkHelper, 'allowTestPort').resolves();
         sinon.stub(fluxNetworkHelper, 'deleteTestPortRule').resolves();
         sinon.stub(upnpService, 'routerRefusals').callsFake(() => refusals);
-        sinon.stub(upnpService, 'removalPending').returns(false);
+        sinon.stub(portReconciler, 'removalPending').returns(false);
         mapUpnpPortStub = sinon.stub(upnpService, 'mapUpnpPort').resolves(MAPPED);
         removeMapUpnpPortStub = sinon.stub(upnpService, 'removeMapUpnpPort').resolves(true);
         sinon.stub(fluxHttpTestServer.FluxHttpTestServer.prototype, 'listen').callsFake(function listen() {
@@ -576,7 +577,7 @@ describe('availabilityChecker tests', () => {
       });
 
       it('makes no test mapping, opens no port, and counts a failed check while the router has yet to remove a mapping of this node', async () => {
-        upnpService.removalPending.returns(true);
+        portReconciler.removalPending.returns(true);
 
         await pass();
 
@@ -588,7 +589,7 @@ describe('availabilityChecker tests', () => {
       });
 
       it('holds the node out of service once the router has yet to remove a mapping for as many passes as the threshold takes', async () => {
-        upnpService.removalPending.returns(true);
+        portReconciler.removalPending.returns(true);
 
         // eslint-disable-next-line no-restricted-syntax
         for (let i = 0; i < 25; i += 1) {
@@ -603,7 +604,7 @@ describe('availabilityChecker tests', () => {
       });
 
       it('waits no longer than an error\'s wait after a pass that left a removal pending', async () => {
-        upnpService.removalPending.onFirstCall().returns(false).returns(true);
+        portReconciler.removalPending.onFirstCall().returns(false).returns(true);
 
         await pass();
 

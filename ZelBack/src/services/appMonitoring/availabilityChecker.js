@@ -325,7 +325,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
 
     // A router that has yet to remove a mapping of this node fails the check,
     // and is given no test mapping until it has.
-    if (isUpnp && upnpService.removalPending()) {
+    if (isUpnp && portReconciler.removalPending()) {
       log.info('checkMyAppsAvailability - the router has yet to remove a mapping of this node; no test mapping until it has');
       countPortFailure(dosState, thresholds.dos, UPNP_DOS_MESSAGE);
       return dosState.portFailureScore >= thresholds.dos ? timeouts.dos : timeouts.error;
@@ -617,7 +617,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
     // soon; a refusal during this pass gave no wake, the check not waiting.
     const routerFaulting = routerRefused
       || upnpService.routerRefusals() > dosState.routerRefusalsSeen
-      || upnpService.removalPending();
+      || portReconciler.removalPending();
     if (isUpnp && routerFaulting) {
       waitMs = Math.min(waitMs, dosState.portFailureScore >= thresholds.dos ? timeouts.dos : timeouts.error);
     }
