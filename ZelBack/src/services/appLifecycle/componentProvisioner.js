@@ -143,9 +143,9 @@ async function openHostPorts(ports, appName, opened, status = null) {
     }
     if (opened.includes('upnp')) {
       // eslint-disable-next-line no-await-in-loop
-      const { mapped } = await portReconciler.want(port, `Flux_App_${appName}`);
+      const { mapped, reason } = await portReconciler.want(port, `Flux_App_${appName}`);
       if (!mapped) {
-        throw new Error(`Error: Port ${port} FAILed to map.`);
+        throw new Error(`Error: Port ${port} FAILed to map. ${reason}`);
       }
     }
     if (status) status(`Port ${port} OK`);
