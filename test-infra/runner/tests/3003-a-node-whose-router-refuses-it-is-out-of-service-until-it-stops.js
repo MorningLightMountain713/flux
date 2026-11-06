@@ -115,7 +115,7 @@ describe('a node whose router refuses it is out of service until it stops', func
     });
     node = env.clients[NODE];
     nodeIp = subnet.nodeIp(NODE + 1);
-    // the first boot writes userconfig.js (its identity); a node with an api port
+    // the first boot writes userconfig.js (its identity); a node declaring upnp
     // in it verifies UPnP when it starts
     await Promise.all(UPNP_NODES.map(async (i) => {
       await waitForBootSettled(env.clients[i]);

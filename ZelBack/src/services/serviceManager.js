@@ -150,6 +150,7 @@ const dosState = {
   testingPort: null,
   nextTestingPort: null,
   originalPortFailed: null,
+  portFailureScore: 0,
   routerRefusalsSeen: 0,
 };
 // Each port the apps port check found not working, to what it found (availabilityChecker.PortFailure).
