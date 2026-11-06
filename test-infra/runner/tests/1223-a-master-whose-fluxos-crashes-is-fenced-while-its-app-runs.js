@@ -66,7 +66,7 @@ describe('a master whose FluxOS crashes while its app runs', function () {
 
     await pushImage(name, 'v1');
     app = await buildSeedableSyncthingApp({
-      name, syncMode: 'activeStandby', instances: HOLDERS.length, pinnedTo: HOLDERS,
+      name, syncMode: 'activeStandby', instances: HOLDERS.length,
     });
     identifier = componentIdentifier(app);
     key = `${app.identity}/master`;
