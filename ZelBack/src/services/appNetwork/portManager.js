@@ -53,7 +53,7 @@ const APP_DESCRIPTION_PREFIX = 'Flux_App_';
 
 // The api port this FluxOS listens on, read once as apiServer reads it: a config
 // reload can name another without a restart.
-const startupApiPort = globalThis.userconfig.initial.apiport || config.server.apiport;
+const startupApiPort = globalThis.userconfig.initial.apiport || config.get('server.apiport');
 
 /**
  * @returns {number|string} The API port this node is reached on: the one the proxy serves when
@@ -305,7 +305,7 @@ async function removeStaleUpnpMappings() {
     await serviceHelper.delay(upnpService.msUntilCleanupSlot(listeningApiPort()));
     if (!upnpService.isUPNP() || globalState.shutdownInProgress) return;
     const removed = await upnpService.removeStaleMappings(async () => {
-      const configuredApiPort = globalThis.userconfig.initial.apiport || config.server.apiport;
+      const configuredApiPort = globalThis.userconfig.initial.apiport || config.get('server.apiport');
       const held = [...upnpService.corePorts(listeningApiPort()), ...upnpService.corePorts(configuredApiPort)];
       if (socketPath()) {
         [publicPorts.getApiPort(), ...publicPorts.getAlsoServing()].forEach((port) => held.push(...upnpService.corePorts(port)));

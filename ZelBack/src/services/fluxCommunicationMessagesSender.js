@@ -471,9 +471,9 @@ async function broadcastMessageFromUserPost(req, res) {
  * @returns {{add: function(object): Promise<void>, finish: function(): Promise<void>}}
  */
 function syncAnswerBatches(peer, send, label) {
-  const maxCount = config.fluxapps.syncAnswerBatchSize;
-  const maxBytes = config.fluxapps.syncAnswerBatchBytes;
-  const maxEventBytes = config.fluxapps.gossipMessageMaxBytes;
+  const maxCount = config.get('fluxapps.syncAnswerBatchSize');
+  const maxBytes = config.get('fluxapps.syncAnswerBatchBytes');
+  const maxEventBytes = config.get('fluxapps.gossipMessageMaxBytes');
   let batch = [];
   let bytes = 0;
   let total = 0;
