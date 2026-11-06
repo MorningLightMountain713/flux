@@ -36,7 +36,6 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
   const MINUTE = 60 * 1000;
   let records;
   let events;
-  let locations;
   let listedAt;
   // each test's blocks sit above every block recorded before it
   let height = 6_000_000;
@@ -74,11 +73,9 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
     records = database.collection(config.database.daemon.collections.fluxnodeAddresses);
     const appsGlobal = dbHelper.databaseConnection().db(config.database.appsglobal.database);
     events = appsGlobal.collection(config.database.appsglobal.collections.appStateEvents);
-    locations = appsGlobal.collection(config.database.appsglobal.collections.appsLocations);
     // dropped, so the heights it has recorded go with it
     await fluxnodeAddressRecord.drop(database);
     await events.deleteMany({ ip: { $in: [OLD, NEW, ELSEWHERE] } });
-    await locations.deleteMany({ ip: { $in: [OLD, NEW, ELSEWHERE] } });
     height += 1000;
     listedAt = sinon.stub(networkStateService, 'getFluxnodeBySocketAddress').resolves(null);
   });
@@ -87,7 +84,6 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
     sinon.restore();
     await records.deleteMany({});
     await events.deleteMany({ ip: { $in: [OLD, NEW, ELSEWHERE] } });
-    await locations.deleteMany({ ip: { $in: [OLD, NEW, ELSEWHERE] } });
   });
 
   describe('a move arriving by gossip, with its node listed at the new address only', () => {
