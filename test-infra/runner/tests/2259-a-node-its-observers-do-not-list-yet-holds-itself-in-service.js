@@ -36,6 +36,15 @@ describe('a node its observers do not list yet holds itself in service', functio
       hookCtx: this,
       nodes: 3,
       configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1 } },
+      // A node of three can end with no outbound peer or no inbound one, and what
+      // the availability check counts for that is not this case's subject.
+      nodeConfigOverrides: {
+        [SUBJECT]: {
+          fluxapps: {
+            minOutgoing: 0, minIncoming: 0, minUniqueIpsOutgoing: 0, minUniqueIpsIncoming: 0,
+          },
+        },
+      },
     });
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1 });
     await client(SUBJECT).waitForEvent('availability:checked', (d) => d.available === true, 240000);

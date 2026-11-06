@@ -996,13 +996,6 @@ export async function unblockTraffic(container, peerIps, port) {
   }
 }
 
-// The IP the node's userconfig.js names as its own.
-export async function configuredIpOf(container) {
-  const r = await execInContainer(container, `node -p "require('/flux/config/userconfig.js').initial.ipaddress"`);
-  if (r.exitCode !== 0) throw new Error(`configuredIpOf: could not read userconfig.js: ${r.output}`);
-  return r.stdout.trim();
-}
-
 // Signals one node's FluxOS and returns once the process has exited. `hold`
 // keeps the node down afterwards, as a machine stays down until its next boot;
 // releaseFluxos brings it back.
