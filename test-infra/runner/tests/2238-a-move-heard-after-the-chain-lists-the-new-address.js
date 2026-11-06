@@ -180,7 +180,7 @@ describe('a move heard after the chain lists the new address', function () {
       expect(held.data.broadcastedAt, `the time node ${j} holds for the move`).to.equal(told.data.broadcastedAt);
       // eslint-disable-next-line no-await-in-loop
       await waitFor(async () => {
-        const rows = await dbClient(j + 1).getAppLocations(appName);
+        const rows = (await client(j).getAppLocations(appName)).data;
         return rows.map((row) => socketOf(row.ip)).join() === newSocket && new Date(rows[0].broadcastedAt).getTime() >= releasedAt;
       }, {
         timeout: 240000, interval: 3000, label: `node ${j} holds the node's own announcement at the new address only`,
