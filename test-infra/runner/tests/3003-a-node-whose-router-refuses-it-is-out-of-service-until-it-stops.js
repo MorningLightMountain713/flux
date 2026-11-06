@@ -65,6 +65,9 @@ const APPS_PORT_CHECK = {
 const PASSES_TO_DOS = DOS_THRESHOLD / 4;
 // the counted passes' waits, and as long again for the passes themselves
 const DOS_WITHIN_MS = 2 * PASSES_TO_DOS * ERROR_WAIT_MS;
+// The node's spawner, held off an app once it is removed: it is short of an instance
+// then, and the spawner would take it again, mapping its port over the removal.
+const SPAWNER_ATTEMPT = 'spawner:beforeAttempt';
 // the harness's longest removal retry (8 s) and one pass
 const RELEASED_WITHIN_MS = 90 * 1000;
 if (DOS_WITHIN_MS >= PASSED_WAIT_MS || RELEASED_WITHIN_MS >= DOS_WAIT_MS) {
@@ -172,6 +175,9 @@ describe('a node whose router refuses it is out of service until it stops', func
     await waitForAppInstalled(node, appName, 240000, { afterId: mark });
     expect((await gateway()).mappings.filter((m) => m.externalPort === appPort).map((m) => m.protocol).sort(), 'the app\'s port mapped').to.deep.equal(['TCP', 'UDP']);
 
+    // The app is short of an instance once it leaves, and the node's spawner would
+    // take it again, mapping its port over the removal the router refuses.
+    await node.holdCheckpoint(SPAWNER_ATTEMPT, appName);
     await setUpnpRefuseDeletes(nodeIp, Infinity);
     const refusedFrom = Date.now();
     const auth = await authenticate(node.url, fluxTeamKey());
@@ -202,6 +208,7 @@ describe('a node whose router refuses it is out of service until it stops', func
     const { requests, mappings } = await gateway();
     expect(mappings.some((m) => m.externalPort === appPort), 'the app\'s mapping removed').to.equal(false);
     expect(testMappings(requests, takenFrom).length, 'a test ran once the router took the removal').to.be.at.least(1);
+    await node.releaseCheckpoint(SPAWNER_ATTEMPT, appName);
   });
 
   it('is out of service once a full router refuses an app\'s mapping, sooner than its wait after a passing test', async function () {
@@ -252,6 +259,7 @@ describe('a node whose router refuses it is out of service until it stops', func
     await waitForAppInstalled(node, name, 240000, { afterId: mark });
     expect((await gateway()).mappings.some((m) => m.externalPort === port), 'the app\'s port mapped').to.equal(true);
 
+    await node.holdCheckpoint(SPAWNER_ATTEMPT, name);
     await setUpnpDeleteFault(nodeIp, 501);
     const faultFrom = Date.now();
     const auth = await authenticate(node.url, fluxTeamKey());
@@ -276,6 +284,7 @@ describe('a node whose router refuses it is out of service until it stops', func
     const lookup = ofPort.findIndex((r) => r.action === 'GetSpecificPortMappingEntry');
     expect(lookup, 'the retry looked the entry up').to.be.at.least(0);
     expect(ofPort.slice(lookup).filter((r) => r.action === 'DeletePortMapping'), 'no removal sent once it was found gone').to.have.length(0);
+    await node.releaseCheckpoint(SPAWNER_ATTEMPT, name);
   });
 
   it('counts a mapping as its own while the router answers its lookup with a fault, until the router removes it', async function () {
@@ -332,6 +341,7 @@ describe('a node whose router refuses it is out of service until it stops', func
     await waitForAppInstalled(node, name, 240000, { afterId: mark });
     expect((await gateway()).mappings.some((m) => m.externalPort === port), 'the app\'s port mapped').to.equal(true);
 
+    await node.holdCheckpoint(SPAWNER_ATTEMPT, name);
     const holdFrom = node.getLastEventId();
     await node.holdCheckpoint(BEFORE_APP, name);
     try {
@@ -362,5 +372,6 @@ describe('a node whose router refuses it is out of service until it stops', func
     await waitFor(async () => !(await gateway()).mappings.some((m) => m.externalPort === port), {
       timeout: RELEASED_WITHIN_MS, interval: 2000, label: 'the router removed the mapping once it would',
     });
+    await node.releaseCheckpoint(SPAWNER_ATTEMPT, name);
   });
 });
