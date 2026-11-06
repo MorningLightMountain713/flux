@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: heavy
 import {
   describe, it, before,
@@ -52,7 +53,7 @@ describe('a node its observers do not list yet holds itself in service', functio
 
   it('is answered "not listed" by a peer that does not list it', async function () {
     this.timeout(60000);
-    const url = `${client(OBSERVER).url}/flux/checkfluxavailability?ip=${client(SUBJECT).ip}&port=${API_PORT}`;
+    const url = `${client(OBSERVER).url}/flux/checkfluxavailability?ip=${client(SUBJECT).ip}&port=${API_PORT}&_=${Date.now()}`;
     const answer = await (await fetch(url)).json();
 
     expect(answer.status).to.equal('error');

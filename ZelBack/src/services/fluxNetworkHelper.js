@@ -454,6 +454,16 @@ const FluxAvailability = Object.freeze({
 const NOT_LISTED_MESSAGE = 'Asking Flux is not listed';
 
 /**
+ * Whether the answer to `/flux/checkfluxavailability` says the asked node does not
+ * list the address, rather than that it found nothing there.
+ * @param {object} answer The response body.
+ * @returns {boolean}
+ */
+function isNotListedAnswer(answer) {
+  return answer?.status === 'error' && answer?.data?.message === NOT_LISTED_MESSAGE;
+}
+
+/**
  * Whether a Flux node answers at `ip:port`: listed on the deterministic list, its
  * API on the minimum FluxOS version, its UI and its syncthing port up.
  * @param {string} ip IP address.
@@ -509,7 +519,7 @@ async function fluxAvailability(ip, port = config.get('server.apiport')) {
  * @param {string} port Port. Defaults to config.server.apiport.
  * @returns {Promise<boolean>} True when a Flux node answers there (fluxAvailability).
  */
-async function isFluxAvailable(ip, port = config.server.apiport) {
+async function isFluxAvailable(ip, port = config.get('server.apiport')) {
   return (await fluxAvailability(ip, port)) === FluxAvailability.AVAILABLE;
 }
 
@@ -2573,6 +2583,7 @@ module.exports = {
   isFluxAvailable,
   fluxAvailability,
   FluxAvailability,
+  isNotListedAnswer,
   NOT_LISTED_MESSAGE,
   checkFluxAvailability,
   getDecidedAddress,
