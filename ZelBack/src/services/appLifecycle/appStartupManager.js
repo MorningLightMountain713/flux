@@ -27,7 +27,7 @@ const containerMountRecovery = require('./containerMountRecovery');
 const fileOperationRecovery = require('../appSystem/fileOperationRecovery');
 const appNetworkLinker = require('./appNetworkLinker');
 const appSlice = require('./appSlice');
-const appPlacements = require('../appManagement/appPlacements');
+const placementDates = require('./placementDates');
 const upnpService = require('../upnpService');
 const { routerEvents } = require('../upnpRouter');
 const meshReconciler = require('../appMesh/meshReconciler');
@@ -577,17 +577,6 @@ async function placementByClock(bootContext) {
   return { placed: false, removed, failed: [] };
 }
 
-/**
- * Remove the placement records of apps not installed here, on every boot
- * whichever way it goes on. Run again until it succeeds.
- * @returns {Promise<void>}
- */
-async function tidyPlacementsOnBoot() {
-  await untilSucceeds('Removing stray placement records', async () => {
-    await appPlacements.removeStrayPlacements(await getInstalledAppNamesFromDb());
-  });
-}
-
 // What a wait answers when an owner holds the node out of service.
 const OUT_OF_SERVICE = Symbol('outOfService');
 
@@ -628,7 +617,6 @@ async function manageAppsOnBoot(bootContext) {
     log.error(`appStartupManager - Node is out of service (${nodeDosState.getStickyDosMessage()}); its removal unloads the apps, and boot starts none`);
   };
   try {
-    await tidyPlacementsOnBoot();
     // ahead of every container start, so no slice in use can be empty here
     await appSlice.stopEmptySlices();
     if (isOutOfService()) {
@@ -738,6 +726,11 @@ async function manageAppsOnBoot(bootContext) {
     // nothing is running until the reconcile below starts it. Never allowed to stop
     // that reconcile - a node that cannot migrate must still start its apps.
     await migrations.runBefore('bootReconcileDecided');
+    // Every instance installed before its resources held a date gets one, once
+    // the migrations have written the resources of what they adopt and move. Not
+    // awaited: it waits for this node's address, which a node can boot without,
+    // and until it lands the announcer dates such an instance by the same rule.
+    untilSucceeds('Dating placements', () => placementDates.dateUndatedPlacements());
 
     // The node-level question, asked where the apps are about to start: by the
     // rows when this node holds the network's view, by the jurors' clock when it

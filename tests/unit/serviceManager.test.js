@@ -14,7 +14,6 @@ const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 const appTamperingDetectionService = require('../../ZelBack/src/services/appTamperingDetectionService');
 const appsRuntimeState = require('../../ZelBack/src/services/appManagement/appsRuntimeState');
-const appPlacements = require('../../ZelBack/src/services/appManagement/appPlacements');
 const explorerService = require('../../ZelBack/src/services/explorerService');
 const upnpMappingRecord = require('../../ZelBack/src/services/upnpMappingRecord');
 const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
@@ -68,7 +67,6 @@ describe('serviceManager prepareDatabaseSchema', () => {
     sinon.stub(appTamperingDetectionService, 'prepareIncidentRollup').resolves();
     sinon.stub(appTamperingDetectionService, 'checkNodeReboot').resolves();
     sinon.stub(appsRuntimeState, 'prepareCollection').resolves();
-    sinon.stub(appPlacements, 'prepareCollection').resolves();
     const written = sinon.stub(upnpMappingRecord, 'writeWaiting').resolves();
     // the step after the record's, to end the preparation there
     sinon.stub(explorerService, 'prepareCollections').rejects(new Error('stop here'));
@@ -93,7 +91,6 @@ describe('serviceManager prepareDatabaseSchema, temp messages and install errors
     sinon.stub(appTamperingDetectionService, 'prepareIncidentRollup').resolves();
     sinon.stub(appTamperingDetectionService, 'checkNodeReboot').resolves();
     sinon.stub(appsRuntimeState, 'prepareCollection').resolves();
-    sinon.stub(appPlacements, 'prepareCollection').resolves();
     sinon.stub(upnpMappingRecord, 'writeWaiting').resolves();
     sinon.stub(explorerService, 'prepareCollections').resolves();
     const dropped = sinon.stub(messageStore, 'dropMalformedStoredEvents').resolves(0);
