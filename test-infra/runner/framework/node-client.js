@@ -297,6 +297,7 @@ export function nodeClient(nodeNum) {
         'testrun:swept',
         'reinstall:passEnded',
         'app:componentRedeployed',
+        'app:reconciled',
         'app:specStored',
         'app:running',
         // what this node records of when it took each app it holds
