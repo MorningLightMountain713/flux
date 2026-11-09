@@ -85,6 +85,22 @@ const queues = new Map();
 const removals = new Map();
 // told the key of every lease released
 const releasedListeners = [];
+// Callers of whenNoneHeldOfType still waiting: { types, resolve }.
+const quietWaiters = new Set();
+
+function heldOfType(types) {
+  return [...leases.values()].some((lease) => types.includes(lease.type));
+}
+
+// Resolves every waiter none of whose types is held any more.
+function notifyQuietWaiters() {
+  quietWaiters.forEach((waiter) => {
+    if (heldOfType(waiter.types)) return;
+    quietWaiters.delete(waiter);
+    waiter.resolve();
+  });
+}
+
 // Monotonic, process-local source for the opaque release token.
 let nextToken = 0;
 
@@ -125,6 +141,7 @@ function release(key, token) {
   releasedListeners.forEach((listener) => listener(key));
   // eslint-disable-next-line no-use-before-define
   startNext(key);
+  notifyQuietWaiters();
   return true;
 }
 
@@ -208,7 +225,19 @@ function anyHeld() {
  * @returns {boolean} Whether an operation of any of these types holds an app.
  */
 function anyHeldOfType(...types) {
-  return [...leases.values()].some((lease) => types.includes(lease.type));
+  return heldOfType(types);
+}
+
+/**
+ * Resolves once no lease of the given types is held: at once when none is, else
+ * at the release (or force-release) that leaves none. Leases of those types
+ * acquired before then are waited for too.
+ * @param {...string} types
+ * @returns {Promise<void>}
+ */
+function whenNoneHeldOfType(...types) {
+  if (!heldOfType(types)) return Promise.resolve();
+  return new Promise((resolve) => { quietWaiters.add({ types, resolve }); });
 }
 
 /**
@@ -388,6 +417,7 @@ function clear() {
   removals.clear();
   queues.clear();
   leases.clear();
+  notifyQuietWaiters();
 }
 
 module.exports = {
@@ -409,6 +439,7 @@ module.exports = {
   listHeld,
   anyHeld,
   anyHeldOfType,
+  whenNoneHeldOfType,
   preempt,
   signalOf,
   throwIfPreempted,
