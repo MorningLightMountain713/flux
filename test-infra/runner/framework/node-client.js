@@ -498,7 +498,7 @@ export function nodeClient(nodeNum) {
         // events of a sync answer over gossipMessageMaxBytes, left out
         'sync:eventsDropped',
         'hashSync:complete',
-        'hashSync:bulkFetched',
+        'hashSync:batchFetched',
         'hashSync:failed',
         'hashSync:ephemeralRound',
         'hashRequest:received',

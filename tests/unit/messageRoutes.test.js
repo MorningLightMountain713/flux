@@ -40,6 +40,7 @@ const ORDERED_TYPES = [
   'fluxapptempsync', 'fluxapprunningsync', 'fluxappinstallingsync',
   'fluxappinstallingerrorssync', 'fluxappcontentmanifestindex', 'fluxappcontentmanifestsync',
   'fluxappingressindex', 'fluxappingresssync',
+  'fluxappmessagesync',
 ];
 
 describe('messageRoutes tests', () => {

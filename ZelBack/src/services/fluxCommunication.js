@@ -40,6 +40,7 @@ const contentSlotService = require('./appLifecycle/contentSlotService');
 const contentManifestSyncService = require('./appMessaging/contentManifestSyncService');
 const fluxEventBus = require('./utils/fluxEventBus');
 const { appSyncEvents, EVENTS: SYNC_EVENTS } = require('./utils/appSyncEvents');
+const messageBatchRequests = require('./appMessaging/messageBatchRequests');
 const { INTENT } = require('./utils/messageIntent');
 const {
   NONE, ROUTE, register, declaredIntent, handlerFor, isOrdered, noteSkipped, unmetNeed,
@@ -1698,13 +1699,14 @@ async function verifySyncEnvelope(msgObj) {
 async function dispatchSyncResponse(msgObj, peerSocket) {
   try {
     const peerKey = peerSocket.key;
-    // The manifest and ingress reconcile response types ride their own request/response
-    // and are gated by the reconcile service's active round (checked in their handlers),
-    // not by the requester's isSyncResponseWanted the boot-sync types are gated by.
+    // The reconcile response types ride their own request/response and are gated
+    // by the reconcile service's active round, and a message batch by the request
+    // it answers (each checked in its handler), not by the requester's
+    // isSyncResponseWanted the boot-sync types are gated by.
     const type = msgObj.data?.type;
-    const isReconcile = type === 'fluxappcontentmanifestindex' || type === 'fluxappcontentmanifestsync'
-      || type === 'fluxappingressindex' || type === 'fluxappingresssync';
-    if (!isReconcile && (!peerManager.isSyncArrivalWanted(peerSocket)
+    const gatedByItsHandler = type === 'fluxappcontentmanifestindex' || type === 'fluxappcontentmanifestsync'
+      || type === 'fluxappingressindex' || type === 'fluxappingresssync' || type === 'fluxappmessagesync';
+    if (!gatedByItsHandler && (!peerManager.isSyncArrivalWanted(peerSocket)
       || !peerManager.isSyncResponseWanted(peerSocket, msgObj.data?.requestTimestamp))) {
       // No request to this connection is open, so nobody asked for it. Said, because
       // the drop is otherwise silent.
@@ -1863,6 +1865,7 @@ peerManager.handshakeFrameDispatcher = (msg, peer) => handlerFor(msg.data.type)(
 peerManager.linkHandshake = (peer) => arcaneLink.startLink(peer);
 
 // Answers to a sync this node asked for, which is why they are ordered.
+register('fluxappmessagesync', (msg, peer) => messageBatchRequests.receiveFrame(msg.data, peer.key), ROUTE.ORDERED, INTENT.ANSWER, STORED);
 register('fluxapptempsync', handleTempSyncResponse, ROUTE.ORDERED, INTENT.ANSWER, STORED);
 register('fluxapprunningsync', handleAppRunningSyncResponse, ROUTE.ORDERED, INTENT.ANSWER, STORED);
 register('fluxappinstallingsync', handleAppInstallingSyncResponse, ROUTE.ORDERED, INTENT.ANSWER, STORED);
