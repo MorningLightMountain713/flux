@@ -74,7 +74,6 @@ describe('a node keeps its own record of when it took an app', function () {
     const app = await buildSeedableApp({
       name: appName,
       instances: 1,
-      pinnedTo: [HOLDER],
       compose: [{
         name: appName,
         description: 'placement record',
