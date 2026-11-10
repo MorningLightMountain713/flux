@@ -16,7 +16,7 @@ import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
-import { deliverAppMessage, deliverWhileCutOff } from '../framework/app-delivery.js';
+import { deliverApp, deliverWhileCutOff } from '../framework/app-delivery.js';
 import { startTicker, stopTicker } from '../framework/daemon-control.js';
 import { waitForDaemonReady, waitForOrchestratorState, waitFor } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
@@ -62,10 +62,10 @@ describe('a running node applies late messages app by app', function () {
     await stopTicker();
 
     // the two apps the node boots holding
-    untouched = await buildSeedableApp({ name: `e2eHeld${stamp}` });
-    updated = await buildSeedableApp({ name: `e2eHeldUp${stamp}` });
-    await deliverAppMessage(env, untouched.message, PEERS);
-    await deliverAppMessage(env, updated.message, PEERS);
+    untouched = await buildSeedableApp({ env, name: `e2eHeld${stamp}` });
+    updated = await buildSeedableApp({ env, name: `e2eHeldUp${stamp}` });
+    await deliverApp(env, untouched, PEERS);
+    await deliverApp(env, updated, PEERS);
     const subject = await env.startNode(SUBJECT);
     await waitForDaemonReady(subject);
     await env.startDiscovery([SUBJECT]);
@@ -87,7 +87,7 @@ describe('a running node applies late messages app by app', function () {
     for (let k = 0; k < LATE_APPS; k += 1) {
       const name = `e2eLate${k}x${stamp}`;
       // eslint-disable-next-line no-await-in-loop
-      current = await buildSeedableApp({ name });
+      current = await buildSeedableApp({ env, name });
       late.push(current);
       for (let j = 1; j <= UPDATES; j += 1) {
         // eslint-disable-next-line no-await-in-loop
