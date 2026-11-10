@@ -915,16 +915,6 @@ export function dbClient(nodeNum) {
       await globalDb.collection('zelappsinformation').deleteOne({ name });
     },
 
-    async seedPermanentMessage(msg) {
-      const globalDb = await db('appsGlobal');
-      await globalDb.collection('zelappsmessages').insertOne({ ...msg });
-    },
-
-    async seedPermanentMessages(msgs) {
-      const globalDb = await db('appsGlobal');
-      await globalDb.collection('zelappsmessages').insertMany(msgs.map((msg) => ({ ...msg })));
-    },
-
     // The node's record of app payments its scan found: { hash, txid, height, txIndex, value,
     // message }. An entry without a position takes the next one at its height, in entry order.
     async seedAppHashes(entries) {
@@ -980,27 +970,6 @@ export function dbClient(nodeNum) {
     async appHashRecords(query = {}) {
       const explorerDb = await db('explorer');
       return explorerDb.collection('zelappshashes').find(query, { projection: { _id: 0 } }).toArray();
-    },
-
-    async insertAppHashRecord(record) {
-      const explorerDb = await db('explorer');
-      await explorerDb.collection('zelappshashes').insertOne(record);
-    },
-
-    async appHashIndexes() {
-      const explorerDb = await db('explorer');
-      return explorerDb.collection('zelappshashes').indexes();
-    },
-
-    async explainAppHashes(query) {
-      const explorerDb = await db('explorer');
-      const { executionStats } = await explorerDb.collection('zelappshashes').find(query).explain('executionStats');
-      return executionStats;
-    },
-
-    async dropAppHashIndex(name) {
-      const explorerDb = await db('explorer');
-      await explorerDb.collection('zelappshashes').dropIndex(name);
     },
     // Where an app runs is a derivation over the app state event log, so seeding a
     // location means asserting the apprunning event the derivation reads. There is no
@@ -1097,7 +1066,6 @@ export function dbClient(nodeNum) {
       const globalDb = await db('appsGlobal');
       await globalDb.collection('zelappslocation').updateOne({ name, ip }, { $set: { runningSince: new Date(runningSince) } });
     },
-
 
     async seedInstallingLocation({ name, ip, broadcastedAt }) {
       const globalDb = await db('appsGlobal');
