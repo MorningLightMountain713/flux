@@ -1,21 +1,20 @@
 // fleet: 3
 import {
-  describe, it, before,
+  describe, it, before, after,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
-import { crashFluxos, getAppContainerStatus } from '../framework/container.js';
+import { appDataRoot, crashFluxos, getAppContainerStatus } from '../framework/container.js';
 import { electMaster, clearMaster, resetFdm } from '../framework/fdm-control.js';
 import {
-  waitFor, waitForFolderTakenOn, waitForUp, waitForElectionDecisions,
+  waitFor, waitForReconcileActuated, waitForUp, waitForElectionDecisions,
 } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import { isDaemonUp, listFolderFiles } from '../framework/syncthing-real.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A primary's FluxOS dies without announcing a shutdown. Its container and its
 // syncthing go on running, and its location lapses. The standby that remembers
@@ -36,7 +35,6 @@ const LOCATION_TTL_S = 240;
 const SIGTERM_EXPIRY_S = 120;
 // The lapse, the shutdown window a release would wait out, and several passes beyond.
 const WATCHED_MS = (LOCATION_TTL_S + SIGTERM_EXPIRY_S) * 1000 + 8 * 60 * 1000;
-const appDir = (name) => `/mnt/appdata/flux-apps/flux${name}_${name}`;
 
 describe('a running primary whose location lapsed is never started beside', function () {
   let env;
@@ -76,20 +74,21 @@ describe('a running primary whose location lapsed is never started beside', func
     await electMaster(appName, client(B).ip);
     const primaryAfter = client(B).getLastEventId();
     await installOnNodes(env, app, [B]);
-    await waitForFolderTakenOn(client(B), identifier, 120000, { afterId: primaryAfter });
+    await waitForReconcileActuated(client(B), identifier, 'dataCleared', 120000, { afterId: primaryAfter });
     await seedSyncScopedData(env, appName, B);
     await waitForUp(client(B), appName, 'the primary is running', { timeout: 180000, interval: 3000 });
 
     const standbyAfter = client(A).getLastEventId();
     await installOnNodes(env, app, [A]);
-    await waitForFolderTakenOn(client(A), identifier, 120000, { afterId: standbyAfter });
-    await waitFor(async () => (await listFolderFiles(client(A), `${appDir(appName)}/appdata`)).split(' ').includes('seed-data'), {
+    await waitForReconcileActuated(client(A), identifier, 'dataCleared', 120000, { afterId: standbyAfter });
+    await waitFor(async () => (await listFolderFiles(client(A), `${await appDataRoot(client(A).container, appName)}/appdata`)).split(' ').includes('seed-data'), {
       timeout: 240000, interval: 5000, label: 'the primary\'s data reached the standby',
     });
     await waitForElectionDecisions(client(A), identifier, 'primaryObserved', 1, { timeout: 60000 });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await resetFdm().catch(() => {});
     await env?.teardown();
   });

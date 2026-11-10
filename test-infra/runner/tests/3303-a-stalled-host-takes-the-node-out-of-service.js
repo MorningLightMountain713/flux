@@ -2,7 +2,7 @@
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { execInContainer, getAppContainerStatus } from '../framework/container.js';
+import { appContainerName, execInContainer, getAppContainerStatus } from '../framework/container.js';
 import {
   waitFor, waitForUp, waitForAppInstalled, assertNoEvent,
 } from '../framework/wait.js';
@@ -18,7 +18,6 @@ import {
   DOCKERD_UNIT, freezeUnit, restartFluxos, unitCgroup,
 } from '../framework/systemd-control.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A host that stops returning the disk under docker, on a real kernel: the
 // filesystem the node's docker keeps its data on is frozen (framework/host-stall.js)
@@ -81,13 +80,8 @@ const outOfServiceForTheStall = (data) => data.dosState >= 100
 // an app's slice, inside flux-apps.slice; the app names here have no '-', which
 // a slice name escapes
 const sliceOf = (appName) => `flux-apps-${appName}.slice`;
-const containerOf = (appName) => `flux${appName}_${appName}`;
-// What of the app can still run, read from its slice, which outlives its containers.
-// A stopped slice runs nothing: stopping it kills every process in it, and the
-// removal stops it once docker's calls have each ended at their deadline.
+// what of the app can still run, read from its slice, which outlives its containers
 async function sliceProcessesThatCanRun(container, appName) {
-  const state = await execInContainer(container, `systemctl show -p ActiveState --value ${sliceOf(appName)}`);
-  if (['inactive', 'failed'].includes(state.stdout.trim())) return [];
   return processesThatCanRun(container, await unitCgroup(container, sliceOf(appName)));
 }
 
@@ -139,12 +133,13 @@ describe('a stalled host takes the node out of service', function () {
     await waitForUp(client, appName, 'the app is up');
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await env?.teardown();
   });
 
   it('runs the app in its own slice', async function () {
-    const cgroup = await containerCgroup(container, containerOf(appName));
+    const cgroup = await containerCgroup(container, await appContainerName(container, appName));
     const slice = await unitCgroup(container, sliceOf(appName)).catch(() => null);
     expect(slice !== null && cgroup.startsWith(`${slice}/`), `the app container is in ${cgroup}, not in its slice ${slice}, so the kill below has nothing to find`).to.equal(true);
   });
@@ -249,7 +244,7 @@ describe('a stalled host takes the node out of service', function () {
       killClient = env.clients[index];
       ({ container: killContainer } = killClient);
       await waitForUp(killClient, killedName, 'the app is up');
-      appCgroup = await containerCgroup(killContainer, containerOf(killedName));
+      appCgroup = await containerCgroup(killContainer, await appContainerName(killContainer, killedName));
       anchor = killClient.getLastEventId();
       step(`freezing node ${index}`);
       await freezeDocker(killContainer);
