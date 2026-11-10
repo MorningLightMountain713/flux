@@ -25,6 +25,7 @@ import {
 } from './wait.js';
 import { throwIfInfraDead, sleepUnlessInfraDead } from './infra-death.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from './subnet-config.js';
+import { IMAGE_TAG } from './flux-spec-vendor.js';
 import { dialerCount, expectedPeerTotal, ringPeerFloors } from './peer-topology.js';
 import { setSynced, setSyncState, setNoPeerData } from './syncthing-control.js';
 import {
@@ -144,15 +145,22 @@ export async function seedSpecUpdate(env, updated, indices) {
  */
 export async function holdSpawnerExcept(env, appName, indices) {
   const free = new Set(indices);
-  await Promise.all(onlineNodes(env).filter((i) => !free.has(i))
+  await Promise.all(spawnerNodes(env).filter((i) => !free.has(i))
     .map((i) => env.clients[i].holdCheckpoint('spawner:beforeAttempt', appName)));
 }
 
 /** Release every running node's spawner for this app; a released node judges the app afresh. */
-export async function releaseSpawnerHolds(env, appName, indices = onlineNodes(env)) {
+export async function releaseSpawnerHolds(env, appName, indices = spawnerNodes(env)) {
   await Promise.all(indices.map((i) => env.clients[i].releaseCheckpoint('spawner:beforeAttempt', appName)));
 }
 
+// The nodes whose spawner a suite can hold: those running this tree's build. A
+// stub peer or a node not yet booted has no client, and a node on another build (a
+// release a suite upgrades from) has no checkpoints: its spawner places by that
+// release's rules.
+function spawnerNodes(env) {
+  return env.clients.map((client, i) => (client && env.nodeImageTag(i) === IMAGE_TAG ? i : -1)).filter((i) => i >= 0);
+}
 /**
  * Place an app on the nodes named, and nowhere else, while every running node
  * knows it: every other node's spawner is held at its attempt while the app is
