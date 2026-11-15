@@ -40,8 +40,9 @@ const dgram = require('dgram');
  * add the destination to the fixtures below.
  */
 
-// External fixtures the unit tier legitimately uses: mongo (tests/init's db
-// config). The docker daemon is a unix socket, matched separately, or the
+// External fixtures the unit tier legitimately uses: mongo, on loopback or at
+// the host FLUX_DATABASE names (the unit config's database url; run-unit.sh
+// names its own). The docker daemon is a unix socket, matched separately, or the
 // daemon DOCKER_HOST names (tcp://host:port), which run-unit.sh gives its own.
 //
 // Port 1 on loopback is the one destination a test needs to be CLOSED rather
@@ -57,6 +58,10 @@ const dockerDaemon = (() => {
   const match = /^tcp:\/\/([^:/]+):(\d+)/.exec(process.env.DOCKER_HOST || '');
   return match ? { host: match[1], port: Number(match[2]) } : null;
 })();
+
+// The database host FLUX_DATABASE names, or null (loopback, already allowed).
+const databaseHost = process.env.FLUX_DATABASE || null;
+const DATABASE_PORT = 27_017;
 
 // Ports this process is listening on — its own test servers.
 const ownPorts = new Set();
@@ -130,6 +135,7 @@ net.Socket.prototype.connect = function connect(...args) {
   };
   if (allowed(host)) return origConnect.apply(this, args);
   if (dockerDaemon && host === dockerDaemon.host && port === dockerDaemon.port) return origConnect.apply(this, args);
+  if (databaseHost && host === databaseHost && port === DATABASE_PORT) return origConnect.apply(this, args);
 
   // A name the connection resolves through its own lookup reaches whatever that
   // lookup answers, and asks no resolver this file does not guard: decided by
@@ -175,8 +181,9 @@ dgram.Socket.prototype.send = function send(...args) {
 
 // DNS never reaches net.Socket.connect, so a resolver query is network I/O the
 // socket hook cannot see — and a lookup for a hostname that fails to resolve
-// leaves no other trace. Localhost is answered from the hosts file; the one
-// other name the unit tier asks about is the docker daemon DOCKER_HOST names.
+// leaves no other trace. Localhost is answered from the hosts file; the other
+// names the unit tier asks about are the docker daemon DOCKER_HOST names and
+// the database host FLUX_DATABASE names.
 function guardDns(module, names) {
   for (const name of names) {
     if (typeof module[name] !== 'function') continue;
@@ -185,7 +192,8 @@ function guardDns(module, names) {
     module[name] = function guarded(hostname, ...rest) {
       // An IP literal is answered without asking a resolver anything, so it is
       // not network I/O — dns.lookup is routinely used to normalise addresses.
-      if (isLoopback(hostname) || net.isIP(hostname) || hostname === dockerDaemon?.host) {
+      if (isLoopback(hostname) || net.isIP(hostname) || hostname === dockerDaemon?.host
+        || (databaseHost && hostname === databaseHost)) {
         return orig(hostname, ...rest);
       }
       violations.push({ test: currentTest, target: `dns:${name}(${hostname})`, stack: stackFrames() });
