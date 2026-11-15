@@ -2,19 +2,22 @@ const { expect } = require('chai');
 const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const messageVerifier = require('../../ZelBack/src/services/appMessaging/messageVerifier');
+const temporaryMessageRecord = require('../../ZelBack/src/services/appMessaging/temporaryMessageRecord');
 const { requireMongo } = require('./dbTestHelper');
 
 describe('the temporary messages route', () => {
   before(requireMongo);
 
   const hash = 'c'.repeat(64);
-  const stored = {
+  const message = {
     hash,
     type: 'fluxappregister',
     version: 1,
     appSpecifications: { name: 'RouteApp' },
-    timestamp: 1,
+    timestamp: Date.now(),
     signature: 'sig',
+  };
+  const admission = {
     clientTag: 'd'.repeat(64),
     clientTagHeight: 3_081_600,
     clientTagCap: 100,
@@ -23,11 +26,10 @@ describe('the temporary messages route', () => {
   let collection;
 
   beforeEach(async () => {
-    await dbHelper.initiateDB();
     collection = dbHelper.databaseConnection().db(config.database.appsglobal.database)
-      .collection(config.database.appsglobal.collections.appsTemporaryMessages);
+      .collection(config.database.appsglobal.collections.appMessages);
     await collection.deleteMany({ hash });
-    await collection.insertOne({ ...stored });
+    await temporaryMessageRecord.insertTemporaryMessage(message, admission);
   });
 
   afterEach(async () => {
