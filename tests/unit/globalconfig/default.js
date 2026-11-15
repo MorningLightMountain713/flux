@@ -37,6 +37,7 @@ const database = process.env.FLUX_DATABASE || '127.0.0.1';
 const harnessOverrides = {
   network: 'mainnet',
   testEventStream: false,
+  testCheckpointsHeldAtStart: [],
   system: {
     bootIdPath: '/proc/sys/kernel/random/boot_id',
     heartbeatIntervalMs: 30_000,

@@ -14,6 +14,8 @@ module.exports = {
   network,
   loglevel: 'debug', // severity ordering specified by RFC5424
   testEventStream: false,
+  // checkpoints held from the moment the process starts, with the test event stream on (harness)
+  testCheckpointsHeldAtStart: [],
   system: {
     bootIdPath: '/proc/sys/kernel/random/boot_id',
     heartbeatIntervalMs: 30_000,

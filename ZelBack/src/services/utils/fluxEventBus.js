@@ -274,7 +274,7 @@ class FluxEventBus extends EventEmitter {
     this.#snapshots = new Map();
     // Held from the moment the process starts, for a path that runs before the
     // harness can reach the node: its boot.
-    if (this.#enabled && config.has('testCheckpointsHeldAtStart')) {
+    if (this.#enabled) {
       config.get('testCheckpointsHeldAtStart').forEach((name) => this.holdCheckpoint(name));
     }
   }
