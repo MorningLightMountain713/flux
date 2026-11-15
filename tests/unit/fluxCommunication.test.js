@@ -2020,6 +2020,7 @@ describe('fluxCommunication tests', () => {
       capabilities.setForTests(['localDbPrepared', 'appRegistryConsistent'], true);
       wanted = (socket) => socket === PEER_SOCKET;
       sinon.stub(peerManager, 'isSyncResponseWanted').callsFake((socket) => wanted(socket));
+      sinon.stub(peerManager, 'isSyncArrivalWanted').callsFake((socket) => wanted(socket));
       // The dispatcher verifies the envelope before it reaches a handler, and
       // these fixtures carry no signature. Stubbed so the chain under test is
       // arrival -> queue -> handler rather than the envelope check.
@@ -2608,6 +2609,7 @@ describe('fluxCommunication tests', () => {
 
     it('a chunk whose envelope verifies is progress, and its stream is handled', async () => {
       sinon.stub(peerManager, 'isSyncResponseWanted').returns(true);
+      sinon.stub(peerManager, 'isSyncArrivalWanted').returns(true);
       sinon.stub(fluxCommunicationUtils, 'verifyFluxBroadcast')
         .resolves({ result: fluxCommunicationUtils.VerifyResult.OK, announcer: null });
       const peerKey = '10.20.30.42:16127';
@@ -2625,6 +2627,7 @@ describe('fluxCommunication tests', () => {
 
     it('a chunk whose envelope does not verify ends the request, and its stream is not handled', async () => {
       sinon.stub(peerManager, 'isSyncResponseWanted').returns(true);
+      sinon.stub(peerManager, 'isSyncArrivalWanted').returns(true);
       sinon.stub(fluxCommunicationUtils, 'verifyFluxBroadcast')
         .resolves({ result: fluxCommunicationUtils.VerifyResult.BAD_SIGNATURE, announcer: null });
       const peerKey = '10.20.30.43:16127';
@@ -3855,6 +3858,7 @@ describe('a message is skipped while a capability its type needs is down', () =>
   it('ends a sync answer\'s stream at a chunk it skips, without saying the peer failed', async () => {
     sinon.stub(log, 'warn');
     sinon.stub(peerManager, 'isSyncResponseWanted').returns(true);
+    sinon.stub(peerManager, 'isSyncArrivalWanted').returns(true);
     sinon.stub(ingressAttestationSyncService, 'isPeerInActiveRound').returns(true);
     const deposit = sinon.stub(ingressAttestationSyncService, 'depositDigests');
     const seen = { unstored: [], unverified: [], completed: [] };
