@@ -248,7 +248,7 @@ describe('fluxCommunication tests', () => {
 
         await fluxCommunication.handleAppMessages(message, '127.0.0.5', '16127');
 
-        sinon.assert.calledOnceWithExactly(announceSpy, objectHash(data), '127.0.0.5:16127');
+        sinon.assert.calledOnceWithExactly(announceSpy, objectHash(data), '127.0.0.5:16127', undefined);
       });
 
       it('is not relayed when it answers this node\'s own request for the hash', async () => {
@@ -337,7 +337,7 @@ describe('fluxCommunication tests', () => {
 
       await fluxCommunication.handleAppMessages(message, fromIp, port);
 
-      sinon.assert.calledOnceWithExactly(announceSpy, objectHash(message.data), `${fromIp}:${port}`);
+      sinon.assert.calledOnceWithExactly(announceSpy, objectHash(message.data), `${fromIp}:${port}`, undefined);
     }).timeout(10_000);
 
     it('should not send broadcast if signature is invalid', async () => {
@@ -473,7 +473,7 @@ describe('fluxCommunication tests', () => {
 
       await fluxCommunication.handleAppRunningMessage(message, fromIp, port);
 
-      sinon.assert.calledOnceWithExactly(announceSpy, objectHash(message.data), `${fromIp}:${port}`);
+      sinon.assert.calledOnceWithExactly(announceSpy, objectHash(message.data), `${fromIp}:${port}`, undefined);
     }).timeout(10_000);
 
     it('should not send broadcast if message is older than 3900 seconds', async () => {
