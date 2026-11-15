@@ -175,8 +175,8 @@ dgram.Socket.prototype.send = function send(...args) {
 
 // DNS never reaches net.Socket.connect, so a resolver query is network I/O the
 // socket hook cannot see — and a lookup for a hostname that fails to resolve
-// leaves no other trace. Localhost is answered from the hosts file and is the
-// only name the unit tier legitimately asks about.
+// leaves no other trace. Localhost is answered from the hosts file; the one
+// other name the unit tier asks about is the docker daemon DOCKER_HOST names.
 function guardDns(module, names) {
   for (const name of names) {
     if (typeof module[name] !== 'function') continue;
@@ -185,7 +185,7 @@ function guardDns(module, names) {
     module[name] = function guarded(hostname, ...rest) {
       // An IP literal is answered without asking a resolver anything, so it is
       // not network I/O — dns.lookup is routinely used to normalise addresses.
-      if (isLoopback(hostname) || net.isIP(hostname)) {
+      if (isLoopback(hostname) || net.isIP(hostname) || hostname === dockerDaemon?.host) {
         return orig(hostname, ...rest);
       }
       violations.push({ test: currentTest, target: `dns:${name}(${hostname})`, stack: stackFrames() });
