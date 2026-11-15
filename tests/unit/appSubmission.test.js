@@ -14,7 +14,8 @@ const { FluxPeerManager, PEER_SOURCE } = require('../../ZelBack/src/services/uti
 const { asConfig } = require('./fixtures/config');
 const { fluxapps: shippedFluxapps } = require('../../ZelBack/config/default');
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
+const admissionQuorum = require('../../ZelBack/src/services/appMessaging/admissionQuorum');
+const unpaidAdmission = require('../../ZelBack/src/services/appMessaging/unpaidAdmission');
 
 // The spec library is real here, not stubbed — see tests/unit/fixtures/fluxSpec.js
 // for why. What stays stubbed is I/O and FluxOS policy.
@@ -1235,7 +1236,7 @@ describe('appSubmission tests', () => {
   describe('a registration carrying content', () => {
     let calls;
     let authorize;
-    let getTempMessage;
+    let alreadyAdmitted;
     let appSubmission;
     const envelope = { algorithm: 'x', encapsulatedKey: 'k', nonce: 'n', ciphertext: 'c' };
 
@@ -1250,7 +1251,7 @@ describe('appSubmission tests', () => {
       });
       stubs.contentBlobService.encryptAndUploadBlobs.callsFake(async () => { calls.push('upload'); return []; });
       authorize = sinon.stub().callsFake(async () => { calls.push('authorize'); });
-      getTempMessage = sinon.stub().resolves({ hash: 'f'.repeat(64) });
+      alreadyAdmitted = sinon.stub().resolves(false);
       appSubmission = load({
         '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(true) },
         '../utils/peerState': { peerManager: { getNumberOfPeers: () => 100 } },
@@ -1259,13 +1260,14 @@ describe('appSubmission tests', () => {
           deserializeTempMessage: sinon.stub().resolves({ requiresArcaneAttestation: () => false }),
           authorize,
         },
-        '../fluxCommunicationMessagesSender': {
-          broadcastTemporaryAppMessage: sinon.stub().callsFake(async () => { calls.push('broadcast'); }),
+        '../appMessaging/admissionQuorum': {
+          ...admissionQuorum,
+          requireQuorum: sinon.stub().returns(true),
+          alreadyAdmitted,
+          admit: sinon.stub().callsFake(async () => { calls.push('admit'); }),
         },
+        '../appMessaging/unpaidAdmission': { ...unpaidAdmission, tagSubmission: sinon.stub().resolves({ clientTag: 'tag', clientTagHeight: 1 }) },
         '../appMessaging/ingressAttestationService': { emit: sinon.stub().resolves() },
-        '../appMessaging/messageVerifier': { requestAppMessage: sinon.stub().resolves() },
-        '../appDatabase/appsRepository': { getTempMessage, getPermanentMessage: sinon.stub().resolves(null) },
-        '../serviceHelper': { ...serviceHelper, delay: sinon.stub().resolves() },
         '../utils/globalState': { isArcane: () => true },
       });
     });
@@ -1291,26 +1293,19 @@ describe('appSubmission tests', () => {
       expect(calls).to.deep.equal(['authorize']);
     });
 
-    it('answers no hash for a registration this node broadcast and does not hold', async () => {
-      getTempMessage.resolves(null);
+    it('answers the hash of a registration the network already holds, and opens, uploads and admits nothing', async () => {
+      alreadyAdmitted.resolves(true);
       const hash = await appSubmission.registerAppGlobaly({
-        appSpecification: { ...V9_SUBMISSION }, timestamp: Date.now(), signature: 'sig', type: 'fluxappregister', version: 2, extend: true,
+        appSpecification: { ...V9_SUBMISSION }, timestamp: Date.now(), signature: 'sig', type: 'fluxappregister', version: 2, extend: true, client: { headers: {} },
       });
-      expect(hash).to.equal(null);
-      expect(calls).to.include('broadcast');
+      expect(hash).to.equal('f'.repeat(64));
+      expect(calls).to.deep.equal([]);
     });
 
-    it('a registration this node does not hold once broadcast is answered as one to try again', async () => {
-      getTempMessage.resolves(null);
-      const res = await register();
-      expect(res.body.status, JSON.stringify(res.body)).to.equal('error');
-      expect(res.body.data.message).to.equal('Unable to register application on the network. Try again later.');
-    });
-
-    it('a signed registration uploads its content after the signature is checked and before it is broadcast', async () => {
+    it('a signed registration uploads its content after the signature is checked and before it is admitted', async () => {
       const res = await register();
       expect(res.body.status, JSON.stringify(res.body)).to.equal('success');
-      expect(calls).to.deep.equal(['authorize', 'open', 'upload', 'broadcast']);
+      expect(calls).to.deep.equal(['authorize', 'open', 'upload', 'admit']);
     });
   });
 
@@ -1348,6 +1343,7 @@ describe('appSubmission tests', () => {
         config: asConfig({ fluxapps: { latestSupportedSpecVersion: 9, minOutgoing: MIN_OUTGOING, minIncoming: MIN_INCOMING } }),
         '../utils/peerState': { peerManager: manager },
         '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(true) },
+        '../appMessaging/admissionQuorum': { ...admissionQuorum, requireQuorum: sinon.stub().returns(true) },
       });
       const res = { json: sinon.stub() };
       await appSubmission.registerAppGlobalyApi({ headers: {}, body }, res);

@@ -12,8 +12,9 @@ const ingressCapture = require('../utils/ingressCapture');
 const registryManager = require('../appDatabase/registryManager');
 const verificationHelper = require('../verificationHelper');
 const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
+const admissionQuorum = require('../appMessaging/admissionQuorum');
+const unpaidAdmission = require('../appMessaging/unpaidAdmission');
 const placementFeasibility = require('../appPlacement/placementFeasibility');
-const messageVerifier = require('../appMessaging/messageVerifier');
 const appEventVerifier = require('../appMessaging/appEventVerifier');
 const { verifyImageRegistryAndArchitectures } = require('../appSecurity/imageArchitectureValidator');
 const {
@@ -509,15 +510,17 @@ function holdsEnoughPeersToSubmit() {
 }
 
 /**
- * Validate, store and broadcast a signed registration message, and wait for
- * this node to hold it. The multipart path passes contentCtx (the HPKE-sealed
- * content envelope), whose content is opened and uploaded, durable before the
- * message is broadcast, once the signature is checked.
+ * Validate a signed registration message and admit it to the network by its
+ * write quorum (admissionQuorum.admit): it resolves once peers on the quorum's
+ * distinct IPs hold it, and this node with them. A message the network already
+ * holds is answered with its hash. The multipart path passes contentCtx (the
+ * HPKE-sealed content envelope), whose content is opened and uploaded, durable
+ * before the message is proposed, once the signature is checked.
  * @param {{appSpecification: object, timestamp: number, signature: string,
  *   type: string, version: number, contentHash?: string, extend?: boolean,
- *   contentCtx?: object}} params the submission's fields
- * @returns {Promise<string|null>} the message's hash, or null when this node
- *   does not hold the message it broadcast
+ *   contentCtx?: object, client: {remoteAddress?: string, headers: object}}} params
+ *   the submission's fields, and the client that sent it (its allowance)
+ * @returns {Promise<string>} the message's hash
  */
 async function registerAppGlobaly(params) {
   let { appSpecification, timestamp, signature } = params;
@@ -574,6 +577,10 @@ async function registerAppGlobaly(params) {
     signature,
   });
 
+  // A message the network already holds is answered with its hash, before the
+  // allowance counts it a second time.
+  if (await admissionQuorum.alreadyAdmitted(messageHASH)) return messageHASH;
+
   // Content rides as ONE HPKE-sealed envelope — never plaintext in transit. Open it
   // toward this node's per-app transport key and upload synchronously so it is
   // durably stored before the spec is gossiped. The identity is the one this
@@ -615,7 +622,8 @@ async function registerAppGlobaly(params) {
     arcaneAttestation = await appEventVerifier.requestAttestation(contentHash, broadcastBlob);
   }
 
-  const temporaryAppMessage = {
+  const tag = await unpaidAdmission.tagSubmission(params.client, daemonHeight);
+  const temporaryAppMessage = unpaidAdmission.admittedMessage({
     type: messageType,
     version: typeVersion,
     appSpecifications: broadcastBlob,
@@ -625,27 +633,22 @@ async function registerAppGlobaly(params) {
     extend,
     signature,
     arcaneAttestation,
-  };
-  await fluxCommunicationMessagesSender.broadcastTemporaryAppMessage(temporaryAppMessage);
-  await serviceHelper.delay(1200);
-  await messageVerifier.requestAppMessage(messageHASH);
-  await serviceHelper.delay(1200);
-  // Held in the pool, or confirmed when the chain recorded the payment first.
-  const heldMessage = async () => await appsRepository.getTempMessage(messageHASH)
-    || appsRepository.getPermanentMessage(messageHASH);
-  let tempMessage = await heldMessage();
-  for (let i = 0; i < 20; i += 1) {
-    if (!tempMessage) {
-      // eslint-disable-next-line no-await-in-loop
-      await serviceHelper.delay(500);
-      // eslint-disable-next-line no-await-in-loop
-      tempMessage = await heldMessage();
-    }
-  }
-  if (tempMessage && typeof tempMessage === 'object' && !Array.isArray(tempMessage)) {
-    return tempMessage.hash;
-  }
-  return null;
+    arcaneSender: globalState.isArcane(),
+    ...tag,
+  });
+  await admissionQuorum.admit(temporaryAppMessage, { daemonHeight });
+  return messageHASH;
+}
+
+/**
+ * Sets the HTTP status of a refusal to admit: 503 where another node may admit
+ * the message, 501 on a node that never admits one.
+ * @param {import('express').Response} res
+ * @param {Error} error
+ */
+function respondWithAdmissionStatus(res, error) {
+  if (error instanceof admissionQuorum.AdmissionUnavailableError) res.status(503);
+  if (error instanceof admissionQuorum.AdmissionNotSupportedError) res.status(501);
 }
 
 /**
@@ -662,9 +665,13 @@ async function submitAppRegistration(req, res, processedBody, contentCtx) {
   if (!holdsEnoughPeersToSubmit()) {
     throw new Error('Sorry, This Flux does not hold enough peer connections for safe application registration');
   }
+  admissionQuorum.requireQuorum();
 
-  const hash = await registerAppGlobaly({ ...processedBody, contentCtx });
-  if (!hash) throw new Error('Unable to register application on the network. Try again later.');
+  const hash = await registerAppGlobaly({
+    ...processedBody,
+    contentCtx,
+    client: { remoteAddress: req.socket?.remoteAddress, headers: req.headers },
+  });
 
   // Record and gossip where this registration entered the network (best-effort).
   await ingressAttestationService.emit(hash, await ingressCapture.captureIngress(req));
@@ -857,6 +864,7 @@ async function handleMultipartAppRegister(req, res) {
       error.name,
       error.code,
     );
+    respondWithAdmissionStatus(res, error);
     res.json(errorResponse);
   }
 }
@@ -876,6 +884,7 @@ async function registerAppGlobalyApi(req, res) {
       error.name,
       error.code,
     );
+    respondWithAdmissionStatus(res, error);
     res.json(errorResponse);
   }
   return undefined;

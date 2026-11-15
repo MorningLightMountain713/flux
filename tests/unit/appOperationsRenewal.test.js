@@ -10,9 +10,8 @@ const appsRepository = require('../../ZelBack/src/services/appDatabase/appsRepos
 const appSpecHistory = require('../../ZelBack/src/services/appDatabase/appSpecHistory');
 const appEventVerifier = require('../../ZelBack/src/services/appMessaging/appEventVerifier');
 const placementFeasibility = require('../../ZelBack/src/services/appPlacement/placementFeasibility');
-const messageVerifier = require('../../ZelBack/src/services/appMessaging/messageVerifier');
-const fluxCommunicationMessagesSender = require('../../ZelBack/src/services/fluxCommunicationMessagesSender');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
+const admissionQuorum = require('../../ZelBack/src/services/appMessaging/admissionQuorum');
+const unpaidAdmission = require('../../ZelBack/src/services/appMessaging/unpaidAdmission');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const specLibs = require('../../ZelBack/src/services/utils/specLibs');
 const appSubmission = require('../../ZelBack/src/services/appRequirements/appSubmission');
@@ -58,16 +57,15 @@ describe('updateAppGlobaly and the app an update is judged against', () => {
     sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 2_600_000 });
     byName = stubRegistry().byName.resolves(null);
     latestAppliedState = sinon.stub(appSpecHistory, 'latestAppliedState').resolves(null);
-    sinon.stub(appsRepository, 'getTempMessage').resolves({ hash: 'outbound-hash' });
     sinon.stub(appsRepository, 'getTempMessageByName').resolves(null);
     sinon.stub(appHistory, 'replacedBy').resolves(null);
     sinon.stub(placementFeasibility, 'checkPlacementFeasibility').resolves(null);
     sinon.stub(appEventVerifier, 'deserializeTempMessage').resolves({ requiresArcaneAttestation: () => false });
     sinon.stub(appEventVerifier, 'authorize').resolves();
     sinon.stub(appEventVerifier, 'computeOutboundHash').resolves('outbound-hash');
-    sinon.stub(fluxCommunicationMessagesSender, 'broadcastTemporaryAppMessage').resolves();
-    sinon.stub(messageVerifier, 'requestAppMessage').resolves();
-    sinon.stub(serviceHelper, 'delay').resolves();
+    sinon.stub(admissionQuorum, 'alreadyAdmitted').resolves(false);
+    sinon.stub(admissionQuorum, 'admit').resolves();
+    sinon.stub(unpaidAdmission, 'tagSubmission').resolves({ clientTag: 'tag', clientTagHeight: 2_600_000 });
   });
 
   afterEach(() => {
@@ -75,7 +73,7 @@ describe('updateAppGlobaly and the app an update is judged against', () => {
   });
 
   const params = () => ({
-    appSpecification: spec.serialize(), timestamp: Date.now(), signature: 's', type: 'fluxappupdate', version: 2, contentHash: spec.contentHash(), extend: false, contentCtx: null,
+    appSpecification: spec.serialize(), timestamp: Date.now(), signature: 's', type: 'fluxappupdate', version: 2, contentHash: spec.contentHash(), extend: false, contentCtx: null, client: { headers: {} },
   });
 
   it('judges an update of a listed app against its row and never reads the history', async () => {
@@ -119,34 +117,41 @@ describe('updateAppGlobaly and the app an update is judged against', () => {
     expect(await appOperations.updateAppGlobaly(params())).to.equal('outbound-hash');
   });
 
-  it('answers an update whose payment the chain recorded first, held as a confirmed message', async () => {
+  it('admits the update by its quorum, carrying what its owner signed and the client\'s tag', async () => {
     byName.resolves({ spec, owner: spec.owner, identity: IDENTITY });
-    appsRepository.getTempMessage.resolves(null);
-    sinon.stub(appsRepository, 'getPermanentMessage').resolves({ hash: 'outbound-hash' });
+    const p = params();
+
+    expect(await appOperations.updateAppGlobaly(p)).to.equal('outbound-hash');
+
+    sinon.assert.calledOnceWithExactly(unpaidAdmission.tagSubmission, p.client, 2_600_000);
+    sinon.assert.calledOnce(admissionQuorum.admit);
+    const [admitted, options] = admissionQuorum.admit.firstCall.args;
+    expect(admitted).to.include({
+      type: 'fluxappupdate', version: 2, hash: 'outbound-hash', contentHash: p.contentHash, timestamp: p.timestamp, extend: false, signature: 's', clientTag: 'tag',
+    });
+    expect(options).to.deep.equal({ daemonHeight: 2_600_000 });
+  });
+
+  it('answers the hash of an update the network already holds, and admits nothing again', async () => {
+    byName.resolves({ spec, owner: spec.owner, identity: IDENTITY });
+    admissionQuorum.alreadyAdmitted.resolves(true);
 
     expect(await appOperations.updateAppGlobaly(params())).to.equal('outbound-hash');
+
+    sinon.assert.notCalled(unpaidAdmission.tagSubmission);
+    sinon.assert.notCalled(admissionQuorum.admit);
   });
 
-  it('answers no hash for an update this node broadcast and does not hold', async () => {
-    byName.resolves({ spec, owner: spec.owner, identity: IDENTITY });
-    appsRepository.getTempMessage.resolves(null);
-    sinon.stub(appsRepository, 'getPermanentMessage').resolves(null);
-
-    expect(await appOperations.updateAppGlobaly(params())).to.equal(null);
-  });
-
-  it('answers the v1 update route\'s caller to try again for an update this node does not hold', async () => {
-    byName.resolves({ spec, owner: spec.owner, identity: IDENTITY });
-    appsRepository.getTempMessage.resolves(null);
-    sinon.stub(appsRepository, 'getPermanentMessage').resolves(null);
+  it('answers the v1 update route 503 on a node that cannot admit now', async () => {
     sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-    const res = { json: sinon.stub() };
+    sinon.stub(admissionQuorum, 'requireQuorum').throws(new admissionQuorum.AdmissionUnavailableError('no quorum'));
+    const res = { json: sinon.stub(), status: sinon.stub() };
 
     await appOperations.updateAppGlobalyApi({ headers: {}, body: params() }, res);
 
-    sinon.assert.calledOnce(res.json);
+    sinon.assert.calledOnceWithExactly(res.status, 503);
     expect(res.json.firstCall.args[0].status).to.equal('error');
-    expect(res.json.firstCall.args[0].data.message).to.equal('Unable to update application on the network. Try again later.');
+    sinon.assert.notCalled(admissionQuorum.admit);
   });
 
   describe('a v9 update the chain would price against a message it does not replace', () => {
@@ -160,7 +165,7 @@ describe('updateAppGlobaly and the app an update is judged against', () => {
       const error = await appOperations.updateAppGlobaly(p).catch((e) => e);
 
       expect(error.name).to.equal('StampedEarly');
-      sinon.assert.notCalled(fluxCommunicationMessagesSender.broadcastTemporaryAppMessage);
+      sinon.assert.notCalled(admissionQuorum.admit);
     });
 
     it('is taken when signed after it', async () => {
@@ -179,7 +184,7 @@ describe('updateAppGlobaly and the app an update is judged against', () => {
 
       expect(error.message).to.match(/already in progress/);
       sinon.assert.calledOnceWithExactly(appsRepository.getTempMessageByName, 'myapp');
-      sinon.assert.notCalled(fluxCommunicationMessagesSender.broadcastTemporaryAppMessage);
+      sinon.assert.notCalled(admissionQuorum.admit);
     });
 
     it('is taken again when the message waiting is itself', async () => {

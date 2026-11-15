@@ -47,20 +47,28 @@ const ORIGIN_SIGNATURE_MAX = 100;
 /**
  * An app message as the node that admits it signs it: these fields, in this
  * order, and nothing else. The admitting node builds what it broadcasts with
- * this, and every node rebuilds it to re-check that node's signature.
+ * this, and every node rebuilds it to re-check that node's signature. A v9
+ * message (envelope version 2) also carries the fields its owner signed and its
+ * attestation: contentHash, extend, arcaneAttestation and a carried
+ * contentManifest, each where present.
  * @param {object} message
  * @returns {object}
  */
 function admittedMessage({
-  type, version, appSpecifications, hash, timestamp, signature, arcaneSender, clientTag, clientTagHeight, clientTagCap,
+  type, version, appSpecifications, hash, contentHash, timestamp, extend, signature, arcaneAttestation, contentManifest,
+  arcaneSender, clientTag, clientTagHeight, clientTagCap,
 }) {
   return {
     type,
     version,
     appSpecifications,
     hash,
+    ...(contentHash !== undefined && { contentHash }),
     timestamp,
+    ...(extend !== undefined && { extend }),
     signature,
+    ...(arcaneAttestation !== undefined && { arcaneAttestation }),
+    ...(contentManifest !== undefined && { contentManifest }),
     arcaneSender,
     clientTag,
     clientTagHeight,

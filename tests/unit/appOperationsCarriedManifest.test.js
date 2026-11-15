@@ -10,9 +10,8 @@ const appsRepository = require('../../ZelBack/src/services/appDatabase/appsRepos
 const appHistory = require('../../ZelBack/src/services/appDecisions/appHistory');
 const appEventVerifier = require('../../ZelBack/src/services/appMessaging/appEventVerifier');
 const placementFeasibility = require('../../ZelBack/src/services/appPlacement/placementFeasibility');
-const messageVerifier = require('../../ZelBack/src/services/appMessaging/messageVerifier');
-const fluxCommunicationMessagesSender = require('../../ZelBack/src/services/fluxCommunicationMessagesSender');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
+const admissionQuorum = require('../../ZelBack/src/services/appMessaging/admissionQuorum');
+const unpaidAdmission = require('../../ZelBack/src/services/appMessaging/unpaidAdmission');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const specLibs = require('../../ZelBack/src/services/utils/specLibs');
 const appSubmission = require('../../ZelBack/src/services/appRequirements/appSubmission');
@@ -53,16 +52,15 @@ describe('updateAppGlobaly and the manifest an update carries', () => {
     });
     sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 2_600_000 });
     stubRegistry().byName.resolves({ spec, owner: spec.owner, identity: IDENTITY });
-    sinon.stub(appsRepository, 'getTempMessage').resolves({ hash: 'outbound-hash' });
     sinon.stub(appsRepository, 'getTempMessageByName').resolves(null);
     sinon.stub(appHistory, 'replacedBy').resolves(null);
     sinon.stub(placementFeasibility, 'checkPlacementFeasibility').resolves(null);
     sinon.stub(appEventVerifier, 'deserializeTempMessage').resolves({ requiresArcaneAttestation: () => false });
     sinon.stub(appEventVerifier, 'authorize').resolves();
     sinon.stub(appEventVerifier, 'computeOutboundHash').resolves('outbound-hash');
-    broadcast = sinon.stub(fluxCommunicationMessagesSender, 'broadcastTemporaryAppMessage').resolves();
-    sinon.stub(messageVerifier, 'requestAppMessage').resolves();
-    sinon.stub(serviceHelper, 'delay').resolves();
+    sinon.stub(admissionQuorum, 'alreadyAdmitted').resolves(false);
+    sinon.stub(unpaidAdmission, 'tagSubmission').resolves({ clientTag: 'tag', clientTagHeight: 2_600_000 });
+    broadcast = sinon.stub(admissionQuorum, 'admit').resolves();
   });
 
   afterEach(() => {
@@ -70,7 +68,7 @@ describe('updateAppGlobaly and the manifest an update carries', () => {
   });
 
   const params = (contentCtx) => ({
-    appSpecification: spec.serialize(), timestamp: Date.now(), signature: 's', type: 'fluxappupdate', version: 2, contentHash: spec.contentHash(), extend: false, contentCtx,
+    appSpecification: spec.serialize(), timestamp: Date.now(), signature: 's', type: 'fluxappupdate', version: 2, contentHash: spec.contentHash(), extend: false, contentCtx, client: { headers: {} },
   });
 
   it('verifies the carried manifest for the listed app and its listed owner, and gossips it in the update message', async () => {

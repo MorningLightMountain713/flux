@@ -33,7 +33,6 @@ const ingressCapture = require('../utils/ingressCapture');
 const { getSpec, assertUpdateInvariants } = require('../utils/specLibs');
 const appEventVerifier = require('../appMessaging/appEventVerifier');
 const placementFeasibility = require('../appPlacement/placementFeasibility');
-const messageVerifier = require('../appMessaging/messageVerifier');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const appReconciler = require('../appMonitoring/appReconciler');
 const syncthingMonitorHelpers = require('../appMonitoring/syncthingMonitorHelpers');
@@ -64,12 +63,13 @@ const {
   holdsEnoughPeersToSubmit,
 } = require('../appRequirements/appSubmission');
 const globalState = require('../utils/globalState');
+const admissionQuorum = require('../appMessaging/admissionQuorum');
+const unpaidAdmission = require('../appMessaging/unpaidAdmission');
 const contentBlobService = require('./contentBlobService');
 const contentSlotService = require('./contentSlotService');
 const operationRegistry = require('../utils/operationRegistry');
 const { Privilege, authOf } = require('../utils/privileges');
 const IOUtils = require('../IOUtils');
-const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
 const { peerManager } = require('../utils/peerState');
 const activeStandbyElection = require('./activeStandbyElection');
 const primaryRole = require('./primaryRole');
@@ -1569,7 +1569,10 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
  */
 
 /**
- * Validate and broadcast an app update to the network.
+ * Validate an app update and admit it to the network by its write quorum
+ * (admissionQuorum.admit): it resolves once peers on the quorum's distinct IPs
+ * hold it, and this node with them. A message the network already holds is
+ * answered with its hash.
  * Business logic only — no HTTP concerns.
  * @param {object} params - Update parameters
  * @param {object} params.appSpecification - The app specification
@@ -1577,8 +1580,9 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
  * @param {string} params.signature - Message signature
  * @param {string} params.type - Message type (fluxappupdate)
  * @param {number} params.version - Message version
- * @returns {Promise<string|null>} The message hash, or null when this node does not
- *   hold the message it broadcast
+ * @param {{remoteAddress?: string, headers: object}} params.client - The client that
+ *   sent it, whose allowance it counts against
+ * @returns {Promise<string>} The message hash
  */
 async function updateAppGlobaly(params) {
   const {
@@ -1675,6 +1679,10 @@ async function updateAppGlobaly(params) {
     signature: cleanSignature,
   });
 
+  // A message the network already holds is answered with its hash, before the
+  // allowance counts it a second time.
+  if (await admissionQuorum.alreadyAdmitted(messageHASH)) return messageHASH;
+
   // A v9 update is priced against the message it replaces and starts its term at
   // its signed time, so one signed at or before that message was mined or signed
   // is refused by consensus, and one sent while another for the app waits for
@@ -1731,7 +1739,8 @@ async function updateAppGlobaly(params) {
     );
   }
 
-  const temporaryAppMessage = {
+  const tag = await unpaidAdmission.tagSubmission(params.client, daemonHeight);
+  const temporaryAppMessage = unpaidAdmission.admittedMessage({
     type: cleanMessageType,
     version: cleanTypeVersion,
     appSpecifications: broadcastBlob,
@@ -1741,30 +1750,23 @@ async function updateAppGlobaly(params) {
     extend: cleanExtend,
     signature: cleanSignature,
     arcaneAttestation,
-  };
-  if (carriedManifest) temporaryAppMessage.contentManifest = carriedManifest;
+    ...(carriedManifest && { contentManifest: carriedManifest }),
+    arcaneSender: globalState.isArcane(),
+    ...tag,
+  });
+  await admissionQuorum.admit(temporaryAppMessage, { daemonHeight });
+  return messageHASH;
+}
 
-  await fluxCommunicationMessagesSender.broadcastTemporaryAppMessage(temporaryAppMessage);
-  await serviceHelper.delay(1200);
-  await messageVerifier.requestAppMessage(messageHASH);
-  await serviceHelper.delay(1200);
-
-  // Held in the pool, or confirmed when the chain recorded the payment first.
-  const heldMessage = async () => await appsRepository.getTempMessage(messageHASH)
-    || appsRepository.getPermanentMessage(messageHASH);
-  let tempMessage = await heldMessage();
-  for (let i = 0; i < 20; i += 1) {
-    if (!tempMessage) {
-      // eslint-disable-next-line no-await-in-loop
-      await serviceHelper.delay(500);
-      // eslint-disable-next-line no-await-in-loop
-      tempMessage = await heldMessage();
-    }
-  }
-  if (tempMessage && typeof tempMessage === 'object' && !Array.isArray(tempMessage)) {
-    return tempMessage.hash;
-  }
-  return null;
+/**
+ * Sets the HTTP status of a refusal to admit: 503 where another node may admit
+ * the message, 501 on a node that never admits one.
+ * @param {import('express').Response} res
+ * @param {Error} error
+ */
+function respondWithAdmissionStatus(res, error) {
+  if (error instanceof admissionQuorum.AdmissionUnavailableError) res.status(503);
+  if (error instanceof admissionQuorum.AdmissionNotSupportedError) res.status(501);
 }
 
 /**
@@ -1789,6 +1791,7 @@ async function submitAppUpdate(req, res, processedBody, contentCtx) {
   if (!holdsEnoughPeersToSubmit()) {
     throw new Error('Sorry, This Flux does not hold enough peer connections for safe application update');
   }
+  admissionQuorum.requireQuorum();
 
   const hash = await updateAppGlobaly({
     appSpecification: processedBody.appSpecification,
@@ -1801,8 +1804,8 @@ async function submitAppUpdate(req, res, processedBody, contentCtx) {
     contentHash: processedBody.contentHash,
     extend: processedBody.extend,
     contentCtx,
+    client: { remoteAddress: req.socket?.remoteAddress, headers: req.headers },
   });
-  if (!hash) throw new Error('Unable to update application on the network. Try again later.');
 
   // Record and gossip where this update entered the network (best-effort).
   await ingressAttestationService.emit(hash, await ingressCapture.captureIngress(req));
@@ -1830,6 +1833,7 @@ async function handleMultipartAppUpdate(req, res) {
       error.name,
       error.code,
     );
+    respondWithAdmissionStatus(res, error);
     res.json(errorResponse);
   }
 }
@@ -1849,6 +1853,7 @@ async function updateAppGlobalyApi(req, res) {
       error.name,
       error.code,
     );
+    respondWithAdmissionStatus(res, error);
     res.json(errorResponse);
   }
   return undefined;

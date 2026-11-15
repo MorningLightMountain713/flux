@@ -113,6 +113,18 @@ describe('unpaidAdmission tests', () => {
       expect(JSON.stringify(built)).to.equal(JSON.stringify(tagged()));
     });
 
+    it('carries a v9 message\'s signed fields and attestation in their places, each only where present', () => {
+      const built = unpaidAdmission.admittedMessage({
+        ...tagged(), version: 2, contentHash: 'c'.repeat(64), extend: false, arcaneAttestation: { a: 1 }, contentManifest: { m: 1 },
+      });
+
+      expect(Object.keys(built)).to.deep.equal([
+        'type', 'version', 'appSpecifications', 'hash', 'contentHash', 'timestamp', 'extend', 'signature', 'arcaneAttestation', 'contentManifest',
+        'arcaneSender', 'clientTag', 'clientTagHeight',
+      ]);
+      expect(JSON.stringify(unpaidAdmission.admittedMessage(JSON.parse(JSON.stringify(built)))), 'a peer rebuilds what it was sent').to.equal(JSON.stringify(built));
+    });
+
     it('carries a client cap last, and only where a submitter range granted one', () => {
       const built = unpaidAdmission.admittedMessage({ clientTagCap: 40, ...tagged() });
 
