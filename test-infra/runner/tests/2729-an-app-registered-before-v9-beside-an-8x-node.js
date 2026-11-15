@@ -1,32 +1,33 @@
+// upgrades-from: release
 // fleet: 5
-// base-image: FLUX_E2E_BASE_TAG
 /*
- * An activeStandby app registered before v9, run by v9 nodes and an 8.20 node,
+ * An activeStandby app registered before v9, run by v9 nodes and an 8.x node,
  * on real syncthing.
  *
  * The app asks for three instances, and three nodes can hold it: a v9 node
- * that installs it first and runs it as primary, an 8.20 node
- * (FLUX_E2E_BASE_TAG) and a fresh v9 node, the last two booting afterwards; the
+ * that installs it first and runs it as primary, an 8.x node
+ * (the latest release) and a fresh v9 node, the last two booting afterwards; the
  * two other v9 nodes, there so the ring closes, hold no room for it. A spec of
  * a version before v9 that names its nodes is an enterprise app's, so the
  * spawners place it. A v9 node names the component's container by the
- * app's identity; an 8.20 node asks each peer's /apps/heldcomponents for the
+ * app's identity; an 8.x node asks each peer's /apps/heldcomponents for the
  * container's 8.x name, flux<component>_<name>, before it starts the component.
- *   - the 8.20 node installs the app and does not start the component, the v9
+ *   - the 8.x node installs the app and does not start the component, the v9
  *     primary answering that it holds it under its 8.x name, and the same
- *     through a restart of the 8.20 node's FluxOS;
+ *     through a restart of the 8.x node's FluxOS;
  *   - the fresh v9 node shares the component's data under the 8.x folder id the
  *     registration fixes, syncs the primary's data, and shares the folder with
  *     both peers;
  *   - for an activeStandby app registered on v9, which only the primary and the
  *     fresh node hold, the fresh node shares the data under the component's
  *     identifier, <component>_<identity>, and syncs the primary's data;
- *   - when the primary and the 8.20 node leave the network, the fresh node
+ *   - when the primary and the 8.x node leave the network, the fresh node
  *     starts the component with that data.
  *
- * The 8.20 node's decision is its own masterSlave:decision counter, heldOnPeer,
+ * The 8.x node's decision is its own masterSlave:decision counter, heldOnPeer,
  * read over /flux/testcounters.
  */
+import { fileURLToPath } from 'node:url';
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -45,11 +46,12 @@ import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
 import { getDeviceId, getFolders, isDaemonUp } from '../framework/syncthing-real.js';
 import { waitFor, waitForDaemonReady, waitForInstallSettled } from '../framework/wait.js';
+import { upgradeBase } from '../framework/upgrade-base.js';
 
-const BASE_TAG = process.env.FLUX_E2E_BASE_TAG;
+const { tag: BASE_TAG } = upgradeBase(fileURLToPath(import.meta.url));
 const NODES = 5;
 const PRIMARY = 0;
-const OLD = 3; // the 8.20 node
+const OLD = 3; // the 8.x node
 const FRESH = 4; // the fresh v9 node
 const FULL = [1, 2]; // close the ring, hold no room for the app
 // more than any tier's disk: the spawner's space check refuses every app
@@ -57,7 +59,7 @@ const NO_ROOM = { lockedSystemResources: { extrahdd: 1000 } };
 const CONVERGE_MS = 300000;
 const MARKER = 'written-on-the-primary';
 
-describe('an app registered before v9, beside an 8.20 node', function () {
+describe('an app registered before v9, beside an 8.x node', function () {
   let env;
   let view;
   let app;
@@ -96,9 +98,6 @@ describe('an app registered before v9, beside an 8.20 node', function () {
 
   before(async function () {
     this.timeout(1200000);
-    if (!BASE_TAG) {
-      throw new Error('FLUX_E2E_BASE_TAG names the node image of released FluxOS 8.20: build it with FLUX_E2E_TAG=<base-tag> ./test-infra/build-release-image.sh v8.20.0');
-    }
     env = await createTestEnv({
       hookCtx: this,
       nodes: NODES,
@@ -126,7 +125,7 @@ describe('an app registered before v9, beside an 8.20 node', function () {
     await writeMarker(name, name);
 
     // Only the primary and the fresh node hold it: the ring nodes have no room, and
-    // an 8.20 node does not run a v9 app.
+    // an 8.x node does not run a v9 app.
     const reg = await registerEncryptedV9App(env.clients[PRIMARY].url, {
       name: v9Name,
       instances: 2,
@@ -164,25 +163,25 @@ describe('an app registered before v9, beside an 8.20 node', function () {
     await env?.teardown();
   });
 
-  it('installs the app on the 8.20 node and does not start the component the v9 primary holds', async function () {
+  it('installs the app on the 8.x node and does not start the component the v9 primary holds', async function () {
     this.timeout(CONVERGE_MS * 2);
     const old = await bootLate(OLD);
     await waitForInstallSettled(old, name, CONVERGE_MS);
     await waitFor(async () => (await heldOnPeer()) >= 1, {
-      timeout: CONVERGE_MS, interval: 3000, label: 'the 8.20 node finds the component held on a peer',
+      timeout: CONVERGE_MS, interval: 3000, label: 'the 8.x node finds the component held on a peer',
     });
-    expect(await running(OLD, legacyName), `the 8.20 node's ${legacyName} is not running`).to.equal('false');
+    expect(await running(OLD, legacyName), `the 8.x node's ${legacyName} is not running`).to.equal('false');
     expect((await view.containerOn(PRIMARY))?.running, 'the primary still runs the component').to.equal(true);
   });
 
-  it('does not start it through a restart of the 8.20 node\'s FluxOS', async function () {
+  it('does not start it through a restart of the 8.x node\'s FluxOS', async function () {
     this.timeout(CONVERGE_MS * 2);
     await restartFluxos(env.clients[OLD].container);
     await waitForDaemonReady(env.clients[OLD]);
     await waitFor(async () => (await heldOnPeer()) >= 1, {
-      timeout: CONVERGE_MS, interval: 3000, label: 'the restarted 8.20 node finds the component held on a peer',
+      timeout: CONVERGE_MS, interval: 3000, label: 'the restarted 8.x node finds the component held on a peer',
     });
-    expect(await running(OLD, legacyName), `the 8.20 node's ${legacyName} is not running`).to.equal('false');
+    expect(await running(OLD, legacyName), `the 8.x node's ${legacyName} is not running`).to.equal('false');
     expect((await view.containerOn(PRIMARY))?.running, 'the primary still runs the component').to.equal(true);
   });
 
@@ -198,7 +197,7 @@ describe('an app registered before v9, beside an 8.20 node', function () {
       const row = (await getFolders(fresh)).find((f) => f.id === legacyName);
       const shared = new Set((row?.devices || []).map((d) => d.deviceID));
       return peers.every((id) => shared.has(id));
-    }, { timeout: CONVERGE_MS, interval: 5000, label: 'the fresh node shares the folder with the primary and the 8.20 node' });
+    }, { timeout: CONVERGE_MS, interval: 5000, label: 'the fresh node shares the folder with the primary and the 8.x node' });
   });
 
   it('shares a v9 registration\'s data under its component identifier on the fresh node, and syncs the primary\'s data', async function () {
@@ -216,7 +215,7 @@ describe('an app registered before v9, beside an 8.20 node', function () {
     });
   });
 
-  it('starts the component with that data on the fresh node when the primary and the 8.20 node leave the network', async function () {
+  it('starts the component with that data on the fresh node when the primary and the 8.x node leave the network', async function () {
     this.timeout(CONVERGE_MS * 3);
     await env.disconnectNode(OLD);
     await env.disconnectNode(PRIMARY);

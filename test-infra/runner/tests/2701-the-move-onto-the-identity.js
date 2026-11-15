@@ -1,5 +1,6 @@
+// upgrades-from: release
 // fleet: 3
-// base-image: FLUX_E2E_BASE_TAG
+import { fileURLToPath } from 'node:url';
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -16,10 +17,10 @@ import {
 import { dbClient, closeDb } from '../framework/db-client.js';
 import { IMAGE_TAG } from '../framework/flux-spec-vendor.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { upgradeBase } from '../framework/upgrade-base.js';
 
 // The move onto the identity, on the upgrade a node takes: from released FluxOS to
-// this tree. Node 0 boots a released FluxOS (FLUX_E2E_BASE_TAG, an image built by
-// test-infra/build-release-image.sh from the release's ref), where a v8 app is
+// this tree. Node 0 boots the latest release (upgrade-base.js), where a v8 app is
 // installed under its name: the container flux<component>_<name>, the directory and
 // backing image named from it, the network fluxDockerNetwork_<name>, a row with no
 // identity. The suite writes a marker into the app's data, upgrades node 0 in place to
@@ -35,14 +36,13 @@ import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 // Control: run with FLUX_E2E_TAG naming images built from this tree with the
 // app-identity migration removed (E2E_IMAGES_VERIFIED=1, since they are not this
 // tree's); the upgrade then changes nothing under the name and the first assertion
-// fails. Without FLUX_E2E_BASE_TAG the suite fails before booting, naming the build
-// it needs.
+// fails.
 //
 // The released node talks to the run's stubs, which moved since the release in the
 // daemon stub's content crypto and the FluxDrive stub's manifest rows; a cleartext
 // v8 install touches neither.
 
-const BASE_TAG = process.env.FLUX_E2E_BASE_TAG;
+const { tag: BASE_TAG } = upgradeBase(fileURLToPath(import.meta.url));
 const COMPONENT = 'web';
 const MARKER = 'moved-with-me';
 
@@ -67,10 +67,6 @@ describe('the move onto the identity at the first start of the new code', functi
 
   before(async function () {
     this.timeout(900000);
-    if (!BASE_TAG) {
-      throw new Error('FLUX_E2E_BASE_TAG names the node image of the released FluxOS the node upgrades from: build it with FLUX_E2E_TAG=<base-tag> ./test-infra/build-release-image.sh <release ref>');
-    }
-    if (BASE_TAG === IMAGE_TAG) throw new Error('FLUX_E2E_BASE_TAG must name another build than FLUX_E2E_TAG: the suite upgrades from the one to the other');
     env = await createTestEnv({
       hookCtx: this, nodes: 3, nodeImageTags: { 0: BASE_TAG }, tickerAutostart: false,
     });

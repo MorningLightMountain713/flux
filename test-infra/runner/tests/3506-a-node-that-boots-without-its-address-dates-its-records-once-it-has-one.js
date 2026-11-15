@@ -1,5 +1,5 @@
+// upgrades-from: release
 // fleet: 3
-// base-image: FLUX_E2E_BASE_TAG
 /*
  * A node upgraded onto resources that hold when it took each instance dates every
  * instance it already holds at what it last announced for it, so the instance keeps
@@ -9,15 +9,13 @@
  * node's own last announcement (source announcement), and the node's next
  * announcement carries that date to its peers.
  *
- * Node 0 boots the released FluxOS (FLUX_E2E_BASE_TAG, built by
- * test-infra/build-release-image.sh from the release's ref), whose spawner installs
+ * Node 0 boots the latest release (upgrade-base.js), whose spawner installs
  * the app from the registration and announces it. Its address is held back, node 0
  * is upgraded in place to the run's image, and the address is released. Nodes 1
  * and 2 run the run's image throughout; a three-node ring is the smallest whose
  * registration door opens, and the registration goes in at its middle.
- *
- * Without FLUX_E2E_BASE_TAG the suite fails before booting, naming the build it needs.
  */
+import { fileURLToPath } from 'node:url';
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -30,8 +28,9 @@ import { waitForBootSettled, waitForInstallSettled, assertNoEvent } from '../fra
 import { setBenchmarkUnresolved } from '../framework/daemon-control.js';
 import { socketAddr } from '../framework/state-events.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { upgradeBase } from '../framework/upgrade-base.js';
 
-const BASE_TAG = process.env.FLUX_E2E_BASE_TAG;
+const { tag: BASE_TAG } = upgradeBase(fileURLToPath(import.meta.url));
 const UPGRADED = 0;
 const REGISTRAR = 1;
 const OTHERS = [1, 2];
@@ -71,10 +70,6 @@ describe('a node that boots without its address dates its records once it has on
 
   before(async function () {
     this.timeout(900000);
-    if (!BASE_TAG) {
-      throw new Error('FLUX_E2E_BASE_TAG names the node image of the released FluxOS the node upgrades from: build it with FLUX_E2E_TAG=<base-tag> ./test-infra/build-release-image.sh <release ref>');
-    }
-    if (BASE_TAG === IMAGE_TAG) throw new Error('FLUX_E2E_BASE_TAG must name another build than FLUX_E2E_TAG: the suite upgrades from the one to the other');
     env = await createTestEnv({
       hookCtx: this,
       nodes: 3,

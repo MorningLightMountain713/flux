@@ -1,5 +1,5 @@
+// upgrades-from: release
 // fleet: 3
-// base-image: FLUX_E2E_BASE_TAG
 /*
  * RELEASED-FLEET COMPATIBILITY: delete with appMessaging/releasedFleetSigterm.
  *
@@ -8,10 +8,11 @@
  * stopping node's location rows shortens them to sigtermExpiryS (420 s) rather
  * than letting them live out locationTtlS (7500 s).
  *
- * The released node (FLUX_E2E_BASE_TAG) can reach the stopping v9 node only
+ * The released node (the latest release) can reach the stopping v9 node only
  * through a second v9 node - its traffic to and from the stopping node is
  * dropped - so the broadcast reaches it only if v9 passes it on.
  */
+import { fileURLToPath } from 'node:url';
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -23,8 +24,9 @@ import { execInContainer, holdFluxosDown, releaseFluxos } from '../framework/con
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
 import { dbClient } from '../framework/db-client.js';
 import { waitFor, waitForInstallSettled } from '../framework/wait.js';
+import { upgradeBase } from '../framework/upgrade-base.js';
 
-const BASE_TAG = process.env.FLUX_E2E_BASE_TAG;
+const { tag: BASE_TAG } = upgradeBase(fileURLToPath(import.meta.url));
 const NODES = 3;
 const STOPPING = 0; // v9, runs the app, its machine shuts down
 const RELAY = 1; // v9, the released node's only path to the stopping node
@@ -44,9 +46,6 @@ describe('a clean shutdown reaches released nodes across v9', function () {
 
   before(async function () {
     this.timeout(900000);
-    if (!BASE_TAG) {
-      throw new Error('FLUX_E2E_BASE_TAG names the node image of released FluxOS: build it with FLUX_E2E_TAG=<base-tag> ./test-infra/build-release-image.sh v8.21.1');
-    }
     env = await createTestEnv({
       hookCtx: this,
       nodes: NODES,

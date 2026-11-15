@@ -1,5 +1,5 @@
+// upgrades-from: release
 // fleet: 4
-// base-image: FLUX_E2E_BASE_TAG
 /*
  * A node upgraded to v9 over the network's whole app history keeps the app list
  * the network serves, within the boot bound.
@@ -19,6 +19,7 @@
  * and the list is consistent within the boot bound, system.bootSyncTimeoutMs
  * from the start of FluxOS.
  */
+import { fileURLToPath } from 'node:url';
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
@@ -34,11 +35,12 @@ import {
 import { dbClient } from '../framework/db-client.js';
 import { stopTicker } from '../framework/daemon-control.js';
 import { waitFor, waitForDaemonReady } from '../framework/wait.js';
+import { upgradeBase } from '../framework/upgrade-base.js';
 
 const require = createRequire(import.meta.url);
 const production = require('../../../ZelBack/config/default.js');
 
-const BASE_TAG = process.env.FLUX_E2E_BASE_TAG;
+const { tag: BASE_TAG } = upgradeBase(fileURLToPath(import.meta.url));
 const TAG = process.env.FLUX_E2E_TAG;
 const CORPUS = process.env.E2E_APP_CORPUS;
 // Three nodes beside it: a running node needs peers at the threshold before it
@@ -84,9 +86,6 @@ describe('an upgrade over the network\'s app history', function () {
 
   before(async function () {
     this.timeout(UPGRADE_MS);
-    if (!BASE_TAG) {
-      throw new Error('FLUX_E2E_BASE_TAG names the node image of the released FluxOS the network runs: build it with FLUX_E2E_TAG=<base-tag> ./test-infra/build-release-image.sh <release tag>');
-    }
     if (!CORPUS) {
       throw new Error(`E2E_APP_CORPUS names the corpus file, ${CORPUS_FILE}`);
     }
