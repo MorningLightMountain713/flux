@@ -3556,6 +3556,8 @@ describe('hash request/response rides the arrival socket', () => {
     };
     sinon.stub(FluxTTLCache.prototype, 'has').returns(true);
     sinon.stub(FluxTTLCache.prototype, 'get').returns(cached);
+    // The reply signs this node's hop with its key.
+    sinon.stub(fluxNetworkHelper, 'getFluxNodePrivateKey').resolves('KxA2iy4aVuVKXsK8pBnJGM9vNm4z6PLNRTzsPuSFBw6vWL5StbqD');
     const socket = makeSocket();
 
     await peerManager.messageDispatcher({ requestMessageHash: hash }, socket);
@@ -3653,6 +3655,8 @@ describe('a relayed broadcast is handed to the peer that asks for it', () => {
 
   beforeEach(() => {
     sinon.stub(fluxCommunicationUtils, 'verifyTimestampInFluxBroadcast').returns(true);
+    // The answer signs this node's hop with its key.
+    sinon.stub(fluxNetworkHelper, 'getFluxNodePrivateKey').resolves('KxA2iy4aVuVKXsK8pBnJGM9vNm4z6PLNRTzsPuSFBw6vWL5StbqD');
   });
 
   afterEach(() => sinon.restore());
