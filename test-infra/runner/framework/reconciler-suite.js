@@ -109,11 +109,13 @@ export async function retireApp(env, app, { timeout = 120000 } = {}) {
   const ending = await buildSeedableUpdate(app, (spec) => { spec.expire = RETIRE_TERM_BLOCKS; });
   await stopTicker();
   try {
-    await deliverAppByBlock(env, ending, onlineNodes(env));
+    const { handOver } = await deliverAppByBlock(env, ending, onlineNodes(env));
+    await advanceBlock();
+    await handOver();
     await driveUntil(env.clients[1], async () => (await Promise.all(env.clients
       .map((_unused, i) => dbClient(i + 1).globalAppSpec(name)))).every((row) => row === null), {
-      // the block the update lands in, its term, then two expiry passes
-      blocks: 1 + RETIRE_TERM_BLOCKS + (2 * EXPIRY_PERIOD_BLOCKS), label: `every node expires ${name}`,
+      // the update's term, then two expiry passes
+      blocks: RETIRE_TERM_BLOCKS + (2 * EXPIRY_PERIOD_BLOCKS), label: `every node expires ${name}`,
     });
   } finally {
     await startTicker();

@@ -107,8 +107,9 @@ async function fleetRunningTheApp(hookCtx, appName, { fluxapps = {}, copy = {} }
   await Promise.all(others.map((i) => env.clients[i].holdCheckpoint(SPAWNER_BEFORE_PASS)));
   await Promise.all(others.map((i, k) => env.clients[i].waitForEvent('checkpoint:held', (d) => d.name === SPAWNER_BEFORE_PASS, 180000, { afterId: parkedFrom[k] })));
   await stopTicker();
-  await deliverAppByBlock(env, app, online);
+  const { handOver } = await deliverAppByBlock(env, app, online);
   await advanceBlock();
+  await handOver();
   await startTicker();
   await waitFor(async () => (await Promise.all(online.map((i) => dbClient(i + 1).globalAppSpec(appName))))
     .every((row) => row?.hash === app.hash), { timeout: 120000, interval: 2000, label: 'every node online holds the app' });

@@ -1,20 +1,22 @@
 // An app's specification reaches a node the way the network delivers it: the
-// owner's signed message waits among the node's pending messages, its payment is
-// on the node's record, and the node resolves the payment itself
-// (GET /apps/checkhashes). Resolving verifies the message - its height not yet
-// expired, the price paid, an update signed by the app's previous owner - and
-// stores the message and the specification through the registry's own locked
-// write, so a registry rebuild running at the time cannot lose it.
+// payment is mined, and the node is handed the owner's signed message.
+//
+// A node on this tree's build records the payment from its own scan and takes the
+// message by route (POST /v2/apps/messages), then decides it; nothing is written
+// into its database. A node on a release an upgrade suite starts from has no such
+// route: the message waits among its pending messages, and once its scan holds the
+// payment it resolves it itself (GET /apps/checkhashes).
 //
 // The payment is what an owner's wallet pays: the node's own quote
 // (POST /apps/calculateprice), or the network's minimum for an update the quote
-// calls free.
+// calls free. A message is paid once, however many calls deliver it.
 //
-// deliverAppByBlock puts the payment in the chain's next block instead, which
-// every node scans whatever state it is in, and the app's height is that block's.
+// deliverAppByBlock queues the payment for the chain's next block, which the
+// caller mines; its handOver gives this build's nodes the message once it has.
 import { createRequire } from 'node:module';
 import { authenticate } from '../auth.js';
 import { dbClient } from './db-client.js';
+import { IMAGE_TAG } from './flux-spec-vendor.js';
 import { fluxTeamKey } from './keys.js';
 import { advanceBlock, getState, queueAppTx } from './daemon-control.js';
 import { partition, healPartition } from './partition.js';
@@ -27,6 +29,19 @@ const productConfig = require('../../../ZelBack/config/default.js');
 // A pending message lives an hour, as the node keeps one it received.
 const PENDING_MESSAGE_LIFE_MS = 60 * 60 * 1000;
 const STORED_WAIT_MS = 60000;
+
+// The block each message this harness paid for was mined in, by hash.
+const paidAt = new Map();
+
+/**
+ * Whether node `i` runs this tree's build, and so takes a message by route.
+ * @param {object} env
+ * @param {number} i
+ * @returns {boolean}
+ */
+function onThisBuild(env, i) {
+  return env.nodeImageTag(i) === IMAGE_TAG;
+}
 
 /**
  * The least any registration or update must pay at a height: the minimum of the
@@ -119,82 +134,124 @@ export async function deliverApp(env, app, indices) {
   assertAliveOnThisChain(env, app);
   const message = app.permanentMessage;
   const { name } = message.appSpecifications;
-  const teamKey = fluxTeamKey();
-  await Promise.all(indices.map(async (i) => {
-    const client = env.clients[i];
-    if (!client) throw new Error(`node ${i} is not started, so nothing can be delivered to it`);
-    const dc = dbClient(i + 1);
-    // A node quotes a price once its daemon is synced, and resolves a payment once
-    // its app sync is running; its boot settling follows both.
-    await waitForBootSettled(client);
-    if ((await dc.globalAppSpec(name))?.hash === app.hash) return;
-
-    const paid = Math.max(await quote(client, message.appSpecifications), minimumPaymentAt(message.height));
-    const now = Date.now();
-    // A payment is recorded at a block the chain has mined: a message built ahead of the
-    // tip is paid at the tip, or a later payment of the same app would order before it.
-    const { currentHeight } = await getState();
-    await dc.seedTemporaryMessage(pendingMessage(message, now));
-    await dc.seedAppHashes([{
-      hash: message.hash,
-      txid: message.txid,
-      height: Math.min(message.height, currentHeight),
-      value: Math.round(paid * 1e8),
-      message: false,
-      messageNotFound: false,
-      createdAt: new Date(now),
-    }]);
-
-    const mark = client.getLastEventId();
-    const auth = await authenticate(client.url, teamKey);
-    const asked = await client.getAuthed('/apps/checkhashes', auth.zelidauth);
-    if (asked?.status !== 'success') {
-      throw new Error(`node ${i} refused to resolve its app payments: ${JSON.stringify(asked)}`);
-    }
-    try {
-      await client.waitForEvent('app:specStored', (d) => d.name === name && d.hash === app.hash, STORED_WAIT_MS, { afterId: mark });
-    } catch (error) {
-      throw new Error(`node ${i} did not store ${name} (${app.hash}) from its payment of ${paid} FLUX: ${error.message}`);
-    }
-  }));
+  indices.forEach((i) => {
+    if (!env.clients[i]) throw new Error(`node ${i} is not started, so nothing can be delivered to it`);
+  });
+  // A node quotes a price once its daemon is synced, and takes a message once its
+  // app sync is running; its boot settling follows both.
+  await Promise.all(indices.map((i) => waitForBootSettled(env.clients[i])));
+  const held = await Promise.all(indices.map(async (i) => (await dbClient(i + 1).globalAppSpec(name))?.hash === app.hash));
+  const owed = indices.filter((_unused, k) => !held[k]);
+  if (owed.length === 0) return;
+  const released = owed.filter((i) => !onThisBuild(env, i));
+  const now = Date.now();
+  await Promise.all(released.map((i) => dbClient(i + 1).seedTemporaryMessage(pendingMessage(message, now))));
+  const paidIn = await pay(env, app, owed);
+  await Promise.all([
+    ...owed.filter((i) => onThisBuild(env, i)).map((i) => handAppMessage(env, app.message, [i])),
+    ...released.map((i) => resolvedFromScan(env, app, i, paidIn)),
+  ]);
 }
 
 /**
- * Puts a registration or an update in front of the given nodes, as an owner's
- * broadcast reaches the nodes online, and its payment in the chain's next block,
- * at the quote of the first of them that gives one. Each node stores the
- * specification when its own scan reaches that block; a node not given the message
- * fetches it from its peers, as one that was offline does. The caller stops the
- * block ticker first, and mines the block.
+ * Pays for a message in a block of its own, at the quote of the first of `quoters`
+ * that gives one, unless this harness has paid for it already.
  * @param {object} env
- * @param {object} app what buildSeedableApp or buildSeedableUpdate returned
- * @param {number[]} indices zero-based indices of the nodes online
- * @returns {Promise<{nextBlockHeight: number}>} the block the payment is in
+ * @param {object} app
+ * @param {number[]} quoters
+ * @returns {Promise<number>} the block the payment is in
  */
-export async function deliverAppByBlock(env, app, indices) {
+async function pay(env, app, quoters) {
   const message = app.permanentMessage;
-  const now = Date.now();
-  await Promise.all(indices.map((i) => dbClient(i + 1).seedTemporaryMessage(pendingMessage(message, now))));
-  let quoted = null;
+  if (paidAt.has(message.hash)) return paidAt.get(message.hash);
+  const quoted = await quoteFrom(env, message, quoters);
+  const landsAt = (await getState()).currentHeight + 1;
+  const { nextBlockHeight } = await queueAppTx(message.hash, Math.round(Math.max(quoted, minimumPaymentAt(landsAt)) * 1e8));
+  await advanceBlock();
+  paidAt.set(message.hash, nextBlockHeight);
+  return nextBlockHeight;
+}
+
+/**
+ * The quote of the first of `indices` that gives one.
+ * @param {object} env
+ * @param {object} message the app's permanent message
+ * @param {number[]} indices
+ * @returns {Promise<number>} FLUX
+ */
+async function quoteFrom(env, message, indices) {
   const refusals = [];
   // eslint-disable-next-line no-restricted-syntax
-  for (const client of indices.map((i) => env.clients[i])) {
+  for (const i of indices) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      quoted = await quote(client, message.appSpecifications);
-      break;
+      return await quote(env.clients[i], message.appSpecifications);
     } catch (error) {
       refusals.push(error.message);
     }
   }
-  if (quoted === null) throw new Error(`no node quoted ${message.appSpecifications.name}: ${refusals.join('; ')}`);
+  throw new Error(`no node quoted ${message.appSpecifications.name}: ${refusals.join('; ')}`);
+}
+
+/**
+ * A node on a release resolves its recorded payments against its pending messages
+ * when asked; it is asked once its scan holds the paying block, and this returns
+ * once it has stored the specification.
+ * @param {object} env
+ * @param {object} app
+ * @param {number} i
+ * @param {number} paidIn the block the payment is in
+ * @returns {Promise<void>}
+ */
+async function resolvedFromScan(env, app, i, paidIn) {
+  const client = env.clients[i];
+  const { name } = app.permanentMessage.appSpecifications;
+  await waitFor(async () => (await dbClient(i + 1).explorerHeight()) >= paidIn, {
+    timeout: STORED_WAIT_MS, interval: 1000, label: `node ${i} has scanned block ${paidIn}, which pays for ${name}`,
+  });
+  const mark = client.getLastEventId();
+  const auth = await authenticate(client.url, fluxTeamKey());
+  const asked = await client.getAuthed('/apps/checkhashes', auth.zelidauth);
+  if (asked?.status !== 'success') {
+    throw new Error(`node ${i} refused to resolve its app payments: ${JSON.stringify(asked)}`);
+  }
+  try {
+    await client.waitForEvent('app:specStored', (d) => d.name === name && d.hash === app.hash, STORED_WAIT_MS, { afterId: mark });
+  } catch (error) {
+    throw new Error(`node ${i} did not store ${name} (${app.hash}) from its payment in block ${paidIn}: ${error.message}`);
+  }
+}
+
+/**
+ * Queues a registration's or an update's payment for the chain's next block, at
+ * the quote of the first of the given nodes that gives one. A node on a release
+ * holds the message among its pending messages and stores the specification when
+ * its own scan reaches that block. A node on this tree's build takes a message only
+ * once it is paid: handOver gives it to them, and is awaited after the block is
+ * mined. A node not given the message fetches it from its peers, as one that was
+ * offline does. The caller stops the block ticker first, and mines the block.
+ * @param {object} env
+ * @param {object} app what buildSeedableApp or buildSeedableUpdate returned
+ * @param {number[]} indices zero-based indices of the nodes online
+ * @returns {Promise<{nextBlockHeight: number, handOver: function(): Promise<void>}>}
+ *   the block the payment is in, and the hand-over to this build's nodes
+ */
+export async function deliverAppByBlock(env, app, indices) {
+  const message = app.permanentMessage;
+  const now = Date.now();
+  await Promise.all(indices.filter((i) => !onThisBuild(env, i))
+    .map((i) => dbClient(i + 1).seedTemporaryMessage(pendingMessage(message, now))));
+  const quoted = await quoteFrom(env, message, indices);
   // The ticker is stopped, so the block the payment lands in is the next one.
   const landsAt = (await getState()).currentHeight + 1;
   const { nextBlockHeight } = await queueAppTx(
     message.hash,
     Math.round(Math.max(quoted, minimumPaymentAt(landsAt)) * 1e8),
   );
-  return { nextBlockHeight };
+  paidAt.set(message.hash, nextBlockHeight);
+  const current = indices.filter((i) => onThisBuild(env, i));
+  const handOver = () => Promise.all(current.map((i) => handAppMessage(env, app.message, [i])));
+  return { nextBlockHeight, handOver };
 }
 
 /**
@@ -211,8 +268,9 @@ export async function deliverToFleet(env, app) {
   assertAliveOnThisChain(env, app);
   const online = onlineNodes(env);
   await Promise.all(online.map((i) => waitForBootSettled(env.clients[i])));
-  await deliverAppByBlock(env, app, online);
+  const { handOver } = await deliverAppByBlock(env, app, online);
   if (!(await getState()).tickerRunning) await advanceBlock();
+  await handOver();
   const name = app.permanentMessage.appSpecifications.name;
   try {
     await waitFor(async () => (await Promise.all(online.map((i) => dbClient(i + 1).globalAppSpec(name))))
