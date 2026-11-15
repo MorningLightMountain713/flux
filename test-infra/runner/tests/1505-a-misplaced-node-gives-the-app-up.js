@@ -1,3 +1,4 @@
+// fleet: 5
 // weight: heavy
 // A node the published location table places outside an app's geolocation gives
 // the app up, and a correctly placed node takes it.

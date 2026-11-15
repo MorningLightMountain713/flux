@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * A standby whose store of the primary's index lacks a delete keeps what was deleted,
  * and no reconnect tells it otherwise. From syncthing v2.1.2 a copy in that state, leaving,

@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A node whose fluxd keeps no address index (flux.conf without insightexplorer=1)
  * is held out of service from its start: it serves its API saying why, every app

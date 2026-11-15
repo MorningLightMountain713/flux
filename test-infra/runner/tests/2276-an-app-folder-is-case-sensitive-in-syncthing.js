@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * Every app folder FluxOS owns runs with syncthing's case checks off
  * (caseSensitiveFS), whether FluxOS created it or found it in syncthing with them

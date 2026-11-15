@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A node answers /apps/folderrecords only for a node that holds the folder's app, as it
  * does, and one request from that node at a time.

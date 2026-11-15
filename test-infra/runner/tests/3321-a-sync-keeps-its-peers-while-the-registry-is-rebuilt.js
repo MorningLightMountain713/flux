@@ -1,3 +1,4 @@
+// fleet: 5
 /*
  * A joining node keeps what its peers answer unchecked until its registry is built, and that
  * wait is never time a peer is blamed for. Its temp messages then equal its peers'.

@@ -1,3 +1,4 @@
+// fleet: 14
 /*
  * Unpaid app messages on a mostly legacy fleet: five Arcane nodes and seven
  * legacy. Node 0 is Arcane and its ring holds one Arcane peer, node 4; nodes 5,

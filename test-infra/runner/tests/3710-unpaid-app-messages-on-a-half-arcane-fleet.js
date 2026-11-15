@@ -1,3 +1,4 @@
+// fleet: 14
 /*
  * Unpaid app messages on a fleet that is half Arcane: six Arcane nodes and six
  * legacy, alternating round the ring, so every Arcane node holds exactly the

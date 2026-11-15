@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A joining node holds no more of one operator's unpaid messages than that
  * operator's allowance: each is admitted as it arrives, and what is held counts.

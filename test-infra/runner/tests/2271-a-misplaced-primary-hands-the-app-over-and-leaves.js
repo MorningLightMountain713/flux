@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * A primary the table moves stops writing, a holder takes the app over with everything
  * the primary wrote, and the node leaves on a later turn, with a free correctly placed

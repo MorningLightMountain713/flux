@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A registration whose paying block a reorganisation replaces stays listed for as long as
  * fluxd can still mine its payment, a restart included, and leaves the registry once the

@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * A folder the cluster's index holds nothing of has no sync to wait for: every copy of an
  * r: app that never wrote a file starts, and a surplus copy of one can leave.

@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A device one node drops from a folder and adds back, while the other node goes on
  * sharing the folder with it, receives what the folder gained in between.

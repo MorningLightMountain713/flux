@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A node whose unit passes the node key as a credential reaches fluxd only through
  * what fluxd publishes: the cookie and the RPC port in /run/fluxd. It has no

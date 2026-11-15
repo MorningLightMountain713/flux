@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: light
 /*
  * A node removes the mappings it made and no longer needs, at its next start, on a router that

@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * One client is held to one allowance of unpaid app messages, whichever nodes it
  * registers through.

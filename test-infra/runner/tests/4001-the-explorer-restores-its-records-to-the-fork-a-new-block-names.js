@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A node's explorer keeps records only for blocks on fluxd's active chain. When the
  * next block does not name the last block the explorer processed as its parent, the

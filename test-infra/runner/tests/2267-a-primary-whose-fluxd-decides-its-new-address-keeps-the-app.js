@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: heavy
 /*
  * A primary beside a fluxd that decides its address (fluxd 9.2.0) keeps the app

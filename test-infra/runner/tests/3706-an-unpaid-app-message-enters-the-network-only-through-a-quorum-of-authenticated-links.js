@@ -1,3 +1,4 @@
+// fleet: 10
 /*
  * An unpaid app message enters the network only through a node that holds a
  * quorum of authenticated Arcane links, only once peers on that quorum of IPs

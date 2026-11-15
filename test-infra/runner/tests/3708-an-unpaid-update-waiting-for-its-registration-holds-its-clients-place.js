@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * An unpaid update waiting for its app's registration holds its client's place in
  * the allowance.

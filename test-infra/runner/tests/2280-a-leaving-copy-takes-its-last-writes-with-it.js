@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * A copy leaving an r: or s: app takes what it wrote last with it: a file written just before
  * the pass, which no index shows yet, and the save the app makes on SIGTERM. A copy that

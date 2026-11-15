@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: light
 /*
  * A node maps no port of an app removed while its boot maps the installed apps' ports.

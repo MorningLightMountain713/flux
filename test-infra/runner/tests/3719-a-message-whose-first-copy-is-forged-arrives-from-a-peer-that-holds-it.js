@@ -1,4 +1,5 @@
 // upgrades-from: v8.23.1
+// fleet: 4
 /*
  * A message whose first copy is forged still arrives: the node drops every copy
  * that comes while the forged one is verified, keeps their senders, and asks

@@ -1,3 +1,4 @@
+// fleet: 5
 /*
  * A joining node takes answers holding more than one batch of temp messages from peers it
  * asks at once: none is blamed while it checks them, the budget does not end the sync, and

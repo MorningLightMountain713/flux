@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: heavy
 import {
   describe, it, before,

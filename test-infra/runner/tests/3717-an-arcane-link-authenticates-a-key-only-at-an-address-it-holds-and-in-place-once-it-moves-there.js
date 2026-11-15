@@ -1,3 +1,4 @@
+// fleet: 6
 /*
  * An Arcane link authenticates a node key only at an address the network holds
  * it at, and a link refused for want of that is authenticated on the same

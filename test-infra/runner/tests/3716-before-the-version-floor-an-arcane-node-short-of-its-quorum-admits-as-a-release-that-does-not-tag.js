@@ -1,4 +1,5 @@
 // upgrades-from: v8.23.1
+// fleet: 5
 /*
  * Until the version floor is a release that tags, an Arcane node short of its
  * quorum of authenticated links admits a registration as a release that does not

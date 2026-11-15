@@ -1,4 +1,5 @@
 // upgrades-from: v8.23.0
+// fleet: 3
 // weight: medium
 import {
   describe, it, before,

@@ -1,3 +1,4 @@
+// fleet: 2
 /*
  * An event is taken only as what its sender signed, and only in the form its type
  * describes. JOINER boots cold with one answering stub peer, so the stub is the

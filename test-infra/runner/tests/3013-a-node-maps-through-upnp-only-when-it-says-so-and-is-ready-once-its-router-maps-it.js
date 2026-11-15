@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: light
 /*
  * A node maps through UPnP only when it says so, and a UPnP node is ready once its router has
