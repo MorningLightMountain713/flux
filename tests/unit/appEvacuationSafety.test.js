@@ -341,14 +341,30 @@ describe('appEvacuationSafety tests', () => {
     });
   });
 
+  /**
+   * A real v9 spec whose components each sync in the mode given: activeStandby
+   * runs one instance, sync and syncFirst run every instance writing its own copy.
+   */
+  async function syncedSpecV9(name, components, instances = 3) {
+    const built = {};
+    components.forEach(({ component, mode }, index) => {
+      built[component] = {
+        ...V9_SUBMISSION.components.web,
+        name: component,
+        ports: { http: { containerPort: 80, hostPort: 31_000 + index } },
+        persistentStorage: {
+          sizeGb: 5,
+          mounts: { '/data': { source: 'data', destination: '/data' } },
+          sync: { mode },
+        },
+      };
+    });
+    return v9Spec({ name, instances, components: built });
+  }
+
   describe('a copy holding nothing', () => {
-    beforeEach(() => {
-      deps.getApplicationGlobalSpecifications.resolves({
-        name: 'quiet',
-        version: 8,
-        instances: 3,
-        compose: [{ name: 'web', containerData: 'r:/data|ml:cache:/cache' }],
-      });
+    beforeEach(async () => {
+      deps.getApplicationGlobalSpecifications.resolves(await syncedSpecV9('quiet', [{ component: 'web', mode: 'sync' }]));
       deps.appLocation.resolves(locations(LOCAL, '2.2.2.2:16127', '3.3.3.3:16127', '4.4.4.4:16127'));
       deps.findSyncedPeer.resolves(null);
     });
@@ -373,13 +389,16 @@ describe('appEvacuationSafety tests', () => {
       const result = await appEvacuationSafety.canSafelyRemoveApp('quiet', deps);
 
       expect(result).to.include({ safe: false, code: 'NO_SYNCED_PEER' });
-      expect(result.component).to.include({ identifier: 'web_quiet', folderId: 'fluxweb_quiet' });
+      expect(result.component).to.include({ identifier: 'web_quiet' });
     });
 
-    it('asks about the folder in the component\'s synced scope', async () => {
+    it('asks about the component\'s own folder, with the component that scopes it', async () => {
       await appEvacuationSafety.canSafelyRemoveApp('quiet', deps);
 
-      sinon.assert.calledOnceWithExactly(deps.folderHoldsNothing, 'fluxweb_quiet', ['cache']);
+      sinon.assert.calledOnce(deps.folderHoldsNothing);
+      const [folderId, deployComp] = deps.folderHoldsNothing.firstCall.args;
+      expect(folderId).to.equal(deps.findSyncedPeer.firstCall.args[0]);
+      expect(deployComp.identifier).to.equal('web_quiet');
     });
 
     it('does not ask when a peer already holds the folder', async () => {
@@ -393,40 +412,33 @@ describe('appEvacuationSafety tests', () => {
     it('still refuses the only host', async () => {
       deps.folderHoldsNothing.resolves(true);
       deps.appLocation.resolves(locations(LOCAL));
+      deps.getApplicationGlobalSpecifications.resolves(await syncedSpecV9('quiet', [{ component: 'web', mode: 'sync' }], 1));
 
-      const result = await appEvacuationSafety.canSafelyRemoveApp('quiet', {
-        ...deps,
-        getApplicationGlobalSpecifications: sinon.stub().resolves({
-          name: 'quiet', version: 8, instances: 1, compose: [{ name: 'web', containerData: 'r:/data' }],
-        }),
-      });
+      const result = await appEvacuationSafety.canSafelyRemoveApp('quiet', deps);
 
       expect(result).to.include({ safe: false, code: 'ONLY_HOST' });
     });
   });
 
   describe('a copy that can write', () => {
-    const rApp = (compose) => ({
-      name: 'multi', version: 8, instances: 2, compose,
-    });
     beforeEach(() => {
       deps.appLocation.resolves(locations(LOCAL, '5.6.7.8:16127'));
       deps.isElectedPrimary = sinon.stub().resolves(false);
     });
 
     it('is stopped before it is removed, with what the attempt needs', async () => {
-      deps.getApplicationGlobalSpecifications.resolves(rApp([{ name: 'web', containerData: 'r:/data|ml:cache:/cache' }]));
+      deps.getApplicationGlobalSpecifications.resolves(await syncedSpecV9('multi', [{ component: 'web', mode: 'sync' }], 2));
 
       const result = await appEvacuationSafety.canSafelyRemoveApp('multi', deps);
 
       expect(result).to.include({ safe: false, code: 'STOP_REQUIRED' });
       expect(result.stop).to.have.length(1);
-      expect(result.stop[0]).to.include({ identifier: 'web_multi', folderId: 'fluxweb_multi' });
-      expect(result.stop[0].unsyncedSubdirs).to.deep.equal(['cache']);
+      expect(result.stop[0]).to.include({ identifier: 'web_multi', activeStandby: false });
+      expect(result.stop[0].deployComp.identifier).to.equal('web_multi');
     });
 
-    it('takes s: as it takes r:', async () => {
-      deps.getApplicationGlobalSpecifications.resolves(rApp([{ name: 'web', containerData: 's:/data' }]));
+    it('takes syncFirst as it takes sync', async () => {
+      deps.getApplicationGlobalSpecifications.resolves(await syncedSpecV9('multi', [{ component: 'web', mode: 'syncFirst' }], 2));
 
       const result = await appEvacuationSafety.canSafelyRemoveApp('multi', deps);
 
@@ -434,7 +446,7 @@ describe('appEvacuationSafety tests', () => {
     });
 
     it('is stopped whether or not this node reads it as running: a copy that has just exited is as unscanned', async () => {
-      deps.getApplicationGlobalSpecifications.resolves(rApp([{ name: 'web', containerData: 'r:/data' }]));
+      deps.getApplicationGlobalSpecifications.resolves(await syncedSpecV9('multi', [{ component: 'web', mode: 'sync' }], 2));
       deps.isComponentRunningLocally = sinon.stub().resolves(false);
 
       const result = await appEvacuationSafety.canSafelyRemoveApp('multi', deps);
@@ -443,7 +455,7 @@ describe('appEvacuationSafety tests', () => {
     });
 
     it('is not stopped while no peer holds it: nothing would come of the stop', async () => {
-      deps.getApplicationGlobalSpecifications.resolves(rApp([{ name: 'web', containerData: 'r:/data' }]));
+      deps.getApplicationGlobalSpecifications.resolves(await syncedSpecV9('multi', [{ component: 'web', mode: 'sync' }], 2));
       deps.findSyncedPeer.resolves(null);
 
       const result = await appEvacuationSafety.canSafelyRemoveApp('multi', deps);
@@ -451,11 +463,11 @@ describe('appEvacuationSafety tests', () => {
       expect(result.code).to.equal('NO_SYNCED_PEER');
     });
 
-    it('leaves a g: component to its election and names only what is left', async () => {
-      deps.getApplicationGlobalSpecifications.resolves(rApp([
-        { name: 'server', containerData: 'g:/data' },
-        { name: 'db', containerData: 'r:/mysql' },
-      ]));
+    it('leaves an activeStandby component to its election and names only what is left', async () => {
+      deps.getApplicationGlobalSpecifications.resolves(await syncedSpecV9('multi', [
+        { component: 'server', mode: 'activeStandby' },
+        { component: 'db', mode: 'sync' },
+      ], 2));
 
       const result = await appEvacuationSafety.canSafelyRemoveApp('multi', deps);
 
@@ -463,11 +475,11 @@ describe('appEvacuationSafety tests', () => {
       expect(result.stop.map(({ identifier }) => identifier)).to.deep.equal(['db_multi']);
     });
 
-    it('stands a g: primary down first', async () => {
-      deps.getApplicationGlobalSpecifications.resolves(rApp([
-        { name: 'server', containerData: 'g:/data' },
-        { name: 'db', containerData: 'r:/mysql' },
-      ]));
+    it('stands an activeStandby primary down first', async () => {
+      deps.getApplicationGlobalSpecifications.resolves(await syncedSpecV9('multi', [
+        { component: 'server', mode: 'activeStandby' },
+        { component: 'db', mode: 'sync' },
+      ], 2));
       deps.isElectedPrimary = sinon.stub().resolves(true);
 
       const result = await appEvacuationSafety.canSafelyRemoveApp('multi', deps);
@@ -476,10 +488,10 @@ describe('appEvacuationSafety tests', () => {
     });
 
     it('still names a component the attempt did not cover', async () => {
-      deps.getApplicationGlobalSpecifications.resolves(rApp([
-        { name: 'a', containerData: 'r:/a' },
-        { name: 'b', containerData: 'r:/b' },
-      ]));
+      deps.getApplicationGlobalSpecifications.resolves(await syncedSpecV9('multi', [
+        { component: 'a', mode: 'sync' },
+        { component: 'b', mode: 'sync' },
+      ], 2));
 
       const result = await appEvacuationSafety.canSafelyRemoveApp('multi', { ...deps, handedBack: new Set(['a_multi']) });
 
@@ -642,7 +654,7 @@ describe('appEvacuationSafety tests', () => {
 
       expect(components).to.have.lengthOf(1);
       expect(components[0].folderId).to.equal('server_palworld1');
-      expect(components[0].syncMode).to.equal('g');
+      expect(components[0].activeStandby).to.equal(true);
     });
 
     it('refuses to hand back a stateful v9 app that no peer holds', async () => {
@@ -673,7 +685,7 @@ describe('appEvacuationSafety tests', () => {
 
       expect(components).to.have.lengthOf(1);
       expect(components[0].folderId).to.equal('server_palworld1');
-      expect(components[0].syncMode).to.equal('g');
+      expect(components[0].activeStandby).to.equal(true);
     });
 
     it('names each folder by the id the registration fixed: the identifier for a v9 registration, the 8.x name for an earlier one', async () => {

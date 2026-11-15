@@ -44,20 +44,19 @@ function requiredInstances(spec) {
  * registered under v9.
  *
  * @param {object} deployment The DeploymentSpec installed on this node.
- * @returns {Array<{name: string, syncMode: string, identifier: string, folderId: string}>}
+ * @returns {Array<{name: string, activeStandby: boolean, identifier: string, folderId: string, deployComp: object}>}
+ *   `activeStandby`: one instance runs and writes; otherwise (`sync`, `syncFirst`) every
+ *   instance runs and writes its own copy.
  */
 function syncedComponents(deployment) {
   return deployment.componentEntries().reduce((acc, [name, component]) => {
     if (!component.hasSyncthing()) return acc;
-    // The election only distinguishes activeStandby ('g:'); the other modes are
-    // synced but hold no writer. Kept as the same vocabulary the caller's
-    // `syncMode === 'g'` test already uses.
-    const syncMode = component.hasActiveStandbySyncthing() ? 'g' : 'sync';
     acc.push({
       name,
-      syncMode,
+      activeStandby: component.hasActiveStandbySyncthing(),
       identifier: component.identifier,
       folderId: component.syncFolderId,
+      deployComp: component,
     });
     return acc;
   }, []);
@@ -99,10 +98,10 @@ function otherHostCount(locations, localSocketAddr) {
  * @param {Function} deps.getInstalledDeployment The DeploymentSpec this node runs
  *   for an app name, or null. Required.
  * @param {Function} deps.findSyncedPeer Connected peer that holds a folder, or null.
- * @param {Function} deps.folderHoldsNothing Whether this node's copy of a folder holds
- *   nothing of the owner's. Required.
+ * @param {Function} deps.folderHoldsNothing `(folderId, deployComp)`: whether this
+ *   node's copy of a component's folder holds nothing of the owner's. Required.
  * @param {Function} deps.isElectedPrimary `(appName, identifiers)`, three-state:
- *   true if this node is the elected `g:` primary of one of those component
+ *   true if this node is the elected activeStandby primary of one of those component
  *   identifiers, false if another node provably is, null if the election cannot
  *   say. Required - null and false are not interchangeable here.
  * @param {Function} deps.isComponentRunningLocally Whether a component
@@ -110,7 +109,7 @@ function otherHostCount(locations, localSocketAddr) {
  * @param {Function} deps.departingDevices Syncthing device ids of the peers
  *   whose copies are about to go: a synced copy there is no proof the data is
  *   held elsewhere. Required.
- * @param {Set<string>} [deps.handedBack] Identifiers of the r: and s: components an
+ * @param {Set<string>} [deps.handedBack] Identifiers of the sync and syncFirst components an
  *   attempt has stopped, scanned and proven (leavingCopy).
  * @returns {Promise<{safe: boolean, code: string, reason: string}>} `code` is
  *   the machine-readable verdict - a refusal because the election cannot answer
@@ -217,7 +216,7 @@ async function canSafelyRemoveApp(appName, deps) {
       const peer = await findSyncedPeer(component.folderId, { exclude });
       // A copy holding nothing has nothing a peer needs to hold.
       // eslint-disable-next-line no-await-in-loop
-      if (!peer && !(await folderHoldsNothing(component.folderId, component.unsyncedSubdirs))) {
+      if (!peer && !(await folderHoldsNothing(component.folderId, component.deployComp))) {
         return {
           safe: false,
           code: 'NO_SYNCED_PEER',
@@ -227,21 +226,21 @@ async function canSafelyRemoveApp(appName, deps) {
       }
     }
 
-    // A g: component runs on one node at a time and that node is the one
+    // An activeStandby component runs on one node at a time and that node is the one
     // writing to the volume; the rest hold synced copies with the component
     // stopped. So a node not running it cannot be the writer - a local fact,
     // needing neither FDM nor the election, and the reason a load-balancer
     // outage stalls the trim only on the nodes actually holding a writer
     // instead of on all of them.
-    const gComponents = synced.filter((component) => component.syncMode === 'g');
+    const activeStandby = synced.filter((component) => component.activeStandby);
     const runningHere = await Promise.all(
-      gComponents.map((component) => isComponentRunningLocally(component.identifier)),
+      activeStandby.map((component) => isComponentRunningLocally(component.identifier)),
     );
-    const runningIdentifiers = gComponents
+    const runningIdentifiers = activeStandby
       .filter((_component, index) => runningHere[index])
       .map((component) => component.identifier);
     if (runningIdentifiers.length) {
-      const primary = await isElectedPrimary(appName, gComponents.map((component) => component.identifier));
+      const primary = await isElectedPrimary(appName, activeStandby.map((component) => component.identifier));
       if (primary === null) {
         // Not "there is no primary" - "nobody can tell me who it is". This node
         // is running the writer, so the likeliest reading is that it is the one
@@ -251,7 +250,7 @@ async function canSafelyRemoveApp(appName, deps) {
         return {
           safe: false,
           code: 'ELECTION_UNKNOWN',
-          reason: 'this node runs the g: component and the election cannot say who is primary',
+          reason: 'this node runs the activeStandby component and the election cannot say who is primary',
         };
       }
       if (primary === true) {
@@ -269,10 +268,10 @@ async function canSafelyRemoveApp(appName, deps) {
       }
     }
 
-    // The other copies of an r: or s: component run alongside this one, so there is no
+    // The other copies of a sync or syncFirst component run alongside this one, so there is no
     // role to hand over: everything else has passed, and what is left is that this
     // copy can write after any check. `stop` names what the attempt stops.
-    const stop = synced.filter((component) => component.syncMode !== 'g' && !handedBack.has(component.identifier));
+    const stop = synced.filter((component) => !component.activeStandby && !handedBack.has(component.identifier));
     if (stop.length) {
       return {
         safe: false,

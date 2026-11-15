@@ -34,6 +34,8 @@ const dockerService = require('../dockerService');
 const syncthingFolderStateMachine = require('../appMonitoring/syncthingFolderStateMachine');
 const syncthingService = require('../syncthingService');
 const nodeDownStore = require('../appMessaging/nodeDownStore');
+const syncthingIgnorePolicy = require('../appSystem/syncthingIgnorePolicy');
+const leavingCopy = require('./leavingCopy');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const { compareInstanceSeniority } = require('../utils/instanceOrdering');
 const { socketAddressesMatch } = require('../utils/socketAddressUtils');
@@ -208,7 +210,76 @@ async function departingDevices() {
 }
 
 /**
- * An app's `g:` component, or null when it has none: the one component that
+ * Whether this node's copy of a component's folder holds nothing of the owner's,
+ * scoped by the folder's own ignore lines.
+ *
+ * @param {string} folderId
+ * @param {object} deployComp the installed DeploymentComponent
+ * @returns {Promise<boolean>}
+ */
+async function copyHoldsNothing(folderId, deployComp) {
+  return syncthingFolderStateMachine.folderHoldsNothing(folderId, await syncthingIgnorePolicy.ignoreLinesFor(deployComp));
+}
+
+/**
+ * Whether an app may be removed from this node, with the attempt the answer can
+ * call for. A sync or syncFirst copy can write after any check, so the safety
+ * check answers STOP_REQUIRED for it: the copies are stopped, scanned and waited
+ * on until a peer holds each (leavingCopy), and the check is asked again on what
+ * that leaves, naming them handed back.
+ *
+ * The caller ends an attempt: leavingCopy.removed once the app is removed,
+ * leavingCopy.giveBack otherwise. Until then the copies are held stopped.
+ *
+ * Each verdict is published as giveUp:safety, and the attempt as giveUp:attempt.
+ *
+ * @param {string} appName
+ * @param {string} reason the GiveUpReason the removal is for
+ * @param {{isElectedPrimary: Function, isComponentRunningLocally: Function}} deps
+ * @returns {Promise<{safety: {safe: boolean, code: string, reason: string}, attempted: ?Array<object>}>}
+ *   `attempted` is the components held stopped, or null when there was no attempt
+ */
+async function removalSafety(appName, reason, { isElectedPrimary, isComponentRunningLocally: runningLocally }) {
+  const report = (verdict) => fluxEventBus.publish('giveUp:safety', {
+    appName, reason, safe: verdict.safe, code: verdict.code, detail: verdict.reason,
+  });
+  const ask = (handedBack) => appEvacuationSafety.canSafelyRemoveApp(appName, {
+    appLocation: registryManager.appLocation,
+    getApplicationGlobalSpecifications: async (name) => {
+      const row = await appRecords.registry().byName(name);
+      return row ? row.spec : null;
+    },
+    getInstalledDeployment: deploymentProvider.getInstalledDeployment,
+    findSyncedPeer: syncthingFolderStateMachine.findSyncedPeer,
+    folderHoldsNothing: copyHoldsNothing,
+    isElectedPrimary,
+    isComponentRunningLocally: runningLocally,
+    departingDevices,
+    handedBack,
+  });
+  const safety = await ask();
+  report(safety);
+  if (safety.code !== 'STOP_REQUIRED') return { safety, attempted: null };
+
+  const attempted = safety.stop;
+  const attempt = await leavingCopy.stopAndProve(attempted, async ({ folderId, deployComp }) => {
+    const exclude = await departingDevices();
+    return Boolean(await syncthingFolderStateMachine.findSyncedPeer(folderId, { exclude }))
+      || copyHoldsNothing(folderId, deployComp);
+  });
+  fluxEventBus.publish('giveUp:attempt', {
+    appName, reason, proven: attempt.proven, code: attempt.code, detail: attempt.reason,
+  });
+  if (!attempt.proven) {
+    return { safety: { safe: false, code: attempt.code, reason: attempt.reason }, attempted };
+  }
+  const again = await ask(new Set(attempted.map(({ identifier }) => identifier)));
+  report(again);
+  return { safety: again, attempted };
+}
+
+/**
+ * An app's activeStandby component, or null when it has none: the one component that
  * runs on a single node at a time and writes to the volume, as its identifier
  * and its syncthing folder id.
  *
@@ -220,8 +291,8 @@ async function departingDevices() {
  */
 function writerComponent(deployment) {
   if (!deployment) return null;
-  const g = appEvacuationSafety.syncedComponents(deployment).find((c) => c.syncMode === 'g');
-  return g ? { identifier: g.identifier, folderId: g.folderId } : null;
+  const writer = appEvacuationSafety.syncedComponents(deployment).find((c) => c.activeStandby);
+  return writer ? { identifier: writer.identifier, folderId: writer.folderId } : null;
 }
 
 /**
@@ -419,24 +490,8 @@ async function checkAndGiveUpAnApp(deps = {}) {
 
     // The SAFETY half, asked separately and independently: both must agree.
     // eslint-disable-next-line no-await-in-loop
-    const safety = await appEvacuationSafety.canSafelyRemoveApp(appName, {
-      appLocation: registryManager.appLocation,
-      getApplicationGlobalSpecifications: async (name) => {
-        const row = await appRecords.registry().byName(name);
-        return row ? row.spec : null;
-      },
-      getInstalledDeployment: deploymentProvider.getInstalledDeployment,
-      findSyncedPeer: syncthingFolderStateMachine.findSyncedPeer,
-      isElectedPrimary,
-      isComponentRunningLocally: runningLocally,
-      departingDevices,
-    });
-    fluxEventBus.publish('giveUp:safety', {
-      appName,
-      reason: decision.reason,
-      safe: safety.safe,
-      code: safety.code,
-      detail: safety.reason,
+    const { safety, attempted } = await removalSafety(appName, decision.reason, {
+      isElectedPrimary, isComponentRunningLocally: runningLocally,
     });
 
     if (!safety.safe) {
@@ -462,17 +517,33 @@ async function checkAndGiveUpAnApp(deps = {}) {
       } else {
         noteRefusal(appName, `not handed back yet: ${safety.reason}`);
       }
+      // An attempt stopped copies for this app: it is the one action of the pass.
+      if (attempted) {
+        leavingCopy.giveBack(attempted);
+        return { considered, gaveUp: null };
+      }
       continue;
     }
 
     clearRefusals(appName);
     log.warn(`REMOVAL REASON: ${decision.reason} - ${appName} (${decision.detail}; ${safety.reason})`);
-    // eslint-disable-next-line no-await-in-loop
-    const result = await appUninstaller.uninstallApplication(appName, { broadcastRemoval: true });
+    let result;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      result = await appUninstaller.uninstallApplication(appName, { broadcastRemoval: true });
+    } catch (error) {
+      if (attempted) leavingCopy.giveBack(attempted);
+      throw error;
+    }
     if (result.status !== appUninstaller.UninstallStatus.REMOVED) {
       log.warn(`giveUp - ${appName} was not removed (${result.status}): ${result.reason ?? 'no reason given'}`);
+      if (attempted) {
+        leavingCopy.giveBack(attempted);
+        return { considered, gaveUp: null };
+      }
       continue;
     }
+    if (attempted) leavingCopy.removed(attempted);
     // Paces the NEXT departure, and only an EVACUATION departure: the pacing is
     // the residential drain's, and a surplus trim is not part of it.
     if (decision.reason === GiveUpReason.EVACUATION) residentialNodeDosService.noteEvacuated(appName);
@@ -488,5 +559,5 @@ module.exports = {
   isStandingDown,
   forgetStandDowns,
   checkAndGiveUpAnApp, surplusVerdict, evacuationVerdict, writerComponent,
-  isComponentRunningLocally, departingDevices, GiveUpReason,
+  isComponentRunningLocally, departingDevices, copyHoldsNothing, removalSafety, GiveUpReason,
 };

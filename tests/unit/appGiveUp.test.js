@@ -18,6 +18,9 @@ const peerComponent = require('../../ZelBack/src/services/appMonitoring/peerComp
 const deploymentProvider = require('../../ZelBack/src/services/appRuntime/deploymentProvider');
 const syncthingService = require('../../ZelBack/src/services/syncthingService');
 const nodeDownStore = require('../../ZelBack/src/services/appMessaging/nodeDownStore');
+const leavingCopy = require('../../ZelBack/src/services/appLifecycle/leavingCopy');
+const syncthingIgnorePolicy = require('../../ZelBack/src/services/appSystem/syncthingIgnorePolicy');
+const syncthingFolderStateMachine = require('../../ZelBack/src/services/appMonitoring/syncthingFolderStateMachine');
 const domain = require('./fixtures/appDomain');
 const { loadSpecLibrary, v9Spec, V9_SUBMISSION } = require('./fixtures/fluxSpec');
 const { stubHostedInstances, installedRecord } = require('./fixtures/appRecords');
@@ -227,6 +230,74 @@ describe('appGiveUp - handing an app back', () => {
     });
   });
 
+  describe('a copy that can write is stopped and proven before it goes', () => {
+    const stop = [{ identifier: 'web_appone', folderId: 'fluxweb_appone', deployComp: {} }];
+    const stopRequired = {
+      safe: false, code: 'STOP_REQUIRED', reason: 'a copy that can write is stopped and scanned before it is removed', stop,
+    };
+    let stopAndProve;
+    let giveBack;
+    let removed;
+
+    beforeEach(() => {
+      stopAndProve = sinon.stub(leavingCopy, 'stopAndProve').resolves({ proven: true, code: 'PROVEN', reason: 'stopped, scanned and held elsewhere' });
+      giveBack = sinon.stub(leavingCopy, 'giveBack');
+      removed = sinon.stub(leavingCopy, 'removed');
+      safety.onFirstCall().resolves(stopRequired);
+    });
+
+    it('asks again with the proven copies handed back, removes, and ends the attempt as removed', async () => {
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.calledOnceWithExactly(stopAndProve, stop, sinon.match.func);
+      expect([...safety.secondCall.args[1].handedBack]).to.deep.equal(['web_appone']);
+      expect(result.gaveUp).to.equal('appone');
+      sinon.assert.calledOnceWithExactly(removed, stop);
+      sinon.assert.notCalled(giveBack);
+    });
+
+    it('gives the copies back and ends the pass when the attempt cannot prove them held', async () => {
+      stopAndProve.resolves({ proven: false, code: 'COPY_NOT_HELD', reason: 'no peer held fluxweb_appone' });
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal(null);
+      sinon.assert.calledOnceWithExactly(giveBack, stop);
+      sinon.assert.notCalled(uninstall);
+      expect(eventsOf('giveUp:attempt')[0]).to.include({ appName: 'appone', proven: false, code: 'COPY_NOT_HELD' });
+    });
+
+    it('gives the copies back when the removal does not complete', async () => {
+      uninstall.resolves({ status: 'deferred', reason: 'busy' });
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal(null);
+      sinon.assert.calledOnceWithExactly(giveBack, stop);
+      sinon.assert.notCalled(removed);
+    });
+
+    it('gives the copies back when the removal throws', async () => {
+      uninstall.rejects(new Error('docker down'));
+
+      await expect(appGiveUp.checkAndGiveUpAnApp(deps())).to.be.rejectedWith('docker down');
+      sinon.assert.calledOnceWithExactly(giveBack, stop);
+    });
+
+    it('proves a copy held by a peer that is not leaving, or by its holding nothing', async () => {
+      sinon.stub(syncthingService, 'getConfigDevices').resolves([]);
+      sinon.stub(syncthingIgnorePolicy, 'ignoreLinesFor').resolves(['/lost+found']);
+      const findSyncedPeer = sinon.stub(syncthingFolderStateMachine, 'findSyncedPeer').resolves(null);
+      const holdsNothing = sinon.stub(syncthingFolderStateMachine, 'folderHoldsNothing').resolves(true);
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+      const isHeldElsewhere = stopAndProve.firstCall.args[1];
+
+      expect(await isHeldElsewhere(stop[0])).to.equal(true);
+      expect(findSyncedPeer.lastCall.args).to.deep.equal(['fluxweb_appone', { exclude: new Set() }]);
+      sinon.assert.calledWith(holdsNothing, 'fluxweb_appone', ['/lost+found']);
+    });
+  });
+
   describe('standing down', () => {
     const standDown = {
       safe: false,
@@ -321,7 +392,7 @@ describe('appGiveUp - handing an app back', () => {
     const app = { name: 'gapp', deployment: {}, instances: 1 };
 
     const withWriter = (identifier) => sinon.stub(appEvacuationSafety, 'syncedComponents')
-      .returns(identifier ? [{ name: 'web', syncMode: 'g', identifier, folderId: `flux${identifier}` }] : []);
+      .returns(identifier ? [{ name: 'web', activeStandby: true, identifier, folderId: `flux${identifier}` }] : []);
 
     it('says nothing when the app is not over-served', async () => {
       withWriter(null);

@@ -1,3 +1,5 @@
+'use strict';
+
 const config = require('config');
 const log = require('../../lib/log');
 const serviceHelper = require('../serviceHelper');
@@ -5,7 +7,7 @@ const fluxEventBus = require('../utils/fluxEventBus');
 const syncthingService = require('../syncthingService');
 const appReconciler = require('../appMonitoring/appReconciler');
 
-// A copy of an r: or s: component leaving this node, in one attempt on one give-up
+// A copy of a sync or syncFirst component leaving this node, in one attempt on one give-up
 // pass: stop it, scan once, wait for a peer to hold what the scan found.
 //
 // A copy that is running can write after any check, and syncthing's index does not

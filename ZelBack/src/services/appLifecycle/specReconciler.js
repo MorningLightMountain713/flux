@@ -20,10 +20,9 @@ const shutdownPlan = require('./shutdownPlan');
 const appUninstaller = require('./appUninstaller');
 const appOperations = require('./appOperations');
 const appGiveUp = require('./appGiveUp');
-const appEvacuationSafety = require('./appEvacuationSafety');
+const leavingCopy = require('./leavingCopy');
 const fluxEventBus = require('../utils/fluxEventBus');
 const peerFolderLiveness = require('../appMonitoring/peerFolderLiveness');
-const syncthingFolderStateMachine = require('../appMonitoring/syncthingFolderStateMachine');
 
 // The single owner of one question: does what this node RUNS match what the
 // chain says it should run? Every trigger — a block processed at the tip, a
@@ -293,32 +292,28 @@ async function convergeApp(installed, registrySpec, ctx) {
       });
     }
     if (verdict.giveUp) {
-      const safety = await appEvacuationSafety.canSafelyRemoveApp(installed.name, {
-        appLocation: registryManager.appLocation,
-        getApplicationGlobalSpecifications: async (name) => {
-          const row = await appRecords.registry().byName(name);
-          return row ? row.spec : null;
-        },
-        getInstalledDeployment: deploymentProvider.getInstalledDeployment,
-        findSyncedPeer: syncthingFolderStateMachine.findSyncedPeer,
+      const { safety, attempted } = await appGiveUp.removalSafety(installed.name, appGiveUp.GiveUpReason.SURPLUS, {
         isElectedPrimary: appOperations.isElectedPrimary,
         isComponentRunningLocally: appGiveUp.isComponentRunningLocally,
-        departingDevices: appGiveUp.departingDevices,
-      });
-      fluxEventBus.publish('giveUp:safety', {
-        appName: installed.name,
-        reason: appGiveUp.GiveUpReason.SURPLUS,
-        safe: safety.safe,
-        code: safety.code,
-        detail: safety.reason,
       });
       if (safety.safe) {
         appGiveUp.clearRefusals(installed.name);
         log.warn(`REMOVAL REASON: SURPLUS - ${installed.name} (${verdict.detail}; ${safety.reason})`);
         if (installed.hash && globalState.trySpawningGlobalAppCache) globalState.trySpawningGlobalAppCache.delete(installed.hash);
-        await appUninstaller.uninstallApplication(installed.name, { broadcastRemoval: true });
+        let result;
+        try {
+          result = await appUninstaller.uninstallApplication(installed.name, { broadcastRemoval: true });
+        } catch (error) {
+          if (attempted) leavingCopy.giveBack(attempted);
+          throw error;
+        }
+        if (attempted) {
+          if (result?.status === appUninstaller.UninstallStatus.REMOVED) leavingCopy.removed(attempted);
+          else leavingCopy.giveBack(attempted);
+        }
         return 'removed';
       }
+      if (attempted) leavingCopy.giveBack(attempted);
       // The same counter the give-up pass keeps, because it is the same
       // question refused for the same reasons - a node stuck on one is stuck on
       // both, and two separate streaks would each escalate at half the rate.
