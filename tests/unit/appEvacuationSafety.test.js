@@ -89,6 +89,8 @@ describe('appEvacuationSafety tests', () => {
       }),
       findSyncedPeer: sinon.stub().resolves({ deviceID: 'PEER1', globalBytes: 1024 }),
       folderHoldsNothing: sinon.stub().resolves(false),
+      // Syncthing devices of peers shutting down: none, unless a test says so.
+      shuttingDownDevices: sinon.stub().resolves(new Set()),
       // Both required. The default case is this node running the g: component
       // with the election able to name another node as primary, so the checks
       // below reach the syncthing evidence rather than stopping short of it.
