@@ -329,7 +329,7 @@ function deploymentsAwaitingPromotion(deployments, receiveOnlySyncthingAppsCache
     // eslint-disable-next-line no-restricted-syntax
     for (const [, deployComp] of deployment.componentEntries()) {
       // hasSyncthing() is exactly the old requiresSyncing() gate - the folder is
-      // minted only for activeStandby (g:) and syncFirst (r:).
+      // minted only for activeStandby and syncFirst.
       if (!deployComp.hasSyncthing()) continue;
       const cache = receiveOnlySyncthingAppsCache.get(deployComp.syncFolderId);
       if (cache && !cache.restarted) names.add(deployment.appName);
@@ -440,7 +440,7 @@ async function processContainerData(params) {
   } = params;
 
   // Only syncthing-enabled components need folder management. In v9 a sync mode
-  // is minted only for activeStandby (g:) and syncFirst (r:), so hasSyncthing()
+  // is minted only for activeStandby and syncFirst, so hasSyncthing()
   // is exactly the old requiresSyncing() gate.
   if (!deployComp.hasSyncthing()) {
     return;
@@ -596,9 +596,11 @@ async function processContainerData(params) {
 /**
  * Log sync state for all folders
  * @param {Array} foldersConfiguration - Array of folder configurations
+ * @param {Array} allFolders - syncthing's folder configuration, read this pass
  * @returns {Promise<void>}
  */
-async function logSyncState(foldersConfiguration) {
+async function logSyncState(foldersConfiguration, allFolders) {
+  const typeOf = new Map(allFolders.map((folder) => [folder.id, folder.type]));
   if (!foldersConfiguration || foldersConfiguration.length === 0) {
     log.info('syncthingAppsCore - No folders to log sync state for');
     return;
@@ -859,7 +861,7 @@ async function syncthingAppsCore(state, getGlobalStateFn) {
     // folder registration, no promotion, no error draining, and no writable-
     // folder answer for the peers that block on it - for any app on the node,
     // permanently. The first-run flag never clears either, so the full sweep and
-    // the startup safety scan repeat every cycle. The flag set gates the g:
+    // the startup safety scan repeat every cycle. The flag set gates the activeStandby
     // primary election node-wide, so one unmountable app stops every masterSlave
     // app on the node from electing.
     const unsafeFolderIds = new Set();
@@ -1308,7 +1310,7 @@ async function syncthingAppsCore(state, getGlobalStateFn) {
     // Log sync state every 5 minutes
     const now = Date.now();
     if (!state.lastSyncStateLogTime || (now - state.lastSyncStateLogTime >= SYNC_STATE_LOG_INTERVAL_MS)) {
-      await logSyncState(foldersConfiguration);
+      await logSyncState(foldersConfiguration, allFolders);
       state.lastSyncStateLogTime = now;
     }
 
