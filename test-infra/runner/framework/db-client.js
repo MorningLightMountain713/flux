@@ -2,12 +2,13 @@ import { MongoClient } from 'mongodb';
 import {
   AppMessages, AppRegistry, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter,
 } from '@runonflux/flux-spec-backend';
+import { Chain } from '@runonflux/flux-spec';
 import { getSubnetConfig } from './subnet-config.js';
 
 // The app registry's stored form of a record: the form FluxOS's registry writes,
-// and the only one its indexed reads find.
+// and the only one its indexed reads find. The harness fleet runs the harness chain.
 function storedRecord(spec) {
-  return AppRegistry.toStored(RegisteredSpec.deserialize(spec));
+  return AppRegistry.toStored(RegisteredSpec.deserialize(spec, { chain: Chain.HARNESS }));
 }
 
 const MONGO_URL = process.env.MONGO_URL || `mongodb://${getSubnetConfig().mongo}:27017`;
