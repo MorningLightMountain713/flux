@@ -4,6 +4,7 @@ const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
+const daemonServiceNetworkRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceNetworkRpcs');
 const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const networkStateService = require('../../ZelBack/src/services/networkStateService');
@@ -590,6 +591,8 @@ describe('fluxNetworkHelper own address tests', () => {
       sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true });
       sinon.stub(networkStateService, 'isReady').returns(true);
       sinon.stub(nodeConfirmationService, 'isDaemonReachable').returns(true);
+      // fluxd has decided no address, so this node's address is the benchmark's.
+      sinon.stub(daemonServiceNetworkRpcs, 'getNetworkInfo').resolves({ status: 'success', data: {} });
     });
 
     function collateralListedAt(listed, own) {

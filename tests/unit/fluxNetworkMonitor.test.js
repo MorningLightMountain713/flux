@@ -9,6 +9,7 @@ const chaiAsPromised = require('chai-as-promised');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
+const daemonServiceNetworkRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceNetworkRpcs');
 const nodeConfirmationService = require('../../ZelBack/src/services/nodeConfirmationService');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
@@ -351,6 +352,8 @@ describe('fluxNetworkMonitor tests', () => {
       clock = sinon.useFakeTimers();
       fluxNetworkHelper.setStoredFluxBenchAllowed('6.2.0');
       fluxNetworkHelper.setLocalSocketAddress('129.3.3.3');
+      // fluxd has decided no address, so this node's address is the benchmark's.
+      sinon.stub(daemonServiceNetworkRpcs, 'getNetworkInfo').resolves({ status: 'success', data: {} });
       sinon.stub(daemonServiceFluxnodeRpcs, 'createConfirmationTransaction').returns(true);
       sinon.stub(serviceHelper, 'delay').returns(true);
       // The collision path probes the other node's /flux/version over HTTP; the
