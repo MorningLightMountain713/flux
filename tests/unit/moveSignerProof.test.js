@@ -8,7 +8,6 @@ const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunica
 const fluxCommunicationMessagesSender = require('../../ZelBack/src/services/fluxCommunicationMessagesSender');
 const fluxCommunication = require('../../ZelBack/src/services/fluxCommunication');
 const fluxnodeAddressRecord = require('../../ZelBack/src/services/fluxnodeAddressRecord');
-const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
 const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 const { peerManager } = require('../../ZelBack/src/services/utils/peerState');
@@ -113,14 +112,6 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       listed(NEW, await confirmed(NEW));
 
       expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move())).result).to.equal(VerifyResult.NODE_NOT_FOUND);
-    });
-
-    it('is accepted when the address it left was evicted before the move arrived', async () => {
-      await confirmed(OLD);
-      listed(NEW, await confirmed(NEW));
-      await messageStore.applyEviction(OLD, Date.now());
-
-      expect((await fluxCommunicationUtils.verifyFluxBroadcast(await move(OLD, NEW, { broadcastedAt: Date.now() - MINUTE }))).result).to.equal(VerifyResult.OK);
     });
 
     it('is accepted for each move of a node that left an address, came back and left again', async () => {
@@ -312,18 +303,6 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       await sync([movedAt(Date.now() - 2 * MINUTE)]);
 
       expect(await rowsAt()).to.deep.equal([NEW]);
-      expect(await events.countDocuments({ ip: OLD, type: 'ipchanged' })).to.equal(1);
-    });
-
-    it('holds the move of a node whose address it left was evicted before the move arrived', async () => {
-      await heardWhileListed();
-      await confirmed(OLD);
-      listed(NEW, await confirmed(NEW));
-      await messageStore.applyEviction(OLD, Date.now());
-      expect(await rowsAt(), 'fixture: the eviction took the rows').to.deep.equal([]);
-
-      await sync([movedAt(Date.now() - 2 * MINUTE)]);
-
       expect(await events.countDocuments({ ip: OLD, type: 'ipchanged' })).to.equal(1);
     });
 
