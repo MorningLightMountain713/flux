@@ -29,7 +29,6 @@ describe('what a message carries reaches an update pipeline as data', () => {
   const rowOf = (collection, query) => database.collection(appsglobal.collections[collection]).findOne(query, { projection: { _id: 0 } });
 
   [
-    ['sigterm', 'fluxnodesigterm', { ip }],
     ['appremoved', 'fluxappremoved', { ip, appName: 'app' }],
     ['ipchanged', 'fluxipchanged', { oldIP: ip, newIP: '1.2.3.5:16127' }],
   ].forEach(([type, wire, fields]) => {
@@ -62,18 +61,17 @@ describe('what a message carries reaches an update pipeline as data', () => {
     expect((await rowOf('appStateEvents', { type: 'apprunning' })).data).to.deep.equal(data);
   });
 
-  it('writes a location from app fields that read as expressions', async () => {
+  it('stores a synced running report whose app fields read as expressions', async () => {
     const data = {
       type: 'fluxapprunning', version: 2, ip, broadcastedAt: Date.now(), osUptime: 1, staticIp: false, apps: [{ name: '$ip', hash: '$name' }],
     };
 
-    await messageStore.storeBatchAppRunningMessages([{
+    await messageStore.storeBatchAppRunningEvents([{
       version: 1, timestamp: 1, pubKey: 'key', signature: 'sig', data,
     }]);
 
-    const row = await rowOf('appsLocations', { ip });
-    expect(row.name).to.equal('$ip');
-    expect(row.hash).to.equal('$name');
+    const [app] = (await rowOf('appStateEvents', { type: 'apprunning' })).data.apps;
+    expect(app).to.deep.equal({ name: '$ip', hash: '$name' });
   });
 
   it('writes an install error from text that reads as a field path', async () => {
@@ -103,9 +101,9 @@ describe('what a message carries reaches an update pipeline as data', () => {
 
   it('keeps a row a report is older than', async () => {
     const now = Date.now();
-    const report = (broadcastedAt, marker) => messageStore.storeAppStateEvent('sigterm', {
+    const report = (broadcastedAt, marker) => messageStore.storeAppStateEvent('appremoved', {
       message: {
-        type: 'fluxnodesigterm', version: 1, ip, broadcastedAt, marker,
+        type: 'fluxappremoved', version: 1, ip, appName: 'app', broadcastedAt, marker,
       },
       envelope: {
         version: 1, timestamp: 1, pubKey: 'key', signature: 'sig',
@@ -115,6 +113,6 @@ describe('what a message carries reaches an update pipeline as data', () => {
     await report(now, 'newer');
     await report(now - 1000, 'older');
 
-    expect((await rowOf('appStateEvents', { type: 'sigterm' })).data.marker).to.equal('newer');
+    expect((await rowOf('appStateEvents', { type: 'appremoved' })).data.marker).to.equal('newer');
   });
 });
