@@ -77,15 +77,6 @@ function connectionOpenedBy() {
   return openedBy;
 }
 
-/**
- * Closes the connection now, before the close requireMongo added to the suite.
- * @deprecated requireMongo closes the connection when its suite ends.
- */
-async function releaseMongo() {
-  await dbHelper.closeDbConnection();
-  openedBy = null;
-}
-
 module.exports = {
-  requireMongo, isMongoReachable, connectionOpenedBy, releaseMongo,
+  requireMongo, isMongoReachable, connectionOpenedBy,
 };

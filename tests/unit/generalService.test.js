@@ -8,14 +8,12 @@ const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
 const daemonServiceTransactionRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceTransactionRpcs');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { requireMongo } = require('./dbTestHelper');
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
 
 describe('generalService tests', () => {
-  after(releaseMongo);
-
   before(requireMongo);
 
   describe('getCollateralInfo tests', () => {

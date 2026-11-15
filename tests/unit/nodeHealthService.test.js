@@ -5,7 +5,7 @@ const proxyquire = require('proxyquire');
 const log = require('../../ZelBack/src/lib/log');
 
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { requireMongo } = require('./dbTestHelper');
 const generalService = require('../../ZelBack/src/services/generalService');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const dockerService = require('../../ZelBack/src/services/dockerService');
@@ -26,8 +26,6 @@ const generateResponse = () => {
 };
 
 describe('nodeHealthService tests', () => {
-  after(releaseMongo);
-
   before(requireMongo);
 
   describe('confirmNodeTierHardware tests', () => {

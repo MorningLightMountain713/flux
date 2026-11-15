@@ -27,7 +27,7 @@ const verificationHelperUtils = proxyquire(
 );
 
 const { signMessage } = require('../../ZelBack/src/services/verificationHelper');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { requireMongo } = require('./dbTestHelper');
 const { asConfig } = require('./fixtures/config');
 const { v8Spec, registeredSpec } = require('./fixtures/fluxSpec');
 const appRecords = require('../../ZelBack/src/services/appDatabase/appRecords');
@@ -70,8 +70,6 @@ async function listPolkadotNode(owner = '1KPKzyp9VyB9ouAA4spZ48x8g32sxLVK6W') {
 }
 
 describe('verificationHelperUtils tests', () => {
-  after(releaseMongo);
-
   before(requireMongo);
 
   describe('nodeOperatorZelid tests', () => {

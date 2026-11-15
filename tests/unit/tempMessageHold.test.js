@@ -8,7 +8,7 @@ const config = require('config');
 const proxyquire = require('proxyquire');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { requireMongo } = require('./dbTestHelper');
 const { MongoNetworkTimeoutError } = require('mongodb');
 
 const until = async (condition) => {
@@ -22,8 +22,6 @@ const until = async (condition) => {
 };
 
 describe('tempMessageHold', () => {
-  after(releaseMongo);
-
   const message = (hash, extra = {}) => ({ hash, type: 'fluxappregister', ...extra });
   const frameOf = (data, signature = 's', networkPath = []) => ({
     version: 1, timestamp: 1, pubKey: 'key', signature, data, networkPath,
@@ -39,13 +37,12 @@ describe('tempMessageHold', () => {
     './unpaidAdmission': { admitUnpaid: (...args) => admit(...args) },
   });
 
-  before(async () => {
-    await requireMongo();
+  before(async function () {
+    await requireMongo.call(this);
     hold = loadHold();
   });
 
   beforeEach(async () => {
-    await dbHelper.initiateDB();
     const database = dbHelper.databaseConnection().db(config.database.appsglobal.database);
     rows = database.collection(config.database.appsglobal.collections.appsHeldMessages);
     await rows.deleteMany({});

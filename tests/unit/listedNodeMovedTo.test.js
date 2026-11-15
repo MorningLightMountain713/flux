@@ -5,11 +5,9 @@ const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
 const appsRepository = require('../../ZelBack/src/services/appDatabase/appsRepository');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { requireMongo } = require('./dbTestHelper');
 
 describe('registryManager listedNodeMovedTo tests', () => {
-  after(releaseMongo);
-
   before(requireMongo);
 
   const A = '203.0.113.170:16127';

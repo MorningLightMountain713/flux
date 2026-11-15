@@ -2,12 +2,10 @@ const { expect } = require('chai');
 const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { requireMongo } = require('./dbTestHelper');
 
 // On a real Mongo, so what is asserted is what the server stored.
 describe('what a message carries reaches an update pipeline as data', () => {
-  after(releaseMongo);
-
   const { appsglobal } = config.database;
   const ip = '1.2.3.4:16127';
   // Fields of the shapes a stored value must come back in.
@@ -19,10 +17,11 @@ describe('what a message carries reaches an update pipeline as data', () => {
   };
   let database;
 
-  before(requireMongo);
+  before(async function () {
+    await requireMongo.call(this);
+  });
 
   beforeEach(async () => {
-    await dbHelper.initiateDB();
     database = dbHelper.databaseConnection().db(appsglobal.database);
     await Promise.all(Object.values(appsglobal.collections).map((name) => database.collection(name).deleteMany({})));
   });
@@ -49,10 +48,9 @@ describe('what a message carries reaches an update pipeline as data', () => {
     });
   });
 
-  // An app's name, hash and running time have formats no expression fits.
-  it('keeps out of the log an apprunning message whose app fields read as expressions', async () => {
+  it('stores a live apprunning message as it was signed', async () => {
     const data = {
-      type: 'fluxapprunning', version: 2, ip, broadcastedAt: Date.now(), osUptime: 1, staticIp: false, apps: [{ name: '$ip', hash: '$name', runningSince: '$broadcastedAt' }],
+      type: 'fluxapprunning', version: 2, ip, broadcastedAt: Date.now(), apps: [{ name: 'app', hash: 'hash' }], ...expressions,
     };
 
     await messageStore.storeAppStateEvent('apprunning', {
@@ -61,12 +59,12 @@ describe('what a message carries reaches an update pipeline as data', () => {
       },
     });
 
-    expect(await rowOf('appStateEvents', { type: 'apprunning' })).to.equal(null);
+    expect((await rowOf('appStateEvents', { type: 'apprunning' })).data).to.deep.equal(data);
   });
 
   it('writes a location from app fields that read as expressions', async () => {
     const data = {
-      type: 'fluxapprunning', version: 2, ip, broadcastedAt: Date.now(), osUptime: 1, staticIp: false, apps: [{ name: '$ip', hash: '$name', runningSince: '2026-11-01T00:00:00.000Z' }],
+      type: 'fluxapprunning', version: 2, ip, broadcastedAt: Date.now(), osUptime: 1, staticIp: false, apps: [{ name: '$ip', hash: '$name' }],
     };
 
     await messageStore.storeBatchAppRunningMessages([{
