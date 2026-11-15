@@ -53,7 +53,7 @@ describe('fluxNetworkMonitor own standing tests', () => {
   beforeEach(() => {
     clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     fluxNetworkHelper.setStoredFluxBenchAllowed('6.2.0');
-    fluxNetworkMonitor.setDosTooManyIpChanges(false);
+    fluxNetworkMonitor.resetForTests();
     nodeDosState.setDosMessage(null);
     nodeDosState.setDosStateValue(0);
     nodeDosState.resetAvailabilityDos();
@@ -297,21 +297,14 @@ describe('fluxNetworkMonitor own standing tests', () => {
       expect(dos().dosState, 'two asks that found it unreachable').to.equal(4);
     });
 
-    it('holds the node out of service for 20 hours after its IP changed over the limit, then ends that DOS', async () => {
-      const IP_CHANGES = 'IP changes over the limit allowed, one in 20 hours';
-      clock.restore();
-      clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'hrtime'] });
-      fluxNetworkMonitor.setDosTooManyIpChanges(true);
+    it('asks nothing while the node is held for its IP changes', async () => {
+      nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.IP_CHANGES, 'IP changes over the limit allowed, one in 20 hours');
 
       expect(await fluxNetworkMonitor.checkMyFluxAvailability()).to.equal(false);
-      expect(nodeDosState.getDosMessage()).to.equal(IP_CHANGES);
-      clock.tick(20 * 60 * 60 * 1000 - 1);
-      expect(await fluxNetworkMonitor.checkMyFluxAvailability()).to.equal(false);
-      expect(nodeDosState.getDosMessage()).to.equal(IP_CHANGES);
+      expect(availabilityAsks()).to.equal(0);
 
-      clock.tick(1);
+      nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.IP_CHANGES);
       expect(await fluxNetworkMonitor.checkMyFluxAvailability()).to.equal(true);
-      expect(nodeDosState.getDosMessage()).to.equal(null);
     });
 
     it('ends no DOS of another check\'s once reachable', async () => {

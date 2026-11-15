@@ -53,6 +53,7 @@ const StickyDosOwner = Object.freeze({
   MONGODB_FLOOR: 'mongodbFloor',
   CGROUP_FLOOR: 'cgroupFloor',
   HOST_STALL: 'hostStall',
+  IP_CHANGES: 'ipChanges',
 });
 
 // owner -> reason. One slot cannot express two owners: a second verdict either

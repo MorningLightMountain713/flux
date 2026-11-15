@@ -19,7 +19,9 @@ function collection() {
  * `socketAddress` is the address it adopted. When a move took it there,
  * `movedFrom` is where it moved from and `movedAt` when (ms), `ipChanged` whether
  * the IP changed or only the port, and `announce` whether the move is told to the
- * network. The rest records which of the move's steps that cannot be read back
+ * network. `ipChangeHeights` holds the block height of each IP change inside the
+ * limit's window, null for one made before a height was known, and
+ * `ipChangeHold` the hold a change over the limit started (`{ fromHeight }`). The rest records which of the move's steps that cannot be read back
  * from the node itself are done, each by the `movedAt` of the move it was done
  * for: `appsHandledAt`, `announcedAt`, `geolocatedAt`, `confirmationAcceptedAt`,
  * and `settledAt` once the move is wholly in place.
@@ -38,6 +40,17 @@ async function read() {
  */
 async function update(fields) {
   await collection().updateOne({ _id: RECORD_ID }, { $set: fields });
+}
+
+/**
+ * Sets `fields` while the record still holds `expected`.
+ * @param {object} expected Field values (or query operators) the record must hold.
+ * @param {object} fields
+ * @returns {Promise<boolean>} False when the record no longer holds `expected`.
+ */
+async function updateIf(expected, fields) {
+  const { matchedCount } = await collection().updateOne({ _id: RECORD_ID, ...expected }, { $set: fields });
+  return matchedCount === 1;
 }
 
 /**
@@ -85,4 +98,5 @@ module.exports = {
   read,
   recordMove,
   update,
+  updateIf,
 };

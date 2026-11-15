@@ -20,7 +20,6 @@ const fluxNetworkMonitor = require('../../ZelBack/src/services/fluxNetworkMonito
 const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 const appUninstaller = require('../../ZelBack/src/services/appLifecycle/appUninstaller');
 const { requireMongo } = require('./dbTestHelper');
-const log = require('../../ZelBack/src/lib/log');
 const availabilitySourceTest = require('../../ZelBack/src/services/utils/availabilitySourceTest');
 
 chai.use(chaiAsPromised);
@@ -822,47 +821,6 @@ describe('fluxNetworkMonitor tests', () => {
         await fluxNetworkMonitor.checkDeterministicNodesCollisions();
         sinon.assert.calledTwice(daemonServiceFluxnodeRpcs.createConfirmationTransaction);
       });
-    });
-  });
-
-  describe('ipChangesOverLimit', () => {
-    let uninstallApplication;
-    let hosted;
-
-    beforeEach(() => {
-      hosted = stubHostedInstances();
-      uninstallApplication = sinon.stub(appUninstaller, 'uninstallApplication').resolves();
-      sinon.stub(serviceHelper, 'delay').resolves();
-    });
-
-    afterEach(() => {
-      sinon.restore();
-      fluxNetworkMonitor.setDosTooManyIpChanges(false);
-    });
-
-    it('a first change within the window removes nothing', async () => {
-      hosted.names.resolves(['alpha']);
-
-      expect(await fluxNetworkMonitor.ipChangesOverLimit(1)).to.equal(false);
-      sinon.assert.notCalled(uninstallApplication);
-    });
-
-    it('a second change within the window removes every hosted app without a broadcast', async () => {
-      hosted.names.resolves(['alpha', 'beta']);
-
-      expect(await fluxNetworkMonitor.ipChangesOverLimit(2)).to.equal(true);
-
-      expect(uninstallApplication.args).to.deep.equal([['alpha', { forceKill: true }], ['beta', { forceKill: true }]]);
-    });
-
-    it('a second change when the hosted apps cannot be read removes nothing, logs it and still reports the limit', async () => {
-      hosted.names.rejects(new Error('mongo down'));
-      const logError = sinon.stub(log, 'error');
-
-      expect(await fluxNetworkMonitor.ipChangesOverLimit(2)).to.equal(true);
-
-      sinon.assert.notCalled(uninstallApplication);
-      sinon.assert.calledWithMatch(logError, /cannot list the hosted apps: mongo down/);
     });
   });
 });

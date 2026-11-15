@@ -26,20 +26,18 @@ const appUninstaller = require('./appLifecycle/appUninstaller');
 const registryManager = require('./appDatabase/registryManager');
 const appRecords = require('./appDatabase/appRecords');
 const availabilitySourceTest = require('./utils/availabilitySourceTest');
+const { blockWindowRule, holdEnded, inWindow } = require('./utils/blockWindowHolds');
 
-// IP-change monitoring state.
-const IP_CHANGE_WINDOW_MS = 20 * 60 * 60 * 1000;
-// When this node's IP changes went over the limit, while it is out of service for it.
-let tooManyIpChangesAt = null;
+// How far back the limit on IP changes counts, in blocks, and how many changes
+// it allows in that time. Counted in blocks, the window is the chain's: neither
+// a restart nor the node's clock moves it. 2400 blocks is 20 hours of 30 s
+// blocks.
+const IP_CHANGE_WINDOW_BLOCKS = 2400;
+const IP_CHANGES_ALLOWED = 1;
 
 const IP_CHANGES_MESSAGE = 'IP changes over the limit allowed, one in 20 hours';
-// How long a node that changed its IP over the limit stays out of service.
-const IP_CHANGES_HOLD_MS = 20 * 60 * 60 * 1000;
 const COLLISION_MESSAGE_PREFIXES = ['Flux collision detection.', 'Flux earlier collision detection'];
 const UPNP_BOOT_MESSAGE_PREFIX = 'UPnP is enabled for this node';
-function monotonicMs() {
-  return Number(process.hrtime.bigint() / 1_000_000n);
-}
 
 const isCollisionMessage = (message) => COLLISION_MESSAGE_PREFIXES.some((prefix) => message.startsWith(prefix));
 let maxNumberOfIpChanges = 0;
@@ -88,14 +86,11 @@ async function ranAppsAt(socketAddress) {
 }
 
 /**
- * Judges the IP changes made inside the window. Over the limit every hosted app is
- * removed and the node is held in DOS.
+ * Removes every hosted app of a node whose IP changes went over the limit.
  * @param {number} ipChanges How many IP changes the window holds.
- * @returns {Promise<boolean>} True if the IP changed more than once in the last 20h
+ * @returns {Promise<void>}
  */
-async function ipChangesOverLimit(ipChanges) {
-  maxNumberOfIpChanges = ipChanges;
-  if (ipChanges < 2) return false;
+async function removeAppsOverIpChangeLimit(ipChanges) {
   let names = [];
   try {
     names = await appRecords.hostedInstances().names();
@@ -110,16 +105,140 @@ async function ipChangesOverLimit(ipChanges) {
     // eslint-disable-next-line no-await-in-loop
     await serviceHelper.delay(500);
   }
-  tooManyIpChangesAt = monotonicMs();
-  return true;
-}
-
-function setDosTooManyIpChanges(value) {
-  tooManyIpChangesAt = value ? monotonicMs() : null;
 }
 
 function getMaxNumberOfIpChanges() {
   return maxNumberOfIpChanges;
+}
+
+// The IP change hold this node's own address record holds, `{ fromHeight }`, as
+// last read or written: null when none stands.
+let ipChangeHold = null;
+
+/**
+ * Holds this node out of service, a sticky DOS of its own owner, while its IP
+ * change hold stands: until the chain is IP_CHANGE_WINDOW_BLOCKS past the height
+ * it started at, and while no height is known, or none was when it started.
+ * Releases that owner's DOS otherwise.
+ * @returns {boolean} Whether the node is held.
+ */
+function applyIpChangeHold() {
+  const height = daemonStatus.chainHeight();
+  const fromHeight = ipChangeHold?.fromHeight ?? null;
+  if (ipChangeHold && (!height || fromHeight === null || height - fromHeight < IP_CHANGE_WINDOW_BLOCKS)) {
+    nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.IP_CHANGES, IP_CHANGES_MESSAGE);
+    return true;
+  }
+  nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.IP_CHANGES);
+  return false;
+}
+
+/**
+ * The IP change rule's state at a height: the changes inside the window and the
+ * hold. Over the limit with no hold standing, a hold starts at the height of the
+ * newest change; over the limit with one standing, a change after the hold's
+ * start moves the start to it, so a node that keeps changing stays held. A hold
+ * ends IP_CHANGE_WINDOW_BLOCKS after its start.
+ * @param {{exists: boolean, heights: Array<number|null>, hold: object|null}} state
+ * @param {number} height The chain's height; 0 when unknown.
+ * @returns {object} The state at `height`.
+ */
+function judgeIpChanges(state, height) {
+  if (!state.exists || !height) return state;
+  const heights = inWindow(state.heights, height, IP_CHANGE_WINDOW_BLOCKS);
+  maxNumberOfIpChanges = heights.length;
+  const newest = Math.max(...heights);
+  let { hold } = state;
+  if (!hold && heights.length > IP_CHANGES_ALLOWED) {
+    hold = { fromHeight: newest, blocks: IP_CHANGE_WINDOW_BLOCKS };
+    log.error(IP_CHANGES_MESSAGE);
+  } else if (hold && hold.fromHeight === null) {
+    hold = { ...hold, fromHeight: height };
+  } else if (hold && heights.length > IP_CHANGES_ALLOWED && newest > hold.fromHeight) {
+    hold = { ...hold, fromHeight: newest };
+  } else if (holdEnded(hold, height)) {
+    hold = null;
+  }
+  return { ...state, heights, hold };
+}
+
+/**
+ * The IP change rule's state as this node's own address record holds it: the
+ * record keeps each change's height with the move that made it, so a change is
+ * counted once however often the move is acted on.
+ * @returns {Promise<object>}
+ */
+async function loadIpChanges() {
+  const record = await ownAddressRepository.read();
+  const stored = { heights: record?.ipChangeHeights, hold: record?.ipChangeHold };
+  return {
+    exists: Boolean(record),
+    heights: stored.heights ?? [],
+    hold: stored.hold ? { fromHeight: stored.hold.fromHeight ?? null, blocks: IP_CHANGE_WINDOW_BLOCKS } : null,
+    stored,
+  };
+}
+
+/**
+ * Writes the rule's state to the own address record while the record still
+ * holds what was read: a move writes its change to the same record.
+ * @param {object} before The state read.
+ * @param {object} after The state to store.
+ * @returns {Promise<boolean>} False when the record changed since it was read.
+ */
+async function saveIpChanges(before, after) {
+  if (!before.exists) return true;
+  const hold = after.hold ? { fromHeight: after.hold.fromHeight } : null;
+  if (JSON.stringify(before.heights) === JSON.stringify(after.heights)
+    && JSON.stringify(before.stored.hold ?? null) === JSON.stringify(hold)) return true;
+  return ownAddressRepository.updateIf(
+    {
+      ipChangeHeights: before.stored.heights === undefined ? { $exists: false } : before.stored.heights,
+      ipChangeHold: before.stored.hold ?? null,
+    },
+    { ipChangeHeights: after.heights, ipChangeHold: hold },
+  );
+}
+
+const ipChangeRule = blockWindowRule({
+  load: loadIpChanges,
+  save: saveIpChanges,
+  judge: judgeIpChanges,
+  apply: (state) => {
+    ipChangeHold = state.hold ? { fromHeight: state.hold.fromHeight } : null;
+    applyIpChangeHold();
+  },
+});
+
+/**
+ * Brings the IP change hold to what this node's own address record holds at
+ * the daemon's height, and holds the node by it: the one place the hold this
+ * node acts on is set or ended. Passes run one after another, so the record a
+ * writer has just written is read by a pass that began after the write.
+ * @returns {Promise<boolean>} Whether the node is held.
+ */
+async function enforceIpChangeHold() {
+  await ipChangeRule.pass();
+  return applyIpChangeHold();
+}
+
+// Stops the IP change hold's watch of the daemon's height, while it watches.
+let stopIpChangeHoldWatch = null;
+
+/**
+ * Enforces the IP change hold this node's own address record holds, now and at
+ * each height the daemon reports from here on. Watches once however often it
+ * is called.
+ * @returns {function(): void} Stops the watch.
+ */
+function startIpChangeHoldWatch() {
+  if (!stopIpChangeHoldWatch) {
+    stopIpChangeHoldWatch = ipChangeRule.watch((error) => log.error(`IP change hold - ${error.message}`));
+  }
+  return () => {
+    if (stopIpChangeHoldWatch) stopIpChangeHoldWatch();
+    stopIpChangeHoldWatch = null;
+  };
 }
 
 /**
@@ -244,19 +363,19 @@ async function recordOwnMove(previousSocket, currentSocket, announce) {
   if (record?.movedFrom && socketAddressesMatch(record.socketAddress, currentSocket)) return;
   const movedAt = Date.now();
   const ipChanged = !ipsMatch(previousSocket, currentSocket);
-  const recentIpChanges = (record?.recentIpChanges ?? []).filter((at) => movedAt - at < IP_CHANGE_WINDOW_MS);
-  if (ipChanged) recentIpChanges.push(movedAt);
+  const height = daemonStatus.chainHeight();
+  const recorded = record?.ipChangeHeights ?? [];
+  const ipChangeHeights = height ? inWindow(recorded, height, IP_CHANGE_WINDOW_BLOCKS) : [...recorded];
+  // A change made while no height is known is taken as made at the first one known.
+  if (ipChanged) ipChangeHeights.push(height || null);
   fluxNetworkHelper.noteOwnAddress(currentSocket, previousSocket);
   await ownAddressRepository.recordMove({
-    socketAddress: currentSocket, movedFrom: previousSocket, movedAt, ipChanged, announce, recentIpChanges,
+    socketAddress: currentSocket, movedFrom: previousSocket, movedAt, ipChanged, announce, ipChangeHeights,
   });
   if (announce) fluxNetworkHelper.setOwnMoveUnderway(true);
-  if (ipChanged && await ipChangesOverLimit(recentIpChanges.length) && fluxNetworkHelper.fluxUptime() > config.get('fluxapps.minUpTime')) {
-    log.info('IP changes over the limit allowed, one in 20 hours');
-    nodeDosState.addDosState(11);
-    nodeDosState.setDosMessage(IP_CHANGES_MESSAGE);
-    log.error(nodeDosState.getRawDosMessage());
-  }
+  if (!ipChanged) return;
+  const heldBefore = ipChangeHold !== null;
+  if (await enforceIpChangeHold() && !heldBefore) await removeAppsOverIpChangeLimit(maxNumberOfIpChanges);
 }
 
 /**
@@ -565,12 +684,7 @@ function startOwnAddressWatch() {
  * @returns {Promise<boolean>} Return value is only for testing
  */
 async function checkMyFluxAvailability(retryNumber = 0) {
-  if (tooManyIpChangesAt !== null && monotonicMs() - tooManyIpChangesAt < IP_CHANGES_HOLD_MS) {
-    nodeDosState.addDosState(11);
-    nodeDosState.setDosMessage(IP_CHANGES_MESSAGE);
-    return false;
-  }
-  nodeDosState.releaseDosOwnedBy((message) => message === IP_CHANGES_MESSAGE);
+  if (nodeDosState.isStickyDosHeldBy(nodeDosState.StickyDosOwner.IP_CHANGES)) return false;
 
   const localSocketAddress = fluxNetworkHelper.getCachedLocalSocketAddress();
   if (localSocketAddress === null) return false;
@@ -1128,7 +1242,8 @@ function startOwnStandingWatch() {
 /** Test seam: forgets every IP change seen, so a test starts with none on record. */
 function resetForTests() {
   maxNumberOfIpChanges = 0;
-  tooManyIpChangesAt = null;
+  ipChangeHold = null;
+  nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.IP_CHANGES);
   unansweredCollateral = null;
 }
 
@@ -1136,9 +1251,9 @@ module.exports = {
   ANSWER_GRACE_MS,
   resetForTests,
   setOnAddressChanged,
-  ipChangesOverLimit,
-  setDosTooManyIpChanges,
   getMaxNumberOfIpChanges,
+  enforceIpChangeHold,
+  startIpChangeHoldWatch,
   adjustExternalIp,
   handleOwnAddress,
   leaveConfiguredAddress,

@@ -24,6 +24,8 @@ describe('fluxNetworkHelper own address tests', () => {
   before(requireMongo);
 
   const PEERS = ['203.0.113.201:16127', '203.0.113.202:16127', '203.0.113.203:16127'];
+  // The chain's height while a case runs: 120 blocks an hour, 2400 the IP change window.
+  const HEIGHT = 2_000_000;
 
   let records;
   let moved;
@@ -65,6 +67,8 @@ describe('fluxNetworkHelper own address tests', () => {
     fluxNetworkMonitor.setInstalledAppsListedAt(listedHere);
     fluxNetworkHelper.setLocalSocketAddress(null);
     fluxNetworkHelper.setOwnMoveUnderway(false);
+    sinon.stub(daemonStatus, 'chainHeight').returns(HEIGHT);
+    fluxNetworkMonitor.resetForTests();
   });
 
   afterEach(async () => {
@@ -410,7 +414,6 @@ describe('fluxNetworkHelper own address tests', () => {
   });
 
   describe('a move finished across passes', () => {
-    const HOUR = 60 * 60 * 1000;
     const KEEPS = { name: 'keeps' };
     const fullRecord = () => records.findOne({ _id: 'own' });
     // A pass of the reconcile: benchmark reports the address the record holds.
@@ -427,7 +430,7 @@ describe('fluxNetworkHelper own address tests', () => {
 
       sinon.assert.calledOnceWithExactly(moved, '198.51.100.51:16127', '198.51.100.52:16127', sinon.match.number);
       sinon.assert.calledWith(nodeIdentityRepository.setLastKnownIp, '198.51.100.52');
-      expect((await fullRecord()).recentIpChanges).to.have.lengthOf(1);
+      expect((await fullRecord()).ipChangeHeights).to.deep.equal([HEIGHT]);
     });
 
     it('announces a move once when a pass stopped after announcing it, and asks the restart again under the same key', async () => {
@@ -574,7 +577,7 @@ describe('fluxNetworkHelper own address tests', () => {
 
     it('takes a node out of service for its second IP change within 20 hours, as the record holds them across a restart', async () => {
       configure('198.51.100.57');
-      await records.insertOne({ _id: 'own', socketAddress: '198.51.100.57:16127', movedFrom: null, recentIpChanges: [Date.now() - HOUR] });
+      await records.insertOne({ _id: 'own', socketAddress: '198.51.100.57:16127', movedFrom: null, ipChangeHeights: [HEIGHT - 120] });
       hosted.names.resolves(['removed']);
       sinon.stub(appUninstaller, 'uninstallApplication').resolves({ status: appUninstaller.UninstallStatus.REMOVED });
 
@@ -582,18 +585,43 @@ describe('fluxNetworkHelper own address tests', () => {
 
       sinon.assert.calledWith(appUninstaller.uninstallApplication, 'removed');
       expect(fluxNetworkMonitor.getMaxNumberOfIpChanges()).to.equal(2);
-      fluxNetworkMonitor.setDosTooManyIpChanges(false);
+      expect((await fullRecord()).ipChangeHold).to.deep.equal({ fromHeight: HEIGHT });
+      expect(nodeDosState.isStickyDosHeldBy(nodeDosState.StickyDosOwner.IP_CHANGES)).to.equal(true);
     });
 
     it('counts no IP change older than 20 hours', async () => {
       configure('198.51.100.59');
-      await records.insertOne({ _id: 'own', socketAddress: '198.51.100.59:16127', movedFrom: null, recentIpChanges: [Date.now() - 21 * HOUR] });
+      await records.insertOne({ _id: 'own', socketAddress: '198.51.100.59:16127', movedFrom: null, ipChangeHeights: [HEIGHT - 2401] });
       const remove = sinon.stub(appUninstaller, 'uninstallApplication').resolves({ status: appUninstaller.UninstallStatus.REMOVED });
 
       await fluxNetworkMonitor.handleOwnAddress('198.51.100.60:16127');
 
       sinon.assert.notCalled(remove);
-      expect((await fullRecord()).recentIpChanges).to.have.lengthOf(1);
+      expect((await fullRecord()).ipChangeHeights).to.deep.equal([HEIGHT]);
+      expect(nodeDosState.isStickyDosHeldBy(nodeDosState.StickyDosOwner.IP_CHANGES)).to.equal(false);
+    });
+
+    it('holds a node again after a restart for a hold its record holds, until the chain passes it', async () => {
+      await records.insertOne({
+        _id: 'own', socketAddress: '198.51.100.64:16127', movedFrom: null, ipChangeHeights: [HEIGHT - 200, HEIGHT - 100], ipChangeHold: { fromHeight: HEIGHT - 100 },
+      });
+
+      expect(await fluxNetworkMonitor.enforceIpChangeHold()).to.equal(true);
+      expect(nodeDosState.getStickyDosMessage()).to.equal('IP changes over the limit allowed, one in 20 hours');
+
+      daemonStatus.chainHeight.returns(HEIGHT - 100 + 2400);
+      expect(await fluxNetworkMonitor.enforceIpChangeHold()).to.equal(false);
+      expect((await fullRecord()).ipChangeHold).to.equal(null);
+      expect(nodeDosState.isStickyDosHeldBy(nodeDosState.StickyDosOwner.IP_CHANGES)).to.equal(false);
+    });
+
+    it('keeps a hold standing while no chain height is known', async () => {
+      await records.insertOne({
+        _id: 'own', socketAddress: '198.51.100.65:16127', movedFrom: null, ipChangeHeights: [HEIGHT - 200, HEIGHT - 100], ipChangeHold: { fromHeight: HEIGHT - 3000 },
+      });
+      daemonStatus.chainHeight.returns(0);
+
+      expect(await fluxNetworkMonitor.enforceIpChangeHold()).to.equal(true);
     });
 
     it('decides a move once when a second caller decides it again', async () => {
@@ -606,7 +634,7 @@ describe('fluxNetworkHelper own address tests', () => {
       await fluxNetworkMonitor.leaveConfiguredAddress('198.51.100.61:16127', '198.51.100.62:16127');
 
       expect((await fullRecord()).movedAt).to.equal(movedAt);
-      expect((await fullRecord()).recentIpChanges).to.have.lengthOf(1);
+      expect((await fullRecord()).ipChangeHeights).to.have.lengthOf(1);
       sinon.assert.calledOnce(moved);
     });
 
@@ -619,7 +647,7 @@ describe('fluxNetworkHelper own address tests', () => {
 
       sinon.assert.notCalled(nodeIdentityRepository.setLastKnownIp);
       sinon.assert.notCalled(restarted);
-      expect((await fullRecord()).recentIpChanges).to.deep.equal([]);
+      expect((await fullRecord()).ipChangeHeights).to.deep.equal([]);
       sinon.assert.calledOnce(moved);
     });
   });

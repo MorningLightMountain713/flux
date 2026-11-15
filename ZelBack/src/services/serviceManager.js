@@ -405,6 +405,10 @@ async function startDependencies() {
       // As soon as MongoDB answers: a below-floor node stays up holding a sticky
       // DOS, so /flux/info names the version found and the version required.
       fluxNetworkHelper.checkMongoDbVersionAllowed(await dbHelper.getMongoDbVersion());
+      // A node over the limit on IP changes is out of service from its first
+      // moment with a database, before anything can ask whether it is fit, until
+      // the chain has passed its hold.
+      fluxNetworkMonitor.startIpChangeHoldWatch();
       // A node that keeps going out of service is held out longer each time:
       // restored before anything can ask whether it is fit.
       await dosRecurrenceService.start().catch((err) => log.error(`dosRecurrence start error: ${err.message}`));
