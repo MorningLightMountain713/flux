@@ -1,6 +1,7 @@
 const { expect } = require('chai');
 const proxyquire = require('proxyquire').noCallThru();
 const config = require('config');
+const { asConfig } = require('./fixtures/config');
 
 describe('dosRecurrenceService tests', () => {
   let service;
@@ -47,7 +48,7 @@ describe('dosRecurrenceService tests', () => {
       onDaemonHeight: (listener) => { heightListener = listener; return () => { heightListener = null; }; },
     };
     return proxyquire('../../ZelBack/src/services/dosRecurrenceService', {
-      config: { database: { local: { database: 'local', collections: { dosRecurrence: 'dosrecurrence' } } }, dosRecurrence: config.dosRecurrence },
+      config: asConfig({ database: { local: { database: 'local', collections: { dosRecurrence: 'dosrecurrence' } } }, dosRecurrence: config.dosRecurrence }),
       '../lib/log': { error: () => {}, info: () => {}, warn: () => {} },
       './dbHelper': { databaseConnection: () => ({ db: () => ({ collection: () => collection }) }) },
       './nodeDosState': nodeDosState,

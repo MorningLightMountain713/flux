@@ -1,6 +1,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
+const { asConfig } = require('./fixtures/config');
 
 describe('departedLocations', () => {
   const GONE = '203.0.113.20:16127';
@@ -25,7 +26,7 @@ describe('departedLocations', () => {
     isReady = sinon.stub().returns(true);
     checkpoint = sinon.stub().resolves();
     departed = proxyquire('../../ZelBack/src/services/appMonitoring/departedLocations', {
-      config: { database: { appsglobal: { database: 'globalapps', collections: { appsLocations: 'appsLocations' } } } },
+      config: asConfig({ database: { appsglobal: { database: 'globalapps', collections: { appsLocations: 'appsLocations' } } } }),
       '../dbHelper': { databaseConnection: () => ({ db: () => ({}) }), distinctDatabase },
       '../fluxCommunicationUtils': { socketAddressInFluxList: listed },
       '../appMessaging/messageStore': { applyEviction },

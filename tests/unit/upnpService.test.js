@@ -99,7 +99,7 @@ const upnpServiceAtGatewayUrl = proxyquire(
       {
         './upnpRouter': proxyquire(
           '../../ZelBack/src/services/upnpRouter',
-          { config: { upnp: { gatewayUrl: GATEWAY_URL, nodeIp: '192.168.1.10' } } },
+          { config: asConfig({ upnp: { gatewayUrl: GATEWAY_URL, nodeIp: '192.168.1.10' } }) },
         ),
       },
     ),

@@ -1,6 +1,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
+const { asConfig } = require('./fixtures/config');
 
 describe('leavingCopy tests', () => {
   const component = { identifier: 'web_app', folderId: 'fluxweb_app', unsyncedSubdirs: [] };
@@ -25,7 +26,7 @@ describe('leavingCopy tests', () => {
     serviceHelper = { delay: sinon.stub().callsFake(async (ms) => clock.tick(ms)) };
     fluxEventBus = { checkpoint: sinon.stub().resolves(), Checkpoint: { LEAVING_COPY_BEFORE_SCAN: 'leavingCopy:beforeScan' } };
     leavingCopy = proxyquire('../../ZelBack/src/services/appLifecycle/leavingCopy', {
-      config: { syncthing: { leavingCopyWaitMs: 60_000, leavingCopyPollMs: 1000 } },
+      config: asConfig({ syncthing: { leavingCopyWaitMs: 60_000, leavingCopyPollMs: 1000 } }),
       '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
       '../serviceHelper': serviceHelper,
       '../utils/fluxEventBus': fluxEventBus,

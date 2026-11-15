@@ -3,6 +3,7 @@ const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const { tagHeightIsCurrent } = require('../../ZelBack/src/services/utils/clientTag');
 const realAllowances = require('../../ZelBack/src/services/utils/unpaidAllowances');
+const { asConfig } = require('./fixtures/config');
 
 const TIP = 3_081_700;
 const TAG_HEIGHT = 3_081_600;
@@ -66,11 +67,11 @@ describe('unpaidAdmission tests', () => {
     allowed = { clientTagCap: 3, originKeyCap: 5, largestClientCap: 3 };
     submitterCap = sinon.stub().returns(null);
     unpaidAdmission = proxyquire('../../ZelBack/src/services/appMessaging/unpaidAdmission', {
-      config: {
+      config: asConfig({
         database: { appsglobal: { database: 'appsglobal', collections: { appsHeldMessages: 'heldrows' } }, daemon: { database: 'daemon' } },
         minimumFluxOSAllowedVersion: floor,
         fluxapps: { untaggedRefusedFrom: '8.24.0' },
-      },
+      }),
       '../utils/unpaidAllowances': { allowances: () => allowed, submitterCap },
       '../dbHelper': dbHelper,
       '../fluxCommunicationUtils': { verifyBroadcasts, VerifyResult },

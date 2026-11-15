@@ -3,6 +3,7 @@ const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const ingressCapture = require('../../ZelBack/src/services/utils/ingressCapture');
 const policyStore = require('../../ZelBack/src/services/policyStore');
+const { asConfig } = require('./fixtures/config');
 
 const BALANCER = '10.20.0.2';
 const APPSMONITOR = '37.59.187.37';
@@ -29,7 +30,7 @@ describe('unpaidAllowances tests', () => {
     logError = sinon.stub();
     sinon.useFakeTimers({ now: Date.parse(`${TODAY}T12:00:00Z`), toFake: ['Date'] });
     unpaidAllowances = proxyquire('../../ZelBack/src/services/utils/unpaidAllowances', {
-      config: { fluxapps: { clientTagCap: 20, originKeyCap: 100 } },
+      config: asConfig({ fluxapps: { clientTagCap: 20, originKeyCap: 100 } }),
       '../../lib/log': { error: logError },
       '../policyStore': { getDocument: (name) => (name === 'unpaidallowances' ? document : null), getSeq: () => seq },
       './ingressCapture': {

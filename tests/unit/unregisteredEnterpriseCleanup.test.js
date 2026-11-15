@@ -2,6 +2,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const { RemovalOutcome } = require('../../ZelBack/src/services/utils/removalOutcome');
+const { asConfig } = require('./fixtures/config');
 
 describe('unregisteredEnterpriseCleanup', () => {
   let installed;
@@ -21,7 +22,7 @@ describe('unregisteredEnterpriseCleanup', () => {
 
   function load({ isArcane = false } = {}) {
     return proxyquire('../../ZelBack/src/services/appLifecycle/unregisteredEnterpriseCleanup', {
-      config: { database: { appsglobal: { database: 'globalzelapps' } } },
+      config: asConfig({ database: { appsglobal: { database: 'globalzelapps' } } }),
       '../dbHelper': {
         databaseConnection: () => ({ db: () => 'database' }),
         findOneInDatabase,
@@ -101,7 +102,7 @@ describe('unregisteredEnterpriseCleanup', () => {
 
   it('removes nothing when the node\'s containers cannot be listed', async () => {
     const cleanup = proxyquire('../../ZelBack/src/services/appLifecycle/unregisteredEnterpriseCleanup', {
-      config: { database: { appsglobal: { database: 'globalzelapps' } } },
+      config: asConfig({ database: { appsglobal: { database: 'globalzelapps' } } }),
       '../dbHelper': { databaseConnection: () => ({ db: () => 'database' }), findOneInDatabase },
       '../../lib/log': log,
       '../utils/globalState': { testInstallingApps, isArcane: () => false },
