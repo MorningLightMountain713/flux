@@ -1415,10 +1415,13 @@ describe('fluxCommunication tests', () => {
       peerManager.reset();
       daemonStatusStub = sinon.stub(daemonStatus, 'daemonSyncState');
       sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').returns('44.192.51.11:16127');
+      // Every routed type here is stored, and a stored type is skipped until the local database is prepared.
+      capabilities.setForTests('localDbPrepared', true);
     });
 
     afterEach(() => {
       sinon.restore();
+      capabilities.resetForTests();
       if (wsserver && typeof wsserver.close === 'function') {
         wsserver.close();
       }
