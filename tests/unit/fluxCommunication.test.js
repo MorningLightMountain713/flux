@@ -1645,7 +1645,7 @@ describe('fluxCommunication tests', () => {
           signature: 'blabla',
           version: 1,
           data: {
-            type: `${command}`,
+            type: `${command}`, version: 1, appSpecifications: { name: 'app' }, hash: 'a'.repeat(64), timestamp: Date.now(), signature: 'ownersig',
           },
         });
         const waitForWsConnected = (wss) => new Promise((resolve, reject) => {
@@ -1693,7 +1693,7 @@ describe('fluxCommunication tests', () => {
           signature: 'blabla',
           version: 1,
           data: {
-            type: `${command}`,
+            type: `${command}`, version: 2, ip: '127.0.0.2:16127', apps: [], broadcastedAt: Date.now(),
           },
         });
         const waitForWsConnected = (wss) => new Promise((resolve, reject) => {
@@ -3441,7 +3441,9 @@ describe('the dispatcher hands each type to the handler the route table declares
     it(`hands ${type} the announcer its signature check resolved`, async () => {
       const store = sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: false });
       sinon.stub(messageStore, 'releaseInstallingClaims').resolves({ released: 0 });
-      await peerManager.messageDispatcher(signed({ type, name: `app-${type}`, ip: '50.50.50.50:16127' }), makeSocket());
+      await peerManager.messageDispatcher(signed({
+        type, name: `app-${type}`, ip: '50.50.50.50:16127', version: 2, apps: [], broadcastedAt: Date.now(),
+      }), makeSocket());
       await settle();
       await settle();
       sinon.assert.calledOnce(store);
