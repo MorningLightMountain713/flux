@@ -608,6 +608,9 @@ async function respondWithIngressAttestations(msgObj, peer) {
 // can answer; a peer that reconnected in between asks afresh on its own.
 const declinedStateSyncAskers = new Map();
 
+// A pooled message's storage-only fields, which a temp sync answer leaves out.
+const POOL_ONLY_FIELDS = new Set(['receivedAt', 'payableUntil', 'windowClosedAt']);
+
 /**
  * Remember a peer this node just declined, when it can be told later.
  * @param {object} peer FluxPeerSocket
@@ -675,9 +678,9 @@ async function respondWithTempMessages(peer, sinceTimestamp = 0, requestTimestam
     for (const record of pooled) {
       // The contents as they were signed, with the hash they state and an unpaid
       // message's admission fields; the pool's storage-only fields stay here.
-      const {
-        receivedAt: _received, payableUntil: _payable, windowClosedAt: _closed, ...wire
-      } = record.temporaryForm();
+      const wire = Object.fromEntries(
+        Object.entries(record.temporaryForm()).filter(([field]) => !POOL_ONLY_FIELDS.has(field)),
+      );
       await answer.add(wire);
     }
     fluxEventBus.count('sync:answered', peer.key);

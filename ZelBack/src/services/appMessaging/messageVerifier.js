@@ -95,12 +95,10 @@ async function getAppsTemporaryMessages(req, res) {
       : await appRecords.messages().pool();
     // A client tag stays between the nodes that count it: published, it would let
     // anyone match a guess against it.
-    const results = pooled.map((record) => {
-      const {
-        clientTag: _tag, clientTagHeight: _height, clientTagCap: _cap, ...published
-      } = record.temporaryForm();
-      return published;
-    });
+    const unpublished = new Set(['clientTag', 'clientTagHeight', 'clientTagCap']);
+    const results = pooled.map((record) => Object.fromEntries(
+      Object.entries(record.temporaryForm()).filter(([field]) => !unpublished.has(field)),
+    ));
     const resultsResponse = messageHelper.createDataMessage(results);
     res.json(resultsResponse);
   } catch (error) {

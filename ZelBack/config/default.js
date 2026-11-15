@@ -1199,7 +1199,7 @@ module.exports = {
     // serves again, its scan included.
     leavingCopyWaitMs: 300_000,
     // How often that copy asks whether a peer holds it yet.
-    leavingCopyPollMs: 2_000,
+    leavingCopyPollMs: 2000,
     // How long a node goes without a successful health probe before it reports
     // syncthing down. Four missed passes of the 60s sentinel loop: wide enough
     // that a slow adjustSyncthing or a couple of blips cannot mark the node

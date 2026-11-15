@@ -588,7 +588,7 @@ describe('appSpecHelpers tests', () => {
         name: 'server',
         description: 'server',
         repotag: 'runonflux/test:latest',
-        ports: [31000],
+        ports: [31_000],
         domains: [''],
         environmentParameters: [],
         commands: [],

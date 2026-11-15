@@ -637,7 +637,7 @@ const harnessOverrides = {
     port: 8384, // local
     monitorIntervalMs: 30_000,
     leavingCopyWaitMs: 300_000,
-    leavingCopyPollMs: 2_000,
+    leavingCopyPollMs: 2000,
     healthWindowMs: 300_000,
     sentinelIntervalMs: 60_000,
     stallNudgeAfterMs: 180_000,
