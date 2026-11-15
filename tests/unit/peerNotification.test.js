@@ -68,8 +68,11 @@ describe('peerNotification tests', () => {
       },
     }),
     '../fluxNetworkHelper': {
-      getLocalSocketAddress: sinon.stub().resolves('192.168.1.1:16127'),
+      waitForLocalSocketAddress: sinon.stub().resolves('192.168.1.1:16127'),
+      getKnownLocalSocketAddress: sinon.stub().returns('192.168.1.1:16127'),
+      onOwnMoveUnderwayChange: sinon.stub(),
     },
+    '../networkStateService': { onUpdated: sinon.stub() },
     '../utils/nodeSigner': {
       nodeSigner: sinon.stub().resolves({
         pubKey: '0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab',
