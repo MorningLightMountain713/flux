@@ -27,7 +27,6 @@ const appInstaller = require('./appLifecycle/appInstaller');
 const appTestRun = require('./appLifecycle/appTestRun');
 const imageReaper = require('./appLifecycle/imageReaper');
 const appUninstaller = require('./appLifecycle/appUninstaller');
-const unregisteredEnterpriseCleanup = require('./appLifecycle/unregisteredEnterpriseCleanup');
 const localRemovalQueue = require('./appLifecycle/localRemovalQueue');
 const appController = require('./appManagement/appController');
 const portManager = require('./appNetwork/portManager');
@@ -972,8 +971,6 @@ async function startFluxFunctions() {
           // keeping clear of the rebuild that just finished. Detached; placement
           // degrades to /16 arithmetic without a table.
           ipLocationSync.startSync().catch((err) => log.error(`ipLocationSync start error: ${err.message}`));
-          unregisteredEnterpriseCleanup.removeUnregisteredEnterpriseApps()
-            .catch((error) => log.error(`Unregistered enterprise cleanup failed: ${error.message || error}`));
           // Warm the marketplace template cache (best-effort; cache-miss fetch covers any gaps).
           marketplaceTemplateCache.bootstrapCache().catch((error) => log.error(error));
           // Driven by the policy bundle from here: a pass when the gate opens and on every
