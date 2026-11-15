@@ -16,6 +16,7 @@ const log = require('../../ZelBack/src/lib/log');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 
 const systemService = require('../../ZelBack/src/services/systemService');
+const globalState = require('../../ZelBack/src/services/utils/globalState');
 
 // dpkg --compare-versions for the plain x.y.z versions the syncthing tests use:
 // exit 0 when the comparison holds, 1 when it does not.
@@ -1238,17 +1239,13 @@ describe('system Services tests', () => {
     });
 
     it('does nothing on ArcaneOS, whose fluxd unit makes /run/fluxd', async () => {
-      const saved = process.env.FLUXOS_PATH;
-      process.env.FLUXOS_PATH = '/usr/lib/fluxos';
-      let arcaneSystemService;
+      const saved = globalState.capabilityVerdict;
+      globalState.capabilityVerdict = true;
       try {
-        arcaneSystemService = proxyquire('../../ZelBack/src/services/systemService', {});
+        await systemService.monitorSystem();
       } finally {
-        if (saved === undefined) delete process.env.FLUXOS_PATH;
-        else process.env.FLUXOS_PATH = saved;
+        globalState.capabilityVerdict = saved;
       }
-
-      await arcaneSystemService.monitorSystem();
 
       sinon.assert.notCalled(runCommandStub);
     });
