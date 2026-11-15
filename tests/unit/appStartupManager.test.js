@@ -104,14 +104,16 @@ describe('appStartupManager tests', () => {
     appStartupManager = proxyquire('../../ZelBack/src/services/appLifecycle/appStartupManager', {
       './crontabAndMountsCleanup': { cleanupCrontabAndMounts: sinon.stub().resolves() },
       './hardwareValidationService': { performBootTimeHardwareValidation: sinon.stub().resolves() },
-      '../appNetwork/portManager': { restoreAppsPortsSupport: sinon.stub().resolves() },
+      '../appNetwork/portManager': { restoreAppsPortsSupport: sinon.stub().resolves(), declareInstalledAppsPorts: sinon.stub().resolves() },
       './containerMountRecovery': { performContainerMountRecovery: sinon.stub().resolves() },
       '../appSystem/fileOperationRecovery': { recoverInterruptedFileOperations: sinon.stub().resolves(), takeBackFileOperations: sinon.stub().resolves() },
       '../../lib/log': logStub,
       '../dockerService': dockerServiceStub,
       '../serviceHelper': serviceHelperStub,
       '../fluxNetworkHelper': fluxNetworkHelperStub,
-      '../nodeDosState': { isNodeDos: sinon.stub().returns(false), isStickyDosHeldBy: sinon.stub().returns(false), StickyDosOwner },
+      '../nodeDosState': {
+        isNodeDos: sinon.stub().returns(false), isStickyDosHeldBy: sinon.stub().returns(false), StickyDosOwner, onStickyDos: () => () => {}, getStickyDosMessage: () => null,
+      },
       '../appMonitoring/appReconciler': appReconcilerStub,
       '../appDatabase/appsRepository': appsRepositoryStub,
       '../appDatabase/appRecords': { hostedInstances: () => installedStub },
@@ -169,7 +171,7 @@ describe('appStartupManager tests', () => {
       const flaggedStartupManager = proxyquire('../../ZelBack/src/services/appLifecycle/appStartupManager', {
         './crontabAndMountsCleanup': { cleanupCrontabAndMounts: sinon.stub().resolves() },
         './hardwareValidationService': { performBootTimeHardwareValidation: sinon.stub().resolves() },
-        '../appNetwork/portManager': { restoreAppsPortsSupport: sinon.stub().resolves() },
+        '../appNetwork/portManager': { restoreAppsPortsSupport: sinon.stub().resolves(), declareInstalledAppsPorts: sinon.stub().resolves() },
         './containerMountRecovery': { performContainerMountRecovery: sinon.stub().resolves() },
         '../appSystem/fileOperationRecovery': { recoverInterruptedFileOperations: sinon.stub().resolves(), takeBackFileOperations: sinon.stub().resolves() },
         config: asConfig({ ...realConfig, fluxapps: { ...realConfig.fluxapps, manageCollectorLifecycle: true } }),
@@ -177,7 +179,9 @@ describe('appStartupManager tests', () => {
         '../dockerService': dockerServiceStub,
         '../serviceHelper': serviceHelperStub,
         '../fluxNetworkHelper': fluxNetworkHelperStub,
-        '../nodeDosState': { isNodeDos: sinon.stub().returns(false), isStickyDosHeldBy: sinon.stub().returns(false), StickyDosOwner },
+        '../nodeDosState': {
+          isNodeDos: sinon.stub().returns(false), isStickyDosHeldBy: sinon.stub().returns(false), StickyDosOwner, onStickyDos: () => () => {}, getStickyDosMessage: () => null,
+        },
         '../appMonitoring/appReconciler': appReconcilerStub,
         '../appDatabase/appsRepository': appsRepositoryStub,
         '../appDatabase/appRecords': { hostedInstances: () => installedStub },
@@ -445,7 +449,7 @@ describe('appStartupManager tests', () => {
     specReconcilerStub = { convergeAtBoot: sinon.stub().resolves() };
     placementDatesStub = { dateUndatedPlacements: sinon.stub().resolves() };
     hardwareStub = { performBootTimeHardwareValidation: sinon.stub().resolves() };
-    portManagerStub = { restoreAppsPortsSupport: sinon.stub().resolves() };
+    portManagerStub = { restoreAppsPortsSupport: sinon.stub().resolves(), declareInstalledAppsPorts: sinon.stub().resolves() };
     storageStubs = {
       mounts: { cleanupCrontabAndMounts: sinon.stub().resolves() },
       mountRecovery: { performContainerMountRecovery: sinon.stub().resolves() },
@@ -459,7 +463,9 @@ describe('appStartupManager tests', () => {
       '../dockerService': dockerServiceStub,
       '../serviceHelper': serviceHelperStub,
       '../fluxNetworkHelper': fluxNetworkHelperStub,
-      '../nodeDosState': { isNodeDos: sinon.stub().returns(false), isStickyDosHeldBy: sinon.stub().returns(false), StickyDosOwner },
+      '../nodeDosState': {
+        isNodeDos: sinon.stub().returns(false), isStickyDosHeldBy: sinon.stub().returns(false), StickyDosOwner, onStickyDos: () => () => {}, getStickyDosMessage: () => null,
+      },
       '../appMonitoring/appReconciler': appReconcilerStub,
       '../appDatabase/appsRepository': appsRepositoryStub,
       '../appDatabase/appRecords': { hostedInstances: () => installedStub },
@@ -580,16 +586,15 @@ describe('appStartupManager tests', () => {
       expect(fluxNetworkHelperStub.purgeUFW.calledBefore(dockerServiceStub.dockerListContainers), 'the deny purge before the reconcile').to.equal(true);
     });
 
-    // The kept apps' ports are opened ahead of their containers, and a router that
-    // never answers holds up nothing.
-    it('starts opening the kept apps\' ports after the firewall and before anything starts, without waiting for it', async () => {
+    // The kept apps' ports are wanted ahead of their containers; the mappings
+    // follow in the background, so a router that never answers holds up nothing.
+    it('wants the kept apps\' ports after the firewall and before anything starts', async () => {
       const runBefore = migrationsTaking(1000);
       const manager = loadWithMigrations(runBefore);
-      portManagerStub.restoreAppsPortsSupport.returns(new Promise(() => {}));
 
       await manager.manageAppsOnBoot(contextDropped(60_000));
 
-      const ports = portManagerStub.restoreAppsPortsSupport;
+      const ports = portManagerStub.declareInstalledAppsPorts;
       sinon.assert.calledOnce(ports);
       expect(fluxNetworkHelperStub.purgeUFW.calledBefore(ports), 'the deny purge before the ports open').to.equal(true);
       expect(ports.calledBefore(dockerServiceStub.dockerListContainers), 'the ports before the reconcile').to.equal(true);
