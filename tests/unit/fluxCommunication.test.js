@@ -631,7 +631,7 @@ describe('fluxCommunication tests', () => {
 
           await fluxCommunication[name](message, fromIp, port);
 
-          sinon.assert.calledOnceWithExactly(broadcastHash, objectHash(message.data), `${fromIp}:${port}`);
+          sinon.assert.calledOnceWithExactly(broadcastHash, objectHash(message.data), `${fromIp}:${port}`, undefined);
         });
 
         it('does not relay a claim whose signed broadcast could not be stored', async () => {
