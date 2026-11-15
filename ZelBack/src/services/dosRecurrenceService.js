@@ -26,13 +26,13 @@ const {
 // when its condition does, and repeating it says nothing about the node failing.
 //
 // The lengths are config.dosRecurrence's, in blocks (utils/blockWindowHolds).
-const WINDOW_BLOCKS = config.dosRecurrence.windowBlocks;
-const QUARANTINE_BLOCKS = config.dosRecurrence.quarantineBlocks;
-const HELD_QUARANTINE_BLOCKS = config.dosRecurrence.heldQuarantineBlocks;
+const WINDOW_BLOCKS = config.get('dosRecurrence.windowBlocks');
+const QUARANTINE_BLOCKS = config.get('dosRecurrence.quarantineBlocks');
+const HELD_QUARANTINE_BLOCKS = config.get('dosRecurrence.heldQuarantineBlocks');
 const SHORT_HOLD_EPISODES = 3;
-const SHORT_HOLD_BLOCKS = config.dosRecurrence.shortHoldBlocks;
+const SHORT_HOLD_BLOCKS = config.get('dosRecurrence.shortHoldBlocks');
 const LONG_HOLD_EPISODES = 4;
-const LONG_HOLD_BLOCKS = config.dosRecurrence.longHoldBlocks;
+const LONG_HOLD_BLOCKS = config.get('dosRecurrence.longHoldBlocks');
 
 const RECORD_ID = 'dosRecurrence';
 const DUPLICATE_KEY = 11_000;

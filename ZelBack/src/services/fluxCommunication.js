@@ -1372,7 +1372,7 @@ function noteFetchMiss(peerSocket) {
   const { hashFetchMissesToDisconnect, hashFetchMissesPerServed, hashFetchDisconnectFrom } = config.get('fluxapps');
   if (record.misses < hashFetchMissesToDisconnect || record.misses <= hashFetchMissesPerServed * record.served) return;
   const outcome = `${peerSocket.direction} peer ${peerSocket.key}: ${record.misses} announced messages not delivered, ${record.served} delivered`;
-  if (serviceHelper.semverAtLeast(config.minimumFluxOSAllowedVersion, hashFetchDisconnectFrom)) {
+  if (serviceHelper.semverAtLeast(config.get('minimumFluxOSAllowedVersion'), hashFetchDisconnectFrom)) {
     log.warn(`Disconnecting ${outcome}`);
     peerSocket.close(peerSocket.closeCodes.badOrigin, 'announced messages it did not deliver');
   } else if (!record.reported) {

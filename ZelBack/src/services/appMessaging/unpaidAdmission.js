@@ -83,7 +83,7 @@ function admittedMessage({
  * @returns {boolean}
  */
 function untaggedRefused() {
-  return serviceHelper.semverAtLeast(config.minimumFluxOSAllowedVersion, config.get('fluxapps.untaggedRefusedFrom'));
+  return serviceHelper.semverAtLeast(config.get('minimumFluxOSAllowedVersion'), config.get('fluxapps.untaggedRefusedFrom'));
 }
 
 /**
