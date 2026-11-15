@@ -5,6 +5,7 @@ const fs = require('fs').promises;
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
+const daemonServiceNetworkRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceNetworkRpcs');
 const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const networkStateService = require('../../ZelBack/src/services/networkStateService');
@@ -69,6 +70,8 @@ describe('fluxNetworkMonitor own standing tests', () => {
     sinon.stub(fluxCommunicationUtils, 'getNodeCount').resolves(0);
     sinon.stub(fluxCommunicationUtils, 'deterministicFluxList').resolves([listing(OWN)]);
     sinon.stub(fluxCommunicationUtils, 'getFluxnodeFromFluxList').resolves(listing(OWN));
+    // fluxd has decided no address, so this node's address is the benchmark's.
+    sinon.stub(daemonServiceNetworkRpcs, 'getNetworkInfo').resolves({ status: 'success', data: {} });
     sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { ipaddress: OWN } });
     sinon.stub(benchmarkService, 'getPublicIp').resolves({ value: null, reason: { message: 'no answer' } });
     sinon.stub(serviceHelper, 'delay').resolves();
