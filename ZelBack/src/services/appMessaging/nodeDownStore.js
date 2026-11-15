@@ -499,6 +499,7 @@ module.exports = {
   handleNodeDownEvent,
   standingCertificateFor,
   certificatesFor,
+  listedSubjectAt,
   recordStateFor,
   placementFreezeFor,
   placementFreezeForAddress,

@@ -303,6 +303,7 @@ async function convergeApp(installed, registrySpec, ctx) {
         findSyncedPeer: syncthingFolderStateMachine.findSyncedPeer,
         isElectedPrimary: appOperations.isElectedPrimary,
         isComponentRunningLocally: appGiveUp.isComponentRunningLocally,
+        departingDevices: appGiveUp.departingDevices,
       });
       fluxEventBus.publish('giveUp:safety', {
         appName: installed.name,

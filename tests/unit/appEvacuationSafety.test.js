@@ -89,6 +89,8 @@ describe('appEvacuationSafety tests', () => {
       }),
       findSyncedPeer: sinon.stub().resolves({ deviceID: 'PEER1', globalBytes: 1024 }),
       folderHoldsNothing: sinon.stub().resolves(false),
+      // Syncthing devices of peers whose copies are about to go: none, unless a test says so.
+      departingDevices: sinon.stub().resolves(new Set()),
       // Syncthing devices of peers shutting down: none, unless a test says so.
       shuttingDownDevices: sinon.stub().resolves(new Set()),
       // Both required. The default case is this node running the g: component
@@ -321,6 +323,22 @@ describe('appEvacuationSafety tests', () => {
       expect(result.standDown).to.equal(undefined);
       sinon.assert.notCalled(deps.isElectedPrimary);
     });
+
+    // A peer the network has agreed is leaving can still read as connected and
+    // complete; its copy is about to go.
+    it('does not count a departing peer as holding the data', async () => {
+      deps.getApplicationGlobalSpecifications.resolves(await statefulSpec({ instances: 2 }));
+      deps.appLocation.resolves(locations(LOCAL, '5.6.7.8:16127'));
+      const departing = new Set(['PEER1']);
+      deps.departingDevices.resolves(departing);
+      deps.findSyncedPeer.callsFake(async (_folder, { exclude }) => (exclude.has('PEER1') ? null : { deviceID: 'PEER1', globalBytes: 1024 }));
+
+      const result = await appEvacuationSafety.canSafelyRemoveApp('palworld1', deps);
+
+      sinon.assert.calledWith(deps.findSyncedPeer, sinon.match.string, { exclude: departing });
+      expect(result.safe).to.equal(false);
+      expect(result.code).to.equal('NO_SYNCED_PEER');
+    });
   });
 
   describe('a copy holding nothing', () => {
@@ -551,6 +569,17 @@ describe('appEvacuationSafety tests', () => {
       expect(result.safe).to.equal(false);
       expect(result.code).to.equal('CHECK_FAILED');
       expect(result.reason).to.contain('isElectedPrimary');
+    });
+
+    it('refuses when a caller omits who is departing', async () => {
+      deps.getApplicationGlobalSpecifications.resolves(sharedOnlySpec);
+      delete deps.departingDevices;
+
+      const result = await appEvacuationSafety.canSafelyRemoveApp('shared1', deps);
+
+      expect(result.safe).to.equal(false);
+      expect(result.code).to.equal('CHECK_FAILED');
+      expect(result.reason).to.contain('departingDevices');
     });
 
     it('refuses when a caller omits the running-component check', async () => {

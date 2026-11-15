@@ -107,6 +107,9 @@ function otherHostCount(locations, localSocketAddr) {
  *   say. Required - null and false are not interchangeable here.
  * @param {Function} deps.isComponentRunningLocally Whether a component
  *   identifier is running on this node right now. Required.
+ * @param {Function} deps.departingDevices Syncthing device ids of the peers
+ *   whose copies are about to go: a synced copy there is no proof the data is
+ *   held elsewhere. Required.
  * @param {Set<string>} [deps.handedBack] Identifiers of the r: and s: components an
  *   attempt has stopped, scanned and proven (leavingCopy).
  * @returns {Promise<{safe: boolean, code: string, reason: string}>} `code` is
@@ -123,7 +126,7 @@ async function canSafelyRemoveApp(appName, deps) {
     folderHoldsNothing,
     isElectedPrimary,
     isComponentRunningLocally,
-    shuttingDownDevices,
+    departingDevices,
     handedBack = new Set(),
   } = deps;
 
@@ -135,9 +138,9 @@ async function canSafelyRemoveApp(appName, deps) {
     // safe, so the omission throws and the catch below turns it into a refusal
     // that says so.
     if (typeof isElectedPrimary !== 'function' || typeof isComponentRunningLocally !== 'function'
-      || typeof shuttingDownDevices !== 'function' || typeof folderHoldsNothing !== 'function'
+      || typeof departingDevices !== 'function' || typeof folderHoldsNothing !== 'function'
       || typeof getInstalledDeployment !== 'function') {
-      throw new Error('isElectedPrimary, isComponentRunningLocally, shuttingDownDevices, folderHoldsNothing and getInstalledDeployment are required');
+      throw new Error('isElectedPrimary, isComponentRunningLocally, departingDevices, folderHoldsNothing and getInstalledDeployment are required');
     }
     if (operationRegistry.listByType('backup').includes(appName)) {
       return { safe: false, code: 'BACKUP_IN_PROGRESS', reason: 'backup in progress' };
@@ -207,7 +210,7 @@ async function canSafelyRemoveApp(appName, deps) {
     // ever wrote has landed elsewhere: by then the component is stopped, so a
     // peer at 100% is a peer holding the final state rather than the state as of
     // a moment before the next write.
-    const exclude = await shuttingDownDevices();
+    const exclude = await departingDevices();
     // eslint-disable-next-line no-restricted-syntax
     for (const component of synced) {
       // eslint-disable-next-line no-await-in-loop

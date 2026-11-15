@@ -16,6 +16,8 @@ const appReconciler = require('../../ZelBack/src/services/appMonitoring/appRecon
 const appGiveUp = require('../../ZelBack/src/services/appLifecycle/appGiveUp');
 const peerComponent = require('../../ZelBack/src/services/appMonitoring/peerComponent');
 const deploymentProvider = require('../../ZelBack/src/services/appRuntime/deploymentProvider');
+const syncthingService = require('../../ZelBack/src/services/syncthingService');
+const nodeDownStore = require('../../ZelBack/src/services/appMessaging/nodeDownStore');
 const domain = require('./fixtures/appDomain');
 const { loadSpecLibrary, v9Spec, V9_SUBMISSION } = require('./fixtures/fluxSpec');
 const { stubHostedInstances, installedRecord } = require('./fixtures/appRecords');
@@ -414,5 +416,43 @@ describe('appGiveUp - handing an app back', () => {
 
     expect(noteEvacuated.called, 'the next departure must not be delayed by one that did not happen').to.be.false;
     expect(result.gaveUp).to.equal(null);
+  });
+});
+
+describe('appGiveUp - departingDevices', () => {
+  const LISTED = { '5.5.5.5:16127': 'aa:0', '6.6.6.6:16127': 'bb:0', '7.7.7.7:16127': 'cc:0' };
+
+  beforeEach(() => {
+    sinon.stub(syncthingService, 'getConfigDevices').resolves([
+      { deviceID: 'STAYING', name: '5.5.5.5:16127' },
+      { deviceID: 'LOCKED', name: '6.6.6.6:16127' },
+      { deviceID: 'CERTIFIED', name: '7.7.7.7:16127' },
+      { deviceID: 'DELISTED', name: '8.8.8.8:16127' },
+    ]);
+    sinon.stub(nodeDownStore, 'listedSubjectAt').callsFake((address) => LISTED[address] ?? null);
+    sinon.stub(nodeDownStore, 'lockoutFor').callsFake(async (subject) => ({ lockedOut: subject === 'bb:0', count: 0, liftsAt: null }));
+    sinon.stub(nodeDownStore, 'standingCertificateFor').callsFake(async (subject) => (subject === 'cc:0' ? { subject } : null));
+  });
+
+  afterEach(() => sinon.restore());
+
+  it('names the peers off the list, locked out or under a standing certificate, and no other', async () => {
+    const departing = await appGiveUp.departingDevices();
+
+    expect([...departing].sort()).to.deep.equal(['CERTIFIED', 'DELISTED', 'LOCKED']);
+  });
+
+  it('names nobody when every peer is listed and standing', async () => {
+    nodeDownStore.lockoutFor.resolves({ lockedOut: false, count: 0, liftsAt: null });
+    nodeDownStore.standingCertificateFor.resolves(null);
+    syncthingService.getConfigDevices.resolves([{ deviceID: 'STAYING', name: '5.5.5.5:16127' }]);
+
+    expect((await appGiveUp.departingDevices()).size).to.equal(0);
+  });
+
+  it('throws when the device list cannot be read, so the safety check refuses', async () => {
+    syncthingService.getConfigDevices.rejects(new Error('syncthing unreachable'));
+
+    await expect(appGiveUp.departingDevices()).to.be.rejectedWith('syncthing unreachable');
   });
 });

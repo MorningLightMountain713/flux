@@ -32,6 +32,8 @@ const appUninstaller = require('./appUninstaller');
 const appReconciler = require('../appMonitoring/appReconciler');
 const dockerService = require('../dockerService');
 const syncthingFolderStateMachine = require('../appMonitoring/syncthingFolderStateMachine');
+const syncthingService = require('../syncthingService');
+const nodeDownStore = require('../appMessaging/nodeDownStore');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const { compareInstanceSeniority } = require('../utils/instanceOrdering');
 const { socketAddressesMatch } = require('../utils/socketAddressUtils');
@@ -182,6 +184,27 @@ async function isComponentRunningLocally(identifier) {
   return (containers || []).some(
     (container) => (container.Names || []).some((n) => n.replace(/^\//, '') === name),
   );
+}
+
+/**
+ * Syncthing device ids of the peers the network has agreed are leaving, whose
+ * copies are about to go: a peer off the node list, a peer locked out (it
+ * removes every app it holds), and a peer under a standing node-down
+ * certificate. Each is a fact every node reads alike. A device is named by its
+ * node's socket address (syncthingMonitorHelpers), and one whose name the list
+ * does not carry counts as leaving: excluding a peer only keeps a copy longer.
+ *
+ * @returns {Promise<Set<string>>}
+ */
+async function departingDevices() {
+  const devices = (await syncthingService.getConfigDevices()) ?? [];
+  const leaving = await Promise.all(devices.map(async ({ name }) => {
+    const subject = nodeDownStore.listedSubjectAt(name);
+    if (!subject) return true;
+    if ((await nodeDownStore.lockoutFor(subject)).lockedOut) return true;
+    return (await nodeDownStore.standingCertificateFor(subject)) !== null;
+  }));
+  return new Set(devices.filter((_device, index) => leaving[index]).map(({ deviceID }) => deviceID));
 }
 
 /**
@@ -406,6 +429,7 @@ async function checkAndGiveUpAnApp(deps = {}) {
       findSyncedPeer: syncthingFolderStateMachine.findSyncedPeer,
       isElectedPrimary,
       isComponentRunningLocally: runningLocally,
+      departingDevices,
     });
     fluxEventBus.publish('giveUp:safety', {
       appName,
@@ -464,5 +488,5 @@ module.exports = {
   isStandingDown,
   forgetStandDowns,
   checkAndGiveUpAnApp, surplusVerdict, evacuationVerdict, writerComponent,
-  isComponentRunningLocally, GiveUpReason,
+  isComponentRunningLocally, departingDevices, GiveUpReason,
 };
