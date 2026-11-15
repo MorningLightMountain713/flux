@@ -41,7 +41,8 @@ const dgram = require('dgram');
  */
 
 // External fixtures the unit tier legitimately uses: mongo (tests/init's db
-// config). The docker daemon is a unix socket, matched separately.
+// config). The docker daemon is a unix socket, matched separately, or the
+// daemon DOCKER_HOST names (tcp://host:port), which run-unit.sh gives its own.
 //
 // Port 1 on loopback is the one destination a test needs to be CLOSED rather
 // than open: portAnswered's "nothing listening is not a port to install on"
@@ -50,6 +51,12 @@ const dgram = require('dgram');
 // looks like a violation forever, and a violation nobody can fix is how the
 // whole report starts being skimmed.
 const ALLOWED_PORTS = new Set([1, 27_017]);
+
+// The docker daemon DOCKER_HOST names over TCP, or null.
+const dockerDaemon = (() => {
+  const match = /^tcp:\/\/([^:/]+):(\d+)/.exec(process.env.DOCKER_HOST || '');
+  return match ? { host: match[1], port: Number(match[2]) } : null;
+})();
 
 // Ports this process is listening on — its own test servers.
 const ownPorts = new Set();
@@ -122,6 +129,7 @@ net.Socket.prototype.connect = function connect(...args) {
     return this;
   };
   if (allowed(host)) return origConnect.apply(this, args);
+  if (dockerDaemon && host === dockerDaemon.host && port === dockerDaemon.port) return origConnect.apply(this, args);
 
   // A name the connection resolves through its own lookup reaches whatever that
   // lookup answers, and asks no resolver this file does not guard: decided by
