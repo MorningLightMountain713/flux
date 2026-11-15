@@ -428,8 +428,8 @@ describe('availabilityChecker tests', () => {
     describe('a node behind UPnP', () => {
       const UPNP_DOS = 'Not possible to run applications on the node, router returning exceptions when creating UPNP ports mappings';
       let refusals;
-      let mapUpnpPortStub;
-      let removeMapUpnpPortStub;
+      let wantStub;
+      let releaseStub;
       let portTestStub;
 
       const refused = (code, routerWide) => ({
@@ -451,7 +451,7 @@ describe('availabilityChecker tests', () => {
         sinon.stub(fluxNetworkHelper, 'isPortBanned').returns(false);
         // The port under test is drawn at random, so this gate has to be closed
         // too: left real, it refuses whenever the draw lands in upnpBannedPorts
-        // and the run returns before it ever reaches mapUpnpPort.
+        // and the run returns before it ever reaches portReconciler.want.
         sinon.stub(fluxNetworkHelper, 'isPortUPNPBanned').returns(false);
         sinon.stub(networkStateService, 'getRandomExternalObserver').resolves('192.168.1.200:16127');
         sinon.stub(fluxNetworkHelper, 'isFirewallActive').resolves(true);
@@ -459,8 +459,8 @@ describe('availabilityChecker tests', () => {
         sinon.stub(fluxNetworkHelper, 'deleteTestPortRule').resolves();
         sinon.stub(upnpService, 'routerRefusals').callsFake(() => refusals);
         sinon.stub(portReconciler, 'removalPending').returns(false);
-        mapUpnpPortStub = sinon.stub(upnpService, 'mapUpnpPort').resolves(MAPPED);
-        removeMapUpnpPortStub = sinon.stub(upnpService, 'removeMapUpnpPort').resolves(true);
+        wantStub = sinon.stub(portReconciler, 'want').resolves(MAPPED);
+        releaseStub = sinon.stub(portReconciler, 'release').resolves(true);
         sinon.stub(fluxHttpTestServer.FluxHttpTestServer.prototype, 'listen').callsFake(function listen() {
           this.emit('listening');
           return this;
@@ -470,7 +470,7 @@ describe('availabilityChecker tests', () => {
       });
 
       // the test mapping refused as `result` gives it, one router-wide refusal counted when it is
-      const testMappingRefused = (result) => mapUpnpPortStub.callsFake(async () => {
+      const testMappingRefused = (result) => wantStub.callsFake(async () => {
         if (result.routerWide) refusals += 1;
         return result;
       });
@@ -502,7 +502,7 @@ describe('availabilityChecker tests', () => {
       it('maps the port under test for one protocol a pass, TCP first', async () => {
         await pass();
 
-        sinon.assert.calledOnceWithExactly(mapUpnpPortStub, mockDosState.testingPort, 'Flux_Test_App', { protocols: ['TCP'] });
+        sinon.assert.calledOnceWithExactly(wantStub, mockDosState.testingPort, 'Flux_Test_App', { protocols: ['TCP'] });
         expect(JSON.parse(portTestStub.firstCall.args[1]).protocols).to.deep.equal(['tcp']);
         sinon.assert.notCalled(fluxUdpTestServer.FluxUdpTestServer);
       });
@@ -515,13 +515,13 @@ describe('availabilityChecker tests', () => {
         });
         await pass();
 
-        expect(mapUpnpPortStub.secondCall.args[2]).to.deep.equal({ protocols: ['UDP'] });
+        expect(wantStub.secondCall.args[2]).to.deep.equal({ protocols: ['UDP'] });
         expect(JSON.parse(portTestStub.secondCall.args[1]).protocols).to.deep.equal(['udp']);
         expect(fluxHttpTestServer.FluxHttpTestServer.prototype.listen.callCount, 'a TCP test server on the UDP pass').to.equal(1);
         expect(fluxNetworkHelper.getUdpReachability()).to.deep.equal({ reachable: true });
 
         await pass();
-        expect(mapUpnpPortStub.thirdCall.args[2]).to.deep.equal({ protocols: ['TCP'] });
+        expect(wantStub.thirdCall.args[2]).to.deep.equal({ protocols: ['TCP'] });
       });
 
       // A peer that does not know `protocols` tests TCP, finds it unmapped, and
@@ -581,7 +581,7 @@ describe('availabilityChecker tests', () => {
 
         await pass();
 
-        sinon.assert.notCalled(mapUpnpPortStub);
+        sinon.assert.notCalled(wantStub);
         sinon.assert.notCalled(fluxNetworkHelper.allowTestPort);
         sinon.assert.notCalled(portTestStub);
         expect(mockDosState.portFailureScore).to.equal(4);
@@ -684,7 +684,7 @@ describe('availabilityChecker tests', () => {
 
         await pass();
 
-        sinon.assert.calledOnceWithExactly(removeMapUpnpPortStub, mockDosState.testingPort, 'Flux_Test_App');
+        sinon.assert.calledOnceWithExactly(releaseStub, mockDosState.testingPort, 'Flux_Test_App');
       });
 
       it('opens the port under test to IPv4 only, and deletes only that rule', async () => {

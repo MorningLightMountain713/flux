@@ -5,7 +5,7 @@ const { AsyncLock } = require('./asyncLock');
 // Node-wide serial lock guarding the cross-app-unsafe HOST mutations that several FluxOS
 // subsystems perform on single physical host resources:
 //   - the ufw ruleset (fluxNetworkHelper allowPort / deleteAllowPortRule -> `sudo ufw ...`);
-//   - the UPnP IGD client session (upnpService mapUpnpPort / removeMapUpnpPort);
+//   - the UPnP IGD client session (portReconciler want / release);
 //   - the content-addressed docker image store (appDockerImageRemove / image prune);
 //   - a linked app's docker network (appNetworkLinker cross-app attach vs the teardown
 //     worker removing that network).

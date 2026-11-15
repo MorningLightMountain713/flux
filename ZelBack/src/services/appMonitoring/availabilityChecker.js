@@ -49,8 +49,8 @@ async function handleTestShutdown(testingPort, testHttpServer, options = {}) {
   }
 
   if (!skipUpnp) {
-    await upnpService
-      .removeMapUpnpPort(testingPort, 'Flux_Test_App')
+    await portReconciler
+      .release(testingPort, 'Flux_Test_App')
       .catch((e) => log.error(e));
   }
 
