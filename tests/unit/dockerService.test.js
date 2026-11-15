@@ -2415,7 +2415,7 @@ describe('dockerService tests', () => {
         dockerService.dockerPullStream({ repoTag: 'nginx:latest', stallMs: 50 }, null, cb);
         for (let i = 0; i < 5; i += 1) {
           clock.tick(40);
-          onProgress({ status: 'Downloading', id: 'layer1' });
+          onProgress({ status: 'Downloading', id: 'layer1', progressDetail: { current: (i + 1) * 1000 } });
         }
         clock.tick(40); // 240ms total elapsed, never 50ms silent
         expect(cb.called, 'no stall while progress flows').to.be.false;
