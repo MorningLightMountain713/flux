@@ -61,7 +61,6 @@ module.exports = [
   { method: 'get', path: '/daemon/getblockhashes/:high?/:low?/:noorphans?/:logicaltimes?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockHashes' },
   { method: 'get', path: '/daemon/getblockhash/:index?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockHash' },
   { method: 'get', path: '/daemon/getblockheader/:hash?/:verbose?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockHeader' },
-  { method: 'get', path: '/daemon/getchaintips', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getChainTipsAPI' },
   { method: 'get', path: '/daemon/getdifficulty', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getDifficulty' },
   { method: 'get', path: '/daemon/getmempoolinfo', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getMempoolInfo' },
   { method: 'get', path: '/daemon/getrawmempool/:verbose?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getRawMemPool' },
