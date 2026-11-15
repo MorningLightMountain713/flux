@@ -141,6 +141,8 @@ const appCachesMock = {
 const appReconcilerMock = {
   setControllerDesired: sinon.stub(),
   dataEvents: new EventEmitter(),
+  // No folder's local appdata is waiting to be cleared.
+  dataClearPending: sinon.stub().returns(false),
 };
 
 // LOUDNESS IS A BEHAVIOUR on the safety paths: a demotion this node could not
