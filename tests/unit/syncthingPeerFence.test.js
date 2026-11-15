@@ -151,6 +151,10 @@ describe('syncthing peer fence', () => {
   });
 
   describe('the folder device list under a fence', () => {
+    // Real device ids: the device cache refuses one that is not.
+    const REPLACED_DEVICE = 'MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD';
+    const PEER_DEVICE = 'OD2POVH-2QWEHYY-AKI6AU2-ZUEQLXY-MTGOIG7-PE57QHU-INYFY5C-QTNOPQ5';
+
     beforeEach(() => {
       // Each device comes from the cache: the identity check finds nobody.
       sinon.stub(peerIdentityService, 'verifyPeer').resolves({ verdict: peerIdentityService.IdentityVerdict.UNREACHABLE });
@@ -158,8 +162,8 @@ describe('syncthing peer fence', () => {
 
     async function builtDevices(fencedHost) {
       const deviceCache = new Map([
-        [`${REPLACED_HOST}:16127`, `DEVICE-${'7'.repeat(8)}`],
-        ['10.8.0.1:16127', `DEVICE-${'8'.repeat(8)}`],
+        [`${REPLACED_HOST}:16127`, REPLACED_DEVICE],
+        ['10.8.0.1:16127', PEER_DEVICE],
       ]);
       const devicesConfiguration = [];
       const devicesIds = [];
@@ -179,13 +183,13 @@ describe('syncthing peer fence', () => {
       const devices = await builtDevices(REPLACED_HOST);
       const ids = devices.map((device) => device.deviceID);
       expect(ids).to.include('MY-DEVICE');
-      expect(ids).to.include(`DEVICE-${'8'.repeat(8)}`);
-      expect(ids).to.not.include(`DEVICE-${'7'.repeat(8)}`);
+      expect(ids).to.include(PEER_DEVICE);
+      expect(ids).to.not.include(REPLACED_DEVICE);
     });
 
     it('no fence, full guest list', async () => {
       const devices = await builtDevices(null);
-      expect(devices.map((device) => device.deviceID)).to.include(`DEVICE-${'7'.repeat(8)}`);
+      expect(devices.map((device) => device.deviceID)).to.include(REPLACED_DEVICE);
     });
   });
 });
