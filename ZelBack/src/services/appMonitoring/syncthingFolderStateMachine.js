@@ -114,19 +114,20 @@ function noteSafetyObservation(appId, observation, logFn, message) {
  *
  * @param {string} dirPath - Directory to scan
  * @param {number} limit - Stop counting once this many entries are found
- * @param {{excludes?: (relativePath: string) => boolean, countDirs?: boolean}} options -
- *   Skips, and whether a (non-excluded) directory counts as content in its own right
- *   rather than only as a subtree to descend into.
+ * @param {{excludes?: (relativePath: string) => boolean, countDirs?: boolean, bytesOnly?: boolean}} options -
+ *   Skips, whether a (non-excluded) directory counts as content in its own right
+ *   rather than only as a subtree to descend into, and whether only a file with bytes
+ *   counts, at any depth, with a file that cannot be stat'd counting as one.
  * @returns {Promise<{count: number, unreadable: string[]}>} Entries found (capped at
  *   limit), and the absolute paths of the directories that could not be read
  */
-async function countFilesUpTo(dirPath, limit, { excludes = null, countDirs = false } = {}) {
+async function countFilesUpTo(dirPath, limit, { excludes = null, countDirs = false, bytesOnly = false } = {}) {
   // A file that cannot be stat'd is not shown to hold anything. It counts as empty
   // rather than as content, so a read this process is refused cannot be what keeps a
   // wiped volume looking occupied; the unreadable list above is what carries that case.
   const hasBytes = async (filePath) => fs.promises.stat(filePath)
     .then((stats) => stats.size > 0)
-    .catch(() => false);
+    .catch(() => bytesOnly);
   let count = 0;
   const unreadable = [];
   const pending = [{ dir: dirPath, relative: '' }];
@@ -172,7 +173,7 @@ async function countFilesUpTo(dirPath, limit, { excludes = null, countDirs = fal
         // empty file is theirs and a payload of them is a payload; skipping those
         // would read a volume of empty files as a wiped one.
         // eslint-disable-next-line no-await-in-loop
-        if (isRoot && !(await hasBytes(path.join(current.dir, entry.name)))) {
+        if ((isRoot || bytesOnly) && !(await hasBytes(path.join(current.dir, entry.name)))) {
           // eslint-disable-next-line no-continue
           continue;
         }
@@ -238,15 +239,17 @@ const PRIVILEGED_PROBE_LIMIT = 8;
  *   regular file only
  * @param {string[]} [prune] - absolute paths inside dirPath outside the sync scope, as
  *   find -path patterns (a trailing `*` matches within the last component)
+ * @param {boolean} [bytesOnly] - whether only a regular file with bytes is content
  * @returns {Promise<'found'|'none'|'unknown'>}
  */
-async function privilegedSubtreeHoldsContent(dirPath, countDirs, prune = []) {
+async function privilegedSubtreeHoldsContent(dirPath, countDirs, prune = [], bytesOnly = false) {
   if (!path.isAbsolute(dirPath)) return PrivilegedProbe.UNKNOWN;
   const depth = countDirs ? ['-mindepth', '1'] : [];
   const pruned = prune.length > 0
     ? ['(', ...prune.flatMap((excluded, index) => [...(index ? ['-o'] : []), '-path', excluded]), ')', '-prune', '-o']
     : [];
-  const kind = countDirs ? [] : ['-type', 'f'];
+  const files = bytesOnly ? ['-type', 'f', '-size', '+0c'] : ['-type', 'f'];
+  const kind = countDirs ? [] : files;
   const probe = await serviceHelper.runCommand('find', {
     runAsRoot: true,
     logError: false,
@@ -280,17 +283,19 @@ async function privilegedSubtreeHoldsContent(dirPath, countDirs, prune = []) {
  * index over emptied data is never caught.
  * @param {string} dirPath - Directory path to check
  * @param {string[]} ignoreLines - the folder's ignore lines (syncthingIgnorePolicy.ignoreLinesFor)
- * @param {{countDirs?: boolean}} options - whether a directory is content in its own
- *   right, which the caller decides from what the index claims
+ * @param {{countDirs?: boolean, limit?: number, bytesOnly?: boolean}} options - whether a
+ *   directory is content in its own right, which the caller decides from what the index
+ *   claims, how many entries end the walk, and whether only a file with bytes is content
  * @returns {Promise<{hasContent: boolean, fileCount: number, readable: boolean}>}
  *   whether the scope holds the owner's data, how many entries this process counted
  *   itself (a privileged probe answers the question, never with a number), and
  *   whether the answer was established at all
  */
-async function checkDirectoryHasSyncScopedContent(dirPath, ignoreLines = [], { countDirs = true } = {}) {
-  const { count, unreadable } = await countFilesUpTo(dirPath, 100, {
+async function checkDirectoryHasSyncScopedContent(dirPath, ignoreLines = [], { countDirs = true, limit = 100, bytesOnly = false } = {}) {
+  const { count, unreadable } = await countFilesUpTo(dirPath, limit, {
     excludes: (relative) => !isInSyncScope(relative, ignoreLines),
     countDirs,
+    bytesOnly,
   });
   if (count > 0 || unreadable.length === 0) {
     return { hasContent: count > 0, fileCount: count, readable: true };
@@ -306,7 +311,7 @@ async function checkDirectoryHasSyncScopedContent(dirPath, ignoreLines = [], { c
   for (const subtree of subtrees) {
     const prune = outOfScope.filter((excluded) => excluded.startsWith(`${subtree}/`));
     // eslint-disable-next-line no-await-in-loop
-    const verdict = await privilegedSubtreeHoldsContent(subtree, countDirs, prune);
+    const verdict = await privilegedSubtreeHoldsContent(subtree, countDirs, prune, bytesOnly);
     if (verdict === PrivilegedProbe.FOUND) {
       return { hasContent: true, fileCount: count, readable: true };
     }
@@ -392,6 +397,38 @@ async function localHoldings(folderId, ignoreLines = []) {
     log.warn(`localHoldings - ${folderId}: local changes span more than ${outcome.pages} pages; ${bytes} bytes is a floor, not the total`);
   }
   return { bytes, newestModified };
+}
+
+/**
+ * Whether this node's copy of a folder holds nothing of the owner's: nothing a removal
+ * could lose.
+ *
+ * Each read is the proof of a different failure, and they run cheapest first. The index
+ * says what syncthing has seen, the local changes what this node holds that the cluster
+ * does not, and the disk what neither has scanned. A file only the disk shows is handed
+ * to syncthing, so the next pass answers it from the index without walking. Nothing here
+ * is bytes-free data: an empty file holds none.
+ *
+ * Anything that cannot be established answers false.
+ * @param {string} folderId
+ * @param {string[]} [ignoreLines] - the folder's ignore lines (syncthingIgnorePolicy.ignoreLinesFor)
+ * @returns {Promise<boolean>}
+ */
+async function folderHoldsNothing(folderId, ignoreLines = []) {
+  const status = await getFolderSyncCompletion(folderId);
+  if (!status || status.globalBytes !== 0 || status.state !== 'idle') return false;
+  const holdings = await localHoldings(folderId, ignoreLines);
+  if (!holdings || holdings.bytes !== 0) return false;
+  const config = await syncthingService.getConfig().catch(() => null);
+  const volume = config?.folders?.find((folder) => folder.id === folderId)?.path;
+  if (!volume || !(await isPathMounted(volume))) return false;
+  const disk = await checkDirectoryHasSyncScopedContent(volume, ignoreLines, { countDirs: false, limit: 1, bytesOnly: true });
+  if (disk.hasContent) {
+    await syncthingService.scanFolder(folderId)
+      .catch((error) => log.warn(`folderHoldsNothing - ${folderId}: could not ask syncthing to scan: ${error.message}`));
+    return false;
+  }
+  return disk.readable;
 }
 
 /**
@@ -2172,6 +2209,7 @@ module.exports = {
   isDesignatedLeader,
   bestHolder,
   localHoldings,
+  folderHoldsNothing,
   verifyFolderMountSafety,
   verifySendReceiveFolderSafety,
   findSyncedPeer,

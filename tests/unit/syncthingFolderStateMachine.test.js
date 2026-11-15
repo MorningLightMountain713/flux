@@ -46,6 +46,7 @@ const syncthingServiceMock = {
   dbRevert: sinon.stub(),
   systemPause: sinon.stub(),
   systemResume: sinon.stub(),
+  scanFolder: sinon.stub().resolves(),
 };
 
 // The device cache the veto reads, owned by this suite and cleared between
@@ -4500,6 +4501,129 @@ describe('syncthingFolderStateMachine tests', () => {
       const result = await stateMachine.verifySendReceiveFolderSafety('test-app', '/apps/test-app', { ignoreLines: LINES });
 
       expect(result.isSafe).to.be.true;
+    });
+  });
+
+  describe('folderHoldsNothing', () => {
+    const emptyIndex = {
+      globalBytes: 0, inSyncBytes: 0, state: 'idle', receiveOnlyChangedFiles: 0,
+    };
+
+    beforeEach(() => {
+      syncthingServiceMock.getDbStatus.resolves(emptyIndex);
+      syncthingServiceMock.getConfig.resolves({ folders: [{ id: 'test-app', path: '/apps/test-app' }] });
+      syncthingServiceMock.eachDbLocalChanged.callsFake(feed({ files: [] }));
+      fsMock.promises.readdir.resolves([]);
+      syncthingServiceMock.scanFolder.reset();
+      syncthingServiceMock.scanFolder.resolves();
+    });
+
+    it('answers true for an empty index, no local changes and an empty mounted disk', async () => {
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(true);
+    });
+
+    it('answers false from the index without touching the disk', async () => {
+      syncthingServiceMock.getDbStatus.resolves({ ...emptyIndex, globalBytes: 4096, globalFiles: 1 });
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+      sinon.assert.notCalled(fsMock.promises.readdir);
+    });
+
+    it('answers false while syncthing is scanning', async () => {
+      syncthingServiceMock.getDbStatus.resolves({ ...emptyIndex, state: 'scanning' });
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+    });
+
+    it('answers false on an unreadable status', async () => {
+      syncthingServiceMock.getDbStatus.rejects(new Error('down'));
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+    });
+
+    it('answers false from local changes without touching the disk', async () => {
+      syncthingServiceMock.eachDbLocalChanged.callsFake(feed({ files: [localEntry('world.db', 5000)] }));
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+      sinon.assert.notCalled(fsMock.promises.readdir);
+    });
+
+    it('answers false on holdings it cannot read', async () => {
+      syncthingServiceMock.eachDbLocalChanged.rejects(new Error('down'));
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+    });
+
+    it('answers false on a folder syncthing does not configure', async () => {
+      syncthingServiceMock.getConfig.resolves({ folders: [] });
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+      sinon.assert.notCalled(fsMock.promises.readdir);
+    });
+
+    it('answers false on a volume that is not mounted', async () => {
+      volumeServiceMock.isPathMounted.resolves(false);
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+      sinon.assert.notCalled(fsMock.promises.readdir);
+    });
+
+    it('stops at the first file with bytes and hands it to syncthing', async () => {
+      fsMock.promises.readdir.resolves([dirent('a.db'), dirent('b.db'), dirent('c.db')]);
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+      sinon.assert.calledOnce(fsMock.promises.stat);
+      sinon.assert.calledOnceWithExactly(syncthingServiceMock.scanFolder, 'test-app');
+    });
+
+    it('answers false when a scan cannot be asked for', async () => {
+      fsMock.promises.readdir.resolves([dirent('a.db')]);
+      syncthingServiceMock.scanFolder.rejects(new Error('down'));
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+    });
+
+    it('answers false on a disk nothing could read', async () => {
+      const denied = Object.assign(new Error('denied'), { code: 'EACCES' });
+      fsMock.promises.readdir.rejects(denied);
+      serviceHelperMock.runCommand.resolves({ error: new Error('refused'), stdout: '', stderr: '' });
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+    });
+
+    it('reads a tree of empty files as holding nothing', async () => {
+      fsMock.promises.readdir.resolves([]);
+      fsMock.promises.readdir.onFirstCall().resolves([dirent('appdata', false)]);
+      fsMock.promises.readdir.onSecondCall().resolves([dirent('marker')]);
+      fsMock.promises.stat.resolves({ size: 0 });
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(true);
+      sinon.assert.notCalled(syncthingServiceMock.scanFolder);
+    });
+
+    it('finds bytes below the volume root', async () => {
+      fsMock.promises.readdir.resolves([]);
+      fsMock.promises.readdir.onFirstCall().resolves([dirent('appdata', false)]);
+      fsMock.promises.readdir.onSecondCall().resolves([dirent('world.db')]);
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+    });
+
+    it('takes a file it cannot stat for one with bytes', async () => {
+      fsMock.promises.readdir.resolves([]);
+      fsMock.promises.readdir.onFirstCall().resolves([dirent('appdata', false)]);
+      fsMock.promises.readdir.onSecondCall().resolves([dirent('private.db')]);
+      fsMock.promises.stat.rejects(Object.assign(new Error('denied'), { code: 'EACCES' }));
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(false);
+    });
+
+    it('asks root only for a file with bytes', async () => {
+      fsMock.promises.readdir.rejects(Object.assign(new Error('denied'), { code: 'EACCES' }));
+      serviceHelperMock.runCommand.resolves({ error: null, stdout: '', stderr: '' });
+
+      expect(await stateMachine.folderHoldsNothing('test-app', LINES)).to.equal(true);
+      expect(serviceHelperMock.runCommand.firstCall.args[1].params).to.include.members(['-size', '+0c']);
     });
   });
 
