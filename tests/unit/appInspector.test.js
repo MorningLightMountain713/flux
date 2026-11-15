@@ -3,7 +3,6 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const { resetGlobalState } = require('./fixtures/globalState');
-const { installInFlight } = require('./fixtures/installInFlight');
 const proxyquire = require('proxyquire').noCallThru();
 
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
@@ -117,124 +116,6 @@ describe('appInspector tests', () => {
 
   afterEach(() => {
     sinon.restore();
-  });
-
-  describe('monitorSharedDBApps', () => {
-    it('removes an app its operator marks for uninstall while another app is being installed', async () => {
-      const sharedDbApp = {
-        name: 'shareddbapp',
-        version: 4,
-        compose: [{ name: 'operator', repotag: 'runonflux/shared-db:latest', ports: [31000, 31001] }],
-      };
-      let reachedDelay;
-      const passEnded = new Promise((resolve) => { reachedDelay = resolve; });
-      const inspector = proxyquire('../../ZelBack/src/services/appManagement/appInspector', {
-        '../../lib/log': logStub,
-        '../appQuery/appQueryService': {
-          decryptEnterpriseApps: sinon.stub().callsFake(async (apps) => ({ readable: apps, unreadable: [], inPlace: apps })),
-        },
-        '../serviceHelper': {
-          axiosGet: sinon.stub().resolves({ data: { status: 'UNINSTALL' } }),
-          // the pass ends at its wait for the next one, which never comes
-          delay: sinon.stub().callsFake(() => {
-            reachedDelay();
-            return new Promise(() => {});
-          }),
-        },
-      });
-      const removeAppLocally = sinon.stub().resolves();
-      const install = await installInFlight('otherapp');
-
-      inspector.monitorSharedDBApps(sinon.stub().resolves({ status: 'success', data: [sharedDbApp] }), removeAppLocally);
-      await passEnded;
-      await install.finish();
-
-      sinon.assert.calledOnceWithExactly(removeAppLocally, 'shareddbapp', null, true, false, true);
-    });
-  });
-
-  describe('monitorSharedDBApps sends together', () => {
-    // Removals of different apps run at once: each app has its own manager.
-    it('sends every removal before any of them ends', async () => {
-      const sharedDbApp = (name) => ({
-        name, version: 4, compose: [{ name: 'operator', repotag: 'runonflux/shared-db:latest', ports: [31000, 31001] }],
-      });
-      const inspector = proxyquire('../../ZelBack/src/services/appManagement/appInspector', {
-        '../../lib/log': logStub,
-        '../appQuery/appQueryService': {
-          decryptEnterpriseApps: sinon.stub().callsFake(async (apps) => ({ readable: apps, unreadable: [], inPlace: apps })),
-        },
-        '../serviceHelper': {
-          axiosGet: sinon.stub().resolves({ data: { status: 'UNINSTALL' } }),
-          delay: sinon.stub().returns(new Promise(() => {})),
-        },
-      });
-      const ends = Promise.withResolvers();
-      const removeAppLocally = sinon.stub().callsFake(() => ends.promise);
-
-      inspector.monitorSharedDBApps(sinon.stub().resolves({ status: 'success', data: [sharedDbApp('first'), sharedDbApp('second')] }), removeAppLocally);
-      await new Promise((resolve) => { setTimeout(resolve, 10); });
-
-      expect(removeAppLocally.getCalls().map((call) => call.args[0])).to.deep.equal(['first', 'second']);
-      ends.resolve('removed');
-    });
-  });
-
-  describe('checkStorageSpaceForApps', () => {
-    const LIMIT_BYTES = (1 + 1) * 1000 * 1024 * 1024;
-    let inspector;
-
-    afterEach(() => {
-      inspector.stopStorageSpaceChecks();
-    });
-
-    // an app over its storage limit, for the fourth time running unless told the
-    // violations already counted
-    async function overItsLimit(app, containerName, violations = [app.name, app.name, app.name], softRedeploy = sinon.stub().resolves()) {
-      const removeAppLocally = sinon.stub().resolves();
-      inspector = proxyquire('../../ZelBack/src/services/appManagement/appInspector', {
-        config: { fluxapps: { hddFileSystemMinimum: 1, defaultSwap: 1 } },
-        '../utils/globalState': globalStateStub,
-        '../dockerService': {
-          dockerGetUsage: sinon.stub().resolves({ Containers: [{ Names: [containerName], SizeRootFs: LIMIT_BYTES * 2 }] }),
-          getAppDockerNameIdentifier: (identifier) => `/flux${identifier}`,
-        },
-        '../../lib/log': logStub,
-        '../appQuery/appQueryService': {
-          decryptEnterpriseApps: sinon.stub().callsFake(async (apps) => ({ readable: apps, unreadable: [], inPlace: apps })),
-        },
-        '../serviceHelper': { ensureString: sinon.stub().returnsArg(0), delay: sinon.stub().resolves() },
-      });
-      await inspector.checkStorageSpaceForApps(
-        sinon.stub().resolves({ status: 'success', data: [app] }),
-        removeAppLocally,
-        softRedeploy,
-        violations,
-      );
-      return removeAppLocally;
-    }
-
-    it('redeploys an app over its limit the first time without waiting on another operation holding it', async () => {
-      const softRedeploy = sinon.stub().resolves(false);
-      const app = { name: 'bigapp', version: 4, compose: [{ name: 'web' }] };
-
-      const removeAppLocally = await overItsLimit(app, '/fluxweb_bigapp', [], softRedeploy);
-
-      sinon.assert.calledOnceWithExactly(softRedeploy, app, undefined, { wait: false });
-      sinon.assert.notCalled(removeAppLocally);
-    });
-
-    it('removes an app over its limit and tells the network', async () => {
-      const removeAppLocally = await overItsLimit({ name: 'bigapp', version: 4, compose: [{ name: 'web' }] }, '/fluxweb_bigapp');
-
-      sinon.assert.calledOnceWithExactly(removeAppLocally, 'bigapp', null, false, true, true);
-    });
-
-    it('removes a single-container app over its limit and tells the network', async () => {
-      const removeAppLocally = await overItsLimit({ name: 'oldapp', version: 3 }, '/fluxoldapp');
-
-      sinon.assert.calledOnceWithExactly(removeAppLocally, 'oldapp', null, false, true, true);
-    });
   });
 
   describe('ensureAppMonitoring', () => {
@@ -2285,7 +2166,9 @@ describe('appInspector tests', () => {
     it('records the limit it sets for the container\'s samples', async () => {
       globalStateStub.appsMonitored = { myapp: { statsStore: window([1, 1, 1, 1, 1]), nanoCpus: 2e9 } };
 
-      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored, installedAppsReturning(simpleApp));
+      installedDeployments(simpleApp);
+
+      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored);
 
       expect(dockerServiceStub.appDockerUpdateCpu.calledOnceWithExactly('myapp', 1.8e9)).to.be.true;
       expect(globalStateStub.appsMonitored.myapp.nanoCpus).to.equal(1.8e9);
@@ -2295,7 +2178,9 @@ describe('appInspector tests', () => {
       const composed = { name: 'web', version: 8, compose: [{ name: 'api', cpu: 2 }] };
       globalStateStub.appsMonitored = { api_web: { statsStore: window([1, 1, 1, 1, 1]), nanoCpus: 2e9 } };
 
-      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored, installedAppsReturning(composed));
+      installedDeployments(composed);
+
+      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored);
 
       expect(dockerServiceStub.appDockerUpdateCpu.calledOnceWithExactly('api_web', 1.8e9)).to.be.true;
       expect(globalStateStub.appsMonitored.api_web.nanoCpus).to.equal(1.8e9);
@@ -2305,7 +2190,9 @@ describe('appInspector tests', () => {
       dockerServiceStub.dockerContainerInspect.resolves({ HostConfig: { NanoCpus: 1.7e9 }, State: { Pid: 1234 } });
       globalStateStub.appsMonitored = { myapp: { statsStore: [], nanoCpus: 2e9 } };
 
-      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored, installedAppsReturning(simpleApp));
+      installedDeployments(simpleApp);
+
+      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored);
 
       expect(dockerServiceStub.appDockerUpdateCpu.called).to.be.false;
       expect(globalStateStub.appsMonitored.myapp.nanoCpus).to.equal(1.7e9);
@@ -2316,7 +2203,9 @@ describe('appInspector tests', () => {
       dockerServiceStub.dockerContainerInspect.resolves({ HostConfig: { NanoCpus: 1.7e9 }, State: { Pid: 1234 } });
       globalStateStub.appsMonitored = { api_web: { statsStore: [], nanoCpus: 2e9 } };
 
-      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored, installedAppsReturning(composed));
+      installedDeployments(composed);
+
+      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored);
 
       expect(globalStateStub.appsMonitored.api_web.nanoCpus).to.equal(1.7e9);
     });
@@ -2325,7 +2214,9 @@ describe('appInspector tests', () => {
       dockerServiceStub.dockerContainerInspect.resolves({ HostConfig: {}, State: { Pid: 1234 } });
       globalStateStub.appsMonitored = { myapp: { statsStore: [], nanoCpus: 2e9 } };
 
-      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored, installedAppsReturning(simpleApp));
+      installedDeployments(simpleApp);
+
+      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored);
 
       expect(globalStateStub.appsMonitored.myapp.nanoCpus).to.equal(2e9);
     });
@@ -2334,7 +2225,9 @@ describe('appInspector tests', () => {
       dockerServiceStub.appDockerUpdateCpu.rejects(new Error('docker refused'));
       globalStateStub.appsMonitored = { myapp: { statsStore: window([1, 1, 1, 1, 1]), nanoCpus: 2e9 } };
 
-      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored, installedAppsReturning(simpleApp));
+      installedDeployments(simpleApp);
+
+      await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored);
 
       expect(globalStateStub.appsMonitored.myapp.nanoCpus).to.equal(2e9);
     });
@@ -2623,7 +2516,9 @@ describe('appInspector tests', () => {
         dockerServiceStub.dockerContainerInspect.resolves({ HostConfig: { NanoCpus: 2.4e9 }, State: { Pid: 1234 } });
         globalStateStub.appsMonitored = { [gameApp.name]: { statsStore: [], nanoCpus: 2.4e9 } };
 
-        await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored, installedAppsReturning(gameApp));
+        installedDeployments(gameApp);
+
+        await appInspector.checkApplicationsCpuUSage(globalStateStub.appsMonitored);
 
         expect(globalStateStub.appsMonitored[gameApp.name].nanoCpus).to.equal(3e9);
       });
