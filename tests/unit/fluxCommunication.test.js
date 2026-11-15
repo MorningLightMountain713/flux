@@ -3662,7 +3662,10 @@ describe('a relayed broadcast is handed to the peer that asks for it', () => {
       await new Promise((resolve) => { setImmediate(resolve); });
 
       sinon.assert.calledOnce(socket.send);
-      expect(JSON.parse(socket.send.firstCall.args[0])).to.deep.equal(message);
+      // The broadcast as stored, its path extended by this node's hop to the asker.
+      const { networkPath: path, ...sent } = JSON.parse(socket.send.firstCall.args[0]);
+      expect(sent).to.deep.equal(message);
+      expect(path).to.have.length(1);
     });
   });
 });
