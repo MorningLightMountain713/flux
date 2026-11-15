@@ -20,6 +20,7 @@ const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/dae
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const { stubMessages, stubDecisions } = require('./fixtures/appRecords');
 const log = require('../../ZelBack/src/lib/log');
+const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const { requireMongo } = require('./dbTestHelper');
 
 const chai = require('chai');
@@ -782,6 +783,53 @@ describe('explorerService tests', () => {
       expect(explorerService.scanning()).to.equal(true);
       const deepRestoreBlocks = config.get('fluxapps.explorerDeepRestoreBlocks');
       sinon.assert.calledWithMatch(logInfoSpy, `Chain state - rewinding from 1000 to ${1000 - deepRestoreBlocks}: deep restore at start`);
+    });
+  });
+
+  describe('startBlockProcessingApi', () => {
+    const respond = () => ({ json: sinon.stub() });
+    const answered = (res) => res.json.firstCall.args[0];
+
+    beforeEach(() => {
+      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
+      // An initiation started here stays in progress: its first database read never answers.
+      sinon.stub(dbHelper, 'databaseConnection').returns({ db: () => ({}) });
+      sinon.stub(dbHelper, 'countInDatabase').returns(new Promise(() => {}));
+    });
+
+    afterEach(() => {
+      explorerService.setIsInInitiationOfBP(false);
+      sinon.restore();
+    });
+
+    it('starts block processing a stop left stopped, as boot starts it', async () => {
+      const res = respond();
+
+      await explorerService.startBlockProcessingApi({}, res);
+
+      expect(answered(res)).to.include({ status: 'success' });
+      expect(answered(res).data.message).to.equal('Block processing initiated');
+      sinon.assert.calledOnce(dbHelper.countInDatabase);
+    });
+
+    it('starts nothing while block processing runs or is starting', async () => {
+      explorerService.setIsInInitiationOfBP(true);
+      const res = respond();
+
+      await explorerService.startBlockProcessingApi({}, res);
+
+      expect(answered(res).data.message).to.equal('Block processing is already running');
+      sinon.assert.notCalled(dbHelper.countInDatabase);
+    });
+
+    it('refuses a caller without the privilege', async () => {
+      verificationHelper.verifyPrivilege.resolves(false);
+      const res = respond();
+
+      await explorerService.startBlockProcessingApi({}, res);
+
+      expect(answered(res).status).to.equal('error');
+      sinon.assert.notCalled(dbHelper.countInDatabase);
     });
   });
 

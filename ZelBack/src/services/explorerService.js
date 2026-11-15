@@ -1751,6 +1751,29 @@ async function stopBlockProcessingApi(req, res) {
 }
 
 /**
+ * To start block processing that a stop left stopped, as boot starts it. Answers
+ * that it is already running otherwise. Only accessible by admins and Flux team
+ * members.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ */
+async function startBlockProcessingApi(req, res) {
+  const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+  if (authorized !== true) {
+    res.json(messageHelper.errUnauthorizedMessage());
+    return;
+  }
+
+  if (scanning() || isInInitiationOfBP) {
+    res.json(messageHelper.createSuccessMessage('Block processing is already running'));
+    return;
+  }
+  // Not awaited, and handled: initiateBlockProcessor does not reject.
+  initiateBlockProcessor();
+  res.json(messageHelper.createSuccessMessage('Block processing initiated'));
+}
+
+/**
  * To restart block processing. Only accessible by admins and Flux team members.
  * @param {import('express').Request} req
  * @param {import('express').Response} res
@@ -1910,6 +1933,7 @@ module.exports = {
   rescanExplorerApi,
   stopBlockProcessing,
   stopBlockProcessingApi,
+  startBlockProcessingApi,
   restartBlockProcessing,
   restartBlockProcessingApi,
   blockInFlight,

@@ -476,7 +476,7 @@ module.exports = [
   { method: 'get', path: '/benchmark/restart', none: NONE.OPERATOR, handler: 'fluxService#restartBenchmark' },
   { method: 'get', path: '/benchmark/restartnodebenchmarks', none: NONE.PROXY, handler: 'benchmarkService#restartNodeBenchmarks' },
   { method: 'get', path: '/explorer/reindex/:reindexapps?', none: NONE.OPERATOR, handler: 'explorerService#reindexExplorerApi' },
-  { method: 'get', path: '/explorer/start', none: NONE.OPERATOR, handler: 'explorerService#startBlockProcessing' },
+  { method: 'get', path: '/explorer/start', none: NONE.OPERATOR, handler: 'explorerService#startBlockProcessingApi' },
   { method: 'get', path: '/explorer/restart', none: NONE.OPERATOR, handler: 'explorerService#restartBlockProcessingApi' },
   { method: 'get', path: '/explorer/stop', none: NONE.OPERATOR, handler: 'explorerService#stopBlockProcessingApi' },
   { method: 'get', path: '/explorer/rescan/:blockheight?/:rescanapps?', none: NONE.OPERATOR, handler: 'explorerService#rescanExplorerApi' },
