@@ -177,8 +177,8 @@ describe('Residential node evacuation: standing down as the elected primary', fu
       timeoutMs: untilOwnedTurnEndsMs({
         holders: keysOf([1, 2, 3, 4, 5]),
         owners: keysOf([TARGET]),
-        turnMs: RESIDENTIAL_PACING.residentialTurnMs,
-        fromMs: stoodDownTurn * RESIDENTIAL_PACING.residentialTurnMs,
+        turnMs: RESIDENTIAL_PACING.handbackTurnMs,
+        fromMs: stoodDownTurn * RESIDENTIAL_PACING.handbackTurnMs,
       }) + (2 * PASS_MS),
     });
     await startTicker();

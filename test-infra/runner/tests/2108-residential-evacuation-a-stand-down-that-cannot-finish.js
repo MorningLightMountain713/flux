@@ -78,9 +78,9 @@ describe('Residential node evacuation: a stand-down that cannot finish', functio
       timeoutMs: untilOwnedTurnEndsMs({
         holders: keysOf([1, 2, 3, 4, 5]),
         owners: keysOf([TARGET]),
-        turnMs: RESIDENTIAL_PACING.residentialTurnMs,
-        fromMs: (stoodDownTurn + 1) * RESIDENTIAL_PACING.residentialTurnMs,
-      }) + RESIDENTIAL_PACING.residentialTurnMs + (2 * PASS_MS),
+        turnMs: RESIDENTIAL_PACING.handbackTurnMs,
+        fromMs: (stoodDownTurn + 1) * RESIDENTIAL_PACING.handbackTurnMs,
+      }) + RESIDENTIAL_PACING.handbackTurnMs + (2 * PASS_MS),
     });
     await startTicker();
 
