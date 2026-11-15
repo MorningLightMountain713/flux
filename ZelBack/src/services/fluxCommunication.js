@@ -1351,7 +1351,7 @@ function noteBadMessage(peerSocket, verifyResult) {
 function fetchRecordOf(peerSocket) {
   const now = Date.now();
   const { fetchRecord } = peerSocket;
-  if (now - fetchRecord.startedAt < config.fluxapps.hashFetchMissWindowMs) return fetchRecord;
+  if (now - fetchRecord.startedAt < config.get('fluxapps.hashFetchMissWindowMs')) return fetchRecord;
   Object.assign(fetchRecord, {
     startedAt: now, misses: 0, served: 0, reported: false,
   });
@@ -1369,7 +1369,7 @@ function fetchRecordOf(peerSocket) {
 function noteFetchMiss(peerSocket) {
   const record = fetchRecordOf(peerSocket);
   record.misses += 1;
-  const { hashFetchMissesToDisconnect, hashFetchMissesPerServed, hashFetchDisconnectFrom } = config.fluxapps;
+  const { hashFetchMissesToDisconnect, hashFetchMissesPerServed, hashFetchDisconnectFrom } = config.get('fluxapps');
   if (record.misses < hashFetchMissesToDisconnect || record.misses <= hashFetchMissesPerServed * record.served) return;
   const outcome = `${peerSocket.direction} peer ${peerSocket.key}: ${record.misses} announced messages not delivered, ${record.served} delivered`;
   if (serviceHelper.semverAtLeast(config.minimumFluxOSAllowedVersion, hashFetchDisconnectFrom)) {
@@ -1664,7 +1664,7 @@ async function processSyncChunk(msgObj, peerSocket) {
   // answer is filtered in place: it is the object its link marked authenticated.
   const { messages } = msgObj.data;
   if (Array.isArray(messages)) {
-    const limit = config.fluxapps.gossipMessageMaxBytes;
+    const limit = config.get('fluxapps.gossipMessageMaxBytes');
     const within = messages.filter((m) => Buffer.byteLength(JSON.stringify(m) ?? '') <= limit);
     if (within.length !== messages.length) {
       log.warn(`Dropping ${messages.length - within.length} events over ${limit} bytes from a ${msgObj.data.type} from ${peerSocket.key}`);

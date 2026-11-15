@@ -34,7 +34,7 @@ const lastAdds = new Map();
  */
 function collection(onClient = (database) => database) {
   const db = dbHelper.databaseConnection();
-  return db ? onClient(db.db(config.database.local.database)).collection(config.database.local.collections.upnpMappings) : null;
+  return db ? onClient(db.db(config.get('database.local.database'))).collection(config.get('database.local.collections.upnpMappings')) : null;
 }
 
 /**

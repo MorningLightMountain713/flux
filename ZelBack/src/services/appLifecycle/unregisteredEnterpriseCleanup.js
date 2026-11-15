@@ -29,7 +29,7 @@ const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @returns {Promise<boolean>}
  */
 async function neverRegistered(name) {
-  const database = dbHelper.databaseConnection().db(config.database.appsglobal.database);
+  const database = dbHelper.databaseConnection().db(config.get('database.appsglobal.database'));
   const byName = new RegExp(`^${escapeRegex(name)}$`, 'i');
   const [specification, message] = await Promise.all([
     dbHelper.findOneInDatabase(database, globalAppsInformation, { name: byName }, { projection: { _id: 0, name: 1 } }),

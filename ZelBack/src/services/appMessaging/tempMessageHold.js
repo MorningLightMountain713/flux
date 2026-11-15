@@ -12,9 +12,9 @@ const { envelopeOf } = require('../utils/fluxBroadcastHelper');
 const { validPath } = require('../utils/networkPath');
 const appRecords = require('../appDatabase/appRecords');
 
-const { appsHeldMessages } = config.database.appsglobal.collections;
-const HOLD_MS = (config.fluxapps.tempMsgTtlS ?? 3600) * 1000;
-const CHECKS_AT_ONCE = config.fluxapps.tempCheckConcurrency ?? 4;
+const { appsHeldMessages } = config.get('database.appsglobal.collections');
+const HOLD_MS = config.get('fluxapps.tempMsgTtlS') * 1000;
+const CHECKS_AT_ONCE = config.get('fluxapps.tempCheckConcurrency');
 const RETRY_MS = 5000;
 const isArcane = Boolean(process.env.FLUXOS_PATH);
 // Why a tagged unpaid message is refused for the link it came by alone.
@@ -31,7 +31,7 @@ let retry = null;
 let passUnderWay = Promise.resolve();
 
 function rows() {
-  return dbHelper.databaseConnection().db(config.database.appsglobal.database).collection(appsHeldMessages);
+  return dbHelper.databaseConnection().db(config.get('database.appsglobal.database')).collection(appsHeldMessages);
 }
 
 /**

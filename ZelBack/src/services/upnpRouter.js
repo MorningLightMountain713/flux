@@ -87,8 +87,8 @@ let recordingClient = null;
  */
 function getRecordingClient() {
   if (recordingClient) return recordingClient;
-  recordingClient = config.upnp.gatewayUrl
-    ? new RecordingClient({ url: config.upnp.gatewayUrl, localAddress: config.upnp.nodeIp || '127.0.0.1' })
+  recordingClient = config.get('upnp.gatewayUrl')
+    ? new RecordingClient({ url: config.get('upnp.gatewayUrl'), localAddress: config.get('upnp.nodeIp') || '127.0.0.1' })
     : new RecordingClient({ cacheGateway: true });
   return recordingClient;
 }
@@ -217,10 +217,10 @@ function isLongLivedDescription(description) {
  */
 function leaseFor(description) {
   if (isTestMappingDescription(description)) {
-    return routerLeases.kept !== false ? config.upnp.testMappingLeaseS : 0;
+    return routerLeases.kept !== false ? config.get('upnp.testMappingLeaseS') : 0;
   }
   if (isLongLivedDescription(description)) {
-    return routerLeases.renews === true ? config.upnp.longLivedLeaseS : 0;
+    return routerLeases.renews === true ? config.get('upnp.longLivedLeaseS') : 0;
   }
   return 0;
 }

@@ -83,7 +83,7 @@ function allowances() {
 
   const read = document === null ? null : readDocument(document);
   if (document !== null && read === null) log.error(`unpaidAllowances - ${DOCUMENT} in the signed bundle is not the shape this node reads; using the release defaults`);
-  const { clientTagCap, originKeyCap } = read ?? config.fluxapps;
+  const { clientTagCap, originKeyCap } = read ?? config.get('fluxapps');
   const ranges = read ? rangesOf(read.submitters, today) : [];
   held = {
     key,

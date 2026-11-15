@@ -14,7 +14,7 @@ class FluxWebsocketServer {
 
   #socketServer = new WebSocketServer({
     noServer: true,
-    maxPayload: config.fluxapps.wsMaxPayloadBytes,
+    maxPayload: config.get('fluxapps.wsMaxPayloadBytes'),
     perMessageDeflate: {
       zlibDeflateOptions: {
         chunkSize: 1024,

@@ -452,6 +452,7 @@ const harnessOverrides = {
     installingRenewalS: 720,
     installErrorTtlS: 86_400,
     tempMsgTtlS: 3600,
+    tempCheckConcurrency: 4,
     clientTagCap: 20,
     originKeyCap: 100,
     linkHandshakesPerIp: 6,
@@ -634,6 +635,8 @@ const harnessOverrides = {
     ip: '127.0.0.1', // local
     port: 8384, // local
     monitorIntervalMs: 30_000,
+    leavingCopyWaitMs: 300_000,
+    leavingCopyPollMs: 2_000,
     healthWindowMs: 300_000,
     sentinelIntervalMs: 60_000,
     stallNudgeAfterMs: 180_000,

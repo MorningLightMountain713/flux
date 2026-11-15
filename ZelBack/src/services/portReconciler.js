@@ -80,11 +80,11 @@ async function runLane() {
     const over = new AbortController();
     const pauses = new FluxController();
     const timer = setTimeout(() => {
-      const error = new Error(`the router turn ran past ${config.upnp.turnLimitMs} ms`);
+      const error = new Error(`the router turn ran past ${config.get('upnp.turnLimitMs')} ms`);
       log.error(`portReconciler - ${error.message}: its requests are aborted and its pauses ended`);
       over.abort(error);
       pauses.abort();
-    }, config.upnp.turnLimitMs);
+    }, config.get('upnp.turnLimitMs'));
     let settled;
     try {
       settled = Promise.resolve(inTurn({ signal: over.signal, pauses }, () => turn.work(client)));
@@ -254,7 +254,7 @@ async function mapPort(port, description, {
 function mappedThisCycle(port, description, protocols) {
   const made = wantedMaps.get(port);
   if (!made || made.description !== description || made.lease !== leaseFor(description)) return false;
-  if (monotonicMs() - made.atMs >= config.fluxapps.portRestoreIntervalMs) return false;
+  if (monotonicMs() - made.atMs >= config.get('fluxapps.portRestoreIntervalMs')) return false;
   const mapped = mappedProtocols.get(port);
   return protocols.every((protocol) => mapped?.has(protocol));
 }
@@ -286,7 +286,7 @@ async function keepPort(port, protocols) {
  * @param {object} pending
  */
 function schedulePendingRemoval(pending) {
-  const { removalRetryFirstMs, removalRetryMaxMs } = config.upnp;
+  const { removalRetryFirstMs, removalRetryMaxMs } = config.get('upnp');
   const waitMs = Math.min(removalRetryFirstMs * (2 ** pending.refusals), removalRetryMaxMs);
   // eslint-disable-next-line no-param-reassign
   pending.refusals += 1;

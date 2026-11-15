@@ -58,7 +58,7 @@ let lastPass = Promise.resolve();
 
 function collection() {
   const db = dbHelper.databaseConnection();
-  return db.db(config.database.local.database).collection(config.database.local.collections.dosRecurrence);
+  return db.db(config.get('database.local.database')).collection(config.get('database.local.collections.dosRecurrence'));
 }
 
 function emptyRecord() {

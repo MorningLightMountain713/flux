@@ -23,7 +23,7 @@
 
 const config = require('config');
 
-const NO_LATENCY_MS = config.fluxapps.hashFetchDefaultMs;
+const NO_LATENCY_MS = config.get('fluxapps.hashFetchDefaultMs');
 
 /** @type {Map<string, {asked: ?string, fallbacks: Set<string>, timedOut: Set<string>, timer: ?NodeJS.Timeout, attempts: number}>} */
 const fetches = new Map();
@@ -47,7 +47,7 @@ let wiring = {
  */
 function timeoutFor(peerKey, attempt = 0) {
   const oneWay = wiring.latencyOf(peerKey);
-  const { hashFetchRttMultiplier, hashFetchBaseMs, hashFetchMaxBackoff } = config.fluxapps;
+  const { hashFetchRttMultiplier, hashFetchBaseMs, hashFetchMaxBackoff } = config.get('fluxapps');
   const base = oneWay === null || oneWay === undefined ? NO_LATENCY_MS : hashFetchRttMultiplier * 2 * oneWay + hashFetchBaseMs;
   return base * 2 ** Math.min(attempt, hashFetchMaxBackoff);
 }
@@ -70,7 +70,7 @@ function arm(hash, entry, peerKey) {
   const armedAt = Date.now();
   entry.timer = setTimeout(() => {
     entry.timer = null;
-    if (Date.now() - armedAt - timeout > config.fluxapps.hashFetchLateMs) {
+    if (Date.now() - armedAt - timeout > config.get('fluxapps.hashFetchLateMs')) {
       arm(hash, entry, peerKey);
       return;
     }
@@ -116,7 +116,7 @@ function announced(hash, peerKey) {
     return;
   }
   if (wiring.seen(hash)) return;
-  if (fetches.size >= config.fluxapps.hashFetchesMax) return;
+  if (fetches.size >= config.get('fluxapps.hashFetchesMax')) return;
   const created = {
     asked: null, fallbacks: new Set(), timedOut: new Set(), timer: null, attempts: 0,
   };
@@ -130,7 +130,7 @@ function announced(hash, peerKey) {
     created.timer = null;
     // eslint-disable-next-line no-use-before-define
     askNext(hash, created);
-  }, config.fluxapps.hashFetchBaseMs);
+  }, config.get('fluxapps.hashFetchBaseMs'));
 }
 
 /**

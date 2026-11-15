@@ -27,11 +27,11 @@ const RECORD_BLOCKS = CONFIRMATION_EXPIRY_BLOCKS + Math.ceil(RUNNING_EXPIRY_MS /
 // node's changes older than that; fluxd allows a change every 5 blocks, so a
 // node holds at most 128.
 
-const RECORD_COLLECTION = config.database.daemon.collections.fluxnodeAddresses;
+const RECORD_COLLECTION = config.get('database.daemon.collections.fluxnodeAddresses');
 // Where a rebuild records its blocks before it replaces the record in one step.
 const REBUILD_COLLECTION = `${RECORD_COLLECTION}_rebuild`;
 
-const daemonDatabase = () => dbHelper.databaseConnection().db(config.database.daemon.database);
+const daemonDatabase = () => dbHelper.databaseConnection().db(config.get('database.daemon.database'));
 const collection = () => daemonDatabase().collection(RECORD_COLLECTION);
 
 let recordedHeight = 0;

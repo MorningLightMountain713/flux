@@ -372,7 +372,7 @@ class FluxPeerManager extends EventEmitter {
     if (!settled) return this.#register(peer, Boolean(existing), options.source);
     peer.handshaking = true;
     this.#handshaking.set(key, peer);
-    this.#handshakeDeadlines.set(peer, setTimeout(() => this.#settleHandshake(peer, Boolean(existing), options.source), config.fluxapps.linkHandshakeDeadlineMs));
+    this.#handshakeDeadlines.set(peer, setTimeout(() => this.#settleHandshake(peer, Boolean(existing), options.source), config.get('fluxapps.linkHandshakeDeadlineMs')));
     settled.catch((error) => log.error(error)).finally(() => {
       this.#settleHandshake(peer, Boolean(existing), options.source);
     });

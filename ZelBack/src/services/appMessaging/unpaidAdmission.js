@@ -75,7 +75,7 @@ function admittedMessage({
  * @returns {boolean}
  */
 function untaggedRefused() {
-  return serviceHelper.semverAtLeast(config.minimumFluxOSAllowedVersion, config.fluxapps.untaggedRefusedFrom);
+  return serviceHelper.semverAtLeast(config.minimumFluxOSAllowedVersion, config.get('fluxapps.untaggedRefusedFrom'));
 }
 
 /**
@@ -162,12 +162,12 @@ function inTurn(task) {
  */
 async function storedUnpaid(query) {
   const db = dbHelper.databaseConnection();
-  const appsGlobal = db.db(config.database.appsglobal.database);
+  const appsGlobal = db.db(config.get('database.appsglobal.database'));
   const heldQuery = Object.fromEntries(Object.entries(query).map(([field, value]) => [`admission.${field}`, value]));
   const matches = (form) => Object.entries(query).every(([field, value]) => form[field] === value);
   const [pooled, held] = await Promise.all([
     appRecords.messages().pool(),
-    dbHelper.findInDatabase(appsGlobal, config.database.appsglobal.collections.appsHeldMessages, heldQuery, { projection: { _id: 0, 'message.hash': 1 } }),
+    dbHelper.findInDatabase(appsGlobal, config.get('database.appsglobal.collections.appsHeldMessages'), heldQuery, { projection: { _id: 0, 'message.hash': 1 } }),
   ]);
   const stored = pooled.filter((record) => matches(record.temporaryForm())).map((record) => record.hash);
   const hashes = [...new Set([...stored, ...held.map((doc) => doc.message?.hash)])]

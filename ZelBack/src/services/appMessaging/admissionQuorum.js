@@ -84,7 +84,7 @@ function isMessageHash(hash) {
 }
 
 function holdsQuorum() {
-  return peerManager.authenticatedIpCount() >= config.fluxapps.admissionQuorum;
+  return peerManager.authenticatedIpCount() >= config.get('fluxapps.admissionQuorum');
 }
 
 /**
@@ -101,7 +101,7 @@ function requireQuorum() {
   }
   if (holdsQuorum()) return true;
   if (!unpaidAdmission.untaggedRefused()) return false;
-  const { admissionQuorum } = config.fluxapps;
+  const { admissionQuorum } = config.get('fluxapps');
   const count = peerManager.authenticatedIpCount();
   throw new AdmissionUnavailableError(`This Flux node cannot admit app messages now: it holds authenticated links to ${count} of the ${admissionQuorum} nodes it needs. Try another node.`);
 }
@@ -127,7 +127,7 @@ function settle(round, outcome) {
 
 function decide(round) {
   if (round.settled) return;
-  const { admissionQuorum } = config.fluxapps;
+  const { admissionQuorum } = config.get('fluxapps');
   if (round.heldIps.size >= admissionQuorum) {
     settle(round, { ok: true });
     return;
@@ -151,7 +151,7 @@ function armSilence(round, member) {
 }
 
 function failureMessage(outcome) {
-  const { admissionQuorum } = config.fluxapps;
+  const { admissionQuorum } = config.get('fluxapps');
   if (outcome.reasons?.length) {
     return `The network refused this app message: ${[...new Set(outcome.reasons)].join('; ')}`;
   }
@@ -163,7 +163,7 @@ function failureMessage(outcome) {
  * @returns {Promise<{ok: boolean, reasons?: string[], members: Map}>}
  */
 async function runRound(hash, envelope) {
-  const { admissionTimeoutMs } = config.fluxapps;
+  const { admissionTimeoutMs } = config.get('fluxapps');
   const round = {
     hash, members: new Map(), heldIps: new Set(), reasons: [], settled: false,
   };
@@ -355,7 +355,7 @@ function closeProposal(hash, entry, written) {
  *   when this peer holds as many proposals as it takes (it has answered refused).
  */
 function openProposal(hash, peer) {
-  const { admissionHoldMs, admissionHoldMax } = config.fluxapps;
+  const { admissionHoldMs, admissionHoldMax } = config.get('fluxapps');
   const entry = holds.get(hash);
   if (entry) {
     if (!entry.committers.has(peer.connectionId)) entry.proposers.push(peer);

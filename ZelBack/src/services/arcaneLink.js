@@ -99,7 +99,7 @@ const movesTaken = new Map();
  * @returns {boolean}
  */
 function admitHandshake(ip, now) {
-  const { linkHandshakesPerIp, linkHandshakeWindowMs } = config.fluxapps;
+  const { linkHandshakesPerIp, linkHandshakeWindowMs } = config.get('fluxapps');
   let entry = handshakesByIp.get(ip);
   if (!entry || now - entry.windowStart >= linkHandshakeWindowMs) {
     entry = { windowStart: now, count: 0, backoffUntil: entry?.backoffUntil ?? 0 };
@@ -127,7 +127,7 @@ async function listedHere(peer, pubKey) {
 
 function backOff(ip, now) {
   const entry = handshakesByIp.get(ip) ?? { windowStart: now, count: 0, backoffUntil: 0 };
-  entry.backoffUntil = now + config.fluxapps.linkHandshakeBackoffMs;
+  entry.backoffUntil = now + config.get('fluxapps.linkHandshakeBackoffMs');
   handshakesByIp.set(ip, entry);
 }
 
@@ -139,7 +139,7 @@ function backOff(ip, now) {
  * @returns {Promise<{ran: boolean, result?: *}>}
  */
 async function withNodeAuthSlot(call) {
-  const { nodeAuthCallsConcurrent, nodeAuthCallsQueued } = config.fluxapps;
+  const { nodeAuthCallsConcurrent, nodeAuthCallsQueued } = config.get('fluxapps');
   if (nodeAuthCallsInFlight >= nodeAuthCallsConcurrent) {
     if (nodeAuthCallQueue.length >= nodeAuthCallsQueued) return { ran: false };
     await new Promise((resolve) => { nodeAuthCallQueue.push(resolve); });
@@ -324,7 +324,7 @@ function mayRestart(peer) {
  */
 function restartLink(peer) {
   const { link } = openLink(peer, peerManager.getOwnSocketAddress());
-  const deadline = setTimeout(() => fail(peer, link, FAILURE.TIMEOUT), config.fluxapps.linkHandshakeDeadlineMs);
+  const deadline = setTimeout(() => fail(peer, link, FAILURE.TIMEOUT), config.get('fluxapps.linkHandshakeDeadlineMs'));
   const { settle } = link;
   link.settle = () => { clearTimeout(deadline); settle(); };
   return link;

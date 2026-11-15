@@ -4,7 +4,7 @@ const appRecords = require('../appDatabase/appRecords');
 const temporaryPoolSweep = require('./temporaryPoolSweep');
 
 // How long a pending app message is held, from the time it was signed.
-const TEMPORARY_MESSAGE_LIFETIME_MS = (config.fluxapps.tempMsgTtlS ?? 3600) * 1000;
+const TEMPORARY_MESSAGE_LIFETIME_MS = config.get('fluxapps.tempMsgTtlS') * 1000;
 
 /**
  * When an unpaid message ends. Every node lets one go at the same moment, however it came

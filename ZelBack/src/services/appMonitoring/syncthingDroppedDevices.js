@@ -17,7 +17,7 @@ const log = require('../../lib/log');
 function collection() {
   const db = dbHelper.databaseConnection();
   if (!db) throw new Error('the local database is not connected');
-  return dbHelper.onQuickClient(db.db(config.database.local.database)).collection(config.database.local.collections.syncthingDroppedDevices);
+  return dbHelper.onQuickClient(db.db(config.get('database.local.database'))).collection(config.get('database.local.collections.syncthingDroppedDevices'));
 }
 
 const keyOf = (folder, device) => `${folder}|${device}`;

@@ -29,7 +29,7 @@ async function evictDepartedLocations() {
   if (evicting || !nodeConfirmationService.isConfirmed()) return;
   evicting = true;
   try {
-    const database = dbHelper.databaseConnection().db(config.database.appsglobal.database);
+    const database = dbHelper.databaseConnection().db(config.get('database.appsglobal.database'));
     const addresses = await dbHelper.distinctDatabase(database, globalAppsLocations, 'ip');
     const own = fluxNetworkHelper.getKnownLocalSocketAddress();
     // eslint-disable-next-line no-restricted-syntax

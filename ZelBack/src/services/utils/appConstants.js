@@ -202,7 +202,7 @@ const ADDRESS_MOVE_GRACE_BLOCKS = 40;
 
 // How long rows at an address the chain has not listed wait on a signed move to
 // it. A node can sign such a move to any address, so the wait ends.
-const ADDRESS_MOVE_WAIT_MS = config.fluxapps.addressMoveWaitMs ?? 1_200_000;
+const ADDRESS_MOVE_WAIT_MS = config.get('fluxapps.addressMoveWaitMs');
 
 // Hash sync constants (blocks, at 30s per block)
 const HASH_EXPIRY_BLOCKS = 1_051_200; // ~1 year — permanently flag unresolvable hashes

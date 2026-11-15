@@ -20,8 +20,8 @@ const appReconciler = require('../appMonitoring/appReconciler');
 // the attempt (holdLeavingCopy). The hold is in memory on purpose: a FluxOS restart
 // forgets an attempt, and the copy runs again.
 
-const WAIT_MS = config.syncthing.leavingCopyWaitMs ?? 5 * 60 * 1000;
-const POLL_MS = config.syncthing.leavingCopyPollMs ?? 2 * 1000;
+const WAIT_MS = config.get('syncthing.leavingCopyWaitMs');
+const POLL_MS = config.get('syncthing.leavingCopyPollMs');
 
 const AttemptCode = Object.freeze({
   PROVEN: 'PROVEN',

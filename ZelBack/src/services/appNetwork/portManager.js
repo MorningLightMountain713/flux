@@ -329,7 +329,7 @@ async function removeStaleUpnpMappings() {
  */
 async function refreshPortsInSlot() {
   try {
-    const cycleMs = config.fluxapps.portRestoreIntervalMs;
+    const cycleMs = config.get('fluxapps.portRestoreIntervalMs');
     await capabilities.whenUp('bootReconcileDecided');
     let waitMs = upnpService.msUntilRefreshSlot(listeningApiPort(), cycleMs);
     while (!globalState.shutdownInProgress) {

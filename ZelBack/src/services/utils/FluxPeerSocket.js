@@ -548,8 +548,8 @@ class FluxPeerSocket {
       if (!rateOK) return;
 
       const bytes = Buffer.isBuffer(evt.data) ? evt.data.length : Buffer.byteLength(evt.data, 'utf8');
-      if (bytes > config.fluxapps.peerFrameMaxBytes && !this.#owesCountBatchedSyncAnswer()) {
-        log.warn(`Closing ${this.direction} connection ${this.key}: a ${bytes} byte frame, over ${config.fluxapps.peerFrameMaxBytes} bytes`);
+      if (bytes > config.get('fluxapps.peerFrameMaxBytes') && !this.#owesCountBatchedSyncAnswer()) {
+        log.warn(`Closing ${this.direction} connection ${this.key}: a ${bytes} byte frame, over ${config.get('fluxapps.peerFrameMaxBytes')} bytes`);
         fluxEventBus.publish('peers:frameDropped', {
           ip: this.ip, port: this.port, type: null, bytes, reason: 'frameLimit',
         });
@@ -769,8 +769,8 @@ class FluxPeerSocket {
     // No event a node takes is larger than this, so a broadcast that is goes no
     // further: it is not verified, stored or relayed. A sync answer holds many
     // events and each is held to it on its own (fluxCommunication).
-    if (frameBytes > config.fluxapps.gossipMessageMaxBytes) {
-      log.warn(`Dropping a ${frameBytes} byte ${msgObj.data?.type} from ${this.direction} peer ${this.key}: over ${config.fluxapps.gossipMessageMaxBytes} bytes`);
+    if (frameBytes > config.get('fluxapps.gossipMessageMaxBytes')) {
+      log.warn(`Dropping a ${frameBytes} byte ${msgObj.data?.type} from ${this.direction} peer ${this.key}: over ${config.get('fluxapps.gossipMessageMaxBytes')} bytes`);
       fluxEventBus.publish('peers:frameDropped', {
         ip: this.ip, port: this.port, type: msgObj.data?.type ?? null, bytes: frameBytes,
       });

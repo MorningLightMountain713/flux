@@ -52,7 +52,7 @@ const OWNED_MAPPING_PREFIXES = ['Flux_App_', 'Flux_Prelaunch_App_'];
 // chosen by the api port's tens digit. Nodes behind one public address have
 // distinct api ports (16127, 16137 ... 16197), so siblings behind one router
 // never list its table at the same time.
-const CLEANUP_CYCLE_MS = config.upnp.cleanupCycleMs;
+const CLEANUP_CYCLE_MS = config.get('upnp.cleanupCycleMs');
 const CLEANUP_SLOT_COUNT = 8;
 const CLEANUP_SLOT_MS = CLEANUP_CYCLE_MS / CLEANUP_SLOT_COUNT;
 // The listing has to finish this long before the slot ends, so that what it
@@ -155,7 +155,7 @@ function startMapping(apiport, { attempt = verifyAndMap, learn = learnLeaseRenew
   const first = new Promise((resolve) => { firstAnswer = resolve; });
   mapping = { first };
   (async () => {
-    let waitMs = config.upnp.verifyRetryFirstMs;
+    let waitMs = config.get('upnp.verifyRetryFirstMs');
     // eslint-disable-next-line no-constant-condition
     while (true) {
       // eslint-disable-next-line no-await-in-loop
@@ -170,7 +170,7 @@ function startMapping(apiport, { attempt = verifyAndMap, learn = learnLeaseRenew
       log.warn(`UPnP - the router ${verified ? 'did not take this node\'s ports' : 'did not answer its verification'}; asking again in ${Math.round(waitMs / 1000)} s`);
       // eslint-disable-next-line no-await-in-loop
       await serviceHelper.delay(waitMs);
-      waitMs = Math.min(waitMs * 2, config.upnp.verifyRetryMaxMs);
+      waitMs = Math.min(waitMs * 2, config.get('upnp.verifyRetryMaxMs'));
     }
   })().catch((error) => {
     log.error(`UPnP - mapping stopped: ${error.message}`);
@@ -338,12 +338,12 @@ async function learnLeaseRenewal(apiport) {
     if (routerLeases.generation !== generation) return false;
     routerLeases.renews = renews;
     fluxEventBus.publish('upnp:leaseRenewal', { renews });
-    log.info(`UPnP - the router ${renews ? 'renews' : 'does not renew'} a mapping's lease when it is added again (${why}); long-lived mappings are ${renews ? `leased for ${config.upnp.longLivedLeaseS} s` : 'permanent'}`);
+    log.info(`UPnP - the router ${renews ? 'renews' : 'does not renew'} a mapping's lease when it is added again (${why}); long-lived mappings are ${renews ? `leased for ${config.get('upnp.longLivedLeaseS')} s` : 'permanent'}`);
     return renews;
   };
   if (routerLeases.kept !== true) return record(false, 'it keeps no lease');
   const port = +apiport + 3;
-  const leaseS = config.upnp.renewalTestLeaseS;
+  const leaseS = config.get('upnp.renewalTestLeaseS');
   // Held while the test runs, as verifyUPNPsupport holds it: a cleanup pass
   // taking it would read as a lapse. A verify started since takes the port
   // over, and this test then asks the router nothing more.

@@ -116,7 +116,7 @@ async function fluxdRpcPort() {
     }
     return port;
   }
-  return fluxdConfig.rpcport || config.daemon.rpcport;
+  return fluxdConfig.rpcport || config.get('daemon.rpcport');
 }
 
 /**
