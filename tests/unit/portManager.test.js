@@ -164,7 +164,12 @@ function buildProxyquireMap(stubs, overrides = {}) {
       nodeSigner: sinon.stub().resolves({ pubKey: 'testpubkey', sign: () => 'testsig' }),
       ...(overrides.nodeSigner || {}),
     },
-    '../utils/fluxEventBus': { publish: sinon.stub(), ...(overrides.fluxEventBus || {}) },
+    '../utils/fluxEventBus': {
+      publish: sinon.stub(),
+      checkpoint: sinon.stub().resolves(),
+      Checkpoint: { INSTALL_PORT_TEST_LISTENING: 'install:portTestListening' },
+      ...(overrides.fluxEventBus || {}),
+    },
     '../serviceHelper': {
       ensureNumber: (v) => Number(v),
       delay: sinon.stub().resolves(),
