@@ -564,7 +564,7 @@ async function trySpawningGlobalApplication() {
       // finished: the installer refuses it until then, and the removal would take
       // whatever was installed in its place. Dropped before the draw, so the pass
       // goes to another candidate.
-      globalAppNamesLocation = globalAppNamesLocation.filter((c) => !departingApps.has(c.instantiated.name));
+      globalAppNamesLocation = globalAppNamesLocation.filter((c) => !departingApps.has(c.registered.name));
       survivors.afterDeparting = globalAppNamesLocation.length;
       stages.push(['afterDeparting', nameSet()]);
       // A blocked application is short of instances forever - it has none and can
