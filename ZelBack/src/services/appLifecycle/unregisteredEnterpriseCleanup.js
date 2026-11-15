@@ -1,3 +1,5 @@
+'use strict';
+
 // Removes, on a node that is not Arcane, every installed enterprise app that was
 // never registered: no height, no global specification and no applied message
 // under its name. Only an unpaid test install by an earlier release leaves such a
