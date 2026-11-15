@@ -2,6 +2,7 @@
 
 const { expect } = require('chai');
 const sinon = require('sinon');
+const { EventEmitter } = require('node:events');
 const proxyquire = require('proxyquire').noCallThru();
 const generalService = require('../../ZelBack/src/services/generalService');
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
@@ -16,6 +17,9 @@ describe('nodeConfirmationService', () => {
   let daemonSyncStateStub;
   let logStub;
   let ownAddressKnown;
+  let listUpdated;
+  let ownMoveChanged;
+  let ownMoveUnderwayStub;
   let publishStub;
 
   function publishedAs(name) {
@@ -33,6 +37,7 @@ describe('nodeConfirmationService', () => {
     daemonSyncStateStub = sinon.stub().returns({ height: 0, synced: false });
     logStub = { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() };
     publishStub = sinon.stub();
+    ownMoveUnderwayStub = sinon.stub().returns(false);
     // The node list is in hand unless a test says otherwise.
     capabilities.resetForTests();
     capabilities.setForTests('nodeListPopulated', true);
@@ -45,8 +50,14 @@ describe('nodeConfirmationService', () => {
         getLocalSocketAddress: getLocalSocketAddressStub,
         getFluxNodePublicKey: getFluxNodePublicKeyStub,
         onLocalSocketAddressKnown: (listener) => { ownAddressKnown = listener; },
+        onLocalSocketAddressChange: sinon.stub(),
+        onLocalSocketAddressUnresolved: sinon.stub(),
+        onOwnMoveUnderwayChange: (listener) => { ownMoveChanged = listener; },
+        ownMoveUnderway: ownMoveUnderwayStub,
       },
-      './networkStateService': { getFluxnodeBySocketAddress: getFluxnodeBySocketAddressStub },
+      './networkStateService': { getFluxnodeBySocketAddress: getFluxnodeBySocketAddressStub, onUpdated: (listener) => { listUpdated = listener; } },
+      // Peered above the threshold unless a test says otherwise.
+      './utils/FluxPeerManager': { peerManager: Object.assign(new EventEmitter(), { isAboveThreshold: sinon.stub().returns(true) }) },
       './utils/fluxEventBus': { publish: publishStub },
       './utils/capabilities': capabilities,
       '../lib/log': logStub,
@@ -86,6 +97,12 @@ describe('nodeConfirmationService', () => {
 
   async function advancePoll() {
     await clock.tickAsync(30 * 1000);
+  }
+
+  // The node list refreshed: whether this node can be heard is asked again.
+  async function listRefreshed() {
+    listUpdated();
+    await clock.tickAsync(0);
   }
 
   describe('isConfirmed', () => {
@@ -274,7 +291,7 @@ describe('nodeConfirmationService', () => {
       expect(callback.called).to.be.false;
 
       setupConfirmed();
-      await advancePoll();
+      await listRefreshed();
 
       expect(callback.calledOnce).to.be.true;
       expect(callback.calledWith(true)).to.be.true;
@@ -303,7 +320,7 @@ describe('nodeConfirmationService', () => {
       expect(publishedAs('messageCapability:changed')).to.eql([{ capable: true }]);
 
       setupConfirmedButIpMissing();
-      await advancePoll();
+      await listRefreshed();
 
       expect(publishedAs('messageCapability:changed')).to.eql([{ capable: true }, { capable: false }]);
     });
@@ -321,6 +338,24 @@ describe('nodeConfirmationService', () => {
     });
   });
 
+  describe('a move of this node\'s own', () => {
+    it('stops the node claiming it can be heard while under way, and gives it back once told', async () => {
+      setupConfirmed();
+      await service.start();
+      expect(capabilities.isUp('nodeMessageCapable')).to.equal(true);
+
+      ownMoveUnderwayStub.returns(true);
+      ownMoveChanged(true);
+      await clock.tickAsync(0);
+      expect(capabilities.isUp('nodeMessageCapable')).to.equal(false);
+
+      ownMoveUnderwayStub.returns(false);
+      ownMoveChanged(false);
+      await clock.tickAsync(0);
+      expect(capabilities.isUp('nodeMessageCapable')).to.equal(true);
+    });
+  });
+
   describe('the node list arriving', () => {
     it('asks again at once rather than on the next poll', async () => {
       capabilities.setForTests('nodeListPopulated', false);
@@ -331,10 +366,7 @@ describe('nodeConfirmationService', () => {
 
       getFluxnodeBySocketAddressStub.resolves({ pubkey: '04abcdef1234567890' });
       capabilities.setForTests('nodeListPopulated', true);
-      for (let i = 0; i < 5; i += 1) {
-        // eslint-disable-next-line no-await-in-loop
-        await Promise.resolve();
-      }
+      await listRefreshed();
 
       expect(getFluxNodeStatusStub.callCount, 'no poll ran in between').to.equal(1);
       expect(capabilities.isUp('nodeMessageCapable')).to.equal(true);
