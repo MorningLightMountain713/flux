@@ -59,7 +59,7 @@ describe('fluxadmService tests', () => {
 
   describe('confirmedLegacyNode tests', () => {
     it('should confirm a legacy node when systemsecure is false', async () => {
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: false } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: false } });
 
       const res = await fluxadmService.confirmedLegacyNode();
 
@@ -67,7 +67,7 @@ describe('fluxadmService tests', () => {
     });
 
     it('should reject when systemsecure is true', async () => {
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: true } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: true } });
 
       const res = await fluxadmService.confirmedLegacyNode();
 
@@ -75,7 +75,7 @@ describe('fluxadmService tests', () => {
     });
 
     it('should be indeterminate when systemsecure is missing', async () => {
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { status: 'ok' } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { status: 'ok' } });
 
       const res = await fluxadmService.confirmedLegacyNode();
 
@@ -83,7 +83,7 @@ describe('fluxadmService tests', () => {
     });
 
     it('should be indeterminate when the benchmark call errors', async () => {
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'error', data: { message: 'down' } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: null, reason: { message: 'down' } });
 
       const res = await fluxadmService.confirmedLegacyNode();
 
@@ -892,7 +892,7 @@ describe('fluxadmService tests', () => {
     it('should run the removal path only on a confirmed legacy node when no keys are configured', async () => {
       sinon.stub(fs, 'access').rejects(new Error('missing'));
       const benchStub = sinon.stub(benchmarkService, 'getBenchmarks')
-        .resolves({ status: 'success', data: { systemsecure: false } });
+        .resolves({ value: { systemsecure: false } });
       runCommandStub.withArgs('cat').resolves({ ...cmdFail });
 
       const res = await fluxadmService.ensureFluxadmAccess();
@@ -911,7 +911,7 @@ describe('fluxadmService tests', () => {
     });
 
     it('should not run the removal path when fluxbenchd reports ArcaneOS', async () => {
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: true } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: true } });
 
       const res = await fluxadmService.ensureFluxadmAccess();
 
@@ -930,7 +930,7 @@ describe('fluxadmService tests', () => {
 
     it('should skip when fluxbenchd reports ArcaneOS', async () => {
       testConfig.fluxadm.sshAuthorizedKeys = testKeys;
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: true } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: true } });
 
       const res = await fluxadmService.ensureFluxadmAccess();
 
@@ -940,7 +940,7 @@ describe('fluxadmService tests', () => {
 
     it('should skip a legacy node whose init is not systemd without touching the system', async () => {
       testConfig.fluxadm.sshAuthorizedKeys = testKeys;
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: false } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: false } });
       systemdStub.withArgs('/run/systemd/system').returns(false);
 
       const res = await fluxadmService.ensureFluxadmAccess();
@@ -950,7 +950,7 @@ describe('fluxadmService tests', () => {
     });
 
     it('should not run the removal path on a legacy node whose init is not systemd', async () => {
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: false } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: false } });
       systemdStub.withArgs('/run/systemd/system').returns(false);
 
       const res = await fluxadmService.ensureFluxadmAccess();
@@ -961,7 +961,7 @@ describe('fluxadmService tests', () => {
 
     it('should stop the pipeline at the first failing step', async () => {
       testConfig.fluxadm.sshAuthorizedKeys = testKeys;
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: false } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: false } });
       runCommandStub.withArgs('id').resolves({ ...cmdOk, stdout: '1001' });
       runCommandStub.withArgs('cat').resolves({ ...cmdFail });
 
@@ -978,7 +978,7 @@ describe('fluxadmService tests', () => {
     it('should publish each pass, naming the step a failed pass stopped at', async () => {
       testConfig.fluxadm.sshAuthorizedKeys = testKeys;
       sinon.stub(fs, 'access').rejects(new Error('missing'));
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: false } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: false } });
       runCommandStub.withArgs('id').resolves({ ...cmdOk, stdout: '1001' });
       runCommandStub.withArgs('cat').resolves({ ...cmdFail });
       const publishStub = sinon.stub(fluxEventBus, 'publish');
@@ -1002,7 +1002,7 @@ describe('fluxadmService tests', () => {
       let lockedStub;
 
       beforeEach(() => {
-        sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: false } });
+        sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: false } });
         sinon.stub(fs, 'access').rejects(new Error('missing')).withArgs(presetPath).resolves();
         runCommandStub.withArgs('cat').resolves({ ...cmdFail });
         statusStub = sinon.stub(systemService, 'getPackageStatus').resolves('install ok installed');
@@ -1057,7 +1057,7 @@ describe('fluxadmService tests', () => {
       }
 
       it('should be left alone on a node that is not a confirmed legacy node', async () => {
-        benchmarkService.getBenchmarks.resolves({ status: 'success', data: { systemsecure: true } });
+        benchmarkService.getBenchmarks.resolves({ value: { systemsecure: true } });
 
         expect(await fluxadmService.ensureFluxadmAccess()).to.equal('skipped');
         sinon.assert.notCalled(statusStub);
@@ -1067,7 +1067,7 @@ describe('fluxadmService tests', () => {
 
     it('should publish a pass that reconciled without a step', async () => {
       sinon.stub(fs, 'access').rejects(new Error('missing'));
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: false } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: false } });
       runCommandStub.withArgs('cat').resolves({ ...cmdFail });
       const publishStub = sinon.stub(fluxEventBus, 'publish');
       const clock = sinon.useFakeTimers();
@@ -1085,7 +1085,7 @@ describe('fluxadmService tests', () => {
 
     it('should fail the pass when the firewall rule cannot be added', async () => {
       testConfig.fluxadm.sshAuthorizedKeys = testKeys;
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: false } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: false } });
       sinon.stub(fluxNetworkHelper, 'isFirewallActive').resolves(true);
       sinon.stub(fs, 'mkdtemp').resolves('/tmp/fluxadm-test');
       sinon.stub(fs, 'writeFile').resolves();
@@ -1112,7 +1112,7 @@ describe('fluxadmService tests', () => {
 
     it('should reconcile user, sudoers, keys, sshd and firewall on a confirmed legacy node', async () => {
       testConfig.fluxadm.sshAuthorizedKeys = testKeys;
-      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ status: 'success', data: { systemsecure: false } });
+      sinon.stub(benchmarkService, 'getBenchmarks').resolves({ value: { systemsecure: false } });
       sinon.stub(fluxNetworkHelper, 'isFirewallActive').resolves(true);
       sinon.stub(fs, 'mkdtemp').resolves('/tmp/fluxadm-test');
       sinon.stub(fs, 'writeFile').resolves();
