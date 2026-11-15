@@ -4556,6 +4556,22 @@ describe('syncthingFolderStateMachine tests', () => {
 
       expect(peer).to.not.equal(null);
     });
+
+    it('does not accept an excluded peer, however complete it reads', async () => {
+      syncthingServiceMock.getDeviceId.resolves('LOCAL-DEVICE');
+      syncthingServiceMock.getConfig.resolves({
+        folders: [{
+          id: 'fluxappone',
+          devices: [{ deviceID: 'LOCAL-DEVICE' }, { deviceID: 'LEAVING-DEVICE' }, { deviceID: 'PEER-DEVICE' }],
+        }],
+      });
+      syncthingServiceMock.getDbCompletion.resolves({ completion: 100, globalBytes: 4096, remoteState: 'valid' });
+
+      const peer = await stateMachine.findSyncedPeer('fluxappone', { exclude: new Set(['LEAVING-DEVICE']) });
+
+      expect(peer.deviceID).to.equal('PEER-DEVICE');
+      sinon.assert.neverCalledWith(syncthingServiceMock.getDbCompletion, sinon.match({ device: 'LEAVING-DEVICE' }));
+    });
   });
 
   describe('sync-scoped walk anchoring', () => {

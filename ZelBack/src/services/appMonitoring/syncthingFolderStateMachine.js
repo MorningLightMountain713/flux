@@ -1144,10 +1144,12 @@ async function checkIfPeersAreSynced(folderId) {
  * caller about to delete its local copy needs a peer that holds the data, and
  * "we are sendreceive" says nothing about where else the data lives.
  * @param {string} folderId - Syncthing folder ID
+ * @param {{exclude?: Set<string>}} [options] Device ids that are no proof the
+ *   data is held: their copies are about to go.
  * @returns {Promise<{deviceID: string, globalBytes: number}|null>} The peer, or
  *   null when no peer can be shown to hold this folder.
  */
-async function findSyncedPeer(folderId) {
+async function findSyncedPeer(folderId, { exclude = new Set() } = {}) {
   try {
     // getConfig takes no request and answers with the config itself, not a
     // {status, data} envelope - the same call its sibling checkIfPeersAreSynced
@@ -1192,6 +1194,8 @@ async function findSyncedPeer(folderId) {
         // eslint-disable-next-line no-continue
         continue;
       }
+      // eslint-disable-next-line no-continue
+      if (exclude.has(device.deviceID)) continue;
       try {
         // eslint-disable-next-line no-await-in-loop
         const { completion = 0, globalBytes = 0, remoteState = 'unknown' } = await syncthingService.getDbCompletion({
