@@ -87,7 +87,6 @@ describe('serviceManager prepareDatabaseSchema, temp messages and install errors
     sinon.stub(dbHelper, 'updateInDatabase').resolves();
     sinon.stub(dbHelper, 'dropCollection').resolves();
     const indexes = sinon.stub(dbHelper, 'ensureIndexes').resolves();
-    sinon.stub(dbHelper, 'ensureNewestAppMessageIndex').resolves();
     sinon.stub(appTamperingDetectionService, 'prepareIncidentRollup').resolves();
     sinon.stub(appTamperingDetectionService, 'checkNodeReboot').resolves();
     sinon.stub(appsRuntimeState, 'prepareCollection').resolves();
