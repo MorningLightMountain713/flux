@@ -52,8 +52,11 @@ const StickyDosOwner = Object.freeze({
   DOCKER_FLOOR: 'dockerFloor',
   MONGODB_FLOOR: 'mongodbFloor',
   CGROUP_FLOOR: 'cgroupFloor',
+  INSIGHT_EXPLORER: 'insightExplorer',
   HOST_STALL: 'hostStall',
   IP_CHANGES: 'ipChanges',
+  UPNP_ROUTER: 'upnpRouter',
+  DOS_RECURRENCE: 'dosRecurrence',
 });
 
 // owner -> reason. One slot cannot express two owners: a second verdict either
@@ -70,8 +73,23 @@ const STICKY_DOS_STATE = 100;
 // Fired once each time the effective state crosses the limit (isNodeDos goes
 // false → true); the node's self-defence removes its apps on it. In-process,
 // because the event bus below feeds SSE only and nothing can subscribe to it.
-const nodeDosListeners = [];
+const nodeDosListeners = new Set();
+// Fired once each time the node leaves DOS (isNodeDos goes true → false).
+const nodeDosClearedListeners = new Set();
+// Fired each time an owner newly holds the node out of service.
+const stickyHeldListeners = new Set();
 let wasNodeDos = false;
+
+/**
+ * Calls each listener with `args`; one that throws is logged and the rest still run.
+ * @param {Set<function>} listeners
+ * @param {...*} args
+ */
+function notify(listeners, ...args) {
+  for (const cb of listeners) {
+    try { cb(...args); } catch (error) { log.error(`nodeDosState - listener failed: ${error.message}`); }
+  }
+}
 
 /**
  * Emits the current effective DOS state on the event bus (SSE observability).
@@ -81,12 +99,13 @@ let wasNodeDos = false;
 function publishChanged() {
   fluxEventBus.publish('dos:changed', getDosData());
   const nowNodeDos = isNodeDos();
-  if (nowNodeDos && !wasNodeDos) {
-    for (const cb of nodeDosListeners) {
-      try { cb(); } catch (error) { log.error(`nodeDosState - listener failed: ${error.message}`); }
-    }
-  }
+  const entered = nowNodeDos && !wasNodeDos;
+  const cleared = !nowNodeDos && wasNodeDos;
+  // Recorded before anyone is told: a listener that writes the state in response
+  // is not told the same crossing again.
   wasNodeDos = nowNodeDos;
+  if (entered) notify(nodeDosListeners);
+  if (cleared) notify(nodeDosClearedListeners);
 }
 
 /**
@@ -94,9 +113,33 @@ function publishChanged() {
  * value reaching the limit). Not fired again while it stays there; fired again
  * after it clears and re-crosses.
  * @param {function} callback
+ * @returns {function(): void} Stops the calls.
  */
 function onNodeDos(callback) {
-  nodeDosListeners.push(callback);
+  nodeDosListeners.add(callback);
+  return () => { nodeDosListeners.delete(callback); };
+}
+
+/**
+ * Calls `listener` each time the node leaves DOS.
+ * @param {function(): void} listener
+ * @returns {function(): void} Stops the calls.
+ */
+function onNodeDosCleared(listener) {
+  nodeDosClearedListeners.add(listener);
+  return () => { nodeDosClearedListeners.delete(listener); };
+}
+
+/**
+ * Calls `listener` each time an owner newly holds this node out of service, and at
+ * once for every owner that already does.
+ * @param {function(string, string): void} listener Called with the owner and its reason.
+ * @returns {function(): void} Stops the calls.
+ */
+function onStickyDos(listener) {
+  stickyHeldListeners.add(listener);
+  [...stickyDosHolds].forEach(([owner, reason]) => listener(owner, reason));
+  return () => { stickyHeldListeners.delete(listener); };
 }
 
 /**
@@ -130,6 +173,17 @@ function addDosState(delta) {
  * @param {string} message New message
  */
 function setDosMessage(message) {
+  dosMessage = message;
+  publishChanged();
+}
+
+/**
+ * Sets the shared score and its message as one write, so a listener sees both.
+ * @param {number} value
+ * @param {string|null} message
+ */
+function setDos(value, message) {
+  dosState = value;
   dosMessage = message;
   publishChanged();
 }
@@ -274,9 +328,11 @@ function setStickyDos(owner, reason) {
     throw new Error(`setStickyDos: unknown owner ${owner}`);
   }
   if (stickyDosHolds.get(owner) === reason) return;
+  const newlyHeld = !stickyDosHolds.has(owner);
   stickyDosHolds.set(owner, reason);
   log.error(`Sticky DOS set by ${owner}: ${reason}`);
   publishChanged();
+  if (newlyHeld) notify(stickyHeldListeners, owner, reason);
 }
 
 /**
@@ -309,6 +365,14 @@ function effectiveDosState() {
 }
 
 /**
+ * @returns {boolean} Whether the score, with the availability check's points, takes
+ *   the node out of service, whatever the sticky holds say.
+ */
+function isScoreDos() {
+  return dosState + unreachablePoints + shortfallPoints >= 100;
+}
+
+/**
  * Whether the node is in a DOS state (effective value, sticky takes precedence).
  * @returns {boolean}
  */
@@ -330,6 +394,10 @@ function getDosData() {
 
 module.exports = {
   onNodeDos,
+  onNodeDosCleared,
+  onStickyDos,
+  setDos,
+  isScoreDos,
   getDosStateValue,
   setDosStateValue,
   addDosState,

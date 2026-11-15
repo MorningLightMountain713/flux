@@ -220,6 +220,92 @@ describe('nodeDosState tests', () => {
     });
   });
 
+  describe('onNodeDosCleared, and stopping a listener', () => {
+    it('tells each time the node leaves DOS, once', () => {
+      const cleared = sinon.stub();
+      nodeDosState.onNodeDosCleared(cleared);
+
+      nodeDosState.setDos(100, 'collision');
+      sinon.assert.notCalled(cleared);
+      nodeDosState.setDos(0, null);
+      nodeDosState.setDosMessage(null);
+      sinon.assert.calledOnce(cleared);
+    });
+
+    it('waits for the last owner to release before telling the node is out of DOS', () => {
+      const cleared = sinon.stub();
+      nodeDosState.onNodeDosCleared(cleared);
+      nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.APP_TAMPERING, 'tampering');
+      nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.RESIDENTIAL_DOS, 'residential');
+
+      nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.APP_TAMPERING);
+      sinon.assert.notCalled(cleared);
+      nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.RESIDENTIAL_DOS);
+      sinon.assert.calledOnce(cleared);
+    });
+
+    it('stops a listener when asked', () => {
+      const entered = sinon.stub();
+      const cleared = sinon.stub();
+      nodeDosState.onNodeDos(entered)();
+      nodeDosState.onNodeDosCleared(cleared)();
+
+      nodeDosState.setDos(100, 'collision');
+      nodeDosState.setDos(0, null);
+      sinon.assert.notCalled(entered);
+      sinon.assert.notCalled(cleared);
+    });
+
+    it('tells a crossing once when a listener writes the state in response', () => {
+      const entered = sinon.stub().callsFake(() => {
+        nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.HOST_STALL, 'held');
+      });
+      nodeDosState.onNodeDos(entered);
+      nodeDosState.setDosStateValue(100);
+      sinon.assert.calledOnce(entered);
+    });
+  });
+
+  describe('onStickyDos', () => {
+    it('is told of an owner newly holding the node, and of each that already does', () => {
+      nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.RESIDENTIAL_DOS, 'residential');
+      const listener = sinon.stub();
+      nodeDosState.onStickyDos(listener);
+      sinon.assert.calledOnceWithExactly(listener, 'residentialDos', 'residential');
+      nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.HOST_STALL, 'stalled');
+      sinon.assert.calledWithExactly(listener.secondCall, 'hostStall', 'stalled');
+      nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.HOST_STALL, 'stalled longer');
+      expect(listener.callCount, 'a new reason from an owner already holding is not a new hold').to.equal(2);
+    });
+
+    it('stops when asked', () => {
+      const listener = sinon.stub();
+      nodeDosState.onStickyDos(listener)();
+      nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.HOST_STALL, 'stalled');
+      sinon.assert.notCalled(listener);
+    });
+  });
+
+  describe('isScoreDos and setDos', () => {
+    it('answers the score with the availability points, whatever the sticky holds say', () => {
+      nodeDosState.setStickyDos(nodeDosState.StickyDosOwner.HOST_STALL, 'stalled');
+      expect(nodeDosState.isScoreDos()).to.equal(false);
+
+      nodeDosState.setDosStateValue(90);
+      nodeDosState.countUnreachable(10);
+      expect(nodeDosState.isScoreDos()).to.equal(true);
+    });
+
+    it('sets the score and its message in one write', () => {
+      const seen = [];
+      publishStub.callsFake(() => seen.push([nodeDosState.getDosStateValue(), nodeDosState.getRawDosMessage()]));
+
+      nodeDosState.setDos(11, 'Fluxbench Version Error. Error obtaining FluxBench Version.');
+
+      expect(seen).to.deep.equal([[11, 'Fluxbench Version Error. Error obtaining FluxBench Version.']]);
+    });
+  });
+
   describe('the availability check\'s share', () => {
     afterEach(() => {
       nodeDosState.resetAvailabilityDos();
