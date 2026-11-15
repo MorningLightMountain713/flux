@@ -1,13 +1,13 @@
 import { MongoClient } from 'mongodb';
 import {
-  AppMessages, AppRegistry, InstantiatedSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter,
+  AppMessages, AppRegistry, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter,
 } from '@runonflux/flux-spec-backend';
 import { getSubnetConfig } from './subnet-config.js';
 
 // The app registry's stored form of a record: the form FluxOS's registry writes,
 // and the only one its indexed reads find.
 function storedRecord(spec) {
-  return AppRegistry.toStored(InstantiatedSpec.deserialize(spec));
+  return AppRegistry.toStored(RegisteredSpec.deserialize(spec));
 }
 
 const MONGO_URL = process.env.MONGO_URL || `mongodb://${getSubnetConfig().mongo}:27017`;
