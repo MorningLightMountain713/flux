@@ -129,9 +129,11 @@ net.Socket.prototype.connect = function connect(...args) {
   if (host && !net.isIP(host) && typeof opts.lookup === 'function') {
     opts.lookup(host, { family: opts.family || 0, all: false }, (error, address) => {
       // A name its own lookup cannot place reaches nothing: the connection fails as
-      // the lookup says, and nothing was dialled.
+      // the lookup says, and nothing was dialled. A lookup can answer before
+      // connect returns, so the failure comes on the next tick, once the caller
+      // listens for it.
       if (error) {
-        this.destroy(error);
+        process.nextTick(() => this.destroy(error));
         return;
       }
       const resolved = Array.isArray(address) ? address[0]?.address : address;
