@@ -143,7 +143,7 @@ module.exports = [
   { method: 'get', path: '/flux/connectedpeersinfo', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxCommunication#connectedPeersInfoAPI' },
   { method: 'get', path: '/flux/incomingconnections', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxNetworkHelper#getIncomingConnections' },
   { method: 'get', path: '/flux/incomingconnectionsinfo', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxNetworkHelper#getIncomingConnectionsInfoAPI' },
-  { method: 'get', path: '/flux/checkfluxavailability/:ip?/:port?', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxNetworkHelper#checkFluxAvailability' },
+  { method: 'get', path: '/flux/checkfluxavailability/:ip?/:port?', none: NONE.PROCESS, handler: 'fluxNetworkHelper#checkFluxAvailability' },
   { method: 'post', path: '/flux/checkappavailability', none: NONE.PROCESS, handler: 'fluxNetworkHelper#checkAppAvailability' },
   { method: 'post', path: '/flux/keepupnpportsopen', none: NONE.PROCESS, handler: 'fluxNetworkHelper#keepUPNPPortsOpen' },
   // POST because the ask carries a signature, which makes it a body and not a
