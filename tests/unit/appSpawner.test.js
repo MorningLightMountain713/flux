@@ -11,6 +11,7 @@ const {
   assertAnswers,
 } = require('./fixtures/fluxSpec');
 const { installedRecord } = require('./fixtures/appRecords');
+const { resetGlobalState } = require('./fixtures/globalState');
 
 // The real fit rule, not a restatement of it. capacityShortfall and
 // burstHeadroomShortfall are pure and synchronous, so a stub could only
@@ -93,17 +94,12 @@ describe('appSpawner tests', () => {
   }
 
   function createGlobalStateStub() {
-    return {
-      fluxNodeWasNotConfirmedOnLastCheck: false,
-      fluxNodeWasAlreadyConfirmed: true,
-      spawnerPaused: false,
-      spawnErrorsLongerAppCache: new Map(),
-      trySpawningGlobalAppCache: new Map(),
-      appsToBeCheckedLater: [],
-      appsSyncthingToBeCheckedLater: [],
-      capabilityVerdict: null,
-      isArcane() { return this.capabilityVerdict === true; },
-    };
+    const state = resetGlobalState();
+    state.fluxNodeWasAlreadyConfirmed = true;
+    // Wired from cacheManager when a node boots, so null in a unit process.
+    state.spawnErrorsLongerAppCache = new Map();
+    state.trySpawningGlobalAppCache = new Map();
+    return state;
   }
 
   before(async function loadLibrary() {
@@ -195,7 +191,10 @@ describe('appSpawner tests', () => {
     configStub = createConfigStub(opts.configOverrides);
     globalStateStub = createGlobalStateStub();
     if (opts.globalStateOverrides) {
-      Object.assign(globalStateStub, opts.globalStateOverrides);
+      // Getter-only on the real module, so queued entries go in rather than over it.
+      const { appsToBeCheckedLater = [], ...assignable } = opts.globalStateOverrides;
+      Object.assign(globalStateStub, assignable);
+      globalStateStub.appsToBeCheckedLater.push(...appsToBeCheckedLater);
     }
     // Policy obtained and the registry consistent; a test of a gate overrides it.
     capabilitiesStub = capabilityStub({ policyCurrent: true, appRegistryConsistent: true, ...(opts.capabilityOverrides || {}) });
@@ -260,6 +259,7 @@ describe('appSpawner tests', () => {
       // state is that no neighbour at this address holds one of the ports, which
       // the real function answers as null.
       siblingHoldingPort: sinon.stub().resolves(opts.siblingHoldingPort ?? null),
+      releaseTestedPorts: opts.releaseTestedPorts ?? sinon.stub().resolves(),
     };
 
     appSpawner = proxyquire('../../ZelBack/src/services/appLifecycle/appSpawner', {
@@ -285,6 +285,7 @@ describe('appSpawner tests', () => {
         getBenchmarks: opts.getBenchmarks ?? sinon.stub().resolves({ value: { ipaddress: MY_ADDR } }),
       },
       '../fluxNetworkHelper': {
+        getLocalSocketAddress: sinon.stub().resolves(MY_ADDR),
         isPortOpen: sinon.stub().resolves(true),
         getFluxNodePublicKey: sinon.stub().returns(MY_OPERATOR),
         // Development's placement hold (#1774/#1784), added to the spawner after this
