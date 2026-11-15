@@ -138,9 +138,9 @@ describe('peerComponent tests', () => {
     });
   });
 
-  // An app with more than one g: component is held by the node that holds any of
+  // An app with more than one activeStandby component is held by the node that holds any of
   // them: its primary runs them together.
-  describe('an app with more than one g: component', () => {
+  describe('an app with more than one activeStandby component', () => {
     const appIds = ['fluxdb_a', 'fluxweb_a'];
     const appCtx = {
       appIds, folderIds: appIds, identifier: 'db_a', appName: 'a', logPrefix: 'test', label: 'peer',
@@ -148,7 +148,7 @@ describe('peerComponent tests', () => {
     };
     const PEER = '2.2.2.2:16127';
 
-    it('reads a peer holding only a later g: component as holding the app', async () => {
+    it('reads a peer holding only a later activeStandby component as holding the app', async () => {
       peersAnswer({ [PEER]: { held: ['fluxweb_a'] } });
 
       expect(await peerComponentState(PEER, appCtx)).to.equal(PeerComponent.RUNNING);
@@ -192,7 +192,7 @@ describe('peerComponent tests', () => {
         globalState.syncthingDevicesIDCache.clear();
       });
 
-      it('frees the app when its connection is gone for every g: folder', async () => {
+      it('frees the app when its connection is gone for every activeStandby folder', async () => {
         evidence([]);
 
         expect(await peerComponentState(PEER, appCtx)).to.equal(PeerComponent.NOT_RUNNING);
@@ -212,7 +212,7 @@ describe('peerComponent tests', () => {
         })).to.equal(PeerComponent.NOT_RUNNING);
       });
 
-      it('does not free the app while one g: folder is still connected to it', async () => {
+      it('does not free the app while one activeStandby folder is still connected to it', async () => {
         evidence(['fluxweb_a']);
 
         expect(await peerComponentState(PEER, appCtx)).to.equal(PeerComponent.UNKNOWN);

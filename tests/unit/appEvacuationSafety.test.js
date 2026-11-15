@@ -93,7 +93,7 @@ describe('appEvacuationSafety tests', () => {
       departingDevices: sinon.stub().resolves(new Set()),
       // Syncthing devices of peers shutting down: none, unless a test says so.
       shuttingDownDevices: sinon.stub().resolves(new Set()),
-      // Both required. The default case is this node running the g: component
+      // Both required. The default case is this node running the activeStandby component
       // with the election able to name another node as primary, so the checks
       // below reach the syncthing evidence rather than stopping short of it.
       isElectedPrimary: sinon.stub().resolves(false),
@@ -505,7 +505,7 @@ describe('appEvacuationSafety tests', () => {
       deps.appLocation.resolves(locations(LOCAL, '5.6.7.8:16127'));
     });
 
-    it('refuses while this node runs the g: component and the election cannot say', async () => {
+    it('refuses while this node runs the activeStandby component and the election cannot say', async () => {
       // The whole defect in one assertion. `null` is "nobody can tell me who
       // the primary is", and answering it the way `false` is answered deletes
       // the volume of the node that may well be the one writing to it.
@@ -530,8 +530,8 @@ describe('appEvacuationSafety tests', () => {
       expect(deps.isElectedPrimary.called).to.equal(false);
     });
 
-    it('never asks the election about an app with no g: component', async () => {
-      // `s:` and `r:` components are stateful but have no primary at all, so
+    it('never asks the election about an app with no activeStandby component', async () => {
+      // sync and syncFirst components are stateful but have no primary at all, so
       // demanding an election verdict for them would stall their trim for good.
       deps.getApplicationGlobalSpecifications.resolves(await v8Spec({
         name: 'shared1',
@@ -546,10 +546,10 @@ describe('appEvacuationSafety tests', () => {
       expect(deps.isElectedPrimary.called).to.equal(false);
     });
 
-    // These two use an app with NO g: component on purpose. A g: app reaches
+    // These two use an app with NO activeStandby component on purpose. An activeStandby app reaches
     // the election check and would throw a TypeError on the missing dependency
     // anyway, so it cannot tell an explicit requirement from an accident. An
-    // s: app never reaches that call at all: without the requirement the
+    // sync app never reaches that call at all: without the requirement the
     // omission is invisible and the removal comes back safe.
     const sharedOnlySpec = {
       name: 'shared1',

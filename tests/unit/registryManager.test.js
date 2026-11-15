@@ -726,8 +726,8 @@ describe('registryManager tests', () => {
 
   describe('getApplicationComponentNamesAPI tests', () => {
     // A composed legacy app carrying the three cases the classifier has to
-    // separate: an activeStandby (`g:`) component, a component that IS synced
-    // but in a different mode (`r:` is syncFirst, and only activeStandby holds
+    // separate: an activeStandby component, a component that IS synced
+    // but in a different mode (syncFirst, and only activeStandby holds
     // an election), and a plain path whose directory name merely contains the
     // flag letter - the false positive a substring search gives.
     //

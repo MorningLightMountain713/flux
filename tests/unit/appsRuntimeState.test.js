@@ -817,7 +817,7 @@ describe('appsRuntimeState tests', () => {
 
     it('does not touch the crash-restart backoff', async () => {
       // sharing restartHistory would hold down the very container the heal just
-      // recreated (a g: component is created, not started, so the next pass reads the
+      // recreated (an activeStandby component is created, not started, so the next pass reads the
       // ladder the heal grew) - and would block a heal for a crash-looping container
       await appsRuntimeState.recordNetworkHealAttempt('www_App');
       await appsRuntimeState.recordNetworkHealAttempt('www_App');

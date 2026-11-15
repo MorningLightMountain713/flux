@@ -1,12 +1,12 @@
 import { expect } from 'chai';
 import * as placement from '../../test-infra/runner/framework/g-app-placement.js';
 
-// The g: placement rules are pure, so the orders three harness suites depend on
+// The activeStandby placement rules are pure, so the orders three harness suites depend on
 // can be proven here rather than only on a fleet - which matters because getting
 // one wrong does not fail loudly. It produces a fleet in a shape the suite was
 // not written for, and the suite then times out waiting for something that was
 // never going to happen.
-describe('g: app placement orders', () => {
+describe('activeStandby app placement orders', () => {
   // The harness lays nodes out one per address, ascending with the index.
   const ipOf = (index) => `31.200.0.${index + 10}`;
 

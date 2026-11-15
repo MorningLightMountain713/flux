@@ -293,7 +293,7 @@ describe('syncthingMonitor tests', () => {
     // The sync state under test is derived by the library from the submission,
     // never asserted onto the object here.
     expect(syncComp.hasSyncthing(), 'persistentStorage.sync makes it a syncthing component').to.be.true;
-    expect(syncComp.hasActiveStandbySyncthing(), 'mode activeStandby is the g: contract').to.be.true;
+    expect(syncComp.hasActiveStandbySyncthing(), 'mode activeStandby is the activeStandby contract').to.be.true;
     expect(syncComp.requiresSyncBeforeStart(), 'activeStandby is not syncFirst').to.be.false;
     expect(plainDeployment.getComponent('web').hasSyncthing(), 'no sync block, no syncthing').to.be.false;
     // A composed (v4+) component's identifier is comp_identity - the bare app
@@ -2228,7 +2228,7 @@ describe('syncthingMonitor tests', () => {
     it('should NOT accelerate on activity from steady-state folders', async () => {
       // a healthy folder (synced, or a busy app writing into it) emits events
       // continuously - those belong to the level pass, never the accelerator, or
-      // a busy g: app degenerates the cadence into back-to-back full passes.
+      // a busy activeStandby app degenerates the cadence into back-to-back full passes.
       syncthingServiceMock.getDeviceId.resolves('DEVICE-ID');
       fluxNetworkHelperMock.getLocalSocketAddress.resolves('10.0.0.1:16127');
       // a completed transition (restarted) is steady state too

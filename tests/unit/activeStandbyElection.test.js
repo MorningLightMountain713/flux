@@ -74,7 +74,7 @@ describe('activeStandbyElection', () => {
     let globalStateRef;
     let deploymentProviderStub;
 
-    // What makes a component a g:/masterSlave component on the real class:
+    // What makes a component an activeStandby component on the real class:
     // persistentStorage.sync.mode === activeStandby. hasActiveStandbySyncthing()
     // and hasSyncthing() are derived from it, never set independently.
     const AS_STORAGE = {
@@ -90,7 +90,7 @@ describe('activeStandbyElection', () => {
 
     /**
      * A real MIXED app: a plain component declared first, then the activeStandby
-     * one. The coordinator must walk past the sibling and act on the g: component.
+     * one. The coordinator must walk past the sibling and act on the activeStandby component.
      */
     async function mixedGDeployment(appName, asComponent) {
       const spec = await specWithComponents(appName, {

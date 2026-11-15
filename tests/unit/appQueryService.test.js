@@ -495,7 +495,7 @@ describe('appQueryService tests', () => {
 
     // FDM builds /flux{component}_{app} and matches Names[0] exactly, failing
     // closed when it does not - a bare name, or one with the prefix stripped,
-    // takes every g: app out of routing.
+    // takes every activeStandby app out of routing.
     it("keeps Names as docker's array, verbatim", () => {
       const [view] = appQueryService.publicContainerView([dockerContainer]);
 

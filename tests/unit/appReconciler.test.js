@@ -95,8 +95,8 @@ describe('appReconciler tests', () => {
   const v8AppFromChain = (appName, components) => v8SpecFromChain({ name: appName, compose: v8Compose(components) });
 
   /**
-   * The persistent-storage shapes the sync modes are declared through. The legacy
-   * `g:`/`r:`/`s:` containerData prefixes parse to exactly these, and
+   * The persistent-storage shapes the sync modes are declared through. v8's containerData
+   * sync flags parse to exactly these, and
    * hasActiveStandbySyncthing()/requiresSyncBeforeStart()/hasSyncthing() are
    * derived from them — never settable independently on the real component.
    */
@@ -105,9 +105,9 @@ describe('appReconciler tests', () => {
     mounts: { '/data': { source: 'data', destination: '/data' } },
     sync: { mode },
   });
-  const ACTIVE_STANDBY = { persistentStorage: syncStorage('activeStandby') }; // legacy g:
-  const SYNC_FIRST = { persistentStorage: syncStorage('syncFirst') }; // legacy r:
-  const PLAIN_SYNC = { persistentStorage: syncStorage('sync') }; // legacy s:
+  const ACTIVE_STANDBY = { persistentStorage: syncStorage('activeStandby') };
+  const SYNC_FIRST = { persistentStorage: syncStorage('syncFirst') };
+  const PLAIN_SYNC = { persistentStorage: syncStorage('sync') };
   // sizeGb 0 — no volume is ever created, so DeploymentComponent.isStateless is true
   const STATELESS = { persistentStorage: undefined };
 
@@ -1967,7 +1967,7 @@ describe('appReconciler tests', () => {
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
     });
 
-    it('does NOT start a g: component until a controller elects it', async () => {
+    it('does NOT start an activeStandby component until a controller elects it', async () => {
       await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
       await appReconciler.reconcile('db_app'); // controllerDesired unset
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
@@ -1993,7 +1993,7 @@ describe('appReconciler tests', () => {
       expect(desiredEvents(), 'a genuine transition still publishes').to.equal(2);
     });
 
-    it('starts a g: component once a controller sets it running', async () => {
+    it('starts an activeStandby component once a controller sets it running', async () => {
       await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
       // set desired without triggering the workqueue (boot gate closed -> enqueue held)
       stubs.capabilities.set('bootReconcileDecided', false);
@@ -2035,7 +2035,7 @@ describe('appReconciler tests', () => {
 
     it('does NOT act on a cleared controller verdict (removal seam wipes it)', async () => {
       // uninstall fires appUninstaller's component-removed seam -> serviceManager
-      // wires it to clearControllerDesired: a reinstalled g: component must await a
+      // wires it to clearControllerDesired: a reinstalled activeStandby component must await a
       // fresh election rather than inherit the pre-uninstall verdict
       await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
       stubs.capabilities.set('bootReconcileDecided', false);
@@ -2048,8 +2048,8 @@ describe('appReconciler tests', () => {
     });
 
     // the actuation half of the masterSlave standby path: the decider sets a running
-    // g: component desired-stopped, the reconciler is what actually stops Docker.
-    it('stops a running g: component a controller has set stopped (masterSlave standby)', async () => {
+    // activeStandby component desired-stopped, the reconciler is what actually stops Docker.
+    it('stops a running activeStandby component a controller has set stopped (masterSlave standby)', async () => {
       await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });
       stubs.capabilities.set('bootReconcileDecided', false);
@@ -2062,10 +2062,10 @@ describe('appReconciler tests', () => {
 
     // controllerDesired is in-memory, so a FluxOS restart wipes it while the
     // container keeps running (Docker is independent of the FluxOS process). With
-    // no controller opinion yet the reconciler must leave a running g:/r: container
+    // no controller opinion yet the reconciler must leave a running activeStandby or syncFirst container
     // alone - stopping it here would bounce every running syncthing app on every
     // FluxOS restart. The decider re-derives intent within its next cycle.
-    it('leaves a running g: component alone when no controller has spoken yet', async () => {
+    it('leaves a running activeStandby component alone when no controller has spoken yet', async () => {
       await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });
       await appReconciler.reconcile('db_app'); // controllerDesired unset
@@ -2073,7 +2073,7 @@ describe('appReconciler tests', () => {
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
     });
 
-    it('leaves a running r: component alone when no controller has spoken yet (FluxOS-restart case)', async () => {
+    it('leaves a running syncFirst component alone when no controller has spoken yet (FluxOS-restart case)', async () => {
       await installApp(await v9App('app', { web: SYNC_FIRST }));
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });
       await appReconciler.reconcile('web_app'); // controllerDesired unset
@@ -2082,16 +2082,16 @@ describe('appReconciler tests', () => {
     });
 
     // plain sync replicates data but no decider owns its run-state: a stopped
-    // s: component must restart like any normal component, with no controller
+    // sync component must restart like any normal component, with no controller
     // opinion required - holding it would leave a crashed one down forever.
-    it('starts a stopped s: component without any controller opinion', async () => {
+    it('starts a stopped sync component without any controller opinion', async () => {
       await installApp(await v9App('app', { cache: PLAIN_SYNC }));
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 137 } });
       await appReconciler.reconcile('cache_app'); // controllerDesired unset
       expect(stubs.dockerService.appDockerStart.calledOnceWith('cache_app')).to.be.true;
     });
 
-    it('leaves a running s: component running (no controller involvement either way)', async () => {
+    it('leaves a running sync component running (no controller involvement either way)', async () => {
       await installApp(await v9App('app', { cache: PLAIN_SYNC }));
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });
       await appReconciler.reconcile('cache_app');
@@ -2481,11 +2481,11 @@ describe('appReconciler tests', () => {
         db: ACTIVE_STANDBY, // master/slave - needs a controller
         cache: {}, // plain - always policy
       }));
-      // 'cache' is plain -> a stopped one is started (picked 'cache', not 'www' or g: 'db')
+      // 'cache' is plain -> a stopped one is started (picked 'cache', not 'www' or activeStandby 'db')
       await appReconciler.reconcile('cache_app');
       expect(stubs.dockerService.appDockerStart.calledOnceWith('cache_app')).to.be.true;
 
-      // 'db' is g: -> NOT started without a controller (picked 'db', not plain 'cache'/'www')
+      // 'db' is activeStandby -> NOT started without a controller (picked 'db', not plain 'cache'/'www')
       stubs.dockerService.appDockerStart.resetHistory();
       await appReconciler.reconcile('db_app');
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
@@ -2502,7 +2502,7 @@ describe('appReconciler tests', () => {
       // Only the decrypted view says the component is activeStandby.
       await installEnterpriseApp();
       await appReconciler.reconcile('db_app');
-      // treated as g: from the DECRYPTED containerData -> not started without a controller.
+      // treated as activeStandby from the DECRYPTED containerData -> not started without a controller.
       // If it had acted on the encrypted spec it could not have known that at all.
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
     });

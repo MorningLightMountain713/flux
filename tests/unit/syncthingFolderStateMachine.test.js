@@ -744,9 +744,9 @@ describe('syncthingFolderStateMachine tests', () => {
       };
     });
 
-    it('asks a stopped r: container to run and keeps the cache entry when the folder is already syncing', async () => {
+    it('asks a stopped syncFirst container to run and keeps the cache entry when the folder is already syncing', async () => {
       // The folder config comes back untouched on this path, so the two side
-      // effects are the whole of what it does: an r: container that has stopped
+      // effects are the whole of what it does: a syncFirst container that has stopped
       // is asked to run again, and the entry the health monitor tracks the
       // folder by survives the pass rather than being reset to a fresh one.
       mockParams.syncFolder = { type: 'sendreceive', path: '/apps/test-app' };
@@ -1174,10 +1174,10 @@ describe('syncthingFolderStateMachine tests', () => {
     // node's address sorts LAST ('9.0.0.1' after '10.0.0.2' as a string), so under the
     // address order it loses and the empty peer publishes an empty folder over the
     // customer's world. It holds the data, so it must win.
-    // An app with more than one g: component is seeded on one node: its primary
+    // An app with more than one activeStandby component is seeded on one node: its primary
     // runs them all, so a folder seeded anywhere else leaves no node holding every
     // copy it may run on.
-    describe('a g: folder of an app with more than one g: component', () => {
+    describe('an activeStandby folder of an app with more than one activeStandby component', () => {
       // Shared under its 8.x name, held here under its identifier.
       const SIBLING = 'fluxdb_test-app';
       const SIBLING_ID = 'db_ab12cd34ef56';
@@ -1209,7 +1209,7 @@ describe('syncthingFolderStateMachine tests', () => {
         // This node's address sorts last, so the address order seeds the peer.
         const lastInOrder = { self: '9.0.0.1:16127', peer: '10.0.0.2:16127' };
 
-        it('is seeded by the node that holds the app\'s other g: component, wherever its address falls', async () => {
+        it('is seeded by the node that holds the app\'s other activeStandby component, wherever its address falls', async () => {
           freshFolder({ ...lastInOrder, peerAnswer: { holding: { 'test-app': { bytes: 0, newestModified: 0 } } } });
           appQueryServiceMock.holdsComponent.withArgs(SIBLING_ID).resolves(true);
 
@@ -1256,7 +1256,7 @@ describe('syncthingFolderStateMachine tests', () => {
           sinon.assert.calledWith(syncthingServiceMock.dbRevert, 'test-app');
         });
 
-        // A standby on a release that elects one g: component takes the empty
+        // A standby on a release that elects one activeStandby component takes the empty
         // folder as its seed by the address order, and never withdraws the mark.
         // It never starts the component, so its folder never sends.
         it('is seeded by the writer over a peer\'s seed mark for it', async () => {
@@ -1275,7 +1275,7 @@ describe('syncthingFolderStateMachine tests', () => {
           expect(seeds(await stateMachine.manageFolderSyncState(mockParams))).to.equal(false);
         });
 
-        it('is left to a peer whose folder for the app\'s other g: component sends, though this node sorts first', async () => {
+        it('is left to a peer whose folder for the app\'s other activeStandby component sends, though this node sorts first', async () => {
           freshFolder({ peerAnswer: { folders: [SIBLING] } });
           appQueryServiceMock.holdsComponent.withArgs(SIBLING_ID).resolves(false);
 
@@ -1422,7 +1422,7 @@ describe('syncthingFolderStateMachine tests', () => {
 
         const result = await stateMachine.manageFolderSyncState(mockParams);
 
-        expect(result.syncthingFolder, 'a g: folder\'s type is its primary role\'s').to.not.have.property('type');
+        expect(result.syncthingFolder, 'an activeStandby folder\'s type is its primary role\'s').to.not.have.property('type');
         expect(result.cache.restarted, 'the election reads this as ready to start').to.be.true;
         sinon.assert.notCalled(appReconcilerMock.setControllerDesired);
       });
@@ -1436,7 +1436,7 @@ describe('syncthingFolderStateMachine tests', () => {
 
         const result = await stateMachine.manageFolderSyncState(mockParams);
 
-        expect(result.syncthingFolder, 'a g: folder\'s type is its primary role\'s').to.not.have.property('type');
+        expect(result.syncthingFolder, 'an activeStandby folder\'s type is its primary role\'s').to.not.have.property('type');
         expect(result.cache).to.deep.equal({ restarted: true });
         sinon.assert.notCalled(appReconcilerMock.setControllerDesired);
       });
@@ -1468,7 +1468,7 @@ describe('syncthingFolderStateMachine tests', () => {
           await checksSettled();
 
           sinon.assert.calledOnceWithExactly(syncthingServiceMock.dbRevert, 'test-app');
-          expect(result.syncthingFolder, 'a g: folder\'s type is its primary role\'s').to.not.have.property('type');
+          expect(result.syncthingFolder, 'an activeStandby folder\'s type is its primary role\'s').to.not.have.property('type');
           expect(result.cache).to.include({ restarted: true });
           sinon.assert.calledWithExactly(publish, 'syncthing:localChangesReverted', { folder: 'test-app', files: 0, directories: 1 });
         } finally {
@@ -1575,7 +1575,7 @@ describe('syncthingFolderStateMachine tests', () => {
 
         sinon.assert.calledWith(appQueryServiceMock.holdsComponent, 'app_test');
         sinon.assert.calledOnceWithMatch(primaryRoleMock.holdAsStandby, 'app_test', 'test-app', { othersHold: sinon.match.func });
-        expect(result.syncthingFolder, 'a g: folder\'s type is its primary role\'s').to.not.have.property('type');
+        expect(result.syncthingFolder, 'an activeStandby folder\'s type is its primary role\'s').to.not.have.property('type');
         expect(result.cache).to.deep.equal({ restarted: false, numberOfExecutions: 0 });
         sinon.assert.notCalled(appReconcilerMock.setControllerDesired);
       });
@@ -1617,9 +1617,9 @@ describe('syncthingFolderStateMachine tests', () => {
           expect(options, 'a node FDM names').to.equal(undefined);
         });
 
-        // A holder running any g: component of the app is its primary, and this
+        // A holder running any activeStandby component of the app is its primary, and this
         // folder's unsent changes are not to go out beside it.
-        it('asks about every g: component of the app', async () => {
+        it('asks about every activeStandby component of the app', async () => {
           mockParams.readAppLocation = sinon.stub().resolves([]);
           mockParams.electedSiblings = [{ folderId: 'fluxweb_test-app', identifier: 'web_test-app' }];
 
@@ -1673,7 +1673,7 @@ describe('syncthingFolderStateMachine tests', () => {
         const result = await stateMachine.manageFolderSyncState(mockParams);
 
         sinon.assert.notCalled(primaryRoleMock.holdAsStandby);
-        expect(result.syncthingFolder, 'a g: folder\'s type is its primary role\'s').to.not.have.property('type');
+        expect(result.syncthingFolder, 'an activeStandby folder\'s type is its primary role\'s').to.not.have.property('type');
         expect(result.cache).to.deep.equal({ restarted: true });
       });
 
@@ -1687,7 +1687,7 @@ describe('syncthingFolderStateMachine tests', () => {
         const result = await stateMachine.manageFolderSyncState(mockParams);
 
         sinon.assert.notCalled(primaryRoleMock.holdAsStandby);
-        expect(result.syncthingFolder, 'a g: folder\'s type is its primary role\'s').to.not.have.property('type');
+        expect(result.syncthingFolder, 'an activeStandby folder\'s type is its primary role\'s').to.not.have.property('type');
       });
 
       it('never demotes a replicated folder for a stopped container', async () => {
@@ -1793,7 +1793,7 @@ describe('syncthingFolderStateMachine tests', () => {
 
         // The election reads a synced single-writer standby as ready; only the
         // primary's folder sends.
-        expect(result.syncthingFolder, 'a g: folder\'s type is its primary role\'s').to.not.have.property('type');
+        expect(result.syncthingFolder, 'an activeStandby folder\'s type is its primary role\'s').to.not.have.property('type');
         expect(result.cache.restarted, 'the standby never became ready to take over').to.be.true;
         expect(result.cache.designationPending, 'a standby promotion was recorded as a seed').to.not.equal(true);
       });
