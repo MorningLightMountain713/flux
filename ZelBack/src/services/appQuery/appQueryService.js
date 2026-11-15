@@ -98,7 +98,7 @@ async function installedAppsAPI(req, res) {
  *
  * Names stays docker's array, verbatim. FDM builds /flux{component}_{app} and
  * matches Names[0] exactly, failing closed when it does not - so a bare name,
- * or one with the prefix stripped, takes every g: app out of routing.
+ * or one with the prefix stripped, takes every activeStandby app out of routing.
  *
  * @param {Array<object>} containers - docker container objects
  * @returns {Array<object>} each container as {Names, State, Status}
@@ -346,10 +346,10 @@ async function multiComponentElectedApps() {
 }
 
 /**
- * A holdings list with the anchor of every app it holds any g: component of.
+ * A holdings list with the anchor of every app it holds any activeStandby component of.
  *
- * A peer on a release that elects one g: component asks only about the anchor,
- * so to it a node holding another of the app's g: components - one whose
+ * A peer on a release that elects one activeStandby component asks only about the anchor,
+ * so to it a node holding another of the app's activeStandby components - one whose
  * anchor has not started yet, has stopped on its own, or failed to start -
  * holds nothing, and it starts the app beside it.
  * @param {string[]} holding Container names.
@@ -369,7 +369,7 @@ function withAnchors(holding, apps) {
  * (ownHoldings), and `held` adds every component whose folder sends here. A
  * component in `held` and not in `decided` has a sending folder and nothing
  * behind it yet: a primary back from a stop, still deciding whether another
- * holder took over. Each list carries the anchor of every app it holds a g:
+ * holder took over. Each list carries the anchor of every app it holds an activeStandby
  * component of (withAnchors).
  *
  * Throws when the lock store or the installed apps cannot be read.
@@ -400,8 +400,8 @@ async function holdingsAccount() {
  * send is read from syncthing; while syncthing cannot say, this node answers
  * that it cannot say yet rather than that it holds nothing.
  *
- * Not filtered to g: components. The list answers "is this component mine", and
- * the callers ask about g: components alone - so filtering would cost a spec
+ * Not filtered to activeStandby components. The list answers "is this component mine", and
+ * the callers ask about activeStandby components alone - so filtering would cost a spec
  * lookup to leave out entries nobody looks up.
  *
  * Cached for one second at the route, not the fifteen listrunningapps takes: long

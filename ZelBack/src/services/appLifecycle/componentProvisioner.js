@@ -349,7 +349,7 @@ async function installComponent(component, options = {}) {
   }
 
   // Pre-create backstop: re-check immediately before the container is created. A data
-  // (r:/g:) app is provisioned only, so for an install this is the
+  // (syncFirst or activeStandby) app is provisioned only, so for an install this is the
   // last guard between volume-create and appDockerCreate against a racing cancel.
   await throwIfCancelledMidInstall(component);
   // Mesh identity: the docker Hostname is the member name (what the app reads to

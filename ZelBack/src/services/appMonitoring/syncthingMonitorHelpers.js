@@ -341,8 +341,8 @@ async function buildDeviceConfiguration(
 
 /**
  * The fields of a folder's syncthing configuration the monitor owns. Its type
- * is decided separately: by the monitor for an r: folder, by the primary role
- * for a g: folder.
+ * is decided separately: by the monitor for a sync or syncFirst folder, by the primary role
+ * for an activeStandby folder.
  * @param {string} id - Folder ID
  * @param {string} label - Folder label
  * @param {string} path - Folder path
@@ -408,7 +408,7 @@ function sameDevices(held = [], wanted = []) {
  * Whether syncthing holds a folder differently from the config the monitor
  * built for it: any field of that config that differs, its devices compared as
  * the devices they name and every other field by value. A field the config
- * leaves out - a g: folder's type - is not the monitor's to compare.
+ * leaves out - an activeStandby folder's type - is not the monitor's to compare.
  * @param {Object} existingFolder - The folder as syncthing holds it
  * @param {Object} newFolder - The config the monitor built for it
  * @returns {boolean} True if update is needed

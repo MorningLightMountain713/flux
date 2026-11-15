@@ -1506,7 +1506,7 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
       }
     }
 
-    // A component every instance runs and writes (r:/s:) has peer containers
+    // A component every instance runs and writes (sync or syncFirst) has peer containers
     // holding the data this restore has just replaced underneath them; a
     // restart is what makes them read it again, and it recreates no volume. An
     // active-standby component has no peer container to disturb - the other

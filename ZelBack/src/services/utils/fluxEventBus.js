@@ -46,12 +46,12 @@ const RING_BUFFER_SIZE = 1024;
 // window it otherwise cannot reach. Each is named here, so holding a name no
 // code path passes is refused rather than waited on for ever.
 const Checkpoint = Object.freeze({
-  // A node is becoming the primary of a g: component: committed, not yet running.
+  // A node is becoming the primary of an activeStandby component: committed, not yet running.
   MASTERSLAVE_BEFORE_START: 'masterSlave:beforeStart',
   // A node has recorded its running announcement where the state sync serves it
   // from, and has not yet sent it.
   APPS_BEFORE_ANNOUNCEMENT_SENT: 'apps:beforeAnnouncementSent',
-  // A node becoming the primary of a g: component has its folder sending and its
+  // A node becoming the primary of an activeStandby component has its folder sending and its
   // restart covered, and has not yet asked for the container to run. Keyed by
   // the component identifier.
   MASTERSLAVE_BEFORE_RUN: 'masterSlave:beforeRun',
@@ -66,7 +66,7 @@ const Checkpoint = Object.freeze({
   // A reconcile pass has found a component's container missing and has not yet
   // recreated it. Keyed by the component identifier.
   RECONCILER_BEFORE_RECREATE: 'reconciler:beforeRecreate',
-  // An election pass is about to decide a g: component it does not skip. Keyed
+  // An election pass is about to decide an activeStandby component it does not skip. Keyed
   // by the component identifier.
   MASTERSLAVE_BEFORE_DECISION: 'masterSlave:beforeDecision',
   // The hash sync is done and the registry has not begun to be rebuilt, so

@@ -9,7 +9,7 @@ const changes = require('./primaryRoleChanges');
 const operationRegistry = require('../utils/operationRegistry');
 const { PeerComponent } = require('../appMonitoring/peerComponent');
 
-// A single-writer (g:) component's primary role on this node, and the only writer
+// A single-writer (activeStandby) component's primary role on this node, and the only writer
 // of its syncthing folder's type.
 //
 // Whether this node IS the primary is the reconciler's desired state 'running';
@@ -24,9 +24,9 @@ const { PeerComponent } = require('../appMonitoring/peerComponent');
 // progress, or while this node already is, is refused, so an election pass that
 // runs again before the last one's promotion has finished decides nothing new.
 //
-// The type of a g: folder, by situation. Nothing else sets it: the syncthing
+// The type of an activeStandby folder, by situation. Nothing else sets it: the syncthing
 // monitor creates the folder with CREATED_FOLDER_TYPE and never sends a type for
-// it again. An r: or s: folder's type is the monitor's; only a safety demotion
+// it again. A sync or syncFirst folder's type is the monitor's; only a safety demotion
 // is common to every folder.
 //
 //   situation                                 | folder                     | container    | action
@@ -348,7 +348,7 @@ async function holdAsStandby(identifier, appId, { othersHold, appName, grantedEl
 /**
  * Stops a folder sending at once, unscanned: its data is not a copy the other
  * holders should be given. A promotion of its component in progress is
- * abandoned, and its folder does not send. Any folder, g: or r:; the caller
+ * abandoned, and its folder does not send. Any folder, activeStandby or syncFirst; the caller
  * holds the container.
  * @param {string} appId Syncthing folder id
  * @returns {Promise<object>} syncthing's response - 404 for a folder it does not know

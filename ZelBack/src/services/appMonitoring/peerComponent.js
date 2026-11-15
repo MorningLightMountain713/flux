@@ -10,7 +10,7 @@ const {
 const { silenceVerdict, SilenceVerdict } = require('./peerFolderLiveness');
 
 /**
- * What this node can show about a peer's copy of an app's g: components. UNKNOWN
+ * What this node can show about a peer's copy of an app's activeStandby components. UNKNOWN
  * is not a soft NOT_RUNNING: only NOT_RUNNING releases them for a start here,
  * because starting is what puts a second writer on a shared volume.
  */
@@ -35,7 +35,7 @@ const SILENCE_REASONS = Object.freeze({
 });
 
 /**
- * What this node can show one peer to be doing with an app's g: components.
+ * What this node can show one peer to be doing with an app's activeStandby components.
  *
  * The peer holds the app when it holds ANY of them. Its primary runs them all on
  * one node, so a peer holding one has the others' writes too, and starting one
@@ -51,7 +51,7 @@ const SILENCE_REASONS = Object.freeze({
  * primary, or from the instance order the surplus rule ranks.
  * @param {string} peerSocketAddr The peer's socket address.
  * @param {object} ctx Everything the probe needs that is not the peer.
- * @param {string[]} ctx.appIds Every name a peer may hold the app's g: components
+ * @param {string[]} ctx.appIds Every name a peer may hold the app's activeStandby components
  *   by: their identifiers and folder ids.
  * @param {string[]} ctx.folderIds The folder ids of those components: what this
  *   node's syncthing knows them by.
@@ -183,7 +183,7 @@ async function peerComponentState(peerSocketAddr, {
       log.info(`${logPrefix}: peer node (${label}) at ${ipToCheck} is alive but did not list what it runs for app:${appName}, will not start`);
       return PeerComponent.UNKNOWN;
     }
-    // Match on the g: component identifiers, not the app name: non-g siblings
+    // Match on the activeStandby component identifiers, not the app name: other siblings
     // (e.g. a DB cluster component) run on every node and must not be mistaken
     // for the app's primary being there.
     if (peerRunsThisComponent(appsRunning)) {
@@ -204,7 +204,7 @@ async function peerComponentState(peerSocketAddr, {
 
 /**
  * What a peer that did not reply at all can be shown to be doing with an app's
- * g: components: free only when this node's own syncthing shows the peer's
+ * activeStandby components: free only when this node's own syncthing shows the peer's
  * connection gone for every one of their folders. A folder still connected is a
  * component the peer may still be writing.
  * @param {string} peerSocketAddr The peer's socket address.
@@ -228,7 +228,7 @@ async function silentPeerState(peerSocketAddr, {
 
 /**
  * Whether a peer is shown, in its own signed words, not to have decided it holds
- * an app: of its g: components it runs none, is committed to or becoming the
+ * an app: of its activeStandby components it runs none, is committed to or becoming the
  * primary of none, and was stopped there by its owner as the primary of none. It
  * holds them at most by sending folders - a primary back from a stop, still
  * deciding whether another holder took over, which gives way to one that has.
@@ -261,7 +261,7 @@ async function peerUndecided(peerSocketAddr, {
 }
 
 /**
- * What this node can show the other holders of an app to be doing with its g:
+ * What this node can show the other holders of an app to be doing with its activeStandby
  * components, taken together. One peer that cannot be ruled out decides on its own: every
  * other peer answering "not me" says nothing about that one.
  * @param {Array<{ip: string, label: string}>} peers The other holders.
@@ -279,7 +279,7 @@ async function componentStateOnPeers(peers, ctx) {
 }
 
 /**
- * What every other holder of an app is doing with its g: components, read from
+ * What every other holder of an app is doing with its activeStandby components, read from
  * its app locations: the one question a primary returning paused asks before its
  * unsent changes go out or are discarded, whichever pass reaches the folder
  * first.

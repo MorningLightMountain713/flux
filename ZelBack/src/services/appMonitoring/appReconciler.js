@@ -871,7 +871,7 @@ async function effectiveDesiredRunning(identifier, spec, exitCode) {
  * why — the same spec read, docker probe and policy a reconcile pass uses, so a
  * caller reporting on an operator command never re-derives the decision.
  *
- * `desired` is null for a g:/r: component whose decider has not spoken: the
+ * `desired` is null for an activeStandby or syncFirst component whose decider has not spoken: the
  * reconciler takes no action, which is neither running nor stopped.
  *
  * Throws what getLocalComponentSpec throws — a transient spec read is not an
@@ -1080,7 +1080,7 @@ async function recreateForNetworkHeal(identifier, app, op) {
  * the durable heal state (the "I removed this on purpose" flag and the heal ladder).
  * Called whenever the container is seen to EXIST and not be detached - existing is
  * what makes the removal flag stale, so this must not be gated on `running`, or the
- * flag would leak on every path that leaves the container stopped (a g: component
+ * flag would leak on every path that leaves the container stopped (an activeStandby component
  * awaiting its controller, an operator stop) and would then divert a later, genuine
  * disappearance away from the vanished path forever.
  */
@@ -1492,7 +1492,7 @@ async function reconcile(identifier) {
   // after reboot). It must be mounted before ANY actuation touches the app dir:
   // mount-path creation or a container start against the bare
   // mountpoint writes to the host filesystem instead of the volume. It matters
-  // even while the container stays stopped - a g:/r: component's syncthing
+  // even while the container stays stopped - an activeStandby or syncFirst component's syncthing
   // folder lives on it. An app whose volume cannot be mounted stays inert.
   // A stateless component (persistentStorage.sizeGb 0) has no volume and no app
   // dir, so there is nothing to mount and nothing an actuation could write to

@@ -1026,7 +1026,7 @@ function seedClaimRanksFirst(a, b) {
  * @param {Object} liveness This pass's peer view
  * @param {{address: string, bytes: *, newestModified: *}} own This node's claim
  * @param {object} [options]
- * @param {boolean} [options.writer] This node writes the app's other g:
+ * @param {boolean} [options.writer] This node writes the app's other activeStandby
  *   components. Only a peer whose folder already sends stops it then: a seed mark
  *   is an intent to seed, and a node that does not write the app cannot act on
  *   one - it never starts the component, so its folder never sends.

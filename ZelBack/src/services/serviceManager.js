@@ -837,7 +837,7 @@ async function startFluxFunctions() {
         appSpawner.initialize();
         appInstaller.setOnInstallComplete(() => peerNotification.checkAndNotifyPeersOfRunningApps());
         // a removed component's in-memory controller verdict dies with it - a
-        // reinstalled g:/r: app must await a fresh election, not inherit a stale one
+        // reinstalled activeStandby or syncFirst app must await a fresh election, not inherit a stale one
         appUninstaller.setOnComponentRemoved((id) => appReconciler.forgetDesiredState(id));
         // an app the registry stops listing is removed here and its removal told to peers
         localRemovalQueue.setRemover((appName) => appUninstaller.uninstallApplication(appName, { forceKill: true, broadcastRemoval: true }));

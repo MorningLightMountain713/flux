@@ -691,7 +691,7 @@ async function isNetworkHealRemoval(identifier) {
 /**
  * Appends a network-heal attempt to its OWN durable ladder. Kept separate from
  * restartHistory: sharing it would cross-contaminate in both directions - a heal
- * that recreates a g: component (created, not started) would then have the very
+ * that recreates an activeStandby component (created, not started) would then have the very
  * container it just fixed held down by the crash ladder its own attempts grew,
  * and a crash-looping container could not be healed for up to the 30m cap.
  *
