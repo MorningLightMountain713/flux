@@ -12,6 +12,7 @@ const realDockerService = require('../../ZelBack/src/services/dockerService');
 // and the test share it.
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const { appsFolder } = require('../../ZelBack/src/services/utils/appConstants');
+const { EventEmitter } = require('node:events');
 const {
   loadSpecLibrary, V9_SUBMISSION, v9Spec, assertAnswers,
 } = require('./fixtures/fluxSpec');
@@ -139,6 +140,7 @@ const appCachesMock = {
 
 const appReconcilerMock = {
   setControllerDesired: sinon.stub(),
+  dataEvents: new EventEmitter(),
 };
 
 // LOUDNESS IS A BEHAVIOUR on the safety paths: a demotion this node could not
