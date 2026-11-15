@@ -1592,6 +1592,18 @@ function checkMongoDbVersionAllowed(mongoDbVersion) {
 }
 
 const FLUXBENCH_VERSION_MESSAGE_PREFIX = 'Fluxbench Version Error.';
+// The messages the collision check sets: a second machine on this node's collateral.
+const COLLISION_MESSAGE_PREFIXES = ['Flux collision detection.', 'Flux earlier collision detection'];
+const isCollisionMessage = (message) => COLLISION_MESSAGE_PREFIXES.some((prefix) => message.startsWith(prefix));
+
+/**
+ * @param {string|null} message A DOS score message.
+ * @returns {boolean} Whether a policy check set it rather than a failure: a
+ * FluxBench below the version floor, or a second machine on this collateral.
+ */
+function isPolicyDosMessage(message) {
+  return Boolean(message) && (message.startsWith(FLUXBENCH_VERSION_MESSAGE_PREFIX) || isCollisionMessage(message));
+}
 
 /**
  * To check if Flux benchmark version is allowed.
@@ -2469,6 +2481,8 @@ module.exports = {
   offLocalSocketAddressChange,
   onLocalSocketAddressUnresolved,
   setOwnMoveUnderway,
+  isCollisionMessage,
+  isPolicyDosMessage,
   ownMoveUnderway,
   onOwnMoveUnderwayChange,
   offLocalSocketAddressUnresolved,

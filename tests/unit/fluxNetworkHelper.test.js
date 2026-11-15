@@ -869,6 +869,19 @@ describe('fluxNetworkHelper tests', () => {
     });
   });
 
+  describe('isPolicyDosMessage', () => {
+    it('takes a FluxBench below the floor and a second machine on the collateral as policy', () => {
+      expect(fluxNetworkHelper.isPolicyDosMessage('Fluxbench Version Error. Current lower version allowed is v6.2.0 found v5.0.0')).to.equal(true);
+      expect(fluxNetworkHelper.isPolicyDosMessage('Flux collision detection. Another ip:port is confirmed on flux network with the same collateral transaction information.')).to.equal(true);
+      expect(fluxNetworkHelper.isPolicyDosMessage('Flux earlier collision detection on ip:1.2.3.4:16127')).to.equal(true);
+    });
+
+    it('takes any other message, and none, as no policy', () => {
+      expect(fluxNetworkHelper.isPolicyDosMessage('Flux communication is limited, other nodes on the network cannot reach yours through API calls')).to.equal(false);
+      expect(fluxNetworkHelper.isPolicyDosMessage(null)).to.equal(false);
+    });
+  });
+
   describe('checkFluxbenchVersionAllowed tests', () => {
     // minimumFluxBenchAllowedVersion = '6.2.0';
     let benchmarkInfoResponseStub;

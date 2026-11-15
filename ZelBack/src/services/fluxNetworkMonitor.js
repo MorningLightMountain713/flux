@@ -36,10 +36,9 @@ const IP_CHANGE_WINDOW_BLOCKS = 2400;
 const IP_CHANGES_ALLOWED = 1;
 
 const IP_CHANGES_MESSAGE = 'IP changes over the limit allowed, one in 20 hours';
-const COLLISION_MESSAGE_PREFIXES = ['Flux collision detection.', 'Flux earlier collision detection'];
 const UPNP_BOOT_MESSAGE_PREFIX = 'UPnP is enabled for this node';
 
-const isCollisionMessage = (message) => COLLISION_MESSAGE_PREFIXES.some((prefix) => message.startsWith(prefix));
+const { isCollisionMessage } = fluxNetworkHelper;
 let maxNumberOfIpChanges = 0;
 
 // Fired with the apps that survived an address change, after the node's public IP
