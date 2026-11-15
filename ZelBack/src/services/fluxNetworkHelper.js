@@ -1054,6 +1054,39 @@ function offLocalSocketAddressUnresolved(listener) {
   localSocketAddressEvents.off('unresolved', listener);
 }
 
+// Whether a move of this node's own is under way: from the report of its new
+// address until the network has been told of it. fluxNetworkMonitor, which handles
+// the move, sets it.
+let ownMoveInProgress = false;
+
+/**
+ * @param {boolean} inProgress Whether a move of this node's own is under way.
+ * @returns {void}
+ */
+function setOwnMoveUnderway(inProgress) {
+  if (ownMoveInProgress === inProgress) return;
+  ownMoveInProgress = inProgress;
+  localSocketAddressEvents.emit('moveUnderway', inProgress);
+}
+
+/**
+ * Whether a move of this node's own is under way: from the report of its new
+ * address until the network has been told of it.
+ * @returns {boolean}
+ */
+function ownMoveUnderway() {
+  return ownMoveInProgress;
+}
+
+/**
+ * @param {function(boolean): void} listener Called when a move of this node's
+ *   own comes under way, and when it no longer is.
+ * @returns {void}
+ */
+function onOwnMoveUnderwayChange(listener) {
+  localSocketAddressEvents.on('moveUnderway', listener);
+}
+
 /**
  * @param {function(string): void} listener Called with the address each time the
  *   node has one after having none.
@@ -2435,6 +2468,9 @@ module.exports = {
   onLocalSocketAddressChange,
   offLocalSocketAddressChange,
   onLocalSocketAddressUnresolved,
+  setOwnMoveUnderway,
+  ownMoveUnderway,
+  onOwnMoveUnderwayChange,
   offLocalSocketAddressUnresolved,
   onLocalSocketAddressKnown,
   getCachedLocalSocketAddress,

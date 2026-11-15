@@ -250,6 +250,7 @@ async function recordOwnMove(previousSocket, currentSocket, announce) {
   await ownAddressRepository.recordMove({
     socketAddress: currentSocket, movedFrom: previousSocket, movedAt, ipChanged, announce, recentIpChanges,
   });
+  if (announce) fluxNetworkHelper.setOwnMoveUnderway(true);
   if (ipChanged && await ipChangesOverLimit(recentIpChanges.length) && fluxNetworkHelper.fluxUptime() > config.get('fluxapps.minUpTime')) {
     log.info('IP changes over the limit allowed, one in 20 hours');
     nodeDosState.addDosState(11);
@@ -301,6 +302,7 @@ async function reconcileOwnMove() {
   const {
     socketAddress: to, movedFrom: from, movedAt, ipChanged, announce,
   } = record;
+  if (announce && record.announcedAt !== movedAt) fluxNetworkHelper.setOwnMoveUnderway(true);
   await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.OWN_ADDRESS_BEFORE_RECONCILE, to);
   const ip = extractIp(to);
   if (ipChanged && ip !== await nodeIdentityRepository.getLastKnownIp()) {
@@ -319,6 +321,7 @@ async function reconcileOwnMove() {
     await onOwnAddressMoved(from, to, movedAt);
     await ownAddressRepository.update({ announcedAt: movedAt });
   }
+  fluxNetworkHelper.setOwnMoveUnderway(false);
   let appsHandled = !appsDue;
   if (appsDue) {
     let restarted = true;

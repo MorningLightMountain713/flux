@@ -64,6 +64,7 @@ describe('fluxNetworkHelper own address tests', () => {
     listedHere = sinon.stub().resolves([]);
     fluxNetworkMonitor.setInstalledAppsListedAt(listedHere);
     fluxNetworkHelper.setLocalSocketAddress(null);
+    fluxNetworkHelper.setOwnMoveUnderway(false);
   });
 
   afterEach(async () => {
@@ -357,6 +358,54 @@ describe('fluxNetworkHelper own address tests', () => {
       await fluxNetworkMonitor.handleOwnAddress('198.51.100.39:16127');
 
       expect(seenWhileMoving).to.equal('198.51.100.39:16127');
+    });
+  });
+
+  describe('a move under way', () => {
+    it('is under way from the move being recorded until the network is told, and the listeners hear both', async () => {
+      configure('198.51.100.41');
+      await adopt('198.51.100.41:16127');
+      const heard = [];
+      fluxNetworkHelper.onOwnMoveUnderwayChange((underway) => heard.push(underway));
+      moved.callsFake(async () => { expect(fluxNetworkHelper.ownMoveUnderway(), 'under way while it is told').to.equal(true); });
+
+      await fluxNetworkMonitor.handleOwnAddress('198.51.100.42:16127');
+
+      sinon.assert.calledOnce(moved);
+      expect(fluxNetworkHelper.ownMoveUnderway()).to.equal(false);
+      expect(heard).to.deep.equal([true, false]);
+    });
+
+    it('stays under way while the network cannot be told, and ends on the pass that tells it', async () => {
+      configure('198.51.100.43');
+      await adopt('198.51.100.43:16127');
+      moved.onFirstCall().rejects(new Error('no peers'));
+
+      await fluxNetworkMonitor.handleOwnAddress('198.51.100.44:16127').catch(() => {});
+      expect(fluxNetworkHelper.ownMoveUnderway()).to.equal(true);
+
+      await fluxNetworkMonitor.handleOwnAddress('198.51.100.44:16127');
+      expect(fluxNetworkHelper.ownMoveUnderway()).to.equal(false);
+    });
+
+    it('is never under way for an address taken without a move', async () => {
+      configure('198.51.100.45');
+
+      await fluxNetworkMonitor.handleOwnAddress('198.51.100.45:16127');
+
+      expect(fluxNetworkHelper.ownMoveUnderway()).to.equal(false);
+    });
+
+    it('is under way again after a restart for a recorded move the network was not told of', async () => {
+      configure('198.51.100.46');
+      await records.insertOne({
+        _id: 'own', socketAddress: '198.51.100.47:16127', movedFrom: '198.51.100.46:16127', movedAt: 1, ipChanged: true, announce: true,
+      });
+      moved.rejects(new Error('no peers'));
+
+      await fluxNetworkMonitor.handleOwnAddress('198.51.100.47:16127').catch(() => {});
+
+      expect(fluxNetworkHelper.ownMoveUnderway()).to.equal(true);
     });
   });
 
