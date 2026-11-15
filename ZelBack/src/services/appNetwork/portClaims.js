@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * Which user of a host port holds it now.
  *

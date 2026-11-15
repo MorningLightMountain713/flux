@@ -1,3 +1,5 @@
+'use strict';
+
 // Authenticated Arcane links.
 //
 // A link between two Arcane nodes derives a secret only the two of them can

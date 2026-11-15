@@ -1,3 +1,5 @@
+'use strict';
+
 const daemonStatus = require('../daemonService/daemonStatus');
 
 // A rule that counts what happened to this node over a window of blocks and

@@ -1,3 +1,5 @@
+'use strict';
+
 // The path a gossiped message took: what each node that handed it on signed.
 //
 // `networkPath` sits beside a broadcast's signed envelope, outside `data`, so a

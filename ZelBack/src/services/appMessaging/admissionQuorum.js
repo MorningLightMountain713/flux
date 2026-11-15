@@ -1,3 +1,5 @@
+'use strict';
+
 // Admitting an unpaid app message by a write quorum.
 //
 // The node a client submits to (the entry node) admits an unpaid registration or

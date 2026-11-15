@@ -1,3 +1,5 @@
+'use strict';
+
 const { verifyAppNameAndOwner } = require('./appIdentity');
 const { MAX_ENTERPRISE_LENGTH } = require('./appConstants');
 

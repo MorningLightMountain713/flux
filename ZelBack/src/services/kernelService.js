@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * The conditions the kernel has recorded against itself since boot, from its
  * taint flags. A flag is set when its condition first occurs and clears only on

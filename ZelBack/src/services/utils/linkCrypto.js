@@ -1,3 +1,5 @@
+'use strict';
+
 // The Arcane link protocol's names and arithmetic (services/arcaneLink.js), with
 // no dependency but node:crypto: the harness's peer stub runs this file as it
 // ships in the node image.

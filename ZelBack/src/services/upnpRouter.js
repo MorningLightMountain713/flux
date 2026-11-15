@@ -1,3 +1,5 @@
+'use strict';
+
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { EventEmitter } = require('node:events');
 const config = require('config');

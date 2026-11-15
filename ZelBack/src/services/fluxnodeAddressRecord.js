@@ -1,3 +1,5 @@
+'use strict';
+
 // The address each fluxnode last confirmed at, and the changes of address the
 // chain made, read from the blocks the explorer processes. Every fluxnode start
 // and confirmation names the node's collateral and the ip it confirms at, so

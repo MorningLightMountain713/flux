@@ -1,3 +1,5 @@
+'use strict';
+
 // Departed Locations - Evicts the location rows of nodes the node list no longer holds
 
 const config = require('config');

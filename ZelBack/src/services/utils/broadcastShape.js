@@ -1,3 +1,5 @@
+'use strict';
+
 // What each kind of signed state broadcast and app message carries. A signature
 // says who sent a broadcast, not that it is well formed, so a node checks this
 // before it acts on one, whether it arrived alone or in a sync answer.

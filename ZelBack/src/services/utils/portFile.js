@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * The port file: where FluxOS publishes the ports it is serving on.
  *

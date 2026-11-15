@@ -1,3 +1,5 @@
+'use strict';
+
 // Fetching an announced message from one peer at a time.
 //
 // A peer announces a message by its hash, and a node asks for what it does not
