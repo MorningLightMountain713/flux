@@ -302,7 +302,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       const executeCall = sinon.stub(daemonServiceUtils, 'executeCall').resolves({ status: 'success', data: 'txid' });
 
       expect(await daemonServiceFluxnodeRpcs.createConfirmationTransaction()).to.deep.equal({ value: 'txid' });
-      sinon.assert.calledOnceWithExactly(executeCall, 'createconfirmationtransaction');
+      sinon.assert.calledOnceWithExactly(executeCall, 'createconfirmationtransaction', [], { useCache: false });
     });
   });
 
