@@ -3985,8 +3985,8 @@ describe('FluxPeerManager — a stopping process closes its held connections wit
   }
 
   it('the two stop codes sit above every policy code, and a drop with either is reconnect-worthy', () => {
-    expect(CLOSE_CODES.SHUTTING_DOWN).to.equal(4021);
-    expect(CLOSE_CODES.RESTARTING).to.equal(4022);
+    expect(CLOSE_CODES.SHUTTING_DOWN).to.equal(4023);
+    expect(CLOSE_CODES.RESTARTING).to.equal(4024);
     expect(FluxPeerManager.shouldReconnect(CLOSE_CODES.SHUTTING_DOWN)).to.equal(true);
     expect(FluxPeerManager.shouldReconnect(CLOSE_CODES.RESTARTING)).to.equal(true);
     // NODE_UNCONFIRMED is reconnect-worthy too, and that is development's, not an
@@ -3998,7 +3998,7 @@ describe('FluxPeerManager — a stopping process closes its held connections wit
     // A real policy close still backs the dialer off, and nobody accuses.
     // LOCKED_OUT is this commit's rename of QUARANTINED; asserting the old name
     // here passed `undefined` and answered true off the no-close-code branch.
-    expect(CLOSE_CODES.LOCKED_OUT).to.equal(4020);
+    expect(CLOSE_CODES.LOCKED_OUT).to.equal(4022);
     expect(FluxPeerManager.shouldReconnect(CLOSE_CODES.LOCKED_OUT)).to.equal(false);
   });
 
