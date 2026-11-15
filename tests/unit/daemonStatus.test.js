@@ -112,13 +112,10 @@ describe('daemonStatus tests', () => {
   });
 
   describe('chainHeight', () => {
-    const NOW = 1_800_000_000_000;
-
     beforeEach(() => {
-      sinon.useFakeTimers({ now: NOW, toFake: ['Date'] });
       daemonStatus.setCurrentDaemonHeader(50_000);
       daemonStatus.setCurrentDaemonHeight(50_000);
-      daemonStatus.setLastSuccessfulRpcCall(NOW);
+      daemonStatus.setLastChainUpdateAgeMs(0);
     });
 
     afterEach(() => {
@@ -132,7 +129,7 @@ describe('daemonStatus tests', () => {
     // The daemon is still taken as synced for a while after its last answer,
     // and the chain moves on meanwhile: eight blocks in four minutes.
     it('counts a block for every 30 s since the daemon last answered', () => {
-      daemonStatus.setLastSuccessfulRpcCall(NOW - 4 * 60 * 1000);
+      daemonStatus.setLastChainUpdateAgeMs(4 * 60 * 1000);
       expect(daemonStatus.chainHeight()).to.equal(50_008);
     });
 
@@ -146,7 +143,7 @@ describe('daemonStatus tests', () => {
     });
 
     it('is 0 once the daemon has not answered for longer than it is taken as synced', () => {
-      daemonStatus.setLastSuccessfulRpcCall(NOW - 6 * 60 * 1000);
+      daemonStatus.setLastChainUpdateAgeMs(6 * 60 * 1000);
       expect(daemonStatus.chainHeight()).to.equal(0);
     });
   });
@@ -249,6 +246,47 @@ describe('daemonStatus tests', () => {
 
       expect(daemonStatus.getElapsedSinceChainUpdateMs()).to.be.at.least(60_000);
     });
+
+    it('calls each height listener with the height a poll reads, and none for a poll that fails', async () => {
+      const listener = sinon.stub();
+      const stop = daemonStatus.onDaemonHeight(listener);
+      try {
+        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123_456, headers: 123_456 } });
+        await daemonStatus.fluxDaemonBlockchainInfo();
+        await new Promise((resolve) => { setImmediate(resolve); });
+        sinon.assert.calledOnceWithExactly(listener, 123_456);
+
+        daemonServiceBlockchainRpcsStub.resolves({ status: 'error', data: { message: 'Connection failed' } });
+        await daemonStatus.fluxDaemonBlockchainInfo();
+        await new Promise((resolve) => { setImmediate(resolve); });
+        sinon.assert.calledOnce(listener);
+
+        stop();
+        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123_457, headers: 123_457 } });
+        await daemonStatus.fluxDaemonBlockchainInfo();
+        await new Promise((resolve) => { setImmediate(resolve); });
+        sinon.assert.calledOnce(listener);
+      } finally {
+        stop();
+        daemonStatus.setCurrentDaemonHeight(0);
+      }
+    });
+
+    it('logs a height listener that fails and keeps polling', async () => {
+      const logError = sinon.stub(log, 'error');
+      const stop = daemonStatus.onDaemonHeight(() => Promise.reject(new Error('listener failed')));
+      try {
+        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123_456, headers: 123_456 } });
+
+        expect(await daemonStatus.fluxDaemonBlockchainInfo()).to.equal(true);
+        await new Promise((resolve) => { setImmediate(resolve); });
+
+        sinon.assert.calledWithMatch(logError, sinon.match({ message: 'listener failed' }));
+      } finally {
+        stop();
+        daemonStatus.setCurrentDaemonHeight(0);
+      }
+    });
   });
 
   describe('recordChainTip tests', () => {
@@ -302,45 +340,5 @@ describe('daemonStatus tests', () => {
       }
     });
 
-    it('calls each height listener with the height a poll reads, and none for a poll that fails', async () => {
-      const listener = sinon.stub();
-      const stop = daemonStatus.onDaemonHeight(listener);
-      try {
-        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123_456, headers: 123_456 } });
-        await daemonStatus.fluxDaemonBlockchainInfo();
-        await new Promise((resolve) => { setImmediate(resolve); });
-        sinon.assert.calledOnceWithExactly(listener, 123_456);
-
-        daemonServiceBlockchainRpcsStub.resolves({ status: 'error', data: { message: 'Connection failed' } });
-        await daemonStatus.fluxDaemonBlockchainInfo();
-        await new Promise((resolve) => { setImmediate(resolve); });
-        sinon.assert.calledOnce(listener);
-
-        stop();
-        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123_457, headers: 123_457 } });
-        await daemonStatus.fluxDaemonBlockchainInfo();
-        await new Promise((resolve) => { setImmediate(resolve); });
-        sinon.assert.calledOnce(listener);
-      } finally {
-        stop();
-        daemonStatus.setCurrentDaemonHeight(0);
-      }
-    });
-
-    it('logs a height listener that fails and keeps polling', async () => {
-      const logError = sinon.stub(log, 'error');
-      const stop = daemonStatus.onDaemonHeight(() => Promise.reject(new Error('listener failed')));
-      try {
-        daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 123_456, headers: 123_456 } });
-
-        expect(await daemonStatus.fluxDaemonBlockchainInfo()).to.equal(true);
-        await new Promise((resolve) => { setImmediate(resolve); });
-
-        sinon.assert.calledWithMatch(logError, sinon.match({ message: 'listener failed' }));
-      } finally {
-        stop();
-        daemonStatus.setCurrentDaemonHeight(0);
-      }
-    });
   });
 });
