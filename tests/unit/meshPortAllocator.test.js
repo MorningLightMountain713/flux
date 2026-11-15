@@ -11,6 +11,7 @@ const proxyquire = require('proxyquire').noCallThru();
 describe('meshPortAllocator', () => {
   let allocator;
   let upnp;
+  let reconciler;
   let ports;
 
   const MY_ADDR = '192.168.1.50';
@@ -28,19 +29,22 @@ describe('meshPortAllocator', () => {
     };
     upnp = {
       isUPNP: sinon.stub().returns(true),
-      mapUpnpPort: sinon.stub().resolves({ mapped: true }),
-      removeMapUpnpPort: sinon.stub().resolves(true),
       getUpnpMappings: sinon.stub().resolves([]),
       getLocalGatewayAddress: sinon.stub().resolves(MY_ADDR),
     };
+    reconciler = {
+      want: sinon.stub().resolves({ mapped: true }),
+      release: sinon.stub().resolves(true),
+    };
     allocator = proxyquire('../../ZelBack/src/services/appMesh/meshPortAllocator', {
       '../upnpService': upnp,
+      '../portReconciler': reconciler,
       './meshPorts': ports,
       '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
     });
     // The map call itself makes the mapping appear on the router unless a
     // test overrides the behaviour — mirroring a well-behaved IGD.
-    upnp.mapUpnpPort.callsFake(async (port) => {
+    reconciler.want.callsFake(async (port) => {
       const existing = (await upnp.getUpnpMappings()) || [];
       if (!existing.some((m) => m.public.port === port)) {
         upnp.getUpnpMappings.resolves([...existing, udpMapping(port, MY_ADDR)]);
@@ -57,7 +61,7 @@ describe('meshPortAllocator', () => {
     const port = await allocator.ensureTransportPort('ab12cd34ef56');
     expect(port).to.equal(16_227);
     expect(await allocator.ensureTransportPort('ab12cd34ef56')).to.equal(16_227);
-    expect(upnp.mapUpnpPort.called).to.equal(false);
+    expect(reconciler.want.called).to.equal(false);
   });
 
   it('maps a free pool port, verifies it points at this node, then records it', async () => {
@@ -65,12 +69,12 @@ describe('meshPortAllocator', () => {
     const port = await allocator.ensureTransportPort('ab12cd34ef56', { startOffset: 0 });
     expect(port).to.equal(16_227);
     expect(ports.registry.get('ab12cd34ef56')).to.equal(16_227);
-    expect(upnp.mapUpnpPort.calledWith(16_227, 'Flux_Mesh_ab12cd34ef56')).to.equal(true);
+    expect(reconciler.want.calledWith(16_227, 'Flux_Mesh_ab12cd34ef56')).to.equal(true);
   });
 
   it('a silent overwrite is not ownership: tries the next port, never removes theirs', async () => {
     // Router claims success but the mapping stays the neighbour's.
-    upnp.mapUpnpPort.callsFake(async (port) => {
+    reconciler.want.callsFake(async (port) => {
       if (port === 16_226) {
         upnp.getUpnpMappings.resolves([udpMapping(16_226, NEIGHBOUR)]);
         return { mapped: true };
@@ -80,12 +84,12 @@ describe('meshPortAllocator', () => {
     });
     const port = await allocator.ensureTransportPort('ab12cd34ef56', { startOffset: 0 });
     expect(port).to.equal(16_227);
-    expect(upnp.removeMapUpnpPort.called).to.equal(false);
+    expect(reconciler.release.called).to.equal(false);
   });
 
   it('moves past a port the router refuses, on a router that cannot list its mappings', async () => {
     upnp.getUpnpMappings.rejects(new Error('no listing'));
-    upnp.mapUpnpPort.callsFake(async (port) => (port === 16_226 ? { mapped: false, reason: 'refused' } : { mapped: true }));
+    reconciler.want.callsFake(async (port) => (port === 16_226 ? { mapped: false, reason: 'refused' } : { mapped: true }));
     const port = await allocator.ensureTransportPort('ab12cd34ef56', { startOffset: 0 });
     expect(port).to.equal(16_227);
     expect(ports.registry.get('ab12cd34ef56')).to.equal(16_227);
@@ -96,7 +100,7 @@ describe('meshPortAllocator', () => {
     upnp.getUpnpMappings.resolves([udpMapping(16_240, MY_ADDR)]);
     const port = await allocator.ensureTransportPort('ab12cd34ef56');
     expect(port).to.equal(16_240);
-    expect(upnp.mapUpnpPort.calledWith(16_240, 'Flux_Mesh_ab12cd34ef56')).to.equal(true);
+    expect(reconciler.want.calledWith(16_240, 'Flux_Mesh_ab12cd34ef56')).to.equal(true);
   });
 
   it('a hijacked allocation is replaced with a NEW port and the old left alone', async () => {
@@ -104,7 +108,7 @@ describe('meshPortAllocator', () => {
     upnp.getUpnpMappings.resolves([udpMapping(16_240, NEIGHBOUR)]);
     const port = await allocator.ensureTransportPort('ab12cd34ef56', { startOffset: 0 });
     expect(port).to.equal(16_226);
-    expect(upnp.removeMapUpnpPort.called).to.equal(false);
+    expect(reconciler.release.called).to.equal(false);
     const refreshed = await allocator.refreshTransportPorts();
     expect(refreshed).to.deep.equal([]);
   });
@@ -124,7 +128,7 @@ describe('meshPortAllocator', () => {
 
   it('a router that cannot enumerate degrades to unverified mapping, loudly', async () => {
     upnp.getUpnpMappings.rejects(new Error('GetGenericPortMappingEntry not supported'));
-    upnp.mapUpnpPort.resolves({ mapped: true });
+    reconciler.want.resolves({ mapped: true });
     const port = await allocator.ensureTransportPort('ab12cd34ef56', { startOffset: 3 });
     expect(port).to.equal(16_229);
     expect(ports.registry.get('ab12cd34ef56')).to.equal(16_229);
@@ -134,7 +138,7 @@ describe('meshPortAllocator', () => {
     const full = [];
     for (let p = 16_226; p <= 16_299; p += 1) full.push(udpMapping(p, NEIGHBOUR));
     upnp.getUpnpMappings.resolves(full);
-    upnp.mapUpnpPort.resolves({ mapped: true });
+    reconciler.want.resolves({ mapped: true });
     try {
       await allocator.ensureTransportPort('ab12cd34ef56', { startOffset: 0 });
       expect.fail('should throw');
@@ -147,13 +151,13 @@ describe('meshPortAllocator', () => {
     ports.registry.set('ab12cd34ef56', 16_240);
     upnp.getUpnpMappings.resolves([udpMapping(16_240, NEIGHBOUR)]);
     await allocator.releaseTransportPort('ab12cd34ef56');
-    expect(upnp.removeMapUpnpPort.called).to.equal(false);
+    expect(reconciler.release.called).to.equal(false);
     expect(ports.registry.has('ab12cd34ef56')).to.equal(false);
 
     ports.registry.set('other', 16_250);
     upnp.getUpnpMappings.resolves([udpMapping(16_250, MY_ADDR)]);
     await allocator.releaseTransportPort('other');
-    expect(upnp.removeMapUpnpPort.calledWith(16_250)).to.equal(true);
+    expect(reconciler.release.calledWith(16_250)).to.equal(true);
   });
 
   it('allocatedInstances lists every instance holding a port', async () => {

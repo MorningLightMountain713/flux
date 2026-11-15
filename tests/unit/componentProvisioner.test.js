@@ -10,7 +10,7 @@ describe('componentProvisioner tests', () => {
   let createAppVolumeStub;
   let appDockerImageSizeStub;
   let allowPortStub;
-  let mapUpnpPortStub;
+  let wantStub;
   let provisionCertStub;
   let instanceResourcesStub;
   let appDockerImageDigestStub;
@@ -32,7 +32,7 @@ describe('componentProvisioner tests', () => {
     createAppVolumeStub = sinon.stub().resolves();
     appDockerImageSizeStub = sinon.stub().resolves(0);
     allowPortStub = sinon.stub().resolves({ status: true });
-    mapUpnpPortStub = sinon.stub().resolves({ mapped: true });
+    wantStub = sinon.stub().resolves({ mapped: true });
     provisionCertStub = certError ? sinon.stub().rejects(certError) : sinon.stub().resolves();
     appDockerImageDigestStub = sinon.stub().resolves('sha256:pulled');
     verifyAppVolumeMountStub = sinon.stub().resolves();
@@ -50,7 +50,8 @@ describe('componentProvisioner tests', () => {
       '../appDatabase/appRecords': { instanceResources: () => instanceResourcesStub },
       '../utils/appConstants': { appsFolder: APPS_FOLDER },
       '../fluxNetworkHelper': { isFirewallActive: sinon.stub().resolves(firewallActive), allowPort: allowPortStub },
-      '../upnpService': { isUPNP: sinon.stub().returns(isUPNP), mapUpnpPort: mapUpnpPortStub },
+      '../upnpService': { isUPNP: sinon.stub().returns(isUPNP) },
+      '../portReconciler': { want: wantStub },
       '../appRequirements/hwRequirements': { systemArchitecture: sinon.stub().resolves('amd64') },
       '../appSecurity/imageManager': { verifyRepository: sinon.stub().resolves({ verified: true, provider: 'docker.io', supportedArchitectures: ['amd64'] }) },
       '../utils/registryCredentialHelper': { getCredentials: sinon.stub().resolves(null) },
@@ -158,9 +159,9 @@ describe('componentProvisioner tests', () => {
         { port: 31_000, opened: ['ufw', 'upnp'] }, { port: 31_001, opened: ['ufw', 'upnp'] },
       ]]);
       expect(ports.calledBefore(allowPortStub.firstCall), 'recorded before opened').to.equal(true);
-      expect(ports.calledBefore(mapUpnpPortStub.firstCall)).to.equal(true);
+      expect(ports.calledBefore(wantStub.firstCall)).to.equal(true);
       sinon.assert.calledTwice(allowPortStub);
-      sinon.assert.calledTwice(mapUpnpPortStub);
+      sinon.assert.calledTwice(wantStub);
     });
 
     it('records a port as opened by nothing on a node with no firewall and no UPnP, and opens it by nothing', async () => {
@@ -168,7 +169,7 @@ describe('componentProvisioner tests', () => {
       await provisioner.installComponent(makeComponent(null, { hostPorts: [31_000] }));
       expect(resourcesWrite('hostPorts').args[4]).to.deep.equal([{ port: 31_000, opened: [] }]);
       sinon.assert.notCalled(allowPortStub);
-      sinon.assert.notCalled(mapUpnpPortStub);
+      sinon.assert.notCalled(wantStub);
     });
 
     it('leaves the ports entry as it is on a redeploy, which opens none', async () => {
@@ -252,15 +253,15 @@ describe('componentProvisioner tests', () => {
       const provisioner = loadProvisioner({ firewallActive: true, isUPNP: true });
       await provisioner.openHostPorts([80, 81], 'app', ['upnp']);
       sinon.assert.notCalled(allowPortStub);
-      sinon.assert.calledTwice(mapUpnpPortStub);
-      sinon.assert.calledWithExactly(mapUpnpPortStub, 81, 'Flux_App_app');
+      sinon.assert.calledTwice(wantStub);
+      sinon.assert.calledWithExactly(wantStub, 81, 'Flux_App_app');
     });
 
     it('throws on the first port that fails to open or map', async () => {
       const provisioner = loadProvisioner();
       allowPortStub.resolves({ status: false });
       await provisioner.openHostPorts([80], 'app', ['ufw']).then(() => { throw new Error('opened'); }, (e) => expect(e.message).to.match(/80 FAILed to open/));
-      mapUpnpPortStub.resolves({ mapped: false, reason: 'held by another machine' });
+      wantStub.resolves({ mapped: false, reason: 'held by another machine' });
       await provisioner.openHostPorts([80], 'app', ['upnp']).then(() => { throw new Error('mapped'); }, (e) => expect(e.message).to.match(/80 FAILed to map\. held by another machine/));
     });
   });
@@ -614,8 +615,8 @@ describe('componentProvisioner tests', () => {
 
       expect(allowPortStub.calledWith(8080)).to.be.true;
       expect(allowPortStub.calledWith(9090)).to.be.true;
-      expect(mapUpnpPortStub.calledWith(8080, 'Flux_App_myapp')).to.be.true;
-      expect(mapUpnpPortStub.calledWith(9090, 'Flux_App_myapp')).to.be.true;
+      expect(wantStub.calledWith(8080, 'Flux_App_myapp')).to.be.true;
+      expect(wantStub.calledWith(9090, 'Flux_App_myapp')).to.be.true;
     });
 
     it('openHostPorts throws if a port fails to open', async () => {
@@ -648,7 +649,7 @@ describe('componentProvisioner tests', () => {
       await provisioner.installComponent(component, { createVolumes: false, skipPorts: true });
 
       expect(allowPortStub.called, 'skipPorts must not touch ufw').to.be.false;
-      expect(mapUpnpPortStub.called, 'skipPorts must not touch UPnP').to.be.false;
+      expect(wantStub.called, 'skipPorts must not touch UPnP').to.be.false;
       // The container is still created — only the ufw/UPnP open is skipped.
       expect(appDockerCreateStub.called, 'the container is still provisioned').to.be.true;
     });

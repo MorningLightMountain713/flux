@@ -33,6 +33,7 @@ describe('appUninstaller tests', () => {
   let instanceResourcesStub;
   let fluxNetworkHelperStub;
   let upnpServiceStub;
+  let portReconcilerStub;
   let syncthingMonitorHelpersStub;
   let fluxShutdowndClientStub;
   let relationshipResolverStub;
@@ -168,7 +169,8 @@ describe('appUninstaller tests', () => {
       getLocalSocketAddress: sinon.stub().resolves('7.7.7.7:16127'),
       getFluxNodePublicKey: sinon.stub().resolves('nodepubkey'),
     };
-    upnpServiceStub = { removeMapUpnpPort: sinon.stub().resolves(), isUPNP: sinon.stub().returns(false) };
+    upnpServiceStub = { isUPNP: sinon.stub().returns(false) };
+    portReconcilerStub = { release: sinon.stub().resolves() };
     syncthingMonitorHelpersStub = { removeSyncthingFolder: sinon.stub().resolves() };
 
     runCommandStub = sinon.stub().resolves({ error: null, stdout: '', stderr: '' });
@@ -201,6 +203,7 @@ describe('appUninstaller tests', () => {
         shouldRetainImage: sinon.stub().resolves(false),
       },
       '../upnpService': upnpServiceStub,
+      '../portReconciler': portReconcilerStub,
       '../fluxNetworkHelper': fluxNetworkHelperStub,
       '../nodeConfirmationService': { ownCollateral: sinon.stub().resolves({ txhash: 'txh', txindex: 0 }), canSendMessages: canSendMessagesStub },
       '../fluxCommunicationMessagesSender': {
@@ -491,7 +494,7 @@ describe('appUninstaller tests', () => {
         await appUninstaller.uninstallComponent(component(), { removeVolumes: true });
 
         sinon.assert.calledOnceWithExactly(instanceResourcesStub.byInstance, 'TestApp', null);
-        sinon.assert.calledOnceWithExactly(upnpServiceStub.removeMapUpnpPort, 31_001, 'Flux_App_TestApp');
+        sinon.assert.calledOnceWithExactly(portReconcilerStub.release, 31_001, 'Flux_App_TestApp');
         sinon.assert.calledOnceWithExactly(fluxNetworkHelperStub.deleteAllowPortRule, 31_002);
         sinon.assert.calledOnceWithExactly(syncthingMonitorHelpersStub.removeSyncthingFolder, 'fluxweb_TestApp');
         expect(imageRemovals()).to.deep.equal(['/dat/fluxweb_TestAppFLUXFSVOL']);
@@ -500,7 +503,7 @@ describe('appUninstaller tests', () => {
       it('removes no port, no folder and no image file when the resources name no block for it', async () => {
         await appUninstaller.uninstallComponent(component(), { removeVolumes: true });
 
-        sinon.assert.notCalled(upnpServiceStub.removeMapUpnpPort);
+        sinon.assert.notCalled(portReconcilerStub.release);
         sinon.assert.notCalled(fluxNetworkHelperStub.deleteAllowPortRule);
         sinon.assert.notCalled(syncthingMonitorHelpersStub.removeSyncthingFolder);
         expect(imageRemovals()).to.deep.equal([]);
@@ -821,7 +824,7 @@ describe('appUninstaller tests', () => {
       ], 'app');
 
       expect(fluxNetworkHelperStub.deleteAllowPortRule.args.map(([port]) => port)).to.deep.equal([1, 3]);
-      expect(upnpServiceStub.removeMapUpnpPort.args).to.deep.equal([[2, 'Flux_App_app'], [3, 'Flux_App_app']]);
+      expect(portReconcilerStub.release.args).to.deep.equal([[2, 'Flux_App_app'], [3, 'Flux_App_app']]);
     });
   });
 

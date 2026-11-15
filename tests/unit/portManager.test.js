@@ -4,6 +4,20 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const { asConfig } = require('./fixtures/config');
+const portManagerModule = require('../../ZelBack/src/services/appNetwork/portManager');
+const upnpService = require('../../ZelBack/src/services/upnpService');
+const portReconciler = require('../../ZelBack/src/services/portReconciler');
+const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
+const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
+const localRemovalQueue = require('../../ZelBack/src/services/appLifecycle/localRemovalQueue');
+
+// what portReconciler.keep answers for a port mapped, and for one the router refused
+const MAPPED = {
+  mapped: true, code: null, reason: null, routerWide: false,
+};
+const REFUSED = {
+  mapped: false, code: 728, reason: 'TCP 31000 not mapped: UPnP error 728: NoPortMapsAvailable (action: AddPortMapping)', routerWide: true,
+};
 
 // ── Mock helpers ──────────────────────────────────────────────────
 
@@ -136,8 +150,6 @@ function buildProxyquireMap(stubs, overrides = {}) {
     '../upnpService': {
       isUPNP: sinon.stub().returns(false),
       setupUPNP: sinon.stub().resolves(true),
-      mapUpnpPort: sinon.stub().resolves({ mapped: true }),
-      removeMapUpnpPort: sinon.stub().resolves(true),
       ...upnp,
     },
     '../verificationHelper': stubs.verificationHelperStub,
@@ -435,135 +447,186 @@ describe('portManager tests', () => {
   });
 
   describe('restoreAppsPortsSupport tests', () => {
-    it('should setup UPNP for app ports when active', async () => {
-      stubs.deploymentProviderStub.listInstalledDeployments.resolves([
-        { name: 'App1', version: 3, ports: [30_001] },
-      ].map(mockDeployment));
+    afterEach(() => {
+      sinon.restore();
+      portManagerModule.upnpMapFailures.clear();
+    });
 
-      const upnpOverride = {
-        isUPNP: sinon.stub().returns(true),
-        mapUpnpPort: sinon.stub().resolves({ mapped: true }),
-      };
+    beforeEach(() => {
+      // what installations want mapped: App1's one port
+      sinon.stub(portReconciler, 'desiredAppPorts').returns([{ port: 30_001, description: 'Flux_App_App1' }]);
+      sinon.stub(upnpService, 'isUPNP').returns(false);
+      sinon.stub(fluxNetworkHelper, 'isFirewallActive').resolves(false);
+      sinon.stub(fluxNetworkHelper, 'allowPort').resolves(true);
+      sinon.stub(portReconciler, 'keep').resolves(MAPPED);
+      sinon.stub(serviceHelper, 'delay').resolves();
+      sinon.stub(localRemovalQueue, 'queueRemovals');
+      portManagerModule.upnpMapFailures.clear();
+    });
 
-      const localPm = loadPortManager(stubs, { upnpService: upnpOverride });
+    it('should write no host firewall rule for app ports, even with the firewall active', async () => {
+      fluxNetworkHelper.isFirewallActive.resolves(true);
+      upnpService.isUPNP.returns(true);
 
-      await localPm.restoreAppsPortsSupport();
+      await portManagerModule.restoreAppsPortsSupport();
 
-      sinon.assert.called(upnpOverride.mapUpnpPort);
+      sinon.assert.notCalled(fluxNetworkHelper.allowPort);
+      sinon.assert.called(portReconciler.keep);
+    });
+
+    it('renews each port installations want, by its port, app by app', async () => {
+      portReconciler.desiredAppPorts.returns([
+        { port: 30_001, description: 'Flux_App_App1' },
+        { port: 30_003, description: 'Flux_App_App2' },
+        { port: 30_002, description: 'Flux_App_App1' },
+      ]);
+      upnpService.isUPNP.returns(true);
+
+      await portManagerModule.restoreAppsPortsSupport();
+
+      expect(portReconciler.keep.getCalls().map((call) => call.args[0])).to.deep.equal([30_001, 30_002, 30_003]);
+    });
+
+    it('renews nothing installations do not want, whatever the installed apps hold', async () => {
+      portReconciler.desiredAppPorts.returns([]);
+      upnpService.isUPNP.returns(true);
+
+      await portManagerModule.restoreAppsPortsSupport();
+
+      sinon.assert.notCalled(portReconciler.keep);
     });
 
     it('should handle errors gracefully', async () => {
-      const fluxNetOverride = {
-        allowPort: sinon.stub().rejects(new Error('Firewall error')),
-      };
-
-      const localPm = loadPortManager(stubs, { fluxNetworkHelper: fluxNetOverride });
+      upnpService.isUPNP.returns(true);
+      portReconciler.keep.rejects(new Error('UPnP error'));
 
       // Should not throw
-      await localPm.restoreAppsPortsSupport();
+      await portManagerModule.restoreAppsPortsSupport();
     });
 
-    // A failed UPnP mapping is routine on consumer-router (UPnP) nodes and the
-    // app keeps running regardless; removal now requires sustained failure
-    // (>=3 consecutive cycles AND 30 wall-clock minutes), tracked per app.
-    function loadUpnpFailing(overrides = {}) {
-      const mapUpnpPort = overrides.mapUpnpPort || sinon.stub().resolves({ mapped: false });
-      const delay = sinon.stub().resolves();
-      const uninstallApplication = sinon.stub().resolves();
-      const localPm = loadPortManager(stubs, {
-        upnpService: { isUPNP: sinon.stub().returns(true), mapUpnpPort },
-        appUninstaller: { uninstallApplication: uninstallApplication },
-        serviceHelper: { delay },
+    it('counts no failure of an app whose port no installation wants by its turn', async () => {
+      upnpService.isUPNP.returns(true);
+      portReconciler.keep.resolves({
+        mapped: false, code: null, reason: '30_001 not wanted by an installation', routerWide: false, released: true,
       });
-      return {
-        localPm, mapUpnpPort, delay, uninstallApplication,
-      };
-    }
 
-    function installApp(...specs) {
-      stubs.deploymentProviderStub.listInstalledDeployments.resolves(specs.map(mockDeployment));
-    }
+      await portManagerModule.restoreAppsPortsSupport();
+
+      sinon.assert.calledOnce(portReconciler.keep);
+      sinon.assert.notCalled(serviceHelper.delay);
+      expect(portManagerModule.upnpMapFailures.has('App1')).to.equal(false);
+    });
 
     it('should NOT remove an app on a single UPNP mapping failure', async () => {
-      // a transient router blip must not remove a running app and broadcast
-      // its removal to the network
-      installApp({ name: 'App1', version: 3, ports: [30_001] });
-      const { localPm, uninstallApplication } = loadUpnpFailing();
+      // the incident regression: one failed map used to escalate straight to
+      // removeAppLocally(force, sendMessage) - a transient router blip nuked
+      // a running app and broadcast its removal to the network
+      upnpService.isUPNP.returns(true);
+      portReconciler.keep.resolves(REFUSED);
 
-      await localPm.restoreAppsPortsSupport();
+      await portManagerModule.restoreAppsPortsSupport();
 
-      sinon.assert.notCalled(uninstallApplication);
-      expect(localPm.upnpMapFailures.get('App1').cycles).to.equal(1);
+      sinon.assert.notCalled(localRemovalQueue.queueRemovals);
+      expect(portManagerModule.upnpMapFailures.get('App1').cycles).to.equal(1);
     });
 
-    it('should retry a failed port within the cycle and record no failure on recovery', async () => {
-      installApp({ name: 'App1', version: 3, ports: [30_001] });
-      const mapUpnpPort = sinon.stub().resolves({ mapped: true });
-      mapUpnpPort.onFirstCall().resolves({ mapped: false });
-      const { localPm, uninstallApplication } = loadUpnpFailing({ mapUpnpPort });
+    it('asks for each port once a pass, and counts a refusal as the app\'s failed cycle', async () => {
+      upnpService.isUPNP.returns(true);
+      portReconciler.keep.onFirstCall().resolves(REFUSED);
+      portReconciler.keep.resolves(MAPPED);
 
-      await localPm.restoreAppsPortsSupport();
+      await portManagerModule.restoreAppsPortsSupport();
 
-      sinon.assert.notCalled(uninstallApplication);
-      expect(localPm.upnpMapFailures.has('App1')).to.be.false;
+      sinon.assert.calledOnce(portReconciler.keep);
+      sinon.assert.notCalled(serviceHelper.delay);
+      expect(portManagerModule.upnpMapFailures.get('App1').cycles).to.equal(1);
     });
 
     it('should not remove before the sustained window even after enough failing cycles', async () => {
-      installApp({ name: 'App1', version: 3, ports: [30_001] });
-      const { localPm, uninstallApplication } = loadUpnpFailing();
+      upnpService.isUPNP.returns(true);
+      portReconciler.keep.resolves(REFUSED);
 
-      await localPm.restoreAppsPortsSupport();
-      await localPm.restoreAppsPortsSupport();
-      await localPm.restoreAppsPortsSupport();
+      await portManagerModule.restoreAppsPortsSupport();
+      await portManagerModule.restoreAppsPortsSupport();
+      await portManagerModule.restoreAppsPortsSupport();
 
-      // 3 consecutive cycles, but the wall-clock window has not elapsed
-      sinon.assert.notCalled(uninstallApplication);
-      expect(localPm.upnpMapFailures.get('App1').cycles).to.equal(3);
+      // 3 consecutive cycles, but wall-clock window not yet elapsed
+      sinon.assert.notCalled(localRemovalQueue.queueRemovals);
+      expect(portManagerModule.upnpMapFailures.get('App1').cycles).to.equal(3);
     });
 
     it('should remove and broadcast only after sustained failure (cycles AND window)', async () => {
-      installApp({ name: 'App1', version: 3, ports: [30_001] });
-      const { localPm, uninstallApplication } = loadUpnpFailing();
+      upnpService.isUPNP.returns(true);
+      portReconciler.keep.resolves(REFUSED);
       const nowMonotonicMs = Number(process.hrtime.bigint() / 1_000_000n);
-      // one strike short of the cycle gate, already past the wall-clock window
-      localPm.upnpMapFailures.set('App1', { cycles: 2, firstFailureAtMs: nowMonotonicMs - (31 * 60 * 1000) });
+      portManagerModule.upnpMapFailures.set('App1', {
+        cycles: 2,
+        firstFailureAtMs: nowMonotonicMs - (31 * 60 * 1000),
+      });
 
-      await localPm.restoreAppsPortsSupport();
+      await portManagerModule.restoreAppsPortsSupport();
 
-      sinon.assert.calledWith(uninstallApplication, 'App1', { forceKill: true, skipGuard: true, broadcastRemoval: true });
-      expect(localPm.upnpMapFailures.has('App1')).to.be.false;
+      sinon.assert.calledOnceWithExactly(localRemovalQueue.queueRemovals, ['App1']);
+      expect(portManagerModule.upnpMapFailures.has('App1')).to.be.false;
+    });
+
+    it('queues each app past its limit for removal, and waits for nothing', async () => {
+      portReconciler.desiredAppPorts.returns([
+        { port: 30_001, description: 'Flux_App_App1' },
+        { port: 30_002, description: 'Flux_App_App2' },
+      ]);
+      upnpService.isUPNP.returns(true);
+      portReconciler.keep.resolves(REFUSED);
+      const longAgoMs = Number(process.hrtime.bigint() / 1_000_000n) - (31 * 60 * 1000);
+      portManagerModule.upnpMapFailures.set('App1', { cycles: 2, firstFailureAtMs: longAgoMs });
+      portManagerModule.upnpMapFailures.set('App2', { cycles: 2, firstFailureAtMs: longAgoMs });
+
+      await portManagerModule.restoreAppsPortsSupport();
+
+      expect(localRemovalQueue.queueRemovals.getCalls().map((call) => call.args[0])).to.deep.equal([['App1'], ['App2']]);
+      sinon.assert.notCalled(serviceHelper.delay);
+      expect(portReconciler.keep.callCount).to.equal(2);
     });
 
     it('should clear the failure tracker once mapping succeeds again', async () => {
-      installApp({ name: 'App1', version: 3, ports: [30_001] });
-      const mapUpnpPort = sinon.stub().resolves({ mapped: false });
-      const { localPm, uninstallApplication } = loadUpnpFailing({ mapUpnpPort });
+      upnpService.isUPNP.returns(true);
+      portReconciler.keep.resolves(REFUSED);
+      await portManagerModule.restoreAppsPortsSupport();
+      expect(portManagerModule.upnpMapFailures.get('App1').cycles).to.equal(1);
 
-      await localPm.restoreAppsPortsSupport();
-      expect(localPm.upnpMapFailures.get('App1').cycles).to.equal(1);
+      portReconciler.keep.resolves(MAPPED);
+      await portManagerModule.restoreAppsPortsSupport();
 
-      mapUpnpPort.resolves({ mapped: true });
-      await localPm.restoreAppsPortsSupport();
-
-      expect(localPm.upnpMapFailures.has('App1')).to.be.false;
-      sinon.assert.notCalled(uninstallApplication);
+      expect(portManagerModule.upnpMapFailures.has('App1')).to.be.false;
+      sinon.assert.notCalled(localRemovalQueue.queueRemovals);
     });
 
-    it('should pay the retry pause at most once per cycle across failing apps', async () => {
-      installApp(
-        { name: 'App1', version: 3, ports: [30_001] },
-        { name: 'App2', version: 3, ports: [30_002] },
-      );
-      const { localPm, mapUpnpPort, delay } = loadUpnpFailing();
+    // boot starts a pass without waiting on it, and the refresh may come round
+    // while it runs
+    it('should join a pass in progress, so the router is asked once', async () => {
+      upnpService.isUPNP.returns(true);
+      let answer;
+      const asked = new Promise((resolveAsked) => {
+        portReconciler.keep.callsFake(() => new Promise((resolve) => { answer = resolve; resolveAsked(); }));
+      });
 
-      await localPm.restoreAppsPortsSupport();
+      const first = portManagerModule.restoreAppsPortsSupport();
+      await asked;
+      const second = portManagerModule.restoreAppsPortsSupport();
+      answer(MAPPED);
+      await Promise.all([first, second]);
 
-      // both apps still get their retry attempt and their strike, but the
-      // recovery pause is shared - not stacked per app
-      sinon.assert.calledOnce(delay);
-      expect(mapUpnpPort.callCount).to.equal(4);
-      expect(localPm.upnpMapFailures.get('App1').cycles).to.equal(1);
-      expect(localPm.upnpMapFailures.get('App2').cycles).to.equal(1);
+      sinon.assert.calledOnce(portReconciler.keep);
+      expect(second).to.equal(first);
+    });
+
+    it('should run a new pass once the one in progress has ended', async () => {
+      upnpService.isUPNP.returns(true);
+
+      await portManagerModule.restoreAppsPortsSupport();
+      await portManagerModule.restoreAppsPortsSupport();
+
+      sinon.assert.calledTwice(portReconciler.keep);
     });
   });
 

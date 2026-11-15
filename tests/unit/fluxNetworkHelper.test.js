@@ -55,8 +55,6 @@ describe('fluxNetworkHelper tests', () => {
   // Global beforeEach to mock UPnP service for all tests
   beforeEach(() => {
     sinon.stub(upnpService, 'isUPNP').returns(false);
-    sinon.stub(upnpService, 'removeMapUpnpPort').resolves(true);
-    sinon.stub(upnpService, 'mapUpnpPort').resolves(true);
   });
 
   afterEach(() => {

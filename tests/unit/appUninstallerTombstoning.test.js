@@ -213,7 +213,8 @@ describe('appUninstaller tombstoning teardown', () => {
         isFirewallActive: sinon.stub().resolves(false),
         deleteAllowPortRule: sinon.stub().resolves(),
       },
-      upnpService: { isUPNP: sinon.stub().returns(false), removeMapUpnpPort: sinon.stub().resolves() },
+      upnpService: { isUPNP: sinon.stub().returns(false) },
+      portReconciler: { release: sinon.stub().resolves() },
       fluxCommunicationMessagesSender: { broadcastMessageToAll: sinon.stub().resolves() },
       appVolumeService: {},
       syncthingMonitorHelpers: { removeSyncthingFolder: sinon.stub().resolves() },
@@ -266,6 +267,7 @@ describe('appUninstaller tombstoning teardown', () => {
       '../dockerService': stubs.dockerService,
       '../utils/globalState': stubs.globalState,
       '../upnpService': stubs.upnpService,
+      '../portReconciler': stubs.portReconciler,
       '../nodeConfirmationService': { canSendMessages: () => true },
       '../fluxNetworkHelper': stubs.fluxNetworkHelper,
       '../fluxCommunicationMessagesSender': stubs.fluxCommunicationMessagesSender,
@@ -693,7 +695,7 @@ describe('appUninstaller tombstoning teardown', () => {
         expect(verdict.status).to.equal('removed');
         expect(stubs.dockerService.appDockerRemove.calledOnceWith('web_old')).to.be.true;
         expect(stubs.fluxNetworkHelper.deleteAllowPortRule.calledOnceWith(31_001), 'closed on the firewall the node runs').to.be.true;
-        expect(stubs.upnpService.removeMapUpnpPort.called, 'no UPnP here').to.be.false;
+        expect(stubs.portReconciler.release.called, 'no UPnP here').to.be.false;
         expect(stubs.instanceResourceObserver.discoverVolumeImage.calledOnceWith('web_old', null)).to.be.true;
         expect(
           serviceHelper.runCommand.getCalls().filter((c) => c.args[0] === 'rm').map((c) => c.args[1].params[1]),
