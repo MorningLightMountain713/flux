@@ -77,11 +77,9 @@ let reconcileTimer = null;
  */
 async function confirmedLegacyNode() {
   try {
-    const benchmarkResponse = await benchmarkService.getBenchmarks();
-    if (!benchmarkResponse || benchmarkResponse.status !== 'success' || !benchmarkResponse.data) {
-      return null;
-    }
-    const { systemsecure } = benchmarkResponse.data;
+    const { value: benchmarks } = await benchmarkService.getBenchmarks();
+    if (!benchmarks) return null;
+    const { systemsecure } = benchmarks;
     if (typeof systemsecure !== 'boolean') return null;
     return !systemsecure;
   } catch (error) {
