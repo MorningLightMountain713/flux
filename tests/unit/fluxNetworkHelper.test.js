@@ -11,6 +11,7 @@ const proxyquire = require('proxyquire');
 const { asConfig } = require('./fixtures/config');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
+const daemonServiceNetworkRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceNetworkRpcs');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
 const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
@@ -248,6 +249,8 @@ describe('fluxNetworkHelper tests', () => {
 
     beforeEach(() => {
       benchStub = sinon.stub(benchmarkService, 'getBenchmarks');
+      // fluxd has decided no address, so this node's address is the benchmark's.
+      sinon.stub(daemonServiceNetworkRpcs, 'getNetworkInfo').resolves({ status: 'success', data: {} });
       // Reset the own-IP freshness cache so it never leaks across tests — a warm cache
       // would make getLocalSocketAddress skip the benchmark stub a test set up. Setting
       // null clears both the value and the freshness deadline.
@@ -255,7 +258,7 @@ describe('fluxNetworkHelper tests', () => {
     });
 
     afterEach(() => {
-      benchStub.restore();
+      sinon.restore();
     });
 
     it('should return IP and Port if benchmark response is correct', async () => {
@@ -1270,7 +1273,10 @@ describe('fluxNetworkHelper tests', () => {
     it('should allow the port inbound, in string or number format', async () => {
       expect(await fluxNetworkHelper.allowPort('12345')).to.eql({ status: true, message: updated });
       expect(await fluxNetworkHelper.allowPort(12_345)).to.eql({ status: true, message: updated });
-      sinon.assert.alwaysCalledWith(runCommandStub, 'python3', ufwRun(['allow', '12345']));
+      // The helper's own runs; its root-owned copy is installed on the first use in a process.
+      const helperRuns = runCommandStub.getCalls().filter((call) => call.args[0] === 'python3');
+      expect(helperRuns).to.have.lengthOf(2);
+      helperRuns.forEach((call) => sinon.assert.match(call.args[1], ufwRun(['allow', '12345'])));
     });
 
     it('should skip updating if the rule already exists', async () => {
