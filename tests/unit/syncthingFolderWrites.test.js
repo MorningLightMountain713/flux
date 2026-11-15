@@ -113,7 +113,7 @@ describe('refetchDeviceIndex', () => {
 
   it('does not put the device back when taking it out failed', async () => {
     configFolders().resolves([folder]);
-    const adjust = sinon.stub(syncthingService, 'adjustConfigFolders').resolves({ status: 'error' });
+    const adjust = sinon.stub(syncthingService, 'adjustConfigFolders').rejects(new Error('refused'));
 
     expect(await syncthingFolderWrites.refetchDeviceIndex('fluxprobe_app', 'PRIMARY')).to.equal(false);
     sinon.assert.calledOnce(adjust);
@@ -122,8 +122,8 @@ describe('refetchDeviceIndex', () => {
   it('answers false when putting the device back failed', async () => {
     configFolders().resolves([folder]);
     const adjust = sinon.stub(syncthingService, 'adjustConfigFolders');
-    adjust.onFirstCall().resolves({ status: 'success' });
-    adjust.onSecondCall().resolves({ status: 'error' });
+    adjust.onFirstCall().resolves({});
+    adjust.onSecondCall().rejects(new Error('refused'));
 
     expect(await syncthingFolderWrites.refetchDeviceIndex('fluxprobe_app', 'PRIMARY')).to.equal(false);
   });
@@ -629,7 +629,7 @@ describe('syncthing folder writes', () => {
 
   describe('the types it records', () => {
     beforeEach(() => {
-      sinon.stub(syncthingService, 'getConfigFolders').resolves([
+      configFolders().resolves([
         { id: 'fluxprobe_app', path: `${appsFolder}fluxprobe_app`, type: 'receiveonly' },
         { id: 'fluxother_app', path: `${appsFolder}fluxother_app`, type: 'receiveonly' },
       ]);
@@ -899,7 +899,7 @@ describe('folderConfig', () => {
   // directory its identifier names.
   it('answers the folder by its id, wherever its directory is', async () => {
     const folder = { id: 'fluxweb_app', path: `${appsFolder}web_ab12cd34ef56`, type: 'receiveonly' };
-    sinon.stub(syncthingService, 'getConfigFolders').resolves([folder]);
+    configFolders().resolves([folder]);
 
     expect(await syncthingFolderWrites.folderConfig('fluxweb_app')).to.deep.equal(folder);
   });
@@ -1079,7 +1079,7 @@ describe('a device added back to a folder', () => {
     configFolders().resolves(held(['ME']));
     takenOut('PEER');
     sinon.stub(syncthingService, 'refetchesDroppedDevices').resolves(false);
-    sinon.stub(syncthingService, 'adjustConfigFolders').resolves({ status: 'error', data: { message: 'refused' } });
+    sinon.stub(syncthingService, 'adjustConfigFolders').rejects(new Error('refused'));
 
     await syncthingFolderWrites.patchFolder(folderId, { devices: [{ deviceID: 'ME' }, { deviceID: 'PEER' }] });
 
@@ -1116,7 +1116,7 @@ describe('a device added back to a folder', () => {
     configFolders().resolves(held(['ME']));
     takenOut('PEER');
     sinon.stub(syncthingService, 'refetchesDroppedDevices').resolves(false);
-    sinon.stub(syncthingService, 'adjustConfigFolders').resolves({ status: 'error', data: { message: 'refused' } });
+    sinon.stub(syncthingService, 'adjustConfigFolders').rejects(new Error('refused'));
 
     await syncthingFolderWrites.patchFolder(folderId, { devices: [{ deviceID: 'ME' }, { deviceID: 'PEER' }] });
 
@@ -1269,7 +1269,7 @@ describe('a device added back to a folder', () => {
 
   it('keeps a folder\'s records when syncthing refuses its deletion', async () => {
     takenOut('PEER');
-    sinon.stub(syncthingService, 'adjustConfigFolders').resolves({ status: 'error', data: { message: 'refused' } });
+    sinon.stub(syncthingService, 'adjustConfigFolders').rejects(new Error('refused'));
 
     await syncthingFolderWrites.deleteFolder(folderId);
 
