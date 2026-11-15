@@ -95,6 +95,8 @@ describe('fluxCommunication tests', () => {
     beforeEach(() => {
       sinon.stub(nodeConfirmationService, 'isConfirmed').returns(true);
       sinon.stub(fluxCommunicationUtils, 'deterministicFluxList').resolves([listed]);
+      // The dial names this node's own address to the far end.
+      sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves('44.192.51.11:16127');
     });
 
     afterEach(() => {
