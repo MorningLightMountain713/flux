@@ -1636,7 +1636,7 @@ describe('messageStore tests', () => {
       expect(locationOps[0].updateOne.filter).to.deep.equal({
         name: 'testapp', ip: '192.168.1.1', replica: 's1',
       });
-      expect(locationOps[0].updateOne.update[0].$set.replica).to.equal('s1');
+      expect(locationOps[0].updateOne.update[0].$set.replica).to.deep.equal({ $literal: 's1' });
       // Elections rank on announcedAt; a sync intake that dropped it would
       // silently reorder contenders on freshly synced nodes.
       expect(locationOps[0].updateOne.update[0].$set.announcedAt).to.exist;
@@ -1952,7 +1952,9 @@ describe('messageStore tests', () => {
       const announcement = (broadcastedAt) => ({
         signedBroadcast: {
           version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
-          data: { ip: '1.2.3.4', broadcastedAt, apps: [{ name: 'a', hash: 'h' }] },
+          data: {
+            type: 'fluxapprunning', version: 2, ip: '1.2.3.4', broadcastedAt, apps: [{ name: 'a', hash: 'h' }],
+          },
         },
       });
 
@@ -1963,7 +1965,9 @@ describe('messageStore tests', () => {
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(Date.now()),
         );
 
-        expect(result).to.deep.equal({ isNewer: true });
+        expect(result).to.deep.equal({
+          isNewer: true, written: [{ name: 'a', hash: 'h' }], refused: [], cleared: false,
+        });
       });
 
       it('is news when it advances the stored announcement', async () => {
@@ -1974,7 +1978,9 @@ describe('messageStore tests', () => {
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(now),
         );
 
-        expect(result).to.deep.equal({ isNewer: true });
+        expect(result).to.deep.equal({
+          isNewer: true, written: [{ name: 'a', hash: 'h' }], refused: [], cleared: false,
+        });
       });
 
       it('is NOT news when an older announcement arrives late', async () => {
@@ -1985,7 +1991,9 @@ describe('messageStore tests', () => {
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(now - 60_000),
         );
 
-        expect(result).to.deep.equal({ isNewer: false });
+        expect(result).to.deep.equal({
+          isNewer: false, written: [], refused: [], cleared: false,
+        });
       });
 
       it('is NOT news when the same announcement is seen again', async () => {
@@ -1996,7 +2004,86 @@ describe('messageStore tests', () => {
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(now),
         );
 
-        expect(result).to.deep.equal({ isNewer: false });
+        expect(result).to.deep.equal({
+          isNewer: false, written: [], refused: [], cleared: false,
+        });
+      });
+    });
+
+    // What a message did here, which the handler publishes: the entries it made
+    // locations of, the names it refused, and whether it cleared the sender's rows.
+    describe('what an announcement did', () => {
+      const announcement = (broadcastedAt, data) => ({
+        signedBroadcast: {
+          version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
+          data: {
+            type: 'fluxapprunning', version: 2, ip: '1.2.3.4:16127', broadcastedAt, ...data,
+          },
+        },
+      });
+
+      it('writes the entries with a name and hash and refuses the rest by name', async () => {
+        dbHelperStub.findOneAndUpdateInDatabase.resolves(null);
+
+        const result = await messageStore.storeAppStateEvent(
+          messageStore.APP_STATE_EVENT_TYPES.APPRUNNING,
+          announcement(Date.now(), { apps: [{ name: 'kept', hash: 'h' }, { name: 'unhashed' }, null] }),
+        );
+
+        expect(result).to.deep.equal({
+          isNewer: true, written: [{ name: 'kept', hash: 'h' }], refused: ['unhashed', null], cleared: false,
+        });
+      });
+
+      it('writes nothing of an announcement that is not news, and still names what it refused', async () => {
+        const now = Date.now();
+        dbHelperStub.findOneAndUpdateInDatabase.resolves({ broadcastedAt: new Date(now) });
+
+        const result = await messageStore.storeAppStateEvent(
+          messageStore.APP_STATE_EVENT_TYPES.APPRUNNING,
+          announcement(now - 60_000, { apps: [{ name: 'kept', hash: 'h' }, { name: 'unhashed' }] }),
+        );
+
+        expect(result).to.deep.equal({
+          isNewer: false, written: [], refused: ['unhashed'], cleared: false,
+        });
+      });
+
+      it('stores nothing of an announcement whose every entry is refused', async () => {
+        const result = await messageStore.storeAppStateEvent(
+          messageStore.APP_STATE_EVENT_TYPES.APPRUNNING,
+          announcement(Date.now(), { apps: [{ name: 'unhashed' }] }),
+        );
+
+        expect(result).to.deep.equal({
+          isNewer: false, written: [], refused: ['unhashed'], cleared: false,
+        });
+        sinon.assert.notCalled(dbHelperStub.findOneAndUpdateInDatabase);
+      });
+
+      it('clears the sender\'s rows with an announcement naming no apps', async () => {
+        const now = Date.now();
+        collectionStub.findOne = sinon.stub().resolves({ ip: '1.2.3.4:16127' });
+        dbHelperStub.findOneAndUpdateInDatabase.resolves({ broadcastedAt: new Date(now - 60_000) });
+
+        const result = await messageStore.storeAppStateEvent(
+          messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(now, { apps: [] }),
+        );
+
+        expect(result).to.deep.equal({
+          isNewer: true, written: [], refused: [], cleared: true,
+        });
+      });
+
+      it('writes nothing of a version 1 announcement', async () => {
+        const before = dbHelperStub.findOneAndUpdateInDatabase.callCount;
+
+        await messageStore.storeAppStateEvent(
+          messageStore.APP_STATE_EVENT_TYPES.APPRUNNING,
+          announcement(Date.now(), { version: 1, name: 'one', hash: 'h1' }),
+        );
+
+        expect(dbHelperStub.findOneAndUpdateInDatabase.callCount).to.equal(before);
       });
     });
 
@@ -2004,7 +2091,7 @@ describe('messageStore tests', () => {
       const payload = {
         signedBroadcast: {
           version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
-          data: { ip: '1.2.3.4', broadcastedAt: Date.now(), apps: [{ name: 'a', hash: 'h' }] },
+          data: { ip: '1.2.3.4', version: 2, broadcastedAt: Date.now(), apps: [{ name: 'a', hash: 'h' }] },
         },
       };
       await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, payload);
@@ -2019,14 +2106,14 @@ describe('messageStore tests', () => {
       const payload = {
         signedBroadcast: {
           version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
-          data: { ip: '1.2.3.4', broadcastedAt: Date.now(), apps: [{ name: 'a', hash: 'h' }] },
+          data: { ip: '1.2.3.4', version: 2, broadcastedAt: Date.now(), apps: [{ name: 'a', hash: 'h' }] },
         },
         announcer: { txhash: 'd3ffeeb8b470', outidx: '0', pubkey: 'pk' },
       };
       await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, payload);
       const [{ $set: set }] = dbHelperStub.findOneAndUpdateInDatabase.firstCall.args[3];
       // conditional fields are [isNewer, valueWhenNewer, keepWhatIsStored]
-      expect(set.outpoint.$cond[1]).to.equal('d3ffeeb8b470:0');
+      expect(set.outpoint.$cond[1]).to.deep.equal({ $literal: 'd3ffeeb8b470:0' });
     });
 
     it('leaves the outpoint null when no announcer was resolved', async () => {
@@ -2035,12 +2122,12 @@ describe('messageStore tests', () => {
       const payload = {
         signedBroadcast: {
           version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
-          data: { ip: '1.2.3.4', broadcastedAt: Date.now(), apps: [{ name: 'a', hash: 'h' }] },
+          data: { ip: '1.2.3.4', version: 2, broadcastedAt: Date.now(), apps: [{ name: 'a', hash: 'h' }] },
         },
       };
       await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, payload);
       const [{ $set: set }] = dbHelperStub.findOneAndUpdateInDatabase.firstCall.args[3];
-      expect(set.outpoint.$cond[1]).to.equal(null);
+      expect(set.outpoint.$cond[1]).to.deep.equal({ $literal: null });
     });
 
     it('records the announcer identity on sync-delivered rows too, keyed per broadcast', async () => {
@@ -2048,7 +2135,7 @@ describe('messageStore tests', () => {
       // delivery routes disagree about who a row belongs to.
       const broadcastFor = (ip) => ({
         version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
-        data: { ip, broadcastedAt: Date.now(), apps: [{ name: 'a', hash: 'h' }] },
+        data: { ip, version: 2, broadcastedAt: Date.now(), apps: [{ name: 'a', hash: 'h' }] },
       });
       const first = broadcastFor('1.2.3.4:16127');
       const second = broadcastFor('5.6.7.8:16127');
@@ -2061,21 +2148,22 @@ describe('messageStore tests', () => {
 
       expect(stored).to.equal(2);
       const ops = collectionStub.bulkWrite.firstCall.args[0];
-      const outpointIn = (op) => op.updateOne.update[0].$set.outpoint.$cond[1];
+      const outpointIn = (op) => op.updateOne.update[0].$set.outpoint.$cond[1].$literal;
       expect(ops.map(outpointIn)).to.deep.equal(['aaa:0', 'bbb:2']);
     });
 
-    it('should store apprunning v1 event with name in dedupKey', async () => {
+    it('stores no version 1 apprunning event', async () => {
       const payload = {
         signedBroadcast: {
           version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
-          data: { ip: '1.2.3.4', broadcastedAt: Date.now(), name: 'myapp', hash: 'h' },
+          data: {
+            ip: '1.2.3.4', version: 1, broadcastedAt: Date.now(), name: 'myapp', hash: 'h',
+          },
         },
       };
+      const before = dbHelperStub.findOneAndUpdateInDatabase.callCount;
       await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, payload);
-      expect(dbHelperStub.findOneAndUpdateInDatabase.calledOnce).to.be.true;
-      const filter = dbHelperStub.findOneAndUpdateInDatabase.firstCall.args[2];
-      expect(filter.dedupKey).to.equal('v1:myapp');
+      expect(dbHelperStub.findOneAndUpdateInDatabase.callCount).to.equal(before);
     });
 
     it('should store appremoved event', async () => {
@@ -2092,7 +2180,7 @@ describe('messageStore tests', () => {
     const apprunningPayload = (broadcastedAt) => ({
       signedBroadcast: {
         version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
-        data: { ip: '1.2.3.4', broadcastedAt, apps: [{ name: 'a', hash: 'h' }] },
+        data: { ip: '1.2.3.4', version: 2, broadcastedAt, apps: [{ name: 'a', hash: 'h' }] },
       },
     });
 
