@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const log = require('../../lib/log');
 const syncthingService = require('../syncthingService');
+const { ABSENT } = require('../utils/syncthingConstants');
 const peerIdentityService = require('../peerIdentityService');
 const { socketAddressesMatch } = require('../utils/socketAddressUtils');
 const syncthingFolderWrites = require('./syncthingFolderWrites');
@@ -138,6 +139,7 @@ async function repairIfStranded(folderId, primary, localSocketAddr) {
   if (folder?.type !== 'receiveonly') return answer(StrandedCode.NOT_A_STANDBY);
 
   const status = await syncthingService.getDbStatus(folderId);
+  if (status === ABSENT) return answer(StrandedCode.NOT_A_STANDBY);
   if (status?.state !== 'idle' || status.needTotalItems !== 0) return answer(StrandedCode.STILL_SYNCING);
 
   const devices = (await syncthingService.getConfigDevices()) ?? [];
