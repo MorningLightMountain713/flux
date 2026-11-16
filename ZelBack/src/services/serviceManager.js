@@ -235,13 +235,6 @@ async function prepareDatabaseSchema() {
   const databaseTemp = db.db(config.get('database.appsglobal.database'));
   // The pool is swept by the chain, not by a TTL (temporaryPoolSweep).
   await temporaryPoolSweep.prepareCollection();
-  await dbHelper.ensureIndexes(databaseTemp.collection(config.get('database.appsglobal.collections.appsTemporaryMessages')), [
-    // every check of whether a pending message is held
-    { key: { hash: 1 }, unique: true, recover: dbHelper.dedupeByKey },
-    // the unpaid allowances, appMessaging/unpaidAdmission.js
-    { key: { clientTag: 1 } },
-    { key: { originKey: 1 } },
-  ]);
   await dbHelper.ensureIndexes(databaseTemp.collection(config.get('database.appsglobal.collections.appsHeldMessages')), [
     { key: { expireAt: 1 }, expireAfterSeconds: 0 },
     { key: { heldAt: 1 } },
