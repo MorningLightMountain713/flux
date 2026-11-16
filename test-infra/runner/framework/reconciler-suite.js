@@ -539,8 +539,8 @@ export async function bootAndPeer(env, { minOutbound, minInbound, pricing = fals
 
   // Between two Arcane nodes a connection joins the peer set only once its link
   // handshake settles, so a node can meet the total above with some of its
-  // connections still handshaking and short of the floor its door checks in one
-  // direction. Settled, every connection it holds is a peer.
+  // connections still handshaking, which its door does not count. Settled, every
+  // connection it holds is a peer.
   await waitFor(
     async () => {
       const states = await Promise.all(nodes.map((n) => n.getTestState('peers')));
@@ -549,10 +549,12 @@ export async function bootAndPeer(env, { minOutbound, minInbound, pricing = fals
     { timeout: 60000, interval: 500, label: 'no connection on any node still handshaking' },
   );
 
-  // The door refuses a node short of either floor, and the total above can be met
-  // with one direction short: a dial a stub refused waits for the next discovery
-  // pass. A node not listed at its own address holds no place on the ring, and a
-  // slot env.cutOff has cut a node off from answers it nothing.
+  // The door takes a node holding as many peers as its two floors together
+  // (appSubmission.holdsEnoughPeersToSubmit): which end of a duty pair dials is a
+  // race, so a well-connected node can hold every pair in one direction. Each
+  // node's floors are its share of the ring; a node not listed at its own address
+  // holds no place on it, and a slot env.cutOff has cut a node off from answers
+  // it nothing.
   const unlistedNodes = env.unlistedNodes ?? [];
   const stubs = [...env.stubPeerClients.keys()];
   const ring = env.clients.map((_client, index) => index).filter((index) => !unlistedNodes.includes(index));
@@ -569,11 +571,9 @@ export async function bootAndPeer(env, { minOutbound, minInbound, pricing = fals
     async () => {
       const short = await Promise.all(ringed.map(async ({ index, floors }) => {
         const { outbound, inbound } = await env.clients[index].getTestState('peers');
-        const out = outbound.filter((peer) => !peer.handshaking).length;
-        const incoming = inbound.filter((peer) => !peer.handshaking).length;
-        return out >= floors.outbound && incoming >= floors.inbound
-          ? null
-          : `node ${index} holds ${out}/${floors.outbound} out, ${incoming}/${floors.inbound} in`;
+        const held = [...outbound, ...inbound].filter((peer) => !peer.handshaking).length;
+        const needed = floors.outbound + floors.inbound;
+        return held >= needed ? null : `node ${index} holds ${held}/${needed} peers`;
       }));
       if (short.some(Boolean)) throw new Error(short.filter(Boolean).join('; '));
       return true;
