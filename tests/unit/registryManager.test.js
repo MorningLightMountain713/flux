@@ -1959,6 +1959,97 @@ describe('registryManager tests', () => {
       departures.resetForTests();
     });
 
+    describe('an off-list address whose node the chain moved', () => {
+      const listed = Array.from({ length: 20 }, (_, i) => `10.7.0.${i + 1}:16127`);
+      const A = '10.7.0.20:16127';
+      const B = '10.7.0.21:16127';
+      const daemonDb = () => db.db(config.database.daemon.database);
+      const record = () => daemonDb().collection(config.database.daemon.collections.fluxnodeAddresses);
+      const names = async () => (await appsRepository.appLocationFromEvents()).map((row) => `${row.name}@${row.ip}`).sort();
+
+      // A leaves the list past the grace; B, where the chain moved A's node, is listed.
+      function leaveAForB() {
+        const clock = Date.now();
+        departures.noteList(listed, clock - 10 * 60_000);
+        departures.noteList([...listed.slice(0, 19), B], clock - OFF_LIST_GRACE_MS - 1000);
+      }
+      const chainMovedAToB = () => record().insertOne({
+        ip: B, height: 100, firstHeight: 50, changes: [{ from: A, to: B, height: 100 }],
+      });
+
+      beforeEach(async () => {
+        departures.resetForTests();
+        await record().deleteMany({});
+        await database.collection(eventsCollection).insertMany([
+          makeV2Event(A, [{ name: 'AppA', hash: 'h1' }], now - 60_000),
+          makeV2Event('10.7.0.1:16127', [{ name: 'AppB', hash: 'h2' }], now - 60_000),
+        ]);
+      });
+
+      afterEach(async () => {
+        departures.resetForTests();
+        await record().deleteMany({});
+      });
+
+      it('keeps its rows where they were announced, on the row read and on the count', async () => {
+        await chainMovedAToB();
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.20:16127', 'AppB@10.7.0.1:16127']);
+        expect((await appsRepository.countRunningByApp()).get('appa')).to.equal(1);
+        expect((await appsRepository.placementEvidence(A)).offList).to.equal(false);
+      });
+
+      it('carries its rows on a signed move, though the address left the list', async () => {
+        await database.collection(eventsCollection).insertOne({
+          ip: A, type: 'ipchanged', dedupKey: 'ipchanged', broadcastedAt: new Date(now - 30_000), expireAt: new Date(now + 60 * 60_000),
+          data: { oldIP: A, newIP: B, broadcastedAt: now - 30_000 },
+        });
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.21:16127', 'AppB@10.7.0.1:16127']);
+      });
+
+      it('lets them go once the node announces where it moved to', async () => {
+        await chainMovedAToB();
+        await database.collection(eventsCollection).insertOne(makeV2Event(B, [], now - 10_000));
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppB@10.7.0.1:16127']);
+      });
+
+      it('lets them go once the node where it moved to is certified down', async () => {
+        await chainMovedAToB();
+        await database.collection(eventsCollection).insertOne(makeNodeDownEvent(B, now - 10_000, now - 20 * 60_000));
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppB@10.7.0.1:16127']);
+      });
+
+      it('lets them go when the address it moved to is not listed either', async () => {
+        await chainMovedAToB();
+        const clock = Date.now();
+        departures.noteList(listed, clock - 10 * 60_000);
+        departures.noteList(listed.slice(0, 19), clock - OFF_LIST_GRACE_MS - 1000);
+
+        expect(await names()).to.deep.equal(['AppB@10.7.0.1:16127']);
+      });
+
+      it('negates nothing while the chain\'s record is behind the node list', async () => {
+        const clock = Date.now();
+        departures.noteList(listed, clock - 10 * 60_000, 10_000_000);
+        departures.noteList(listed.slice(0, 19), clock - OFF_LIST_GRACE_MS - 1000, 10_000_000);
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.20:16127', 'AppB@10.7.0.1:16127']);
+      });
+
+      it('negates an address the node left without the chain moving it', async () => {
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppB@10.7.0.1:16127']);
+      });
+    });
+
     it('answers what it holds for one address: every stored event, expired too, and the address rules that deny its rows', async () => {
       departures.resetForTests();
       const listed = Array.from({ length: 20 }, (_, i) => `10.7.0.${i + 1}:16127`);

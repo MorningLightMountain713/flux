@@ -358,6 +358,19 @@ describe('fluxnodeAddressRecord', () => {
       expect(await fluxnodeAddressRecord.movedAwayFrom(X)).to.equal(null);
     });
 
+    it('answers each of several addresses in one read, each as movedAwayFrom does', async () => {
+      await block(base + 1, [confirmation(A, X), confirmation(B, Z)]);
+      await block(base + 2, [confirmation(A, Y)]);
+
+      const answers = await fluxnodeAddressRecord.movedAwayFromEach([X, Z, '203.0.113.93:16127']);
+
+      expect([...answers]).to.deep.equal([
+        [X, { to: Y, height: base + 2 }],
+        [Z, null],
+        ['203.0.113.93:16127', null],
+      ]);
+    });
+
     it('is null for a node that left the address and came back to it', async () => {
       await block(base + 1, [confirmation(A, X)]);
       await block(base + 2, [confirmation(A, Y)]);

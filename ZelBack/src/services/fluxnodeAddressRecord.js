@@ -208,19 +208,33 @@ function highestRecorded() {
  *   block that moved it away from `address`. Rejects when the record cannot be read.
  */
 async function movedAwayFrom(address) {
-  const from = normalizeSocketAddress(address);
+  return (await movedAwayFromEach([address])).get(normalizeSocketAddress(address));
+}
+
+/**
+ * movedAwayFrom for each of `addresses`, in one read.
+ * @param {string[]} addresses Socket addresses.
+ * @returns {Promise<Map<string, {to: string, height: number}|null>>} keyed by the
+ *   normalized address. Rejects when the record cannot be read.
+ */
+async function movedAwayFromEach(addresses) {
+  const froms = [...new Set(addresses.map(normalizeSocketAddress))];
+  const answers = new Map(froms.map((from) => [from, null]));
+  if (froms.length === 0) return answers;
   const held = await collection().find(
-    { $or: [{ ip: from }, { 'changes.from': from }] },
+    { $or: [{ ip: { $in: froms } }, { 'changes.from': { $in: froms } }] },
     { projection: { ip: 1, height: 1, changes: 1 } },
   ).toArray();
-  const lastAt = (record) => {
-    if (record.ip === from) return { atHeight: record.height, record };
-    const [left] = record.changes.filter((change) => change.from === from).sort((a, b) => b.height - a.height);
-    return { atHeight: left.height, left, record };
-  };
-  const [last] = held.map(lastAt).sort((a, b) => b.atHeight - a.atHeight);
-  if (!last?.left) return null;
-  return { to: last.record.ip, height: last.left.height };
+  froms.forEach((from) => {
+    const lastAt = (record) => {
+      if (record.ip === from) return { atHeight: record.height, record };
+      const [left] = (record.changes ?? []).filter((change) => change.from === from).sort((a, b) => b.height - a.height);
+      return left ? { atHeight: left.height, left, record } : null;
+    };
+    const [last] = held.map(lastAt).filter(Boolean).sort((a, b) => b.atHeight - a.atHeight);
+    if (last?.left) answers.set(from, { to: last.record.ip, height: last.left.height });
+  });
+  return answers;
 }
 
 /**
@@ -347,6 +361,7 @@ module.exports = {
   highestRecorded,
   movedBetween,
   movedAwayFrom,
+  movedAwayFromEach,
   restoreToHeight,
   drop,
   isBuilt,

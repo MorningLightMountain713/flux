@@ -16,7 +16,9 @@ const {
   RUNNING_EXPIRY_MS,
   NODE_DOWN_GRACE_MS,
 } = require('../utils/appConstants');
-const { departures } = require('./offListDepartures');
+const { departures, rowForms } = require('./offListDepartures');
+const fluxnodeAddressRecord = require('../fluxnodeAddressRecord');
+const { normalizeSocketAddress } = require('../utils/socketAddressUtils');
 const { nodeChain } = require('../utils/nodeChain');
 
 // The content manifests a node holds, one row per manifest. Not in appConstants
@@ -608,6 +610,82 @@ async function resolveAddressMoves(collection, now) {
 }
 
 /**
+ * The off-list addresses whose rows stand while their node's move is settled.
+ *
+ * The chain moving a node's collateral off an address says only where the
+ * collateral is now: the same machine at a new address keeps its apps and signs
+ * a move, and a machine started afresh on the collateral holds none and signs
+ * nothing. So an address the chain moved its node away from keeps its rows,
+ * where they were announced, until one of:
+ * - the node's signed move is recorded: the rows follow it (resolveAddressMoves);
+ * - the node announces at the address the chain moved it to, after its last
+ *   announcement here: that announcement says what it runs;
+ * - a node-down certificate at that address, after its last announcement here;
+ * - the node has left the list at that address too.
+ * An address with a recorded signed move away from it stands for the move to
+ * carry. While the chain's record is behind the node list, or cannot be read,
+ * no off-list address is negated.
+ *
+ * @param {object} collection the app state events
+ * @param {string[]} absent the off-list row addresses (departures.denySet)
+ * @param {Map<string, string>} translate the recorded moves still to carry
+ * @returns {Promise<Set<string>>} the normalized addresses that stand
+ */
+async function addressesAwaitingMove(collection, absent, translate) {
+  const standing = new Set([...translate.keys()].map(normalizeSocketAddress));
+  const judged = [...new Set(absent.map(normalizeSocketAddress))].filter((address) => !standing.has(address));
+  if (judged.length === 0) return standing;
+  let moves;
+  try {
+    if (!fluxnodeAddressRecord.holds(departures.listHeight())) return new Set(judged.concat([...standing]));
+    moves = await fluxnodeAddressRecord.movedAwayFromEach(judged);
+  } catch (error) {
+    log.warn(`appLocationFromEvents - the chain's moves cannot be read, no off-list address judged: ${error.message}`);
+    return new Set(judged.concat([...standing]));
+  }
+  const moved = [...moves].filter(([, move]) => move !== null);
+  if (moved.length === 0) return standing;
+
+  const formsOf = (address) => rowForms(normalizeSocketAddress(address));
+  const involved = moved.flatMap(([from, { to }]) => [...formsOf(from), ...formsOf(to)]);
+  const latest = await collection.aggregate([
+    { $match: { type: { $in: ['apprunning', 'nodedown'] }, ip: { $in: involved } } },
+    { $group: { _id: { ip: '$ip', type: '$type' }, at: { $max: '$broadcastedAt' } } },
+  ]).toArray();
+  const latestAt = (address, type) => Math.max(0, ...latest
+    .filter(({ _id }) => _id.type === type && formsOf(address).includes(_id.ip))
+    .map(({ at }) => at.getTime()));
+
+  moved.forEach(([from, { to }]) => {
+    if (!departures.isListed(to)) return;
+    const announcedHere = latestAt(from, 'apprunning');
+    if (latestAt(to, 'apprunning') > announcedHere) return;
+    if (latestAt(to, 'nodedown') > announcedHere) return;
+    standing.add(from);
+  });
+  return standing;
+}
+
+/**
+ * The address rules every read of the running set applies: the moves to
+ * supersede and to carry (resolveAddressMoves), and the off-list addresses whose
+ * rows are denied, less those awaiting their node's move.
+ * @param {object} collection the app state events
+ * @param {Date} now
+ * @returns {Promise<{supersededIps: string[], translate: Map<string, string>,
+ *   offListIps: string[], offListReturned: Array<{keys: string[], before: number}>}>}
+ */
+async function addressRules(collection, now) {
+  const { supersededIps, translate } = await resolveAddressMoves(collection, now);
+  const { absent, returned: offListReturned } = departures.denySet(now.getTime());
+  const awaitingMove = await addressesAwaitingMove(collection, absent, translate);
+  const offListIps = absent.filter((address) => !awaitingMove.has(normalizeSocketAddress(address)));
+  return {
+    supersededIps, translate, offListIps, offListReturned,
+  };
+}
+
+/**
  * The boot sweep of the off-list register: a rebooted node's register is
  * empty, so the row addresses the current list does not carry start their
  * grace from this observation — that is what stops the node believing a
@@ -651,8 +729,9 @@ async function appLocationFromEvents(options = {}) {
   const collection = database.collection(globalAppStateEvents);
   const now = new Date();
 
-  const { supersededIps, translate } = await resolveAddressMoves(collection, now);
-  const { absent: offListIps, returned: offListReturned } = departures.denySet(now.getTime());
+  const {
+    supersededIps, translate, offListIps, offListReturned,
+  } = await addressRules(collection, now);
   // An address's rows include those a move carries to it from the address it left.
   const movedHere = ip ? [...translate].filter(([, to]) => to === ip).map(([from]) => from) : [];
   const rows = await collection.aggregate([
@@ -726,13 +805,12 @@ async function placementEvidence(ip) {
       _id: 0, type: 1, dedupKey: 1, broadcastedAt: 1, expireAt: 1, receivedAt: 1, since: 1, 'data.apps.name': 1, 'data.appName': 1,
     },
   }).toArray();
-  const { supersededIps } = await resolveAddressMoves(collection, now);
-  const { absent, returned } = departures.denySet(now.getTime());
+  const { supersededIps, offListIps, offListReturned } = await addressRules(collection, now);
   return {
     now,
     events,
-    offList: absent.includes(ip),
-    returnedBefore: returned.find(({ keys }) => keys.includes(ip))?.before ?? null,
+    offList: offListIps.includes(ip),
+    returnedBefore: offListReturned.find(({ keys }) => keys.includes(ip))?.before ?? null,
     superseded: supersededIps.includes(ip),
   };
 }
@@ -756,10 +834,9 @@ async function countRunningByApp() {
   const collection = database.collection(globalAppStateEvents);
   const now = new Date();
 
-  const [{ supersededIps }, excludeHashes] = await Promise.all([
-    resolveAddressMoves(collection, now), appRecords.decisions().earlierAppsHashes(),
+  const [{ supersededIps, offListIps, offListReturned }, excludeHashes] = await Promise.all([
+    addressRules(collection, now), appRecords.decisions().earlierAppsHashes(),
   ]);
-  const { absent: offListIps, returned: offListReturned } = departures.denySet(now.getTime());
   const counts = await collection.aggregate([
     ...buildAppLocationPipeline({
       now, excludeHashes, supersededIps, offListIps, offListReturned,

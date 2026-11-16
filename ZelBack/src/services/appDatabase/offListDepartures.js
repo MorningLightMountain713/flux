@@ -70,6 +70,9 @@ class OffListDepartures {
   /** The keys on the last trusted list, normalized. */
   #known = new Set();
 
+  /** The highest confirmation height on the last trusted list, when given. */
+  #listHeight = 0;
+
   /** key (normalized) -> {since: epoch ms first seen missing, returnedAt: epoch ms back on the list, or null} */
   #departed = new Map();
 
@@ -100,9 +103,10 @@ class OffListDepartures {
    *
    * @param {Iterable<string>} keys the listed nodes' keys
    * @param {number} [nowMs]
+   * @param {number} [height] the highest confirmation height the list holds
    * @returns {{departed: number, distrusted: boolean}}
    */
-  noteList(keys, nowMs = Date.now()) {
+  noteList(keys, nowMs = Date.now(), height = 0) {
     const current = new Set();
     for (const raw of keys) {
       const key = this.#keyOf(raw);
@@ -110,6 +114,7 @@ class OffListDepartures {
     }
     if (this.#known.size === 0) {
       this.#known = current;
+      this.#listHeight = height;
       return { departed: 0, distrusted: false };
     }
     const gone = [...this.#known].filter((key) => !current.has(key));
@@ -130,7 +135,26 @@ class OffListDepartures {
       }
     });
     this.#known = current;
+    this.#listHeight = height;
     return { departed: gone.length, distrusted: false };
+  }
+
+  /**
+   * Whether the last trusted list holds the key.
+   * @param {string} raw
+   * @returns {boolean}
+   */
+  isListed(raw) {
+    const key = this.#keyOf(raw);
+    return Boolean(key && this.#known.has(key));
+  }
+
+  /**
+   * The highest confirmation height on the last trusted list.
+   * @returns {number}
+   */
+  listHeight() {
+    return this.#listHeight;
   }
 
   /**
@@ -196,6 +220,7 @@ class OffListDepartures {
 
   resetForTests() {
     this.#known = new Set();
+    this.#listHeight = 0;
     this.#departed = new Map();
   }
 }
@@ -206,6 +231,7 @@ const departures = new OffListDepartures();
 module.exports = {
   OffListDepartures,
   departures,
+  rowForms: denyForms,
   OFF_LIST_GRACE_MS,
   MASS_DEPARTURE_FRACTION,
 };
