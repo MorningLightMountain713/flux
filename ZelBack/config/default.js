@@ -979,8 +979,9 @@ module.exports = {
     discoveryMinUniqueInboundIps: 5,
     discoveryMaxIterations: 100,
     connectionBackoffMs: [120_000, 300_000, 600_000, 900_000],
-    // how long rows at an address the chain has not listed wait on a signed move to it
-    addressMoveWaitMs: 1_200_000,
+    // how long a node's signed move carries its rows to an address the chain has not
+    // listed it at, from the first move from its address
+    addressMoveWaitMs: 900_000,
     // how long an image pull's progress may stay silent before the pull fails and its transfer is aborted
     pullStallMs: 90_000,
     // A docker read that cannot answer in seconds is a wedged daemon.

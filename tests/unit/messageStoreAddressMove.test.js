@@ -49,6 +49,24 @@ describe('messageStore address move tests', () => {
     });
   });
 
+  describe('the earliest move the row has held', () => {
+    const stored = () => dbHelper.databaseConnection().db(config.database.appsglobal.database)
+      .collection(config.database.appsglobal.collections.appStateEvents)
+      .findOne({ ip: OLD, type: 'ipchanged' });
+
+    it('keeps the first move\'s time as later moves replace it, whatever order they arrive in', async () => {
+      const first = Date.now() - 20 * MINUTE;
+      await arrives(move(OLD, NEW, first + 10 * MINUTE));
+      await arrives(move(OLD, NEW, first));
+      await arrives(move(OLD, FURTHER, first + 15 * MINUTE));
+
+      const row = await stored();
+      expect(row.firstMovedAt.getTime()).to.equal(first);
+      expect(row.data.newIP, 'the newest move is the row').to.equal(FURTHER);
+      expect(row.broadcastedAt.getTime()).to.equal(first + 15 * MINUTE);
+    });
+  });
+
   describe('what it tells addressMoveEvents', () => {
     it('tells each move, with where the node is and when it moved', async () => {
       const broadcastedAt = Date.now();

@@ -583,7 +583,11 @@ const RUNNING_COUNT_TAIL = [
 async function resolveAddressMoves(collection, now) {
   const moves = await collection.find(
     { type: 'ipchanged', expireAt: { $gt: now } },
-    { projection: { _id: 0, ip: 1, broadcastedAt: 1, 'data.newIP': 1 } },
+    {
+      projection: {
+        _id: 0, ip: 1, broadcastedAt: 1, firstMovedAt: 1, 'data.newIP': 1,
+      },
+    },
   ).toArray();
   if (moves.length === 0) return { supersededIps: [], translate: new Map() };
 
@@ -595,7 +599,7 @@ async function resolveAddressMoves(collection, now) {
   const latestAt = new Map(stamps.map((s) => [s._id, s.latest.getTime()]));
 
   const supersededIps = [];
-  const translate = new Map();
+  const carried = [];
   for (const move of moves) {
     const from = move.ip;
     const to = move.data.newIP;
@@ -604,9 +608,38 @@ async function resolveAddressMoves(collection, now) {
     if (announcedFrom === undefined || announcedFrom >= move.broadcastedAt.getTime()) continue;
     const announcedTo = latestAt.get(to);
     if (announcedTo !== undefined && announcedTo > announcedFrom) supersededIps.push(from);
-    else translate.set(from, to);
+    else carried.push(move);
   }
+  const translate = new Map();
+  (await movesTheChainVouchesFor(carried, now)).forEach((move) => translate.set(move.ip, move.data.newIP));
   return { supersededIps, translate };
+}
+
+/**
+ * The moves whose rows are carried to the address they name: those the chain has
+ * made, and, on the node's word alone, those within addressMoveWaitMs of the first
+ * move from their address the row has held. A node can sign a move to any address,
+ * so one the chain has not reached in that time leaves its rows where the chain
+ * lists the node. While the chain's record is behind the node list, or cannot be
+ * read, every move is carried.
+ * @param {object[]} moves stored moves: ip, broadcastedAt, firstMovedAt, data.newIP
+ * @param {Date} now
+ * @returns {Promise<object[]>}
+ */
+async function movesTheChainVouchesFor(moves, now) {
+  const onWord = (move) => now.getTime() - (move.firstMovedAt ?? move.broadcastedAt).getTime() < config.get('fluxapps.addressMoveWaitMs');
+  const unvouched = moves.filter((move) => !onWord(move));
+  if (unvouched.length === 0) return moves;
+  let made;
+  try {
+    if (!fluxnodeAddressRecord.holds(departures.listHeight())) return moves;
+    made = await fluxnodeAddressRecord.movedAwayFromEach(unvouched.map((move) => move.ip));
+  } catch (error) {
+    log.warn(`appLocationFromEvents - the chain's moves cannot be read, every move carried: ${error.message}`);
+    return moves;
+  }
+  return moves.filter((move) => onWord(move)
+    || made.get(normalizeSocketAddress(move.ip))?.to === normalizeSocketAddress(move.data.newIP));
 }
 
 /**

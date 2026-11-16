@@ -890,14 +890,22 @@ async function handleIPChangedEvent({ message, envelope }) {
   if (!message || !message.oldIP || !message.newIP || !message.broadcastedAt) return;
   const db = dbHelper.databaseConnection();
   const database = db.db(config.get('database.appsglobal.database'));
+  const at = new Date(message.broadcastedAt);
   await database.collection(globalAppStateEvents).updateOne(
     { ip: message.oldIP, type: APP_STATE_EVENT_TYPES.IPCHANGED, dedupKey: 'ipchanged' },
     buildConditionalUpsert(message.broadcastedAt, {
       ip: message.oldIP, type: APP_STATE_EVENT_TYPES.IPCHANGED, dedupKey: 'ipchanged',
-      broadcastedAt: new Date(message.broadcastedAt),
+      broadcastedAt: at,
       expireAt: new Date(message.broadcastedAt + RUNNING_EXPIRY_MS),
       data: message, envelope: envelope ?? null,
-    }, { alwaysSetFields: { receivedAt: new Date() } }),
+    }, {
+      alwaysSetFields: {
+        receivedAt: new Date(),
+        // The earliest move from this address the row has held: a node's word alone
+        // carries its rows for addressMoveWaitMs from it (appsRepository).
+        firstMovedAt: { $min: [{ $ifNull: ['$firstMovedAt', at] }, at] },
+      },
+    }),
     { upsert: true },
   );
 }

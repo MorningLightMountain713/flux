@@ -2060,6 +2060,54 @@ describe('registryManager tests', () => {
       });
     });
 
+    describe('a signed move the chain has not made', () => {
+      const A = '10.7.0.20:16127';
+      const B = '10.7.0.21:16127';
+      const record = () => db.db(config.database.daemon.database).collection(config.database.daemon.collections.fluxnodeAddresses);
+      const names = async () => (await appsRepository.appLocationFromEvents()).map((row) => `${row.name}@${row.ip}`).sort();
+      const told = (broadcastedAt, firstMovedAt) => database.collection(eventsCollection).insertOne({
+        ip: A, type: 'ipchanged', dedupKey: 'ipchanged', broadcastedAt: new Date(broadcastedAt), firstMovedAt: new Date(firstMovedAt),
+        expireAt: new Date(broadcastedAt + 125 * 60_000), data: { oldIP: A, newIP: B, broadcastedAt },
+      });
+
+      beforeEach(async () => {
+        departures.resetForTests();
+        await record().deleteMany({});
+        await database.collection(eventsCollection).insertOne(makeV2Event(A, [{ name: 'AppA', hash: 'h1' }], now - 60 * 60_000));
+      });
+
+      afterEach(async () => {
+        await record().deleteMany({});
+      });
+
+      it('carries the node\'s rows on its word within the wait', async () => {
+        await told(now - 10 * 60_000, now - 10 * 60_000);
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.21:16127']);
+      });
+
+      it('leaves them where the chain lists the node once the wait from its first move has run', async () => {
+        await told(now - 16 * 60_000, now - 16 * 60_000);
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.20:16127']);
+      });
+
+      it('measures the wait from the first move, so signing again does not extend it', async () => {
+        await told(now - 60_000, now - 16 * 60_000);
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.20:16127']);
+      });
+
+      it('carries them past the wait once the chain has made the move', async () => {
+        await told(now - 16 * 60_000, now - 16 * 60_000);
+        await record().insertOne({
+          ip: B, height: 100, firstHeight: 50, changes: [{ from: A, to: B, height: 100 }],
+        });
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.21:16127']);
+      });
+    });
+
     it('answers what it holds for one address: every stored event, expired too, and the address rules that deny its rows', async () => {
       departures.resetForTests();
       const listed = Array.from({ length: 20 }, (_, i) => `10.7.0.${i + 1}:16127`);
