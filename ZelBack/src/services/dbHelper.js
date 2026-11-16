@@ -1,6 +1,5 @@
 'use strict';
 
-const { parseArgs } = require('node:util');
 const log = require('../lib/log');
 
 /**
@@ -710,145 +709,6 @@ async function collectionStats(database, collection) {
   }
 }
 
-async function findValueSatNanInAppsMessages() {
-  const dbName = config.get('database.appsglobal.database');
-  const collectionName = config.get('database.appsglobal.collections.appsMessages');
-
-  const client = databaseConnection();
-  const db = client.db(dbName);
-  const query = { valueSat: NaN };
-  const options = { projection: { _id: 0, hash: 1 } };
-
-  const result = await findInDatabase(db, collectionName, query, options);
-
-  // ToDo: Fix the db helper so this is configurable
-  const brokenMessageHashes = result.map((item) => item.hash);
-
-  return brokenMessageHashes;
-}
-
-async function findValueSatInAppsHashes() {
-  const dbName = config.get('database.daemon.database');
-  const collectionName = config.get('database.daemon.collections.appsHashes');
-
-  const client = databaseConnection();
-  const db = client.db(dbName);
-  const query = {};
-  const options = { projection: { _id: 0, hash: 1, value: 1 } };
-
-  const results = await findInDatabase(db, collectionName, query, options);
-
-  const hashToValueMap = new Map();
-
-  results.forEach((result) => {
-    hashToValueMap.set(result.hash, result.value);
-  });
-
-  return hashToValueMap;
-}
-
-async function updateValueSatInAppsMessages(brokenHashes, hashMap) {
-  const dbName = config.get('database.appsglobal.database');
-  const collectionName = config.get('database.appsglobal.collections.appsMessages');
-
-  const client = databaseConnection();
-  const db = client.db(dbName);
-
-  const updateChunk = async (hashes) => {
-    const operations = [];
-
-    hashes.forEach((hash) => {
-      const valueSat = hashMap.get(hash);
-
-      if (valueSat) {
-        const operation = {
-          updateOne: {
-            filter: { hash },
-            update: { $set: { valueSat } },
-            upsert: true,
-          },
-        };
-
-        operations.push(operation);
-      }
-    });
-
-    await bulkWriteInDatabase(db, collectionName, operations);
-  };
-
-  const hashCount = brokenHashes.length;
-  const chunkSize = 5000;
-  let startIndex = 0;
-  let endIndex = Math.min(chunkSize, hashCount);
-
-  while (startIndex < hashCount) {
-    const chunk = brokenHashes.slice(startIndex, endIndex);
-    // eslint-disable-next-line no-await-in-loop
-    await updateChunk(chunk);
-
-    startIndex = endIndex;
-    endIndex += chunk.length;
-  }
-}
-
-// The marker a completed valueSat repair leaves in the node startup tracker.
-const VALUESAT_REPAIR_MARKER = 'appsMessagesValueSatRepaired';
-
-/**
- * Gives every app message stored with a NaN valueSat the value its payment
- * record holds. Runs once: a completed repair leaves a marker, and later calls
- * return without scanning, unless `force` is set.
- * @param {object} [options]
- * @param {boolean} [options.force] Repair whether or not the marker is there.
- * @returns {Promise<void>}
- */
-async function repairNanInAppsMessagesDb({ force = false } = {}) {
-  const local = databaseConnection().db(config.get('database.local.database'));
-  const tracker = config.get('database.local.collections.nodeStartupTracker');
-  if (!force && await findOneInDatabase(local, tracker, { _id: VALUESAT_REPAIR_MARKER })) return;
-
-  const brokenHashes = await findValueSatNanInAppsMessages();
-  if (brokenHashes.length) {
-    const hashMap = await findValueSatInAppsHashes();
-    await updateValueSatInAppsMessages(brokenHashes, hashMap);
-  }
-  await updateOneInDatabase(local, tracker, { _id: VALUESAT_REPAIR_MARKER }, { $set: { repairedAt: new Date() } }, { upsert: true });
-}
-
-/**
- *
- * @param {string} command
- * @returns {Promise<void>}
- */
-async function main(command) {
-  const initiated = await initiateDB().catch(() => false);
-
-  if (!initiated) return;
-
-  if (command === 'repairMessagesCol') {
-    await repairNanInAppsMessagesDb({ force: true });
-  }
-
-  await closeDbConnection();
-}
-
-if (require.main === module) {
-  const { positionals } = parseArgs({
-    allowPositionals: true,
-    strict: true,
-  });
-
-  const validCommands = ['repairMessagesCol'];
-  const command = positionals[0];
-
-  if (!command || !validCommands.includes(command)) {
-    console.error(`Error: Invalid command. Expected one of: ${validCommands.join(', ')}`);
-    process.exit(1);
-  }
-
-  main(command);
-}
-
 module.exports = {
   ensureIndex,
   ensureIndexes,
@@ -877,7 +737,6 @@ module.exports = {
   insertManyToDatabase,
   insertOneToDatabase,
   removeDocumentsFromCollection,
-  repairNanInAppsMessagesDb,
   replaceOneInDatabase,
   updateInDatabase,
   updateOneInDatabase,
