@@ -249,7 +249,7 @@ export async function buildTempMessages(count, ttlMs) {
       type, version, appSpecifications, hash, timestamp, signature,
     } = permanentMessage;
     rows.push({
-      type, version, appSpecifications, hash, timestamp, signature, receivedAt, expireAt: new Date(receivedAt.getTime() + ttlMs), arcaneSender: true,
+      type, version, appSpecifications, hash, timestamp, signature, receivedAt, expireAt: new Date(receivedAt.getTime() + ttlMs),
     });
   }
   return rows;

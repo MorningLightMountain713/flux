@@ -127,7 +127,6 @@ function frameBytes(appSpecifications) {
       hash: 'a'.repeat(64),
       timestamp: 0,
       signature: 'a'.repeat(132),
-      arcaneSender: false,
       clientTag: 'a'.repeat(64),
       clientTagHeight: 0,
       clientTagCap: 0,

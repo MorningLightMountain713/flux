@@ -1247,7 +1247,6 @@ const controlServer = http.createServer(async (req, res) => {
         hash: msg.hash,
         timestamp: msg.timestamp,
         signature: msg.signature,
-        arcaneSender: msg.arcaneSender ?? true,
       });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: 'ok', hash: msg.hash }));

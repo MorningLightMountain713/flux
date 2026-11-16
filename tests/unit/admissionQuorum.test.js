@@ -137,7 +137,7 @@ describe('admissionQuorum tests', () => {
 
     describe('below the quorum, until the version floor is a release that tags', () => {
       // as the door builds it (unpaidAdmission.admittedMessage)
-      const UNTAGGED = { ...MESSAGE, arcaneSender: true };
+      const UNTAGGED = { ...MESSAGE };
       const TAGGED = { ...UNTAGGED, clientTag: 'c'.repeat(64), clientTagHeight: 100 };
 
       it('should let the request through the door', () => {

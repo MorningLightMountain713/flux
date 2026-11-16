@@ -22,7 +22,7 @@ function temporaryMessageExpiry(timestamp) {
 /**
  * Write a pending app message. Every check it is held to has already passed.
  * @param {object} message type, version, appSpecifications (formatted), hash,
- *   timestamp, signature, arcaneSender.
+ *   timestamp, signature.
  * @param {object} [admissionFields] What admission recorded: clientTag,
  *   clientTagHeight, clientTagCap when a submitter range granted one, origin,
  *   originKey.
@@ -42,7 +42,6 @@ async function insertTemporaryMessage(message, admissionFields = {}) {
     // The pool is swept by the chain (temporaryPoolSweep): a record leaves once its
     // payment window has closed MAX_REORG_LENGTH blocks back.
     payableUntil: temporaryPoolSweep.payableUntil(message.timestamp),
-    arcaneSender: message.arcaneSender,
     ...admissionFields,
   }).catch((error) => {
     log.error(error);

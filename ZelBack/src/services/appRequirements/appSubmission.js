@@ -633,7 +633,6 @@ async function registerAppGlobaly(params) {
     extend,
     signature,
     arcaneAttestation,
-    arcaneSender: globalState.isArcane(),
     ...tag,
   });
   await admissionQuorum.admit(temporaryAppMessage, { daemonHeight });

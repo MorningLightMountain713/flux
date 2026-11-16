@@ -218,10 +218,10 @@ async function admit(message, { daemonHeight }) {
  */
 async function admitUntagged(message, { daemonHeight }) {
   const {
-    type, version, appSpecifications, hash, timestamp, signature, arcaneSender,
+    type, version, appSpecifications, hash, timestamp, signature,
   } = message;
   const untagged = {
-    type, version, appSpecifications, hash, timestamp, signature, arcaneSender,
+    type, version, appSpecifications, hash, timestamp, signature,
   };
   const signed = await serialiseAndSignFluxBroadcast(untagged);
   if (!signed) throw new Error('This Flux node cannot sign app messages now. Try another node.');

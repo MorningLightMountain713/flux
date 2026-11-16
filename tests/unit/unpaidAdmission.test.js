@@ -37,7 +37,6 @@ describe('unpaidAdmission tests', () => {
     hash: 'hash1',
     timestamp: 1_793_351_626_510,
     signature: 'ownersig',
-    arcaneSender: true,
     ...fields,
   });
   const tagged = (fields = {}) => message({ clientTag: TAG, clientTagHeight: TAG_HEIGHT, ...fields });
@@ -109,7 +108,7 @@ describe('unpaidAdmission tests', () => {
       });
 
       expect(Object.keys(built)).to.deep.equal([
-        'type', 'version', 'appSpecifications', 'hash', 'timestamp', 'signature', 'arcaneSender', 'clientTag', 'clientTagHeight',
+        'type', 'version', 'appSpecifications', 'hash', 'timestamp', 'signature', 'clientTag', 'clientTagHeight',
       ]);
       expect(JSON.stringify(built)).to.equal(JSON.stringify(tagged()));
     });
@@ -121,7 +120,7 @@ describe('unpaidAdmission tests', () => {
 
       expect(Object.keys(built)).to.deep.equal([
         'type', 'version', 'appSpecifications', 'hash', 'contentHash', 'timestamp', 'extend', 'signature', 'arcaneAttestation', 'contentManifest',
-        'arcaneSender', 'clientTag', 'clientTagHeight',
+        'clientTag', 'clientTagHeight',
       ]);
       expect(JSON.stringify(unpaidAdmission.admittedMessage(JSON.parse(JSON.stringify(built)))), 'a peer rebuilds what it was sent').to.equal(JSON.stringify(built));
     });
@@ -248,14 +247,6 @@ describe('unpaidAdmission tests', () => {
       const admission = await unpaidAdmission.admitUnpaid(data, { frame, daemonHeight: TIP });
 
       expect(admission).to.deep.equal({ refused: 'its admitting frame is malformed' });
-    });
-
-    it('refuses a tagged message whose arcaneSender is not a boolean', async () => {
-      const data = tagged({ arcaneSender: 'x'.repeat(64) });
-
-      const admission = await unpaidAdmission.admitUnpaid(data, { frame: frameOf(data), daemonHeight: TIP });
-
-      expect(admission).to.deep.equal({ refused: 'its arcaneSender is not a boolean' });
     });
 
     it('takes a live untagged frame whatever else it carries, storing no origin', async () => {

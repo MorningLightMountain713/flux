@@ -1751,7 +1751,6 @@ async function updateAppGlobaly(params) {
     signature: cleanSignature,
     arcaneAttestation,
     ...(carriedManifest && { contentManifest: carriedManifest }),
-    arcaneSender: globalState.isArcane(),
     ...tag,
   });
   await admissionQuorum.admit(temporaryAppMessage, { daemonHeight });

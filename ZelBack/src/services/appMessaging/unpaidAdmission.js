@@ -56,7 +56,7 @@ const ORIGIN_SIGNATURE_MAX = 100;
  */
 function admittedMessage({
   type, version, appSpecifications, hash, contentHash, timestamp, extend, signature, arcaneAttestation, contentManifest,
-  arcaneSender, clientTag, clientTagHeight, clientTagCap,
+  clientTag, clientTagHeight, clientTagCap,
 }) {
   return {
     type,
@@ -69,7 +69,6 @@ function admittedMessage({
     signature,
     ...(arcaneAttestation !== undefined && { arcaneAttestation }),
     ...(contentManifest !== undefined && { contentManifest }),
-    arcaneSender,
     clientTag,
     clientTagHeight,
     // only where a submitter range granted one
@@ -329,13 +328,12 @@ function placeOf(hash, fields) {
  */
 async function admitUnpaid(message, { frame, daemonHeight }) {
   const {
-    clientTag, clientTagHeight, clientTagCap, arcaneSender,
+    clientTag, clientTagHeight, clientTagCap,
   } = message;
   if (clientTag === undefined) return untaggedRefused() ? { refused: 'it carries no client tag' } : { fields: {} };
 
   if (typeof clientTag !== 'string' || !TAG_PATTERN.test(clientTag)) return { refused: 'its client tag is malformed' };
   if (!tagHeightIsCurrent(clientTagHeight, daemonHeight)) return { refused: `its client tag height ${clientTagHeight} is not current` };
-  if (typeof arcaneSender !== 'boolean') return { refused: 'its arcaneSender is not a boolean' };
   if (clientTagCap !== undefined) {
     if (!Number.isInteger(clientTagCap) || clientTagCap <= 0) return { refused: 'its client cap is malformed' };
     const { largestClientCap } = unpaidAllowances.allowances();
