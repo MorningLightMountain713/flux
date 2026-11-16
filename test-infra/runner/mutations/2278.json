@@ -1,0 +1,90 @@
+[
+  {
+    "name": "off-list-not-negated",
+    "breaks": "the rows of an address off the node list past its grace are negated",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/appDatabase/appsRepository.js",
+        "from": "  const offListIps = absent.filter((address) => !awaitingMove.has(normalizeSocketAddress(address)));",
+        "to": "  const offListIps = [];"
+      }
+    ],
+    "red": [
+      "takes the apps of a node the list dropped once the grace has run, whatever its own daemon says",
+      "takes the apps of a node that moved and left the list, without waiting for the move",
+      "takes the apps of a node that told its move and left the list before the chain listed it there"
+    ]
+  },
+  {
+    "name": "chain-move-not-held",
+    "breaks": "an off-list address the chain moved its node away from keeps its rows for the node's move",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/appDatabase/appsRepository.js",
+        "from": "    standing.add(from);\n    fluxEventBus.count('location:awaitingMove', from);\n",
+        "to": ""
+      }
+    ],
+    "red": [
+      "takes the apps of a node that moved and left the list, without waiting for the move",
+      "keeps the apps of a node the chain moved that has not told its move, with no limit in blocks, until it tells it"
+    ]
+  },
+  {
+    "name": "new-address-listing-ignored",
+    "breaks": "a hold ends when the address the chain moved the node to is off the list too",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/appDatabase/appsRepository.js",
+        "from": "    if (!departures.isListed(to)) return;\n",
+        "to": ""
+      }
+    ],
+    "red": [
+      "takes the apps of a node that moved and left the list, without waiting for the move"
+    ]
+  },
+  {
+    "name": "word-unbounded",
+    "breaks": "a move the chain has not made carries a node's rows for addressMoveWaitMs only",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/appDatabase/appsRepository.js",
+        "from": "  if (unvouched.length === 0) return moves;",
+        "to": "  return moves;"
+      }
+    ],
+    "red": [
+      "holds the apps where the chain lists a node once its word has run out, and the node keeps them where it is"
+    ]
+  },
+  {
+    "name": "word-ignored",
+    "breaks": "a move the chain has not made carries a node's rows on its word within addressMoveWaitMs",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/appDatabase/appsRepository.js",
+        "from": "  const onWord = (move) => now.getTime() - (move.firstMovedAt ?? move.broadcastedAt).getTime() < config.get('fluxapps.addressMoveWaitMs');",
+        "to": "  const onWord = () => false;"
+      }
+    ],
+    "red": [
+      "takes the apps of a node that told its move and left the list before the chain listed it there",
+      "holds the apps where the chain lists a node once its word has run out, and the node keeps them where it is"
+    ]
+  },
+  {
+    "name": "own-move-judged",
+    "breaks": "a node carries its own move whatever its age",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/appDatabase/appsRepository.js",
+        "from": "    return onWord(move) || to === ownAddress || made",
+        "to": "    return onWord(move) || made"
+      }
+    ],
+    "red": [
+      "holds the apps where the chain lists a node once its word has run out, and the node keeps them where it is"
+    ]
+  }
+]

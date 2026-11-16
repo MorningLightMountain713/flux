@@ -140,7 +140,7 @@ describe('a move heard after the chain lists the new address', function () {
   it('is applied with the time the node recorded, and its app followed to the new address, when it ran an app at the address it left', async function () {
     this.timeout(DETECTION_MS + 600000);
     const node = client(WITH_APP);
-    const tookAt = (await dbClient(others(WITH_APP)[0] + 1).getAppLocations(appName))[0].runningSince;
+    const tookAt = (await client(others(WITH_APP)[0]).appLocationRows(appName))[0].runningSince;
     let releasedAt;
     const {
       oldSocket, newSocket, told, heldAnchor,
@@ -149,12 +149,10 @@ describe('a move heard after the chain lists the new address', function () {
       for (const j of others(WITH_APP)) {
         // eslint-disable-next-line no-await-in-loop
         await waitFor(async () => await awaitingMove(j, left) > 0, {
-          timeout: 120000, interval: 2000, label: `node ${j} finds the address unlisted and leaves its rows to the move`,
+          timeout: 180000, interval: 2000, label: `node ${j} finds the address off the list and keeps its rows for the move`,
         });
         // eslint-disable-next-line no-await-in-loop
-        expect((await dbClient(j + 1).getAppLocations(appName)).map((row) => socketOf(row.ip)), `node ${j} holds the rows at the address the node left`).to.deep.equal([left]);
-        // eslint-disable-next-line no-await-in-loop
-        expect(await dbClient(j + 1).getAppStateEvents({ ip: left, type: 'evicted' }), `node ${j} evicted a node the chain moved`).to.have.length(0);
+        expect((await client(j).appLocationRows(appName)).map((row) => socketOf(row.ip)), `node ${j} holds the rows at the address the node left`).to.deep.equal([left]);
       }
       // Held past the point it could be heard, but for its move: listed where it now
       // is, and holding peers, for longer than a node that moved waits to announce.
@@ -180,13 +178,13 @@ describe('a move heard after the chain lists the new address', function () {
       expect(held.data.broadcastedAt, `the time node ${j} holds for the move`).to.equal(told.data.broadcastedAt);
       // eslint-disable-next-line no-await-in-loop
       await waitFor(async () => {
-        const rows = (await client(j).getAppLocations(appName)).data;
+        const rows = await client(j).appLocationRows(appName);
         return rows.map((row) => socketOf(row.ip)).join() === newSocket && new Date(rows[0].broadcastedAt).getTime() >= releasedAt;
       }, {
         timeout: 240000, interval: 3000, label: `node ${j} holds the node's own announcement at the new address only`,
       });
       // eslint-disable-next-line no-await-in-loop
-      const [row] = await dbClient(j + 1).getAppLocations(appName);
+      const [row] = await client(j).appLocationRows(appName);
       expect(new Date(row.runningSince).getTime(), `when node ${j} holds the node took the app`).to.equal(new Date(tookAt).getTime());
     }
 

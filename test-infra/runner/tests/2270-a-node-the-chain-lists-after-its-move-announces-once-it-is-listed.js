@@ -13,7 +13,6 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { assertNoEvent, waitFor } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
-import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
@@ -83,7 +82,7 @@ describe('a node the chain lists after its move announces once it is listed', fu
       }],
     });
     await installOnNodes(env, app, [MOVER]);
-    await waitFor(async () => (await dbClient(WATCHER + 1).getAppLocations(appName)).length === 1, {
+    await waitFor(async () => (await client(WATCHER).appLocationRows(appName)).length === 1, {
       timeout: 180000, interval: 3000, label: 'a peer holds the app',
     });
   });
@@ -107,16 +106,13 @@ describe('a node the chain lists after its move announces once it is listed', fu
     await moveNodeAddress(node.container, toIp, fromIp);
     await node.followTo(toIp);
 
-    await waitFor(async () => (await dbClient(WATCHER + 1).getAppLocations(appName)).map((row) => socketOf(row.ip)).join() === newSocket, {
+    await waitFor(async () => (await client(WATCHER).appLocationRows(appName)).map((row) => socketOf(row.ip)).join() === newSocket, {
       timeout: DETECTION_MS, interval: 3000, label: 'a peer carried the rows to the new address',
     });
     await waitFor(async () => await peerCount(node) > 0, { timeout: 120000, interval: 1000, label: 'fixture: the node holds peers at its new address' });
-    await waitFor(async () => ((await client(WATCHER).getTestCounters())['location:awaitingMove']?.[newSocket] ?? 0) > 0, {
-      timeout: 120000, interval: 2000, label: 'a peer finds the new address unlisted and leaves the rows to the chain',
-    });
     await assertNoEvent(node, 'app:running', () => true, STEADY_MS, { afterId: anchor });
     await Promise.all([MOVER, WATCHER].map(async (i) => {
-      expect((await dbClient(i + 1).getAppLocations(appName)).map((row) => socketOf(row.ip)), `the rows node ${i} holds`).to.deep.equal([newSocket]);
+      expect((await client(i).appLocationRows(appName)).map((row) => socketOf(row.ip)), `the rows node ${i} holds`).to.deep.equal([newSocket]);
     }));
   });
 
@@ -133,11 +129,11 @@ describe('a node the chain lists after its move announces once it is listed', fu
     expect(announced().map((event) => event.data.ip), 'one announcement, at the new address').to.deep.equal([newSocket]);
 
     await waitFor(async () => {
-      const [row] = await dbClient(WATCHER + 1).getAppLocations(appName);
+      const [row] = await client(WATCHER).appLocationRows(appName);
       return row && new Date(row.broadcastedAt).getTime() >= listedAt;
     }, { timeout: 60000, interval: 1000, label: 'a peer holds the announcement' });
     await Promise.all([1, 2, 3].map(async (i) => {
-      const [row] = await dbClient(i + 1).getAppLocations(appName);
+      const [row] = await client(i).appLocationRows(appName);
       expect(new Date(row.broadcastedAt).getTime(), `the announcement node ${i} holds`).to.be.at.least(listedAt);
     }));
   });

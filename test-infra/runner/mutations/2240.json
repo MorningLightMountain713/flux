@@ -1,0 +1,17 @@
+[
+  {
+    "name": "chain-move-not-held",
+    "breaks": "an off-list address the chain moved its node away from keeps its rows for the node's move",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/appDatabase/appsRepository.js",
+        "from": "    standing.add(from);\n    fluxEventBus.count('location:awaitingMove', from);\n",
+        "to": ""
+      }
+    ],
+    "red": [
+      "stands at the address it left while the chain lists it elsewhere and the move is unheard",
+      "stands on a peer that restarts and starts the address's grace again"
+    ]
+  }
+]

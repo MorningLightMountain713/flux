@@ -119,14 +119,3 @@ export async function ipchangedEvent({
     data,
   };
 }
-
-// Some node judged this one gone, at createdAt. Carries no broadcastedAt, so a
-// serving node's timestamp sort puts it at the front of a sync response.
-export function evictedEvent({ nodeNum, createdAt }) {
-  return {
-    type: 'evicted',
-    ip: socketAddr(nodeNum),
-    dedupKey: 'evicted',
-    createdAt: new Date(createdAt),
-  };
-}
