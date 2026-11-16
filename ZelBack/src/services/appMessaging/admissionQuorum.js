@@ -49,6 +49,8 @@ const RECEIPT_STATE = Object.freeze({
 });
 
 const MESSAGE_HASH = /^[0-9a-f]{64}$/;
+// The admitting node's reading of its client, which a release that does not tag never sends.
+const TAG_FIELDS = Object.freeze(['clientTag', 'clientTagHeight', 'clientTagCap']);
 const REASON_MAX = 300;
 
 /**
@@ -217,12 +219,8 @@ async function admit(message, { daemonHeight }) {
  * @param {{daemonHeight: number}} options
  */
 async function admitUntagged(message, { daemonHeight }) {
-  const {
-    type, version, appSpecifications, hash, timestamp, signature,
-  } = message;
-  const untagged = {
-    type, version, appSpecifications, hash, timestamp, signature,
-  };
+  const { hash } = message;
+  const untagged = Object.fromEntries(Object.entries(message).filter(([field]) => !TAG_FIELDS.includes(field)));
   const signed = await serialiseAndSignFluxBroadcast(untagged);
   if (!signed) throw new Error('This Flux node cannot sign app messages now. Try another node.');
   const admission = await unpaidAdmission.admitUnpaid(untagged, { frame: JSON.parse(signed), daemonHeight });

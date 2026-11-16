@@ -22,7 +22,8 @@ function temporaryMessageExpiry(timestamp) {
 /**
  * Write a pending app message. Every check it is held to has already passed.
  * @param {object} message type, version, appSpecifications (formatted), hash,
- *   timestamp, signature.
+ *   timestamp, signature, and a v9 message's contentHash, extend,
+ *   arcaneAttestation and contentManifest where present.
  * @param {object} [admissionFields] What admission recorded: clientTag,
  *   clientTagHeight, clientTagCap when a submitter range granted one, origin,
  *   originKey.
@@ -36,6 +37,9 @@ async function insertTemporaryMessage(message, admissionFields = {}) {
     hash: message.hash,
     timestamp: message.timestamp,
     signature: message.signature,
+    ...(message.contentHash !== undefined && { contentHash: message.contentHash, extend: message.extend }),
+    ...(message.arcaneAttestation !== undefined && { arcaneAttestation: message.arcaneAttestation }),
+    ...(message.contentManifest !== undefined && { contentManifest: message.contentManifest }),
   };
   const { stored } = await appRecords.messages().storeContents(contents, {
     receivedAt: new Date(),

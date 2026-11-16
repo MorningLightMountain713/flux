@@ -165,6 +165,20 @@ describe('admissionQuorum tests', () => {
         });
       });
 
+      it('should write and send a v9 message with its signed fields and attestation, without its tag', async () => {
+        const { mod, deps } = withPeers(['10.0.0.1']);
+        deps.untaggedRefused.returns(false);
+        deps.admitUnpaid.resolves({ fields: {} });
+        const v9 = {
+          ...MESSAGE, version: 2, contentHash: 'c'.repeat(64), extend: false, arcaneAttestation: { a: 1 }, contentManifest: { m: 1 },
+        };
+
+        await mod.admit({ ...v9, clientTag: 'c'.repeat(64), clientTagHeight: 100, clientTagCap: 7 }, { daemonHeight: 100 });
+
+        expect(deps.sign.firstCall.args[0]).to.eql(v9);
+        sinon.assert.calledOnceWithExactly(deps.insert, v9, {});
+      });
+
       it('should write nothing and send nothing when the message is refused', async () => {
         const { mod, peerManager, deps } = withPeers(['10.0.0.1']);
         deps.untaggedRefused.returns(false);
