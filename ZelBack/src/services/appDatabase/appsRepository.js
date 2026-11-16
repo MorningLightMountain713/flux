@@ -678,14 +678,22 @@ async function addressesAwaitingMove(collection, absent) {
   const standing = new Set();
   const judged = [...new Set(absent.map(normalizeSocketAddress))];
   if (judged.length === 0) return standing;
+  // Each judgement of an off-list address, by its outcome: what a reader of the
+  // running set decided, per address.
+  const judgement = (address, outcome) => fluxEventBus.count('location:offListJudged', address, outcome);
   let moves;
   try {
-    if (!fluxnodeAddressRecord.holds(departures.listHeight())) return new Set(judged);
+    if (!fluxnodeAddressRecord.holds(departures.listHeight())) {
+      judged.forEach((address) => judgement(address, 'recordBehind'));
+      return new Set(judged);
+    }
     moves = await fluxnodeAddressRecord.movedAwayFromEach(judged);
   } catch (error) {
     log.warn(`appLocationFromEvents - the chain's moves cannot be read, no off-list address judged: ${error.message}`);
+    judged.forEach((address) => judgement(address, 'recordUnreadable'));
     return new Set(judged);
   }
+  moves.forEach((move, address) => { if (move === null) judgement(address, 'notMoved'); });
   const moved = [...moves].filter(([, move]) => move !== null);
   if (moved.length === 0) return standing;
 
@@ -700,11 +708,21 @@ async function addressesAwaitingMove(collection, absent) {
     .map(({ at }) => at.getTime()));
 
   moved.forEach(([from, { to }]) => {
-    if (!departures.isListed(to)) return;
+    if (!departures.isListed(to)) {
+      judgement(from, 'movedOffList');
+      return;
+    }
     const announcedHere = latestAt(from, 'apprunning');
-    if (latestAt(to, 'apprunning') > announcedHere) return;
-    if (latestAt(to, 'nodedown') > announcedHere) return;
+    if (latestAt(to, 'apprunning') > announcedHere) {
+      judgement(from, 'announcedThere');
+      return;
+    }
+    if (latestAt(to, 'nodedown') > announcedHere) {
+      judgement(from, 'certifiedDown');
+      return;
+    }
     standing.add(from);
+    judgement(from, 'held');
     fluxEventBus.count('location:awaitingMove', from);
   });
   return standing;
