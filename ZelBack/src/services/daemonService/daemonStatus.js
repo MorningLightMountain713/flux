@@ -130,6 +130,7 @@ async function fluxDaemonBlockchainInfo() {
     // height that no longer exists.
     currentDaemonHeader = daemonBlockChainInfo.data.headers;
     lastChainUpdateAt = process.hrtime.bigint();
+    publishDaemonReachable(true);
     publishDaemonSynced();
     fluxEventBus.publish('daemon:polled', { height: currentDaemonHeight, headers: currentDaemonHeader });
     notifyHeight(currentDaemonHeight);

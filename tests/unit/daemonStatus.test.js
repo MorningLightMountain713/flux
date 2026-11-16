@@ -215,6 +215,15 @@ describe('daemonStatus tests', () => {
       expect(capabilities.isUp('daemonSynced')).to.equal(false);
     });
 
+    it('raises daemonReachable and daemonSynced at its first chain reading, as push mode takes it at startup', async () => {
+      daemonServiceBlockchainRpcsStub.resolves({ status: 'success', data: { blocks: 1000, headers: 1000 } });
+
+      await daemonStatus.fluxDaemonBlockchainInfo();
+
+      expect(capabilities.isUp('daemonReachable')).to.equal(true);
+      expect(capabilities.isUp('daemonSynced')).to.equal(true);
+    });
+
     it('raises daemonSynced from a pushed tip at the header', () => {
       capabilities.setForTests('daemonReachable', true);
       daemonStatus.setCurrentDaemonHeader(2000);
