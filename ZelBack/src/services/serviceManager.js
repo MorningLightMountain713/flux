@@ -12,6 +12,7 @@ const { untilSucceeds } = require('./utils/untilSucceeds');
 const explorerService = require('./explorerService');
 const chainState = require('./chainState');
 const fluxCommunication = require('./fluxCommunication');
+const tempMessageHold = require('./appMessaging/tempMessageHold');
 const appQueryService = require('./appQuery/appQueryService');
 const networkStateService = require('./networkStateService');
 const fluxNetworkHelper = require('./fluxNetworkHelper');
@@ -724,6 +725,9 @@ async function startFluxFunctions() {
         // this round's completion.
         peerManager.syncResponseWanted = (peerSocket, requestTimestamp) => orchestrator.isSyncResponseWanted(peerSocket, requestTimestamp);
         peerManager.syncArrivalWanted = (peerSocket) => orchestrator.isSyncArrivalWanted(peerSocket);
+        // What a previous run held for checking is counted before the orchestrator
+        // judges whether the hold is empty, and checked once the registry is ready.
+        await untilSucceeds('Held message count', () => tempMessageHold.start(fluxCommunication.settleHeldAppMessage));
 
         // The other half of the peer-gated fallback. The orchestrator stops a node
         // whose peer set keeps collapsing from ever reaching READY, which is silent;
