@@ -31,6 +31,7 @@ const {
 const { stubRegistry, stubHostedInstances, installedRecord } = require('./fixtures/appRecords');
 const { NODE_DOWN_GRACE_MS } = require('../../ZelBack/src/services/utils/appConstants');
 const { departures, OFF_LIST_GRACE_MS } = require('../../ZelBack/src/services/appDatabase/offListDepartures');
+const ownAddressRepository = require('../../ZelBack/src/services/appDatabase/ownAddressRepository');
 
 // The spec library is real here, not stubbed — see tests/unit/fixtures/fluxSpec.js
 // for why. This module owns the registry and the app-spec view API, so what it is
@@ -2096,6 +2097,17 @@ describe('registryManager tests', () => {
         await told(now - 60_000, now - 16 * 60_000);
 
         expect(await names()).to.deep.equal(['AppA@10.7.0.20:16127']);
+      });
+
+      it('carries them past the wait when this node holds the address the move names', async () => {
+        await told(now - 16 * 60_000, now - 16 * 60_000);
+        const ownRecord = () => db.db(config.database.local.database).collection(config.database.local.collections.ownAddress);
+        await ownAddressRepository.adopt(B);
+        try {
+          expect(await names()).to.deep.equal(['AppA@10.7.0.21:16127']);
+        } finally {
+          await ownRecord().deleteMany({});
+        }
       });
 
       it('carries them past the wait once the chain has made the move', async () => {

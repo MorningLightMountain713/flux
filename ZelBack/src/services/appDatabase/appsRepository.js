@@ -18,7 +18,9 @@ const {
 } = require('../utils/appConstants');
 const { departures, rowForms } = require('./offListDepartures');
 const fluxnodeAddressRecord = require('../fluxnodeAddressRecord');
+const ownAddressRepository = require('./ownAddressRepository');
 const { normalizeSocketAddress } = require('../utils/socketAddressUtils');
+const fluxEventBus = require('../utils/fluxEventBus');
 const { nodeChain } = require('../utils/nodeChain');
 
 // The content manifests a node holds, one row per manifest. Not in appConstants
@@ -620,8 +622,10 @@ async function resolveAddressMoves(collection, now) {
  * made, and, on the node's word alone, those within addressMoveWaitMs of the first
  * move from their address the row has held. A node can sign a move to any address,
  * so one the chain has not reached in that time leaves its rows where the chain
- * lists the node. While the chain's record is behind the node list, or cannot be
- * read, every move is carried.
+ * lists the node. A move to the address this node holds is carried whatever its
+ * age: the node knows where it is, whatever the chain has reached. While the
+ * chain's record is behind the node list, or cannot be read, every move is
+ * carried.
  * @param {object[]} moves stored moves: ip, broadcastedAt, firstMovedAt, data.newIP
  * @param {Date} now
  * @returns {Promise<object[]>}
@@ -631,15 +635,21 @@ async function movesTheChainVouchesFor(moves, now) {
   const unvouched = moves.filter((move) => !onWord(move));
   if (unvouched.length === 0) return moves;
   let made;
+  let ownAddress;
   try {
     if (!fluxnodeAddressRecord.holds(departures.listHeight())) return moves;
-    made = await fluxnodeAddressRecord.movedAwayFromEach(unvouched.map((move) => move.ip));
+    [made, ownAddress] = await Promise.all([
+      fluxnodeAddressRecord.movedAwayFromEach(unvouched.map((move) => move.ip)),
+      ownAddressRepository.read().then((record) => (record?.socketAddress ? normalizeSocketAddress(record.socketAddress) : null)),
+    ]);
   } catch (error) {
     log.warn(`appLocationFromEvents - the chain's moves cannot be read, every move carried: ${error.message}`);
     return moves;
   }
-  return moves.filter((move) => onWord(move)
-    || made.get(normalizeSocketAddress(move.ip))?.to === normalizeSocketAddress(move.data.newIP));
+  return moves.filter((move) => {
+    const to = normalizeSocketAddress(move.data.newIP);
+    return onWord(move) || to === ownAddress || made.get(normalizeSocketAddress(move.ip))?.to === to;
+  });
 }
 
 /**
@@ -695,6 +705,7 @@ async function addressesAwaitingMove(collection, absent) {
     if (latestAt(to, 'apprunning') > announcedHere) return;
     if (latestAt(to, 'nodedown') > announcedHere) return;
     standing.add(from);
+    fluxEventBus.count('location:awaitingMove', from);
   });
   return standing;
 }
