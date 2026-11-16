@@ -1900,9 +1900,11 @@ class FluxPeerManager extends EventEmitter {
     }
 
     const key = `${ipv4Peer}:${port}`;
-    if (this.has(key)) {
-      const existing = this.get(key);
-      if (existing && !existing.isAlive) {
+    // A connection still in its link handshake is held as much as a joined one:
+    // a crossing pair is resolved by the same rule at both ends either way.
+    const existing = this.connectionTo(key);
+    if (existing) {
+      if (!existing.isAlive) {
         log.info(`Replacing stale ${existing.direction} connection ${key}`);
         this.add(ws, ipv4Peer, port, { source: PEER_SOURCE.INBOUND, ...metadata });
         return;

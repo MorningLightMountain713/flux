@@ -2120,6 +2120,55 @@ describe('FluxPeerManager tests', () => {
         }, 1100);
       });
     });
+
+    // Between Arcane nodes a connection is held from its open, while its link
+    // handshake settles: a dial crossing it is resolved by the same rule, so the
+    // two ends never each close the half the other keeps.
+    describe('an inbound dial crossing an outbound one still in its link handshake', () => {
+      let held;
+      let crossing;
+      let settle;
+
+      beforeEach(() => {
+        manager.numberOfFluxNodes = 10_000;
+        const settles = [];
+        settle = () => settles.forEach((resolve) => resolve());
+        manager.linkHandshake = () => new Promise((resolve) => { settles.push(resolve); });
+        held = createMockWs('8.8.8.8', '16127');
+        manager.add(held, '8.8.8.8', '16127', { source: PEER_SOURCE.DETERMINISTIC });
+        expect(manager.has('8.8.8.8:16127'), 'fixture: the held dial has not joined').to.equal(false);
+        expect(manager.connectionTo('8.8.8.8:16127').direction, 'fixture: the held connection is this node\'s dial').to.equal(DIRECTION.OUTBOUND);
+        crossing = createMockWs('8.8.8.8', '16127');
+      });
+
+      afterEach(() => {
+        settle();
+        manager.linkHandshake = null;
+      });
+
+      it('refuses the inbound when this node has the lower address, and keeps its own dial', (done) => {
+        manager.setOwnSocketAddress('1.1.1.1:16127');
+
+        manager.validateAndAddInbound(crossing, '16127', createMockReq('8.8.8.8'));
+
+        setTimeout(() => {
+          sinon.assert.calledWith(crossing.close, CLOSE_CODES.DUPLICATE_PEER, sinon.match(/already connected/));
+          sinon.assert.notCalled(held.close);
+          expect(manager.connectionTo('8.8.8.8:16127').direction).to.equal(DIRECTION.OUTBOUND);
+          done();
+        }, 1100);
+      });
+
+      it('takes the inbound in place of its own dial when the peer has the lower address', () => {
+        manager.setOwnSocketAddress('9.9.9.9:16127');
+
+        manager.validateAndAddInbound(crossing, '16127', createMockReq('8.8.8.8'));
+
+        sinon.assert.calledWith(held.close, CLOSE_CODES.DUPLICATE_PEER);
+        sinon.assert.notCalled(crossing.close);
+        expect(manager.connectionTo('8.8.8.8:16127').direction).to.equal(DIRECTION.INBOUND);
+      });
+    });
   });
 
   describe('the crossing tie-break', () => {
