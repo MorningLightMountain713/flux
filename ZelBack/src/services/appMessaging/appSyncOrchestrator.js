@@ -8,6 +8,7 @@ const appHashSyncService = require('./appHashSyncService');
 const contentManifestSyncService = require('./contentManifestSyncService');
 const ingressAttestationSyncService = require('./ingressAttestationSyncService');
 const peerNotification = require('./peerNotification');
+const tempMessageHold = require('./tempMessageHold');
 const globalState = require('../utils/globalState');
 const capabilities = require('../utils/capabilities');
 const peerCodec = require('../utils/peerCodec');
@@ -64,6 +65,9 @@ const BLOCKS_PER_MINUTE = 2;
 //
 // Order is the order they go out on the wire.
 const SYNC_TYPES = Object.freeze(['apptemp', 'apprunning', 'appinstalling', 'apperrors']);
+
+// The orchestrator that is started, for the test-state snapshot.
+let running = null;
 
 /**
  * A fresh record of WHICH peers have answered which stream.
@@ -188,6 +192,10 @@ class AppSyncOrchestrator {
    * a restart.
    */
   #syncBudgetSpent = false;
+  // Peers whose chunks this node is working through, so no clock runs against them.
+  #workingOn = new Set();
+  // A block timer that has run out grants authority once what was held is checked.
+  #timerHoldChecked = false;
   #syncTimeout = null;
   // WHICH peers answered, not how many answers arrived. Three responses from one
   // peer are one peer's view of the network, and counting them as three
@@ -213,6 +221,7 @@ class AppSyncOrchestrator {
   #ephemeralUnstoredHandler = null;
   #ephemeralWriteFailedHandler = null;
   #ephemeralProgressHandler = null;
+  #ephemeralBusyHandler = null;
   #syncPeersAvailableHandler = null;
   #peerReestablishedHandler = null;
   // Peers with a scoped reconnect pull in flight, each with the loss its pull
@@ -320,6 +329,16 @@ class AppSyncOrchestrator {
     return this.#requests.isOpen(peer.key, id === null ? { channel } : { channel, id });
   }
 
+  /**
+   * Whether a sync response arriving now is taken. A request finishing work already
+   * received takes nothing further, so no peer holds an attempt open past its budget.
+   * @param {{key: string, connectionId?: number|null}} peer the socket a response arrived on
+   * @returns {boolean}
+   */
+  isSyncArrivalWanted(peer) {
+    return this.isSyncResponseWanted(peer) && !this.#requests.isFinishingWork(peer.key);
+  }
+
   #setState(newState) {
     const prevState = this.#state;
     if (prevState === newState) return;
@@ -335,9 +354,22 @@ class AppSyncOrchestrator {
     }
   }
 
+  /**
+   * Where this node's state-sync attempt stands. While it is `open` the node
+   * asks each peer that connects for its app state; `complete` and
+   * `budgetSpent` ask nobody until the attempt starts again.
+   * @returns {'open'|'complete'|'budgetSpent'}
+   */
+  syncAttempt() {
+    if (this.#stateSyncComplete) return 'complete';
+    if (this.#syncBudgetSpent) return 'budgetSpent';
+    return 'open';
+  }
+
   async start(bootContext) {
     if (this.#started) return;
     this.#started = true;
+    running = this;
     log.info(`AppSyncOrchestrator - Starting in state ${this.#state}`);
 
     this.#bootContext = bootContext;
@@ -421,6 +453,9 @@ class AppSyncOrchestrator {
 
     this.#ephemeralProgressHandler = (peerKey) => this.#onEphemeralSyncProgress(peerKey);
     appSyncEvents.on(EVENTS.EPHEMERAL_SYNC_PROGRESS, this.#ephemeralProgressHandler);
+
+    this.#ephemeralBusyHandler = (peerKey) => this.#onEphemeralSyncBusy(peerKey);
+    appSyncEvents.on(EVENTS.EPHEMERAL_SYNC_BUSY, this.#ephemeralBusyHandler);
 
     this.#hashUnresolvedHandler = () => this.#onHashUnresolved();
     appSyncEvents.on(EVENTS.HASH_UNRESOLVED, this.#hashUnresolvedHandler);
@@ -681,10 +716,24 @@ class AppSyncOrchestrator {
    * @param {string} peerKey ip:port
    */
   #onEphemeralSyncProgress(peerKey) {
+    this.#workingOn.delete(peerKey);
+    if (this.#requests.isFinishingWork(peerKey)) {
+      this.#requests.settle(peerKey, 'timedOut');
+      return;
+    }
     this.#requests.note(peerKey, {
       timeoutMs: STALL_MS,
       onTimeout: (key) => this.#onRequestDeadline(key, 'stopped mid-answer'),
     });
+  }
+
+  /**
+   * This node is working through what a peer sent, so the peer is not being waited on.
+   * @param {string} peerKey ip:port
+   */
+  #onEphemeralSyncBusy(peerKey) {
+    this.#workingOn.add(peerKey);
+    this.#requests.note(peerKey);
   }
 
   #onEphemeralSyncComplete(syncType, peerKey, requestTimestamp = null) {
@@ -732,24 +781,28 @@ class AppSyncOrchestrator {
     });
     if (this.#completionHeld) return;
     if (!Object.values(this.#syncCompletions).every((peers) => peers.size >= MIN_SYNC_COMPLETIONS)) return;
-    if (fluxEventBus.isCheckpointHeld(fluxEventBus.Checkpoint.APPSYNC_BEFORE_AUTHORITATIVE)) {
-      this.#own(this.#completeStateSyncWhenReleased());
-      return;
-    }
-    this.#completeStateSync();
+    this.#own(this.#completeStateSyncOnceChecked());
   }
 
   /**
-   * Hold a completed sync at the authority checkpoint, and complete it on release.
+   * Complete the sync once every message taken as it arrived has been checked
+   * (tempMessageHold), and on release of the authority checkpoint.
    *
    * Released into a reset or a stop, it completes nothing: the answers it was
    * holding belong to an attempt that has ended.
    * @returns {Promise<void>}
    */
-  async #completeStateSyncWhenReleased() {
+  async #completeStateSyncOnceChecked() {
     const attempt = this.#syncCompletions;
     this.#completionHeld = true;
+    // The answers are in: the budget no longer bounds this attempt.
+    if (this.#syncTimeout) {
+      clearTimeout(this.#syncTimeout);
+      this.#syncTimeout = null;
+    }
     try {
+      // The messages taken as they arrived are checked before the sync counts.
+      await tempMessageHold.drained();
       await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.APPSYNC_BEFORE_AUTHORITATIVE);
     } finally {
       this.#completionHeld = false;
@@ -866,6 +919,22 @@ class AppSyncOrchestrator {
    */
   #closeRound(why) {
     const outstanding = this.#requests.settleAll('timedOut');
+    if (outstanding) {
+      log.info(`AppSyncOrchestrator - ${outstanding} state-sync ${outstanding === 1 ? 'request was' : 'requests were'} still outstanding when ${why}`);
+    }
+    return outstanding;
+  }
+
+  /**
+   * #closeRound, sparing the requests finishing work already received.
+   * @param {string} why For the log.
+   * @returns {number} how many were closed.
+   */
+  #closeUnfinishedRound(why) {
+    let outstanding = 0;
+    this.#requests.keys().forEach((peerKey) => {
+      if (!this.#requests.isFinishingWork(peerKey) && this.#requests.settle(peerKey, 'timedOut')) outstanding += 1;
+    });
     if (outstanding) {
       log.info(`AppSyncOrchestrator - ${outstanding} state-sync ${outstanding === 1 ? 'request was' : 'requests were'} still outstanding when ${why}`);
     }
@@ -1071,9 +1140,12 @@ class AppSyncOrchestrator {
         if (this.#syncTimeout !== budget) return;
         this.#syncTimeout = null;
         if (this.#stateSyncComplete) return;
-        this.#closeRound('the budget ran out');
+        // A peer whose chunks this node is still working through keeps its request
+        // for that work and takes nothing further.
+        this.#workingOn.forEach((peerKey) => this.#requests.finishWork(peerKey));
+        this.#closeUnfinishedRound('the budget ran out');
         this.#syncBudgetSpent = true;
-        this.#requests.discardAll();
+        this.#requests.discardAllButFinishing();
         const counts = this.#completionCounts();
         const answered = Object.entries(counts).map(([type, count]) => `${type}=${count}`).join(' ');
         log.warn(`AppSyncOrchestrator - Sync budget spent, peers answered: ${answered}`);
@@ -1166,6 +1238,8 @@ class AppSyncOrchestrator {
     // Everything asked in the attempt that is ending is forgotten outright: the
     // sync starts over, so a peer already tried is a peer to try again.
     this.#requests.discardAll();
+    this.#workingOn.clear();
+    this.#timerHoldChecked = false;
     this.#syncBudgetSpent = false;
     if (this.#syncTimeout) {
       clearTimeout(this.#syncTimeout);
@@ -1511,8 +1585,9 @@ class AppSyncOrchestrator {
   /**
    * Publish whether this node's ephemeral app state is worth another node's
    * survey, and its own callers' reads: `appStateSynced` once its own state sync
-   * completed or it has spent the block timer taking live broadcasts, and, for
-   * the sync responder's deadline, whether the block timer has run out. Called
+   * completed or it has spent the block timer taking live broadcasts and checked
+   * what it held (tempMessageHold), and, for the sync responder's deadline,
+   * whether the block timer has run out with what it held checked. Called
    * wherever either input moves. A peer asking for app state is refused while
    * neither holds, because an empty answer from a node that does not yet know is
    * indistinguishable from an empty answer from one that does, and the asker
@@ -1521,7 +1596,7 @@ class AppSyncOrchestrator {
    */
   #publishStateSyncAuthority() {
     const synced = capabilities.claim('appStateSynced', 'appSyncOrchestrator');
-    const deadlinePassed = this.#isBlockTimerExpired();
+    const deadlinePassed = this.#isBlockTimerExpired() && this.#isStateSyncReady();
     if (this.#stateSyncComplete) synced.raise('ephemeral state sync complete');
     else if (deadlinePassed) synced.raise('block fallback elapsed taking live broadcasts');
     else synced.lower('ephemeral state sync not complete');
@@ -1530,7 +1605,9 @@ class AppSyncOrchestrator {
 
   #isStateSyncReady() {
     if (this.#stateSyncComplete) return true;
-    return this.#isBlockTimerExpired();
+    if (!this.#isBlockTimerExpired()) return false;
+    this.#timerHoldChecked ||= tempMessageHold.isEmpty();
+    return this.#timerHoldChecked;
   }
 
   // The state is a pure function of the LEVELS; events only update a level and
@@ -1823,6 +1900,7 @@ class AppSyncOrchestrator {
 
   async stop() {
     this.#started = false;
+    if (running === this) running = null;
     // A stopped orchestrator is not authoritative about anything. Left true, a
     // node mid-shutdown goes on answering surveys from a view it is no longer
     // maintaining.
@@ -1840,6 +1918,7 @@ class AppSyncOrchestrator {
       appSyncEvents.removeListener(EVENTS.EPHEMERAL_SYNC_UNSTORED, this.#ephemeralUnstoredHandler);
       appSyncEvents.removeListener(EVENTS.EPHEMERAL_SYNC_WRITE_FAILED, this.#ephemeralWriteFailedHandler);
       appSyncEvents.removeListener(EVENTS.EPHEMERAL_SYNC_PROGRESS, this.#ephemeralProgressHandler);
+      appSyncEvents.removeListener(EVENTS.EPHEMERAL_SYNC_BUSY, this.#ephemeralBusyHandler);
     }
     if (this.#hashUnresolvedHandler) {
       appSyncEvents.removeListener(EVENTS.HASH_UNRESOLVED, this.#hashUnresolvedHandler);
@@ -1887,5 +1966,7 @@ class AppSyncOrchestrator {
     }
   }
 }
+
+fluxEventBus.snapshot('orchestrator', () => ({ state: globalState.appSyncState, attempt: running?.syncAttempt() ?? null }));
 
 module.exports = { AppSyncOrchestrator, STATES };

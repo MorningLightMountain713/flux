@@ -723,7 +723,7 @@ async function startFluxFunctions() {
         // written into the old one - asked by address, a stale view is counted as
         // this round's completion.
         peerManager.syncResponseWanted = (peerSocket, requestTimestamp) => orchestrator.isSyncResponseWanted(peerSocket, requestTimestamp);
-        peerManager.syncArrivalWanted = (peerSocket) => orchestrator.isSyncResponseWanted(peerSocket);
+        peerManager.syncArrivalWanted = (peerSocket) => orchestrator.isSyncArrivalWanted(peerSocket);
 
         // The other half of the peer-gated fallback. The orchestrator stops a node
         // whose peer set keeps collapsing from ever reaching READY, which is silent;

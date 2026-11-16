@@ -2499,19 +2499,29 @@ describe('fluxCommunication tests', () => {
     ];
 
     arrivalCases.forEach(([syncType, wireType, messages, slowStep]) => {
-      it(`announces a ${syncType} arrival before anything processes it`, async () => {
+      it(`runs no clock against a peer while its ${syncType} chunks are worked through`, async () => {
         const dispatch = peerManager.syncResponseDispatcher;
+        const busy = [];
+        const onBusy = (peerKey) => busy.push(peerKey);
+        appSyncEvents.on(SYNC_EVENTS.EPHEMERAL_SYNC_BUSY, onBusy);
+        let busyAtWork = null;
         let progressAtWork = null;
         const [owner, method] = slowStep();
         sinon.stub(owner, method).callsFake(async () => {
+          busyAtWork = [...busy];
           progressAtWork = [...progress];
           return true;
         });
 
-        await dispatch({ data: { type: wireType, messages, done: false } }, PEER_SOCKET);
+        try {
+          await dispatch({ data: { type: wireType, messages, done: false } }, PEER_SOCKET);
+        } finally {
+          appSyncEvents.removeListener(SYNC_EVENTS.EPHEMERAL_SYNC_BUSY, onBusy);
+        }
 
-        expect(progressAtWork, 'the peer was still silent when its own answer was already in hand')
-          .to.deep.equal([PEER]);
+        expect(busyAtWork, 'the clock ran while this node did the work').to.deep.equal([PEER]);
+        expect(progressAtWork, 'the clock restarted before the work ended').to.deep.equal([]);
+        expect(progress, 'the clock never restarted').to.deep.equal([PEER]);
       });
     });
   });
