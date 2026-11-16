@@ -36,6 +36,7 @@ const priceOracleState = require('./pricing/priceOracleState');
 const entitlementsState = require('./entitlementsState');
 const unclaimedPayments = require('./appDecisions/unclaimedPayments');
 const appRecords = require('./appDatabase/appRecords');
+const fluxnodeAddressRecord = require('./fluxnodeAddressRecord');
 const decider = require('./appDecisions/decider');
 const { pubKeyToAddr } = require('./utils/fluxCryptoUtils');
 const { nodeChain } = require('./utils/nodeChain');
@@ -788,6 +789,7 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
       return 862_002;
     }
     await processInsight(blockDataVerbose);
+    await fluxnodeAddressRecord.recordBlock(blockDataVerbose);
 
     const speedMultiplier = speedMultiplierAt(blockHeight);
 
@@ -866,6 +868,7 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
 async function prepareCollections() {
   const db = dbHelper.databaseConnection();
   const databaseUpdates = dbHelper.onMaintenanceClient(db.db(config.get('database.chainparams.database')));
+  await fluxnodeAddressRecord.ensureIndexes(dbHelper.onMaintenanceClient(db.db(config.get('database.daemon.database'))));
   await dbHelper.ensureIndexes(databaseUpdates.collection(chainParamsMessagesCollection), [
     { key: { txid: 1 }, name: 'query for getting txid of some chain parameters update message' },
     { key: { height: 1 }, name: 'query for getting height of some chain parameters update message' },
@@ -890,6 +893,7 @@ async function resetExplorerCollections() {
   await dbHelper.dropCollection(databaseUpdates, chainParamsMessagesCollection).catch((error) => {
     if (error.message !== 'ns not found') throw error;
   });
+  await fluxnodeAddressRecord.drop(dbHelper.onMaintenanceClient(db.db(config.get('database.daemon.database'))));
   await prepareCollections();
   log.info('Preparation done');
 }
@@ -1625,6 +1629,21 @@ async function initiateBlockProcessor(options = {}) {
       });
     } else if (isInsightExplorer && scannedBlockHeight < chainUtilities.appPaymentsFrom() - 1) {
       await chainState.exclusive(() => chainState.setScannedHeight(database, chainUtilities.appPaymentsFrom() - 1));
+    }
+
+    // The fluxnode address record holds every block up to the cursor once built: a
+    // built one resumes there, and one the cursor is within its blocks of the tip
+    // is built from them. A scan further behind records them as it passes them.
+    const cursor = await chainState.getScannedHeight(database);
+    if (await fluxnodeAddressRecord.isBuilt()) {
+      fluxnodeAddressRecord.resumeAt(cursor);
+    } else if (daemonHeight - cursor < fluxnodeAddressRecord.RECORD_BLOCKS) {
+      log.info(`Building the fluxnode address record from the blocks up to ${cursor}`);
+      try {
+        await fluxnodeAddressRecord.rebuild(cursor, (blockHeight) => getVerboseBlock(blockHeight), dbHelper.onMaintenanceClient(database));
+      } catch (error) {
+        log.error(`The fluxnode address record was not built: ${error?.message ?? error}`);
+      }
     }
 
     await migrations.runBefore('explorerSynced');

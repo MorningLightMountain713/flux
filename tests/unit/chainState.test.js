@@ -13,6 +13,7 @@ const priceOracleState = require('../../ZelBack/src/services/pricing/priceOracle
 const unclaimedPayments = require('../../ZelBack/src/services/appDecisions/unclaimedPayments');
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
+const fluxnodeAddressRecord = require('../../ZelBack/src/services/fluxnodeAddressRecord');
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
@@ -45,6 +46,7 @@ describe('chainState', () => {
 
     const db = { collection: () => ({}) };
     sinon.stub(dbHelper, 'databaseConnection').returns({ db: () => db });
+    sinon.stub(fluxnodeAddressRecord, 'restoreToHeight').resolves();
     sinon.stub(dbHelper, 'findOneInDatabase').callsFake(async () => ({ generalScannedHeight: cursor }));
     updateStub = sinon.stub(dbHelper, 'updateOneInDatabase').callsFake(async (_db, _collection, _query, update) => {
       events.push(`cursor ${update.$set.generalScannedHeight}`);
@@ -118,12 +120,13 @@ describe('chainState', () => {
       expect(capabilities.isUp('chainStateConsistent')).to.equal(true);
     });
 
-    it('takes the app payments off, and deletes their decisions, legacy rows and every v9 soft-fork row above the height', async () => {
+    it('takes the app payments off, and deletes their decisions, the address record\'s blocks, legacy rows and every v9 soft-fork row above the height', async () => {
       await chainState.rewind('test', 900);
 
       const query = { height: { $gt: 900 } };
       sinon.assert.calledOnceWithExactly(messages.removePaymentsAbove, 900);
       sinon.assert.calledOnceWithExactly(decisions.undecideAbove, 900);
+      sinon.assert.calledOnceWithMatch(fluxnodeAddressRecord.restoreToHeight, 900);
       for (const collection of ['chainmessages', ...V9_SOFT_FORK_COLLECTIONS]) {
         sinon.assert.calledWithMatch(removeStub, sinon.match.object, collection, query);
       }

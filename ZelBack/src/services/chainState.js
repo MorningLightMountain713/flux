@@ -10,6 +10,7 @@ const entitlementsState = require('./entitlementsState');
 const priceOracleState = require('./pricing/priceOracleState');
 const unclaimedPayments = require('./appDecisions/unclaimedPayments');
 const appRecords = require('./appDatabase/appRecords');
+const fluxnodeAddressRecord = require('./fluxnodeAddressRecord');
 
 /**
  * Chain-derived state: the scan cursor, the app payment records and soft-fork
@@ -146,7 +147,8 @@ async function setScannedHeight(database, height) {
 /**
  * Deletes every chain-derived row above a height: the app payments (the
  * contents a message holds stay, as the pool's), the decisions of the messages
- * they paid for, and the legacy and v9 soft-fork rows. The registry follows
+ * they paid for, the fluxnode address record's blocks, and the legacy and v9
+ * soft-fork rows. The registry follows
  * the decisions at the next full pass. The soft-fork deletes take whole
  * collections: they run on the maintenance client.
  * @param {number} height
@@ -158,6 +160,7 @@ async function deleteAbove(height) {
 
   await appRecords.messages().removePaymentsAbove(height);
   await appRecords.decisions().undecideAbove(height);
+  await fluxnodeAddressRecord.restoreToHeight(height, dbHelper.onMaintenanceClient(daemonDatabase()));
   await dbHelper.removeDocumentsFromCollection(databaseUpdates, chainParamsMessagesCollection, query);
   for (const collection of softForkCollections) {
     // eslint-disable-next-line no-await-in-loop

@@ -20,6 +20,21 @@ const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/dae
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const { stubMessages, stubDecisions } = require('./fixtures/appRecords');
 const log = require('../../ZelBack/src/lib/log');
+const fluxnodeAddressRecord = require('../../ZelBack/src/services/fluxnodeAddressRecord');
+
+// The fluxnode address record's reads and writes, stubbed for a test that drives
+// the scan or the start over a fake database. A built record by default.
+function stubAddressRecord({ built = true } = {}) {
+  return {
+    recordBlock: sinon.stub(fluxnodeAddressRecord, 'recordBlock').resolves(),
+    isBuilt: sinon.stub(fluxnodeAddressRecord, 'isBuilt').resolves(built),
+    resumeAt: sinon.stub(fluxnodeAddressRecord, 'resumeAt'),
+    rebuild: sinon.stub(fluxnodeAddressRecord, 'rebuild').resolves(),
+    ensureIndexes: sinon.stub(fluxnodeAddressRecord, 'ensureIndexes').resolves(),
+    drop: sinon.stub(fluxnodeAddressRecord, 'drop').resolves(),
+    restoreToHeight: sinon.stub(fluxnodeAddressRecord, 'restoreToHeight').resolves(),
+  };
+}
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const { requireMongo } = require('./dbTestHelper');
 
@@ -553,8 +568,10 @@ describe('explorerService tests', () => {
     let dropCollectionStub;
     let logErrorSpy;
     let logInfoSpy;
+    let addressRecord;
 
     beforeEach(async () => {
+      addressRecord = stubAddressRecord();
       findInDatabaseStub = sinon.stub(dbHelper, 'findOneInDatabase');
       dropCollectionStub = sinon.stub(dbHelper, 'dropCollection').resolves(true);
       sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true });
@@ -704,6 +721,46 @@ describe('explorerService tests', () => {
       expect(capabilities.isUp('chainStateConsistent')).to.equal(true);
       // A cursor below the height app payments count from moves up to it.
       sinon.assert.calledWithMatch(dbHelper.updateOneInDatabase, sinon.match.any, sinon.match.any, sinon.match.any, { $set: { generalScannedHeight: 693_999 } });
+    });
+
+    describe('the fluxnode address record at the start', () => {
+      const start = async ({ cursor, daemonHeight }) => {
+        sinon.stub(dbHelper, 'removeDocumentsFromCollection').resolves(true);
+        sinon.stub(dbHelper, 'findInDatabase').resolves([]);
+        sinon.stub(dbHelper, 'countInDatabase').resolves(1);
+        findInDatabaseStub.returns({ generalScannedHeight: cursor });
+        const collectionFake = sinon.fake.returns({ createIndex: sinon.fake.resolves(true), updateMany: sinon.fake.resolves({ modifiedCount: 0 }), indexes: sinon.fake.resolves([]) });
+        sinon.stub(dbHelper, 'databaseConnection').returns({ db: sinon.fake.returns({ collection: collectionFake }) });
+        getBlockCountStub.returns({ value: daemonHeight });
+        sinon.stub(daemonStatus, 'isInsightExplorer').returns(false);
+        await explorerService.initiateBlockProcessor();
+        await serviceHelper.delay(200);
+      };
+
+      it('resumes a built record at the cursor', async () => {
+        await start({ cursor: 900_000, daemonHeight: 900_010 });
+
+        sinon.assert.calledOnceWithExactly(addressRecord.resumeAt, 900_000);
+        sinon.assert.notCalled(addressRecord.rebuild);
+      });
+
+      it('builds a record it does not hold from the blocks up to a cursor within them of the tip', async () => {
+        addressRecord.isBuilt.resolves(false);
+
+        await start({ cursor: 900_000, daemonHeight: 900_010 });
+
+        sinon.assert.calledOnceWithMatch(addressRecord.rebuild, 900_000, sinon.match.func, sinon.match.any);
+        sinon.assert.notCalled(addressRecord.resumeAt);
+      });
+
+      it('leaves a record it does not hold to the scan when the cursor is further behind than its blocks', async () => {
+        addressRecord.isBuilt.resolves(false);
+
+        await start({ cursor: 900_000, daemonHeight: 900_000 + fluxnodeAddressRecord.RECORD_BLOCKS });
+
+        sinon.assert.notCalled(addressRecord.rebuild);
+        sinon.assert.notCalled(addressRecord.resumeAt);
+      });
     });
 
     it('builds chain state before the daemon is synced, and scans only once it is', async () => {
@@ -1824,7 +1881,10 @@ describe('explorerService tests', () => {
     let removeStub;
     let blockAt;
 
+    let addressRecord;
+
     beforeEach(() => {
+      addressRecord = stubAddressRecord();
       capabilities.setForTests('chainStateConsistent', true);
       cursor = 1000;
       fetched = [];
@@ -1866,6 +1926,9 @@ describe('explorerService tests', () => {
       await rewound;
 
       expect(fetched).to.deep.equal([1001, 1002, 1001, 1002, 1003, 1004, 1005]);
+      expect(addressRecord.recordBlock.args.map(([block]) => block.height), 'the address record takes each block the scan writes')
+        .to.deep.equal([1001, 1002, 1001, 1002, 1003, 1004, 1005]);
+      sinon.assert.calledWith(addressRecord.restoreToHeight, 1000);
     });
 
     it('drops the payment records it buffered for blocks a rewind takes away', async () => {
