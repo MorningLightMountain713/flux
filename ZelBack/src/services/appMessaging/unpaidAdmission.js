@@ -161,23 +161,21 @@ function inTurn(task) {
 }
 
 /**
- * The hashes of the unpaid messages that match a query, stored in the temporary
- * store or held for checking (tempMessageHold) under the admission they were
- * taken with. A message both held and stored is one hash.
- * @param {{clientTag?: string, originKey?: string}} query
+ * The hashes of the unpaid messages of one sender, pooled or held for checking
+ * (tempMessageHold) under the admission they were taken with. A message both
+ * held and pooled is one hash.
+ * @param {{clientTag: string}|{originKey: string}} sender
  * @returns {Promise<string[]>}
  */
-async function storedUnpaid(query) {
+async function storedUnpaid(sender) {
   const db = dbHelper.databaseConnection();
   const appsGlobal = db.db(config.get('database.appsglobal.database'));
-  const heldQuery = Object.fromEntries(Object.entries(query).map(([field, value]) => [`admission.${field}`, value]));
-  const matches = (form) => Object.entries(query).every(([field, value]) => form[field] === value);
+  const heldQuery = Object.fromEntries(Object.entries(sender).map(([field, value]) => [`admission.${field}`, value]));
   const [pooled, held] = await Promise.all([
-    appRecords.messages().pool(),
+    appRecords.messages().pooledHashesBy(sender),
     dbHelper.findInDatabase(appsGlobal, config.get('database.appsglobal.collections.appsHeldMessages'), heldQuery, { projection: { _id: 0, 'message.hash': 1 } }),
   ]);
-  const stored = pooled.filter((record) => matches(record.temporaryForm())).map((record) => record.hash);
-  const hashes = [...new Set([...stored, ...held.map((doc) => doc.message?.hash)])]
+  const hashes = [...new Set([...pooled, ...held.map((doc) => doc.message?.hash)])]
     .filter((hash) => typeof hash === 'string');
   if (hashes.length === 0) return [];
   const paidHashes = new Set((await appRecords.messages().byHashes(hashes)).filter((record) => record.isPaid).map((record) => record.hash));

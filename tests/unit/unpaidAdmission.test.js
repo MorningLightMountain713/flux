@@ -3,7 +3,10 @@ const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const { tagHeightIsCurrent } = require('../../ZelBack/src/services/utils/clientTag');
 const realAllowances = require('../../ZelBack/src/services/utils/unpaidAllowances');
+const appRecords = require('../../ZelBack/src/services/appDatabase/appRecords');
 const { asConfig } = require('./fixtures/config');
+const { stubMessages } = require('./fixtures/appRecords');
+const { loadSpecLibrary } = require('./fixtures/fluxSpec');
 
 const TIP = 3_081_700;
 const TAG_HEIGHT = 3_081_600;
@@ -21,6 +24,7 @@ describe('unpaidAdmission tests', () => {
   let heldForChecking;
   let paid;
   let dbHelper;
+  let messages;
   let verifyBroadcasts;
   let clientTagFor;
   let getFluxNodePublicKey;
@@ -45,21 +49,24 @@ describe('unpaidAdmission tests', () => {
   });
   const frameOf = (data, pubKey = ENTRY_KEY) => ({ ...originBy(pubKey), data });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     process.env.FLUXOS_PATH = '/dat/usr/lib/fluxos';
-    // what the temporary store holds per query, what the hold keeps for checking per
-    // query, and which of their hashes are paid
+    // what the pool holds per sender, what the hold keeps for checking per query,
+    // and which of their hashes are paid
     held = new Map();
     heldForChecking = new Map();
     paid = new Set();
     dbHelper = {
       databaseConnection: sinon.stub().returns({ db: (name) => name }),
       findInDatabase: sinon.stub().callsFake(async (database, collection, query) => {
-        if (collection === 'hashes') return query.hash.$in.filter((hash) => paid.has(hash)).map((hash) => ({ hash }));
         if (collection === 'heldrows') return heldForChecking.get(JSON.stringify(query)) ?? [];
-        return held.get(JSON.stringify(query)) ?? [];
+        throw new Error(`unexpected read of ${collection}`);
       }),
     };
+    await loadSpecLibrary();
+    messages = stubMessages();
+    messages.pooledHashesBy.callsFake(async (sender) => held.get(JSON.stringify(sender)) ?? []);
+    messages.byHashes.callsFake(async (hashes) => hashes.map((hash) => ({ hash, isPaid: paid.has(hash) })));
     verifyBroadcasts = sinon.stub().resolves([{ result: VerifyResult.OK }]);
     clientTagFor = sinon.stub().resolves({ clientTag: TAG, clientTagHeight: TAG_HEIGHT });
     getFluxNodePublicKey = sinon.stub().resolves(ENTRY_KEY);
@@ -67,16 +74,16 @@ describe('unpaidAdmission tests', () => {
     submitterCap = sinon.stub().returns(null);
     unpaidAdmission = proxyquire('../../ZelBack/src/services/appMessaging/unpaidAdmission', {
       config: asConfig({
-        database: { appsglobal: { database: 'appsglobal', collections: { appsHeldMessages: 'heldrows' } }, daemon: { database: 'daemon' } },
+        database: { appsglobal: { database: 'appsglobal', collections: { appsHeldMessages: 'heldrows' } } },
         minimumFluxOSAllowedVersion: floor,
         fluxapps: { untaggedRefusedFrom: '8.24.0' },
       }),
       '../utils/unpaidAllowances': { allowances: () => allowed, submitterCap },
       '../dbHelper': dbHelper,
+      '../appDatabase/appRecords': appRecords,
       '../fluxCommunicationUtils': { verifyBroadcasts, VerifyResult },
       '../fluxNetworkHelper': { getFluxNodePublicKey },
       '../utils/clientTag': { clientTagFor, tagHeightIsCurrent },
-      '../utils/appConstants': { globalAppsTempMessages: 'temp', appsHashesCollection: 'hashes' },
     });
   });
 
@@ -86,7 +93,7 @@ describe('unpaidAdmission tests', () => {
   });
 
   const holding = (query, count, hashes = Array.from({ length: count }, (_, i) => `held${i}`)) => {
-    held.set(JSON.stringify(query), hashes.map((hash) => ({ hash })));
+    held.set(JSON.stringify(query), hashes);
   };
   // Rows the hold keeps for checking, admitted under `query`'s client or operator.
   const keptForChecking = (query, hashes) => {
@@ -172,7 +179,7 @@ describe('unpaidAdmission tests', () => {
       const admission = await unpaidAdmission.admitUnpaid(data, { frame: frameOf(data), daemonHeight: TIP });
 
       expect(admission.refused).to.equal(undefined);
-      sinon.assert.calledWithExactly(dbHelper.findInDatabase, 'daemon', 'hashes', { hash: { $in: ['held0', 'held1', 'held2'] } }, { projection: { _id: 0, hash: 1 } });
+      sinon.assert.calledWithExactly(messages.byHashes, ['held0', 'held1', 'held2']);
     });
 
     it('refuses an operator that has used its allowance, whatever tags it gives', async () => {
@@ -430,6 +437,7 @@ describe('unpaidAdmission tests', () => {
       const admission = await unpaidAdmission.admitUnpaid(data, { frame: frameOf(data, RELAY_KEY), daemonHeight: TIP });
 
       expect(admission).to.deep.equal({ fields: {} });
+      sinon.assert.notCalled(messages.pooledHashesBy);
       sinon.assert.notCalled(dbHelper.findInDatabase);
     });
 
@@ -574,7 +582,7 @@ describe('unpaidAdmission tests', () => {
       const landings = [];
       let readStarted;
       const reading = new Promise((resolve) => { readStarted = resolve; });
-      dbHelper.findInDatabase.callsFake(async () => {
+      messages.pooledHashesBy.callsFake(async () => {
         readStarted();
         await new Promise((land) => { landings.push(land); });
         return [];
