@@ -2000,14 +2000,24 @@ describe('registryManager tests', () => {
         expect((await appsRepository.placementEvidence(A)).offList).to.equal(false);
       });
 
-      it('carries its rows on a signed move, though the address left the list', async () => {
-        await database.collection(eventsCollection).insertOne({
-          ip: A, type: 'ipchanged', dedupKey: 'ipchanged', broadcastedAt: new Date(now - 30_000), expireAt: new Date(now + 60 * 60_000),
-          data: { oldIP: A, newIP: B, broadcastedAt: now - 30_000 },
-        });
+      const toldMoveAToB = () => database.collection(eventsCollection).insertOne({
+        ip: A, type: 'ipchanged', dedupKey: 'ipchanged', broadcastedAt: new Date(now - 30_000), expireAt: new Date(now + 60 * 60_000),
+        data: { oldIP: A, newIP: B, broadcastedAt: now - 30_000 },
+      });
+
+      it('carries its rows on a signed move the chain has made', async () => {
+        await toldMoveAToB();
+        await chainMovedAToB();
         leaveAForB();
 
         expect(await names()).to.deep.equal(['AppA@10.7.0.21:16127', 'AppB@10.7.0.1:16127']);
+      });
+
+      it('lets them go when the node told a move and left the list without the chain moving it', async () => {
+        await toldMoveAToB();
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppB@10.7.0.1:16127']);
       });
 
       it('lets them go once the node announces where it moved to', async () => {

@@ -622,26 +622,26 @@ async function resolveAddressMoves(collection, now) {
  *   announcement here: that announcement says what it runs;
  * - a node-down certificate at that address, after its last announcement here;
  * - the node has left the list at that address too.
- * An address with a recorded signed move away from it stands for the move to
- * carry. While the chain's record is behind the node list, or cannot be read,
- * no off-list address is negated.
+ * A signed move from an off-list address carries its rows only on the same
+ * terms: a node that told a move and left the list without the chain moving it
+ * has nothing left to vouch for them. While the chain's record is behind the
+ * node list, or cannot be read, no off-list address is negated.
  *
  * @param {object} collection the app state events
  * @param {string[]} absent the off-list row addresses (departures.denySet)
- * @param {Map<string, string>} translate the recorded moves still to carry
  * @returns {Promise<Set<string>>} the normalized addresses that stand
  */
-async function addressesAwaitingMove(collection, absent, translate) {
-  const standing = new Set([...translate.keys()].map(normalizeSocketAddress));
-  const judged = [...new Set(absent.map(normalizeSocketAddress))].filter((address) => !standing.has(address));
+async function addressesAwaitingMove(collection, absent) {
+  const standing = new Set();
+  const judged = [...new Set(absent.map(normalizeSocketAddress))];
   if (judged.length === 0) return standing;
   let moves;
   try {
-    if (!fluxnodeAddressRecord.holds(departures.listHeight())) return new Set(judged.concat([...standing]));
+    if (!fluxnodeAddressRecord.holds(departures.listHeight())) return new Set(judged);
     moves = await fluxnodeAddressRecord.movedAwayFromEach(judged);
   } catch (error) {
     log.warn(`appLocationFromEvents - the chain's moves cannot be read, no off-list address judged: ${error.message}`);
-    return new Set(judged.concat([...standing]));
+    return new Set(judged);
   }
   const moved = [...moves].filter(([, move]) => move !== null);
   if (moved.length === 0) return standing;
@@ -678,7 +678,7 @@ async function addressesAwaitingMove(collection, absent, translate) {
 async function addressRules(collection, now) {
   const { supersededIps, translate } = await resolveAddressMoves(collection, now);
   const { absent, returned: offListReturned } = departures.denySet(now.getTime());
-  const awaitingMove = await addressesAwaitingMove(collection, absent, translate);
+  const awaitingMove = await addressesAwaitingMove(collection, absent);
   const offListIps = absent.filter((address) => !awaitingMove.has(normalizeSocketAddress(address)));
   return {
     supersededIps, translate, offListIps, offListReturned,
