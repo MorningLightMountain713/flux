@@ -8,7 +8,9 @@ const config = require('config');
 const proxyquire = require('proxyquire');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
+const appRecords = require('../../ZelBack/src/services/appDatabase/appRecords');
 const { requireMongo } = require('./dbTestHelper');
+const { loadSpecLibrary } = require('./fixtures/fluxSpec');
 const { MongoNetworkTimeoutError } = require('mongodb');
 
 const until = async (condition) => {
@@ -23,6 +25,11 @@ const until = async (condition) => {
 
 describe('tempMessageHold', () => {
   const message = (hash, extra = {}) => ({ hash, type: 'fluxappregister', ...extra });
+  const payment = (hash) => ({
+    hash, txid: `tx-${hash}`, height: 100, txIndex: 1, value: 1_000_000_000, blockTime: 1_751_628_800,
+  });
+  const messageRecords = () => dbHelper.databaseConnection().db(config.database.appsglobal.database)
+    .collection(config.database.appsglobal.collections.appMessages);
   const frameOf = (data, signature = 's', networkPath = []) => ({
     version: 1, timestamp: 1, pubKey: 'key', signature, data, networkPath,
   });
@@ -39,6 +46,7 @@ describe('tempMessageHold', () => {
 
   before(async function () {
     await requireMongo.call(this);
+    await loadSpecLibrary();
     hold = loadHold();
   });
 
@@ -242,14 +250,18 @@ describe('tempMessageHold', () => {
   });
 
   it('says a paid message with none stored cannot wait', async () => {
-    const database = dbHelper.databaseConnection().db(config.database.daemon.database);
-    const hashes = config.database.daemon.collections.appsHashes;
-    await database.collection(hashes).deleteMany({ hash: { $in: ['paid', 'stored'] } });
-    await database.collection(hashes).insertMany([{ hash: 'paid', message: false }, { hash: 'stored', message: true }]);
-    expect(await hold.isPaidAndMissing('paid')).to.equal(true);
-    expect(await hold.isPaidAndMissing('stored')).to.equal(false);
-    expect(await hold.isPaidAndMissing('unpaid')).to.equal(false);
-    await database.collection(hashes).deleteMany({ hash: { $in: ['paid', 'stored'] } });
+    await messageRecords().deleteMany({ hash: { $in: ['paid', 'stored'] } });
+    await appRecords.messages().recordPayments([payment('paid'), payment('stored')]);
+    await appRecords.messages().storeContents({
+      hash: 'stored', type: 'fluxappregister', version: 1, appSpecifications: { name: 'Stored' }, timestamp: 1, signature: 's',
+    });
+    try {
+      expect(await hold.isPaidAndMissing('paid')).to.equal(true);
+      expect(await hold.isPaidAndMissing('stored')).to.equal(false);
+      expect(await hold.isPaidAndMissing('unpaid')).to.equal(false);
+    } finally {
+      await messageRecords().deleteMany({ hash: { $in: ['paid', 'stored'] } });
+    }
   });
 
   // Last: its retry timer outlives the test.
@@ -307,15 +319,14 @@ describe('tempMessageHold', () => {
     });
 
     it('holds a paid message without admitting it', async () => {
-      const daemon = dbHelper.databaseConnection().db(config.database.daemon.database);
-      await daemon.collection(config.database.daemon.collections.appsHashes).insertOne({ hash: 'paidhash', message: false });
+      await appRecords.messages().recordPayment(payment('paidhash'));
       try {
         await hold.hold([{ message: fresh('paidhash'), authenticated: true }]);
 
         sinon.assert.notCalled(admit);
         expect((await rows.findOne({})).admission).to.equal(undefined);
       } finally {
-        await daemon.collection(config.database.daemon.collections.appsHashes).deleteOne({ hash: 'paidhash' });
+        await messageRecords().deleteOne({ hash: 'paidhash' });
       }
     });
 
