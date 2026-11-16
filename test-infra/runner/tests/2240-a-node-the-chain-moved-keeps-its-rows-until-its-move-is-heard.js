@@ -47,6 +47,13 @@ describe('a node the chain moved keeps its rows until its move is heard', functi
   const moveHeldBy = async (i, oldSocket, newSocket) => (await dbClient(i + 1).getAppStateEvents({ ip: oldSocket, type: 'ipchanged' }))
     .find((event) => event.data?.newIP === newSocket);
   const awaitingMove = async (i, socket) => (await client(i).getTestCounters())['location:awaitingMove']?.[socket] ?? 0;
+  // Held for the move, or why not: the node's judgements of the address so far.
+  const heldForMove = async (i, socket) => {
+    const rows = (await rowsAt(i, socket)).length;
+    if (rows === 1 && await awaitingMove(i, socket) > 0) return true;
+    const judged = (await client(i).getTestCounters())['location:offListJudged']?.[socket] ?? {};
+    throw new Error(`node ${i} holds ${rows} row(s) at ${socket}, judged ${JSON.stringify(judged)}`);
+  };
   const rowsAt = (i, socket) => client(i).getAppLocationsAt(appName, socket);
 
   before(async function () {
@@ -123,7 +130,7 @@ describe('a node the chain moved keeps its rows until its move is heard', functi
       // The count is the canary: the peer judged the address off the list, past its
       // grace, and kept the app there for the move.
       // eslint-disable-next-line no-await-in-loop
-      await waitFor(async () => (await rowsAt(j, oldSocket)).length === 1 && await awaitingMove(j, oldSocket) > 0, {
+      await waitFor(() => heldForMove(j, oldSocket), {
         timeout: 300000, interval: 3000, label: `node ${j} finds the address off the list and keeps the app there for the move`,
       });
       // eslint-disable-next-line no-await-in-loop
@@ -136,7 +143,7 @@ describe('a node the chain moved keeps its rows until its move is heard', functi
     expect(await awaitingMove(RESTARTED, oldSocket), 'fixture: the node kept the app for the move before it restarted').to.be.above(0);
     await env.restartNode(RESTARTED);
     // A restart clears the counters, so any count is this boot's.
-    await waitFor(async () => (await rowsAt(RESTARTED, oldSocket)).length === 1 && await awaitingMove(RESTARTED, oldSocket) > 0, {
+    await waitFor(() => heldForMove(RESTARTED, oldSocket), {
       timeout: 240000, interval: 3000, label: 'the restarted node judged the address and kept the app there for the move',
     });
     expect(await moveHeldBy(RESTARTED, oldSocket, newSocket), 'fixture: the restarted node heard the move').to.equal(undefined);
