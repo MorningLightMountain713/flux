@@ -584,7 +584,7 @@ const OUT_OF_SERVICE = Symbol('outOfService');
  * Decide the apps this node runs after boot: remove them all when the node may
  * run none, otherwise wait for fluxd, confirmation and the app database and
  * reconcile them. A node an owner holds out of service, at any point of this,
- * is left to the removal the hold starts (nodeStatusMonitor.initialize): boot
+ * is left to the removal the hold starts (nodeSelfDefense.initialize): boot
  * removes nothing for it and starts nothing. Boot settles however it ends.
  * @param {object} bootContext AppSyncOrchestrator.readBootContext
  * @returns {Promise<void>}

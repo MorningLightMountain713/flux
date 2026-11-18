@@ -6,7 +6,10 @@
 //   - its daemon says it is not confirmed (the status topic publishes on
 //     change, so this arrives with the block that dropped it);
 //   - its daemon has gone stale (nodeConfirmationService, DAEMON_STALE_MS);
-//   - its own DOS score has crossed the limit (nodeDosState.onNodeDos).
+//   - its own DOS score has crossed the limit (nodeDosState.onNodeDos);
+//   - an owner holds it out of service (nodeDosState.onStickyDos), a hold set
+//     before this subscribes among them: the boot path removes nothing for a
+//     hold and leaves it to this.
 // Each is an event; there is no loop. The boot path makes the same three
 // checks before it starts anything (appStartupManager.manageAppsOnBoot).
 //
@@ -100,6 +103,10 @@ function initialize() {
   nodeDosState.onNodeDos(() => {
     log.info('nodeSelfDefense - DOS state reached the limit, removing every app');
     return sweep('DOS state >= 100');
+  });
+  nodeDosState.onStickyDos((owner, reason) => {
+    log.info(`nodeSelfDefense - held out of service by ${owner} (${reason}), removing every app`);
+    return sweep(`held out of service: ${reason}`);
   });
 }
 

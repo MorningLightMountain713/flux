@@ -14,6 +14,9 @@ describe('nodeSelfDefense', () => {
   let hostedNames;
   let uninstallApplication;
   let listeners;
+  // Holds set before initialize, and what replaying them started.
+  let held = [];
+  let replayed;
   const UninstallStatus = Object.freeze({
     REMOVED: 'removed', SKIPPED: 'skipped', DEFERRED: 'deferred', FAILED: 'failed',
   });
@@ -23,13 +26,20 @@ describe('nodeSelfDefense', () => {
     hostedNames = sinon.stub();
     uninstallApplication = sinon.stub().resolves({ status: UninstallStatus.REMOVED, reason: null });
     listeners = {
-      confirmation: null, confirmationUp: null, stale: null, dos: null,
+      confirmation: null, confirmationUp: null, stale: null, dos: null, sticky: null,
     };
+    replayed = [];
 
     nodeSelfDefense = proxyquire('../../ZelBack/src/services/appMonitoring/nodeSelfDefense', {
       config: asConfig({ fluxapps: { nodeMonitorRemovalDelayMs: 0 } }),
       '../serviceHelper': { delay: sinon.stub().resolves() },
-      '../nodeDosState': { onNodeDos: (cb) => { listeners.dos = cb; } },
+      '../nodeDosState': {
+        onNodeDos: (cb) => { listeners.dos = cb; },
+        onStickyDos: (cb) => {
+          listeners.sticky = cb;
+          held.forEach(([owner, reason]) => replayed.push(cb(owner, reason)));
+        },
+      },
       '../utils/capabilities': {
         onDown: (name, cb) => { if (name === 'nodeConfirmed') listeners.confirmation = cb; },
         onUp: (name, cb) => { if (name === 'nodeConfirmed') listeners.confirmationUp = cb; },
@@ -47,15 +57,17 @@ describe('nodeSelfDefense', () => {
 
   afterEach(() => {
     sinon.restore();
+    held = [];
   });
 
   const apps = (...names) => names;
   const removedNames = () => uninstallApplication.args.map(([name]) => name);
 
-  it('subscribes to the three membership events and nothing else', () => {
+  it('subscribes to the membership events and the out-of-service holds, and nothing else', () => {
     expect(listeners.confirmation).to.be.a('function');
     expect(listeners.stale).to.be.a('function');
     expect(listeners.dos).to.be.a('function');
+    expect(listeners.sticky).to.be.a('function');
     expect(nodeSelfDefense.monitorNodeStatus).to.equal(undefined);
   });
 
@@ -118,6 +130,25 @@ describe('nodeSelfDefense', () => {
     hostedNames.onCall(1).resolves(apps());
     await listeners.dos();
     expect(removedNames()).to.deep.equal(['A']);
+  });
+
+  it('a hold set later removes every app', async () => {
+    hostedNames.onCall(0).resolves(apps('A'));
+    hostedNames.onCall(1).resolves(apps());
+    await listeners.sticky('nodejsFloor', 'NodeJS below the floor');
+    expect(removedNames()).to.deep.equal(['A']);
+  });
+
+  it('a hold set before it subscribes is replayed: every app is removed', async () => {
+    held = [['hostStall', 'the host stalled']];
+    hostedNames.resetBehavior();
+    hostedNames.onCall(0).resolves(apps('A', 'B'));
+    hostedNames.onCall(1).resolves(apps());
+    uninstallApplication.resetHistory();
+    replayed = [];
+    nodeSelfDefense.initialize();
+    await Promise.all(replayed);
+    expect(removedNames()).to.deep.equal(['A', 'B']);
   });
 
   it('a sweep that cannot list the apps is logged, and the trigger never rejects', async () => {
