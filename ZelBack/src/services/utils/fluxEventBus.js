@@ -69,9 +69,6 @@ const Checkpoint = Object.freeze({
   // An election pass is about to decide an activeStandby component it does not skip. Keyed
   // by the component identifier.
   MASTERSLAVE_BEFORE_DECISION: 'masterSlave:beforeDecision',
-  // The hash sync is done and the registry has not begun to be rebuilt, so
-  // dbReady is still closed.
-  APPSYNC_BEFORE_REBUILD: 'appSync:beforeRebuild',
   // A state-sync attempt's budget has run out and the attempt is still open.
   APPSYNC_BEFORE_BUDGET_SPENT: 'appSync:beforeBudgetSpent',
   // A state sync has every answer it needs and the node has not yet become
@@ -80,9 +77,6 @@ const Checkpoint = Object.freeze({
   // The explorer is about to process a block, and has not fetched it yet. Keyed
   // by the block's height.
   EXPLORER_BEFORE_BLOCK: 'explorer:beforeBlock',
-  // A rebuild of the app registry has built its new copy from the message log and
-  // holds the registry lock; the copy has not yet replaced the registry.
-  REGISTRY_BEFORE_SWAP: 'registry:beforeSwap',
   // A new IP location baseline is in its staging collection, and the staging
   // collection has not yet replaced the live table.
   IPLOCATION_BEFORE_SWAP: 'ipLocation:beforeSwap',

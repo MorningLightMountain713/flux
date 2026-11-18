@@ -17,8 +17,8 @@ let sharedClient = null;
 
 // The checkpoints FluxOS passes just before renaming a staging collection over a
 // live one, and the staging collections themselves.
-const SWAP_CHECKPOINTS = ['registry:beforeSwap', 'ipLocation:beforeSwap', 'addressRecord:beforeSwap'];
-const STAGING_COLLECTIONS = new Set(['zelappsinformation_rebuild', 'ipranges_next', 'fluxnodeaddresses_rebuild']);
+const SWAP_CHECKPOINTS = ['ipLocation:beforeSwap', 'addressRecord:beforeSwap'];
+const STAGING_COLLECTIONS = new Set(['ipranges_next', 'fluxnodeaddresses_rebuild']);
 
 async function getClient() {
   if (!sharedClient) {
