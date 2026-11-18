@@ -55,7 +55,7 @@
       }
     ],
     "red": [
-      "stops carrying the apps of a node once its word has run out, and the node keeps them where it is"
+      "holds the apps where the chain lists a node once its word has run out, until it is certified down there, and the node keeps them where it is"
     ]
   },
   {
@@ -70,7 +70,7 @@
     ],
     "red": [
       "takes the apps of a node that told its move and left the list before the chain listed it there",
-      "stops carrying the apps of a node once its word has run out, and the node keeps them where it is"
+      "holds the apps where the chain lists a node once its word has run out, until it is certified down there, and the node keeps them where it is"
     ]
   },
   {
@@ -84,7 +84,7 @@
       }
     ],
     "red": [
-      "stops carrying the apps of a node once its word has run out, and the node keeps them where it is"
+      "holds the apps where the chain lists a node once its word has run out, until it is certified down there, and the node keeps them where it is"
     ]
   }
 ]

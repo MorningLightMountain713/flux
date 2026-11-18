@@ -1,6 +1,6 @@
 // fleet: 7
 import {
-  describe, it, before,
+  describe, it, before, after,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -15,7 +15,7 @@ import { waitFor, waitForAppFullyGone } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
+import { PRODUCTION } from '../framework/coupled-knobs.js';
 
 // The node list and the chain's record of moves decide where a node's apps stand,
 // and every peer reads the same two.
@@ -36,9 +36,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 //
 // A node that tells of a move the chain never reaches: a node can sign a move to
 // any address, so its peers carry its apps there for addressMoveWaitMs from its
-// first move, then no further. Where the chain lists it, nothing answers: it is
-// certified down there, and its apps stand nowhere. The node itself goes on
-// holding them where it is.
+// first move, then hold them where the chain lists it. Nothing answers there: it
+// is certified down there, and once the grace has run its apps stand nowhere. The
+// node itself goes on holding them where it is.
 //
 // Nodes 1 and 2 watch. Node 0 never tells its move, node 3 moves and is dropped,
 // node 4 is dropped, node 5 tells its move and is dropped before the chain lists
@@ -61,6 +61,10 @@ const LIST_UPDATES_MS = 75 * 1000;
 const NEGATED_MS = OFF_LIST_GRACE_S * 1000 + LIST_UPDATES_MS;
 // Production's location lifetime, so only the address rules move the apps.
 const LOCATION_TTL_S = 30 * 60;
+// Production's node-down grace: every move drops the node's old connections and
+// certifies it down at the address it left, and the hold for its move stands
+// only inside this grace.
+const NODE_DOWN_GRACE_MS = PRODUCTION.nodeDownGraceS * 1000;
 
 describe('a moved or departed node loses its rows on the chain\'s terms', function () {
   let env;
@@ -139,7 +143,12 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
       tickerAutostart: false,
       configOverrides: {
         fluxapps: {
-          minOutgoing: 1, minIncoming: 1, locationTtlS: LOCATION_TTL_S, addressMoveWaitMs: ADDRESS_MOVE_WAIT_MS, offListGraceS: OFF_LIST_GRACE_S,
+          minOutgoing: 1,
+          minIncoming: 1,
+          locationTtlS: LOCATION_TTL_S,
+          addressMoveWaitMs: ADDRESS_MOVE_WAIT_MS,
+          offListGraceS: OFF_LIST_GRACE_S,
+          nodeDownGraceS: PRODUCTION.nodeDownGraceS,
         },
       },
     });
@@ -170,7 +179,8 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
     }));
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await Promise.all(cuts.map(({ container, ips }) => unblockPeerAccess(container, ips, API_PORT).catch(() => {})));
     await Promise.all(held.map(([i, socket]) => client(i).releaseCheckpoint(BEFORE_RECONCILE, socket).catch(() => {})));
     await Promise.all(dropped.map((ip) => Promise.all([restoreToNodeList(ip).catch(() => {}), clearNodeStatus(ip).catch(() => {})])));
@@ -214,21 +224,26 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
     await everyWatcher(async (j) => (await rowsAt(j, newSocket, apps[TOLD_THEN_GONE])).length === 0, 'drops the app of the node that told its move and left', NEGATED_MS);
   });
 
-  it('stops carrying the apps of a node once its word has run out, and the node keeps them where it is', async function () {
-    this.timeout(DETECTION_MS + ADDRESS_MOVE_WAIT_MS + 300000);
+  it('holds the apps where the chain lists a node once its word has run out, until it is certified down there, and the node keeps them where it is', async function () {
+    this.timeout(DETECTION_MS + ADDRESS_MOVE_WAIT_MS + NODE_DOWN_GRACE_MS + 300000);
     const { fromIp, newSocket } = await moveUnconfirmed(CHAIN_NEVER_REACHES, 246);
     const name = apps[CHAIN_NEVER_REACHES];
     await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 1, 'carries the app to the new address on the node\'s word', DETECTION_MS);
     const { movedAt } = await dbClient(CHAIN_NEVER_REACHES + 1).ownAddressRecord();
 
-    await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 0 && (await rowsAt(j, socketOf(fromIp), name)).length === 0,
-      'holds the app nowhere: not where its word took it, not where the chain lists the node, certified down there', ADDRESS_MOVE_WAIT_MS + LIST_UPDATES_MS + 60000);
+    await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 0 && (await rowsAt(j, socketOf(fromIp), name)).length === 1,
+      'holds the app where the chain lists the node', ADDRESS_MOVE_WAIT_MS + LIST_UPDATES_MS + 60000);
     expect(Date.now() - movedAt, 'how long the watchers carried the app on the node\'s word').to.be.at.least(ADDRESS_MOVE_WAIT_MS);
+
+    // Nothing answers where the chain lists it: certified down there, the app
+    // stands nowhere once the grace has run.
+    await everyWatcher(async (j) => (await rowsAt(j, socketOf(fromIp), name)).length === 0 && (await rowsAt(j, newSocket, name)).length === 0,
+      'holds the app nowhere once the node is certified down where the chain lists it', NODE_DOWN_GRACE_MS + 120000);
     expect(await rowsAt(CHAIN_NEVER_REACHES, newSocket, name), 'the app the node holds of itself').to.have.length(1);
   });
 
   it('keeps the apps of a node the chain moved for its move until it is certified down where the chain lists it, and the node gives them up', async function () {
-    this.timeout(DETECTION_MS + 900000);
+    this.timeout(DETECTION_MS + NODE_DOWN_GRACE_MS + 1500000);
     const name = apps[SILENT];
     const { oldSocket, newSocket, cut } = await moveAndHold(SILENT, 244);
     await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 1 && await awaitingMove(j, oldSocket) > 0,
@@ -239,6 +254,13 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
       && ((await client(j).getTestCounters())['location:offListJudged']?.[oldSocket]?.certifiedDown ?? 0) > 0,
     'lets the app go once the node is certified down where the chain lists it', 600000);
 
+    // It returns once the certificate at its new address has passed its grace.
+    const certificates = await dbClient(WATCHERS[0] + 1).appStateEventsAt('nodedown', newSocket.split(':')[0]);
+    expect(certificates, 'fixture: the node was certified down at its new address').to.not.be.empty;
+    const pastGrace = Math.max(...certificates.map((row) => new Date(row.since).getTime())) + NODE_DOWN_GRACE_MS;
+    await waitFor(async () => Date.now() > pastGrace, {
+      timeout: NODE_DOWN_GRACE_MS + 60000, interval: 5000, label: 'the certificate at the new address passes its grace',
+    });
     await Promise.all(cut.map(({ container, ips }) => unblockPeerAccess(container, ips, API_PORT)));
     await client(SILENT).releaseCheckpoint(BEFORE_RECONCILE, newSocket);
     // Back past the node-down grace, the node gives the app up; its peers hold it
