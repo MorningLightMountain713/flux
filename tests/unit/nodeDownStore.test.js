@@ -112,6 +112,7 @@ describe('nodeDownStore', () => {
         nodeDownTopology: () => world.topology,
         chainHeight: () => world.height,
         networkState: () => world.nodes,
+        membershipAt: (fingerprint) => world.history.membershipAt(fingerprint),
       },
     });
     await collection.deleteMany({ subject: S });
@@ -195,6 +196,17 @@ describe('nodeDownStore', () => {
       expect(row.ip).to.equal('10.9.0.20:16127');
       expect(new Date(row.expireAt).getTime() - new Date(row.broadcastedAt).getTime())
         .to.equal(RECORD_LIFETIME_MS);
+    });
+
+    it('is filed at the address its jury probed, from the membership it was cast under, when the list has since moved the subject', async () => {
+      const certificate = world.certificate(['j1', 'j2', 'j3', 'j4'], { death: 1 });
+      world.nodes = world.nodes.map((node) => (`${node.txhash}:${node.outidx}` === S ? { ...node, ip: '10.9.0.240:16127' } : node));
+      world.history.record(world.nodes, { height: 1000, hash: 'nh1000' }, T0 + 30_000);
+
+      const result = await store.handleNodeDownEvent({ message: { certificate, broadcastedAt: Date.now() } });
+      expect(result.accepted).to.equal(true);
+      const row = await collection.findOne({ type: 'nodedown', subject: S });
+      expect(row.ip).to.equal('10.9.0.20:16127');
     });
 
     it('a second copy while one stands is dropped without relay — one flood per death', async () => {
@@ -402,6 +414,7 @@ describe('nodeDownStore', () => {
             nodeDownTopology: () => world.topology,
             chainHeight: () => world.height,
             networkState: () => world.nodes,
+            membershipAt: (fingerprint) => world.history.membershipAt(fingerprint),
           },
           '../utils/fluxEventBus': bus,
         });
@@ -680,6 +693,7 @@ describe('nodeDownStore', () => {
         './networkStateService': {
           membershipFingerprint: () => world.fp,
           networkState: () => world.nodes,
+          membershipAt: (fingerprint) => world.history.membershipAt(fingerprint),
           nodeDownTopology: () => null,
           chainHeight: () => world.height,
         },
@@ -766,6 +780,7 @@ describe('nodeDownStore — the record carries since and reason (R4)', () => {
         nodeDownTopology: () => world.topology,
         chainHeight: () => world.height,
         networkState: () => world.nodes,
+        membershipAt: (fingerprint) => world.history.membershipAt(fingerprint),
       },
     });
     await collection.deleteMany({ subject: S });

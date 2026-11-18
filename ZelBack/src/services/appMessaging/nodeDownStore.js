@@ -318,7 +318,13 @@ async function handleNodeDownEvent({ message, envelope = null }) {
     // exactly that fact — or when a later death is already held.
     const superseded = (announcedAt !== null && since <= announcedAt) || (death !== null && heldMax > death);
 
-    const listed = networkStateService.networkState()
+    // Filed at the address its jury probed: the subject's in the membership
+    // the certificate was cast under, which every verifier has rebuilt to
+    // check it, so every node files one certificate at one address whatever
+    // the list says when it arrives. A proven lie names no membership and is
+    // filed where the list holds the subject now.
+    const cast = certificate.fingerprint ? networkStateService.membershipAt(certificate.fingerprint) : null;
+    const listed = (cast ?? networkStateService.networkState())
       .find((node) => `${node.txhash}:${node.outidx}` === certificate.subject);
     const ip = listed ? normalizeSocketAddress(listed.ip) : null;
 
