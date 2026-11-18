@@ -2,7 +2,9 @@
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { execInContainer, restartFluxos } from '../framework/container.js';
+import {
+  execInContainer, requireAppComponentIdentifier, requireAppContainerName, restartFluxos,
+} from '../framework/container.js';
 import { waitForUp, waitForAppInstalled } from '../framework/wait.js';
 import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
@@ -33,7 +35,6 @@ const SUBJECT = 0;
 const BEFORE_START = 'reconciler:beforeStart';
 
 const outOfServiceForTheStall = (data) => data.dosState >= 100 && String(data.dosMessage).includes('Host stall');
-const containerOf = (appName) => `flux${appName}_${appName}`;
 
 // What of a container's cgroup can still run; a cgroup that has gone holds nothing.
 async function canRun(container, cgroupDir) {
@@ -80,15 +81,17 @@ describe('a stalled host kills a container made before the app slices', function
     await waitForAppInstalled(client, appName, 180000);
     await waitForUp(client, appName, 'the app is up');
 
-    const identifier = `${appName}_${appName}`;
+    // named from the app's minted identity, which nothing here can derive
+    const identifier = await requireAppComponentIdentifier(container, appName);
+    const containerName = await requireAppContainerName(container, appName);
     await client.holdCheckpoint(BEFORE_START, identifier);
-    await recreateOutsideSlices(container, containerOf(appName));
+    await recreateOutsideSlices(container, containerName);
     await client.releaseCheckpoint(BEFORE_START, identifier);
     // A start that has not read the installed apps yet: with the read refused below,
     // the node has no other way to name the app.
     await restartFluxos(container);
     await waitForUp(client, appName, 'the app is up outside the slices');
-    scope = await containerCgroup(container, containerOf(appName));
+    scope = await containerCgroup(container, containerName);
     runningBefore = await canRun(container, scope);
 
     const anchor = client.getLastEventId();
