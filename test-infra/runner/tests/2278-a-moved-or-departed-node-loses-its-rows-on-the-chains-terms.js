@@ -40,6 +40,9 @@ import { PRODUCTION } from '../framework/coupled-knobs.js';
 // is certified down there, and once the grace has run its apps stand nowhere. The
 // node itself goes on holding them where it is.
 //
+// The silent node is judged before the node whose move the chain never reaches
+// is listed where nothing answers: a jury needs the fleet's live nodes.
+//
 // Nodes 1 and 2 watch. Node 0 never tells its move, node 3 moves and is dropped,
 // node 4 is dropped, node 5 tells its move and is dropped before the chain lists
 // it, node 6 tells a move the chain never reaches.
@@ -230,24 +233,6 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
     await everyWatcher(async (j) => (await rowsAt(j, newSocket, apps[TOLD_THEN_GONE])).length === 0, 'drops the app of the node that told its move and left', NEGATED_MS);
   });
 
-  it('holds the apps where the chain lists a node once its word has run out, until it is certified down there, and the node keeps them where it is', async function () {
-    this.timeout(DETECTION_MS + ADDRESS_MOVE_WAIT_MS + NODE_DOWN_GRACE_MS + 300000);
-    const { fromIp, newSocket } = await moveUnconfirmed(CHAIN_NEVER_REACHES, 246);
-    const name = apps[CHAIN_NEVER_REACHES];
-    await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 1, 'carries the app to the new address on the node\'s word', DETECTION_MS);
-    const { movedAt } = await dbClient(CHAIN_NEVER_REACHES + 1).ownAddressRecord();
-
-    await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 0 && (await rowsAt(j, socketOf(fromIp), name)).length === 1,
-      'holds the app where the chain lists the node', ADDRESS_MOVE_WAIT_MS + LIST_UPDATES_MS + 60000);
-    expect(Date.now() - movedAt, 'how long the watchers carried the app on the node\'s word').to.be.at.least(ADDRESS_MOVE_WAIT_MS);
-
-    // Nothing answers where the chain lists it: certified down there, the app
-    // stands nowhere once the grace has run.
-    await everyWatcher(async (j) => (await rowsAt(j, socketOf(fromIp), name)).length === 0 && (await rowsAt(j, newSocket, name)).length === 0,
-      'holds the app nowhere once the node is certified down where the chain lists it', NODE_DOWN_GRACE_MS + 120000);
-    expect(await rowsAt(CHAIN_NEVER_REACHES, newSocket, name), 'the app the node holds of itself').to.have.length(1);
-  });
-
   it('keeps the apps of a node the chain moved for its move until it is certified down where the chain lists it, and the node gives them up', async function () {
     this.timeout(DETECTION_MS + NODE_DOWN_GRACE_MS + 1500000);
     const name = apps[SILENT];
@@ -273,5 +258,23 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
     await waitForAppFullyGone(client(SILENT), name, { timeout: 300000, interval: 3000 });
     await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0 && (await rowsAt(j, newSocket, name)).length === 0,
       'holds the app at neither address', 120000);
+  });
+
+  it('holds the apps where the chain lists a node once its word has run out, until it is certified down there, and the node keeps them where it is', async function () {
+    this.timeout(DETECTION_MS + ADDRESS_MOVE_WAIT_MS + NODE_DOWN_GRACE_MS + 300000);
+    const { fromIp, newSocket } = await moveUnconfirmed(CHAIN_NEVER_REACHES, 246);
+    const name = apps[CHAIN_NEVER_REACHES];
+    await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 1, 'carries the app to the new address on the node\'s word', DETECTION_MS);
+    const { movedAt } = await dbClient(CHAIN_NEVER_REACHES + 1).ownAddressRecord();
+
+    await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 0 && (await rowsAt(j, socketOf(fromIp), name)).length === 1,
+      'holds the app where the chain lists the node', ADDRESS_MOVE_WAIT_MS + LIST_UPDATES_MS + 60000);
+    expect(Date.now() - movedAt, 'how long the watchers carried the app on the node\'s word').to.be.at.least(ADDRESS_MOVE_WAIT_MS);
+
+    // Nothing answers where the chain lists it: certified down there, the app
+    // stands nowhere once the grace has run.
+    await everyWatcher(async (j) => (await rowsAt(j, socketOf(fromIp), name)).length === 0 && (await rowsAt(j, newSocket, name)).length === 0,
+      'holds the app nowhere once the node is certified down where the chain lists it', NODE_DOWN_GRACE_MS + 120000);
+    expect(await rowsAt(CHAIN_NEVER_REACHES, newSocket, name), 'the app the node holds of itself').to.have.length(1);
   });
 });
