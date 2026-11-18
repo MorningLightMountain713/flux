@@ -586,7 +586,7 @@ async function callerHoldsFolder(req, body) {
     // eslint-disable-next-line no-await-in-loop
     const deployments = await deploymentProvider.getInstalledDeployments(name);
     if (deployments.some((deployment) => Object.values(deployment.components)
-      .some((component) => dockerService.getAppIdentifier(component.identifier) === folder))) return true;
+      .some((component) => component.syncFolderId === folder))) return true;
   }
   return false;
 }

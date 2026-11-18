@@ -14,6 +14,9 @@ const appsRuntimeState = require('../../ZelBack/src/services/appManagement/appsR
 const appReconciler = require('../../ZelBack/src/services/appMonitoring/appReconciler');
 const globalState = require('../../ZelBack/src/services/utils/globalState');
 const peerIdentityService = require('../../ZelBack/src/services/peerIdentityService');
+const networkStateService = require('../../ZelBack/src/services/networkStateService');
+const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
+const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
 const primaryWaits = require('../../ZelBack/src/services/appLifecycle/primaryWaits');
 
 // The spec library is real here, not stubbed — see tests/unit/fixtures/fluxSpec.js.
@@ -1052,6 +1055,56 @@ describe('appQueryService tests', () => {
         await holdingsService.promotedFolderHoldings({ body: { target: '10.0.0.9:16127' } });
 
         expect(fluxNetworkHelperStub.verifySignedFluxnodeMessage.called).to.equal(false);
+      });
+    });
+  });
+
+  describe('folderRecords', () => {
+    const FROM = '10.0.0.5:16127';
+    // A v9 component: its identifier is the app's minted identity, its folder id
+    // is its own field.
+    const deployment = { components: { web: { identifier: 'web_mintedidentity', syncFolderId: 'fluxweb_a' } } };
+    const body = (over = {}) => ({
+      target: '10.0.0.9:16127', timestamp: Date.now(), pubKey: 'PUB', signature: 'SIG', folder: 'fluxweb_a', items: ['x.sav'], from: FROM, ...over,
+    });
+    const request = (over = {}, remoteAddress = '::ffff:10.0.0.5') => ({ body: body(over), socket: { remoteAddress } });
+
+    beforeEach(() => {
+      messageHelperStub.createDataMessage.returnsArg(0);
+      messageHelperStub.createErrorMessage.returnsArg(0);
+      messageHelperStub.errUnauthorizedMessage = sinon.stub().returns('UNAUTHORIZED');
+      sinon.stub(networkStateService, 'isReady').returns(true);
+      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
+      sinon.stub(fluxNetworkHelper, 'verifySignedFluxnodeMessage').resolves(true);
+      // the request names this node as its target
+      sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves('10.0.0.9:16127');
+      installedStub.names.resolves(['a']);
+      registryManagerStub.appsListedAt = sinon.stub().resolves([]);
+      registryManagerStub.appsListedAt.withArgs(FROM).resolves(['a']);
+      deploymentProviderStub.getInstalledDeployments = sinon.stub().resolves([deployment]);
+      syncthingServiceStub.getDbFile = sinon.stub().resolves({ local: { deleted: true, version: ['LSS:773'], size: 0 } });
+    });
+
+    it('answers a node that holds the folder\'s app with this node\'s record of each item, the folder named by the component\'s own folder id', async () => {
+      const result = await appQueryService.folderRecords(request());
+
+      expect(result.folder, JSON.stringify(result)).to.equal('fluxweb_a');
+      expect(result.records).to.deep.equal({ 'x.sav': { deleted: true, version: ['LSS:773'] } });
+    });
+
+    [
+      ['a folder of no component of the apps the caller holds', () => {}, () => request({ folder: 'fluxweb_b' })],
+      ['a request from another IP than the address it names', () => {}, () => request({}, '::ffff:10.0.0.6')],
+      ['a caller the network lists holding no app installed here', () => registryManagerStub.appsListedAt.withArgs(FROM).resolves([]), request],
+      ['a caller that is not a node', () => fluxNetworkHelper.verifySignedFluxnodeMessage.resolves(false), request],
+    ].forEach(([name, arrange, build]) => {
+      it(`refuses ${name}, asking syncthing nothing`, async () => {
+        arrange();
+
+        const result = await appQueryService.folderRecords(build());
+
+        expect(result).to.equal('UNAUTHORIZED');
+        sinon.assert.notCalled(syncthingServiceStub.getDbFile);
       });
     });
   });
