@@ -365,7 +365,11 @@ async function upsertAppInstallingErrorLocations(records) {
  * therefore pushed into the initial $match — an announcement that does not name the
  * app has nothing to say about it, and skipping those is what makes a per-app read
  * cheap. Address moves are the one case that breaks the "one announcement per node"
- * rule, and they are resolved by appLocationFromEvents before this runs.
+ * rule: which announcements a move retires is decided before this runs
+ * (resolveAddressMoves), and the rows a move carries stand at the address it leads
+ * to from here on, so a node-down certificate is judged where each row stands. A
+ * certificate at the address a node left does not reach the rows its signed move
+ * carried away; one at the address they were carried to does.
  *
  * @param {object} opts
  * @param {Date} opts.now
@@ -383,9 +387,11 @@ async function upsertAppInstallingErrorLocations(records) {
  *   on the list after a departure past the grace: the rows they announced before the
  *   return are negated — a node that left the list removed its apps, so only what it
  *   announces after it is back counts.
+ * @param {Map<string, string>} opts.translate the address each carried announcement's
+ *   rows stand at, by the address it was announced at (resolveAddressMoves).
  */
 function buildAppLocationPipeline({
-  now, appname = null, excludeHashes = [], ip = null, host = null, supersededIps = [], offListIps = [], offListReturned = [],
+  now, appname = null, excludeHashes = [], ip = null, host = null, supersededIps = [], offListIps = [], offListReturned = [], translate = new Map(),
 }) {
   const escapedName = appname ? appname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : null;
   const nameMatch = escapedName ? new RegExp(`^${escapedName}$`, 'i') : null;
@@ -436,6 +442,21 @@ function buildAppLocationPipeline({
           // originator signed and is re-served verbatim on the sync path, so it is
           // never written to. The outpoint is resolved locally at ingest.
           { $project: { _id: 0, ip: '$data.ip', outpoint: 1, broadcastedAt: 1, apps: '$data.apps', osUptime: '$data.osUptime', staticIp: '$data.staticIp', runningSince: '$data.runningSince', meshAnchor: '$data.meshAnchor' } },
+          // Where each announcement's rows stand, and where it was announced: a
+          // removal at either applies.
+          {
+            $addFields: {
+              announcedAt: '$ip',
+              ...(translate.size ? {
+                ip: {
+                  $switch: {
+                    branches: [...translate].map(([from, to]) => ({ case: { $eq: ['$ip', from] }, then: to })),
+                    default: '$ip',
+                  },
+                },
+              } : {}),
+            },
+          },
         ],
         // $max, not $first: these must not depend on an upstream sort that no longer exists.
         removals: [
@@ -493,7 +514,28 @@ function buildAppLocationPipeline({
     // An app the node has since reported removed is gone even though its announcement
     // still names it. Compared against the unwound fields so this stays a shared rule
     // rather than something each tail has to re-apply after projecting.
-    { $addFields: { _removedAt: { $ifNull: [{ $let: { vars: { r: { $first: { $filter: { input: '$removals', as: 'r', cond: { $and: [{ $eq: ['$$r._id.ip', '$_v2Filtered.ip'] }, { $eq: ['$$r._id.name', '$_v2Filtered.apps.name'] }] } } } } }, in: '$$r.removedAt' } }, new Date(0)] } } },
+    {
+      $addFields: {
+        _removedAt: {
+          $ifNull: [{
+            $let: {
+              vars: {
+                r: {
+                  $first: {
+                    $filter: {
+                      input: '$removals',
+                      as: 'r',
+                      cond: { $and: [{ $in: ['$$r._id.ip', ['$_v2Filtered.ip', '$_v2Filtered.announcedAt']] }, { $eq: ['$$r._id.name', '$_v2Filtered.apps.name'] }] },
+                    },
+                  },
+                },
+              },
+              in: '$$r.removedAt',
+            },
+          }, new Date(0)],
+        },
+      },
+    },
     { $match: { $expr: { $gt: ['$_v2Filtered.broadcastedAt', '$_removedAt'] } } },
   ];
 }
@@ -573,7 +615,7 @@ const RUNNING_COUNT_TAIL = [
  * announcement that retires an app is precisely the one that stops naming it. So the
  * decision is made here, over the handful of moved nodes, rather than in the query:
  * a pre-move announcement the node has already replaced is dropped before the query
- * runs, and one it has not replaced yet is kept and re-addressed afterwards.
+ * runs, and one it has not replaced yet is kept and re-addressed inside it.
  *
  * Deliberately not done inside the pipeline. Matching an address against the move set
  * there means a linear scan of that set for every event ‒ O(events x moves), which
@@ -812,15 +854,13 @@ async function appLocationFromEvents(options = {}) {
   const movedHere = ip ? [...translate].filter(([, to]) => to === ip).map(([from]) => from) : [];
   const rows = await collection.aggregate([
     ...buildAppLocationPipeline({
-      now, appname, excludeHashes, ip: movedHere.length ? [ip, ...movedHere] : ip, host, supersededIps, offListIps, offListReturned,
+      now, appname, excludeHashes, ip: movedHere.length ? [ip, ...movedHere] : ip, host, supersededIps, offListIps, offListReturned, translate,
     }),
     ...RUNNING_ROW_TAIL,
   ]).toArray();
 
-  if (translate.size === 0) return rows;
-  const moved = rows.map((row) => (translate.has(row.ip) ? { ...row, ip: translate.get(row.ip) } : row));
   // An announcement a move carried away from the address asked about is no longer there.
-  return ip ? moved.filter((row) => row.ip === ip) : moved;
+  return ip && translate.size ? rows.filter((row) => row.ip === ip) : rows;
 }
 
 /**
@@ -899,8 +939,8 @@ async function placementEvidence(ip) {
  * it does not need. A replica announced as draining or stopping still counts: it IS
  * running, and the spawner should not replace a node that has merely said it is going
  * away. A node running an earlier app registered under the same name is not a replica
- * of this one. Address moves need only the supersede exclusion here, not the re-addressing:
- * moving a row to a different address does not change how many there are.
+ * of this one. Moves carry rows as they do there: where a row stands decides which
+ * node-down certificate reaches it.
  *
  * @returns {Promise<Map<string, number>>}
  */
@@ -910,12 +950,14 @@ async function countRunningByApp() {
   const collection = database.collection(globalAppStateEvents);
   const now = new Date();
 
-  const [{ supersededIps, offListIps, offListReturned }, excludeHashes] = await Promise.all([
+  const [{
+    supersededIps, translate, offListIps, offListReturned,
+  }, excludeHashes] = await Promise.all([
     addressRules(collection, now), appRecords.decisions().earlierAppsHashes(),
   ]);
   const counts = await collection.aggregate([
     ...buildAppLocationPipeline({
-      now, excludeHashes, supersededIps, offListIps, offListReturned,
+      now, excludeHashes, supersededIps, offListIps, offListReturned, translate,
     }),
     ...RUNNING_COUNT_TAIL,
   ]).toArray();

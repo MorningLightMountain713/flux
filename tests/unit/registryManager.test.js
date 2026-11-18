@@ -1917,6 +1917,55 @@ describe('registryManager tests', () => {
       expect(result.map((row) => row.name).sort()).to.deep.equal(['AppA', 'AppD']);
     });
 
+    describe('a certificate is judged where a moved row stands', () => {
+      const PAST_GRACE = NODE_DOWN_GRACE_MS + 60_000;
+
+      it('one at the address a node left does not reach the rows its signed move carried away', async () => {
+        await database.collection(eventsCollection).insertMany([
+          makeV2Event('1.2.3.4', [{ name: 'AppA', hash: 'h1' }], now - PAST_GRACE - 60_000),
+          makeNodeDownEvent('1.2.3.4', now - PAST_GRACE + 5000, now - PAST_GRACE),
+          makeIPChangedEvent('1.2.3.4', '5.6.7.8', now - PAST_GRACE + 10_000),
+        ]);
+
+        const rows = await appsRepository.appLocationFromEvents();
+        expect(rows.map((row) => `${row.name}@${row.ip}`)).to.deep.equal(['AppA@5.6.7.8']);
+        expect(rows[0].expireAt.getTime(), 'expires as a running row, not at the certificate').to.equal(now - PAST_GRACE - 60_000 + 125 * 60 * 1000);
+        expect((await appsRepository.countRunningByApp()).get('appa')).to.equal(1);
+        expect(await appsRepository.appLocationFromEvents({ ip: '5.6.7.8' })).to.have.lengthOf(1);
+        expect(await appsRepository.appLocationFromEvents({ ip: '1.2.3.4' })).to.have.lengthOf(0);
+      });
+
+      it('one at the address the rows were carried to removes them past its grace', async () => {
+        await database.collection(eventsCollection).insertMany([
+          makeV2Event('1.2.3.4', [{ name: 'AppA', hash: 'h1' }], now - PAST_GRACE - 60_000),
+          makeIPChangedEvent('1.2.3.4', '5.6.7.8', now - PAST_GRACE - 30_000),
+          makeNodeDownEvent('5.6.7.8', now - PAST_GRACE + 5000, now - PAST_GRACE),
+        ]);
+
+        expect(await appsRepository.appLocationFromEvents()).to.deep.equal([]);
+        expect((await appsRepository.countRunningByApp()).get('appa')).to.equal(undefined);
+      });
+
+      it('one at the address a node left removes the rows of a move never heard', async () => {
+        await database.collection(eventsCollection).insertMany([
+          makeV2Event('1.2.3.4', [{ name: 'AppA', hash: 'h1' }], now - PAST_GRACE - 60_000),
+          makeNodeDownEvent('1.2.3.4', now - PAST_GRACE + 5000, now - PAST_GRACE),
+        ]);
+
+        expect(await appsRepository.appLocationFromEvents()).to.deep.equal([]);
+      });
+
+      it('a removal at the address a node left still removes the app its move carried', async () => {
+        await database.collection(eventsCollection).insertMany([
+          makeV2Event('1.2.3.4', [{ name: 'AppA', hash: 'h1' }, { name: 'AppB', hash: 'h2' }], now - 60_000),
+          makeAppRemovedEvent('1.2.3.4', 'AppB', now - 40_000),
+          makeIPChangedEvent('1.2.3.4', '5.6.7.8', now - 30_000),
+        ]);
+
+        expect((await appsRepository.appLocationFromEvents()).map((row) => `${row.name}@${row.ip}`)).to.deep.equal(['AppA@5.6.7.8']);
+      });
+    });
+
     it('a certified node\'s rows expire at since + the grace while the certificate stands newer than the announcement', async () => {
       const announcedAt = now - 60_000;
       const since = now - 30_000;
