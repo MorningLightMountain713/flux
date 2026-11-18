@@ -1,5 +1,6 @@
 'use strict';
 
+const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
@@ -20,6 +21,10 @@ describe('messageStore tests', () => {
   const STUB_CLOCK_SKEW_ALLOWANCE_MS = 120 * 1000;
 
   let messageStore;
+  // the latest build's admission, globalState and pool-write stubs
+  let unpaidAdmissionStub;
+  let globalStateStub;
+  let insertTemporaryMessageStub;
   let dbHelperStub;
   let appsRepositoryStub;
   let messagesStub;
@@ -112,6 +117,22 @@ describe('messageStore tests', () => {
   }
 
   function buildProxyquireStubs(overrides = {}) {
+    // Admission takes every unpaid message unless a test says otherwise.
+    unpaidAdmissionStub = {
+      admitUnpaid: sinon.stub().resolves({ fields: {} }),
+      placeOf: sinon.stub().resolves({}),
+    };
+    globalStateStub = {
+      queuePendingUpdate: sinon.stub(),
+      isArcane: sinon.stub().returns(false),
+    };
+    // The pool write, onto the messages stub, as temporaryMessageRecord writes it.
+    insertTemporaryMessageStub = sinon.stub().callsFake(async (contents, fields = {}) => {
+      await messagesStub.storeContents(contents, {
+        receivedAt: new Date(), payableUntil: new Date(contents.timestamp + 60 * 60 * 1000), ...fields,
+      });
+      return true;
+    });
     return {
       config: asConfig(configStub),
       '../dbHelper': dbHelperStub,
@@ -137,9 +158,9 @@ describe('messageStore tests', () => {
         getSpec: sinon.stub().callsFake(async () => flux),
         assertVersionActivated: assertVersionActivatedStub,
       },
-      '../utils/globalState': {
-        queuePendingUpdate: sinon.stub(),
-      },
+      '../utils/globalState': globalStateStub,
+      './unpaidAdmission': unpaidAdmissionStub,
+      './temporaryMessageRecord': { insertTemporaryMessage: insertTemporaryMessageStub },
       '../utils/appSyncEvents': {
         appSyncEvents: { emit: sinon.stub(), on: sinon.stub(), removeListener: sinon.stub() },
         EVENTS: { HASH_RESPONSE_RECEIVED: 'hashResponseReceived' },
@@ -408,6 +429,139 @@ describe('messageStore tests', () => {
       });
     });
 
+    describe('unpaid admission', () => {
+      const pending = () => ({
+        type: 'fluxappregister', version: 1, appSpecifications: { name: 'test' }, hash: 'hash123', timestamp: Date.now(), signature: 'sig123',
+      });
+      const admissionEvent = () => fluxEventBus.publish.getCalls().find(({ args }) => args[0] === 'appmessage:admission')?.args[1];
+
+      beforeEach(() => {
+        appsRepositoryStub.getPermanentMessage.resolves(null);
+        appsRepositoryStub.getTempMessage.resolves(null);
+        dbHelperStub.databaseConnection.returns({ db: sinon.stub().returns('database') });
+        dbHelperStub.findOneInDatabase.resolves(null);
+        dbHelperStub.insertOneToDatabase.resolves();
+        sinon.stub(fluxEventBus, 'publish');
+      });
+
+      describe('on an Arcane node', () => {
+        beforeEach(() => globalStateStub.isArcane.returns(true));
+
+        it('refuses a tagged unpaid message that did not arrive over an authenticated link, and says why', async () => {
+          const onRefusal = sinon.stub();
+
+          const result = await messageStore.storeAppTemporaryMessage({ ...pending(), clientTag: 'c'.repeat(64) }, { furtherVerification: false, onRefusal });
+
+          expect(result).to.equal(false);
+          sinon.assert.notCalled(unpaidAdmissionStub.admitUnpaid);
+          sinon.assert.notCalled(insertTemporaryMessageStub);
+          sinon.assert.calledOnceWithExactly(onRefusal, 'it did not arrive over an authenticated Arcane link');
+          expect(admissionEvent()).to.include({ hash: 'hash123', taken: false, reason: 'it did not arrive over an authenticated Arcane link' });
+        });
+
+        it('leaves an untagged unpaid message from any link to the allowances', async () => {
+          expect(await messageStore.storeAppTemporaryMessage(pending(), { furtherVerification: false })).to.deep.equal({ rebroadcast: true });
+          sinon.assert.calledOnce(unpaidAdmissionStub.admitUnpaid);
+        });
+
+        it('admits a tagged unpaid message that arrived over an authenticated link', async () => {
+          const result = await messageStore.storeAppTemporaryMessage({ ...pending(), clientTag: 'c'.repeat(64) }, { furtherVerification: false, authenticated: true });
+
+          expect(result).to.deep.equal({ rebroadcast: true });
+          sinon.assert.calledOnce(unpaidAdmissionStub.admitUnpaid);
+          expect(admissionEvent()).to.include({ taken: true });
+        });
+      });
+
+      it('asks about an unpaid message with the frame it arrived in and the daemon height, before any check', async () => {
+        const frame = { version: 1, pubKey: '04aa' };
+        const message = pending();
+
+        await messageStore.storeAppTemporaryMessage(message, { frame });
+
+        sinon.assert.calledOnce(unpaidAdmissionStub.admitUnpaid);
+        expect(unpaidAdmissionStub.admitUnpaid.firstCall.args[0]).to.equal(message);
+        expect(unpaidAdmissionStub.admitUnpaid.firstCall.args[1].frame).to.equal(frame);
+        expect(unpaidAdmissionStub.admitUnpaid.firstCall.args[1].daemonHeight).to.be.a('number');
+        expect(unpaidAdmissionStub.admitUnpaid.calledBefore(appEventVerifierStub.authorize)).to.equal(true);
+      });
+
+      it('neither checks nor stores a message it refuses', async () => {
+        unpaidAdmissionStub.admitUnpaid.resolves({ refused: 'its client already has 10 unpaid app messages pending' });
+
+        expect(await messageStore.storeAppTemporaryMessage(pending())).to.equal(false);
+        sinon.assert.notCalled(appEventVerifierStub.authorize);
+        sinon.assert.notCalled(insertTemporaryMessageStub);
+      });
+
+      it('admits a message held with its admission no second time, and stores what it was admitted with', async () => {
+        const fields = {
+          clientTag: 'a'.repeat(64), clientTagHeight: 3_081_600, origin: { version: 1, timestamp: 1, pubKey: '04aa', signature: 'sig' }, originKey: '04aa',
+        };
+        const release = sinon.stub();
+        unpaidAdmissionStub.placeOf.resolves({ release });
+
+        const result = await messageStore.storeAppTemporaryMessage(pending(), { furtherVerification: false, admitted: fields });
+
+        expect(result).to.deep.equal({ rebroadcast: true });
+        sinon.assert.notCalled(unpaidAdmissionStub.admitUnpaid);
+        sinon.assert.calledOnceWithExactly(unpaidAdmissionStub.placeOf, 'hash123', fields);
+        expect(insertTemporaryMessageStub.firstCall.args[1]).to.deep.equal(fields);
+        sinon.assert.calledOnce(release);
+      });
+
+      it('stores the tag and origin beside the message it takes, and gives the place back once written', async () => {
+        const fields = { clientTag: 'a'.repeat(64), originKey: '04aa' };
+        const release = sinon.stub();
+        unpaidAdmissionStub.admitUnpaid.resolves({ fields, release });
+
+        await messageStore.storeAppTemporaryMessage(pending(), { furtherVerification: false });
+
+        expect(insertTemporaryMessageStub.firstCall.args[1]).to.deep.equal(fields);
+        sinon.assert.calledOnce(release);
+        sinon.assert.callOrder(insertTemporaryMessageStub, release);
+      });
+
+      it('gives the place back when the message fails its checks', async () => {
+        const release = sinon.stub();
+        unpaidAdmissionStub.admitUnpaid.resolves({ fields: {}, release });
+        appEventVerifierStub.authorize.rejects(new Error('signature mismatch'));
+
+        await messageStore.storeAppTemporaryMessage(pending()).then(
+          () => expect.fail('should have failed'),
+          (error) => expect(error.message).to.equal('signature mismatch'),
+        );
+
+        sinon.assert.calledOnce(release);
+        sinon.assert.notCalled(insertTemporaryMessageStub);
+      });
+
+      it('holds the place while a proposal waits for its commit, and writes nothing when none comes', async () => {
+        const release = sinon.stub();
+        unpaidAdmissionStub.admitUnpaid.resolves({ fields: {}, release });
+        let answer;
+        const beforeWrite = () => new Promise((resolve) => { answer = resolve; });
+
+        const stored = messageStore.storeAppTemporaryMessage(pending(), { furtherVerification: false, beforeWrite });
+        await new Promise((resolve) => { setImmediate(resolve); });
+        expect(answer).to.be.a('function');
+        sinon.assert.notCalled(release);
+        answer(false);
+
+        expect(await stored).to.equal(false);
+        sinon.assert.calledOnce(release);
+        sinon.assert.notCalled(insertTemporaryMessageStub);
+      });
+
+      it('takes a paid message without asking', async () => {
+        dbHelperStub.findOneInDatabase.resolves({ height: 990, txid: 'tx1', value: 1 });
+
+        await messageStore.storeAppTemporaryMessage(pending());
+
+        sinon.assert.notCalled(unpaidAdmissionStub.admitUnpaid);
+      });
+    });
+
     it('should handle database errors gracefully', async () => {
       const message = {
         type: 'fluxappregister',
@@ -431,7 +585,6 @@ describe('messageStore tests', () => {
         expect.fail('Should have thrown error');
       } catch (err) {
         expect(err).to.equal(error);
-        expect(logStub.error.calledWith(error)).to.be.true;
       }
     });
 
@@ -549,6 +702,29 @@ describe('messageStore tests', () => {
         sinon.assert.calledOnceWithExactly(stubs['../appDatabase/appSpecHistory'].latestAppliedState, 'test');
         sinon.assert.calledOnce(stubs['../utils/globalState'].queuePendingUpdate);
         sinon.assert.notCalled(stubs['./appEventVerifier'].authorize);
+      });
+
+      it('queues an unpaid update with its origin, holding its place in its sender\'s allowance while it waits', async () => {
+        const stubs = buildProxyquireStubs();
+        dbHelperStub.findOneInDatabase.resolves(null);
+        registryStub.byName.resolves(null);
+        const origin = {
+          version: 1, timestamp: 1, pubKey: '04aa', signature: 'sig',
+        };
+        const release = sinon.stub();
+        const queueRelease = sinon.stub();
+        const keep = sinon.stub().returns(queueRelease);
+        unpaidAdmissionStub.admitUnpaid.resolves({ fields: { clientTag: 'a'.repeat(64), origin }, release, keep });
+        messageStore = proxyquire('../../ZelBack/src/services/appMessaging/messageStore', stubs);
+        const update = updateMessage();
+
+        expect(await messageStore.storeAppTemporaryMessage(update)).to.equal(false);
+
+        const [name, queued, , giveBack] = stubs['../utils/globalState'].queuePendingUpdate.firstCall.args;
+        expect([name, queued, giveBack]).to.deep.equal(['test', { ...update, origin }, queueRelease]);
+        sinon.assert.calledOnce(keep);
+        sinon.assert.notCalled(queueRelease);
+        sinon.assert.calledOnce(release);
       });
     });
 

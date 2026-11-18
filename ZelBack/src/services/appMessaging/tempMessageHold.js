@@ -212,7 +212,9 @@ async function settleWaiters() {
  */
 async function check(row) {
   const frame = row.envelope ? { ...row.envelope, data: row.message, networkPath: row.networkPath } : undefined;
-  const settle = (outcome) => { if (frame && relay) relay({ message: frame, from: row.from }, outcome); };
+  // Told every outcome: a gossiped copy is relayed on it, and a paid one's
+  // promotion is due however it came.
+  const settle = (outcome) => { if (relay) relay({ message: frame ?? null, from: row.from }, outcome); };
   try {
     const stored = await messageStore.storeAppTemporaryMessage(row.message, {
       furtherVerification: true, authenticated: row.authenticated, frame, admitted: row.admission,
@@ -318,8 +320,9 @@ function isEmpty() {
 
 /**
  * Pick up what a previous run held, and check as soon as the registry is ready.
- * @param {function({message: object, from: string}, (boolean|Error)): void} relayMessage
- * Told what a gossiped message's check came to.
+ * @param {function({message: ?object, from: ?string}, *): void} relayMessage
+ * Told what each held message's check came to, with the broadcast it arrived in
+ * when it was gossiped (null for a synced copy).
  * @returns {Promise<void>}
  */
 async function start(relayMessage) {

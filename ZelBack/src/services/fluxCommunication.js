@@ -8,9 +8,9 @@ const { TTLCache } = require('@isaacs/ttlcache');
 const log = require('../lib/log');
 const { callerAddress } = require('./utils/apiSocket');
 const serviceHelper = require('./serviceHelper');
-const dbHelper = require('./dbHelper');
 const messageStore = require('./appMessaging/messageStore');
 const admissionQuorum = require('./appMessaging/admissionQuorum');
+const tempMessageHold = require('./appMessaging/tempMessageHold');
 const nodeDownService = require('./nodeDownService');
 const nodeStartupRepository = require('./appDatabase/nodeStartupRepository');
 const messageVerifier = require('./appMessaging/messageVerifier');
@@ -149,24 +149,25 @@ async function announceAppMessage(data) {
  */
 async function handleAppMessages(message, fromIP, port) {
   try {
-    // check if we have it in database and if not add
-    // if not in database, rebroadcast to all connections
-    // do furtherVerification of message
-    const storeResult = await messageStore.storeAppTemporaryMessage(message.data);
-    // The store RETURNS an Error for a rejected message (false for a known dedup —
-    // too common to log); it must be surfaced or rejections are invisible.
-    if (storeResult instanceof Error) {
-      log.warn(`handleAppMessages - message ${message.data.hash} from ${fromIP}:${port} rejected: ${storeResult.message}`);
+    const authenticated = arrivedAuthenticated(message);
+    // A relay of a message this node is admitting, or holds for a quorum, is that
+    // admission's: an authenticated one commits the held proposal.
+    if (admissionQuorum.takeRelay(message.data?.hash, authenticated)) return;
+    // Hash sync waits on a paid message missing here, and the registry is built from
+    // what it stores, so it is not held for the registry.
+    if (await tempMessageHold.isPaidAndMissing(message.data?.hash)) {
+      // eslint-disable-next-line no-use-before-define
+      settleHeldAppMessage({ message, from: `${fromIP}:${port}` }, await messageStore.storeAppTemporaryMessage(message.data, { frame: message, authenticated }));
       return;
     }
-    schedulePromotion(storeResult.promotion);
-    const lateAndAnnounced = Boolean(storeResult.promotion) && fetchedAfterAnnouncement.has(hash(message.data));
-    if (storeResult.rebroadcast || lateAndAnnounced) {
-      fluxEventBus.publish('network:appmessage', { hash: message.data.hash, type: message.data.type, name: message.data.appSpecifications?.name });
-      announceToPeers(message, `${fromIP}:${port}`);
-    }
+    await tempMessageHold.hold([{ message: message.data, authenticated, relay: { message, from: `${fromIP}:${port}` } }]);
   } catch (error) {
+    // Not kept, so a copy from another peer has to be let through.
+    announcementSeen.delete(hash(message.data));
     log.error(error);
+    fluxEventBus.publish('network:appmessageRefused', {
+      hash: message.data?.hash, type: message.data?.type, name: message.data?.appSpecifications?.name, reason: error.message,
+    });
   }
 }
 
@@ -222,7 +223,7 @@ async function handleAppProposal(msg, peer) {
       },
       onRefusal: (reason) => { refusal = reason; },
     });
-    if (stored === true) {
+    if (stored?.rebroadcast === true) {
       fluxEventBus.publish('network:appmessage', { hash: appHash, type: envelope.data.type, name: envelope.data.appSpecifications?.name });
       announcementSeen.set(hash(envelope.data), true);
       announceToPeers(envelope, peer.key);
@@ -262,13 +263,22 @@ function dispatchLinkMessage(msg, peer) {
  * @returns {void}
  */
 function settleHeldAppMessage({ message, from }, outcome) {
+  if (!message) {
+    // A synced copy: nothing to relay, but a paid one's promotion is due.
+    schedulePromotion(outcome?.promotion);
+    return;
+  }
   if (outcome instanceof Error) {
+    log.warn(`handleAppMessages - message ${message.data?.hash} from ${from} rejected: ${outcome.message}`);
     fluxEventBus.publish('network:appmessageRefused', {
       hash: message.data?.hash, type: message.data?.type, name: message.data?.appSpecifications?.name, reason: outcome.message,
     });
     return;
   }
-  if (outcome !== true) return;
+  if (!outcome) return;
+  schedulePromotion(outcome.promotion);
+  const lateAndAnnounced = Boolean(outcome.promotion) && fetchedAfterAnnouncement.has(hash(message.data));
+  if (!outcome.rebroadcast && !lateAndAnnounced) return;
   fluxEventBus.publish('network:appmessage', { hash: message.data.hash, type: message.data.type, name: message.data.appSpecifications?.name });
   if (fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, Date.now())) announceToPeers(message, from);
 }
@@ -353,39 +363,16 @@ async function handleTempSyncResponse(message, peerSocket) {
     }
     if (!Array.isArray(messages) || messages.length > 2500) return;
     log.info(`handleTempSyncResponse - Received ${messages.length} temp messages from ${peerKey} (done: ${!!done})`);
-    let stored = 0;
-    let writeFailed = false;
-    let rejected = 0;
-    for (const msg of messages) {
-      try {
-        const result = await messageStore.storeAppTemporaryMessage(msg, { furtherVerification: true });
-        if (result instanceof Error) {
-          rejected += 1;
-          log.warn(`handleTempSyncResponse - message ${msg && msg.hash} from ${peerKey} rejected: ${result.message}`);
-        } else if (result && typeof result === 'object' && 'rebroadcast' in result) {
-          stored += 1;
-          // The promotion signal fires only on the FIRST store of a message; every
-          // later copy dedups to false. Dropping it here orphans a scanned hash.
-          schedulePromotion(result.promotion);
-        }
-      } catch (err) {
-        log.error(`Temp sync message failed: ${err.message}`);
-        // A message this node's database could not record leaves the answer
-        // incomplete; one that fails its own checks is the peer's, and is skipped.
-        if (dbHelper.isDatabaseError(err)) {
-          writeFailed = true;
-          break;
-        }
-      }
-    }
-    if (writeFailed) {
-      // What this peer sent is not all recorded, so its request ends here and
-      // another peer is asked; the rest of its answer is not read.
-      log.warn(`handleTempSyncResponse - a write failed, ending ${peerKey}'s request`);
+    const authenticated = arrivedAuthenticated(message);
+    try {
+      await tempMessageHold.hold(messages.map((msg) => ({ message: msg, authenticated })));
+    } catch (err) {
+      // What this peer sent is not all kept, so its request ends here and another
+      // peer is asked; the rest of its answer is not read.
+      log.warn(`handleTempSyncResponse - a write failed, ending ${peerKey}'s request: ${err.message}`);
       appSyncEvents.emit(SYNC_EVENTS.EPHEMERAL_SYNC_WRITE_FAILED, peerKey);
       return;
     }
-    log.info(`handleTempSyncResponse - Processed ${stored} of ${messages.length} messages (${rejected} rejected)`);
     // COUNTED LIKE THE REST. A peer is credited once it has delivered every
     // stream it was asked for, so the record that admits its responses stays
     // open until this one has ended too - the three surveys finishing first no

@@ -27,6 +27,8 @@ const {
 const { addressMoveEvents, EVENTS: ADDRESS_MOVE_EVENTS } = require('../utils/addressMoveEvents');
 const globalState = require('../utils/globalState');
 const { wellFormed } = require('../utils/broadcastShape');
+const unpaidAdmission = require('./unpaidAdmission');
+const { insertTemporaryMessage } = require('./temporaryMessageRecord');
 const { envelopeOf } = require('../utils/fluxBroadcastHelper');
 const {
   globalAppsInstallingLocations,
@@ -138,6 +140,38 @@ function buildConditionalUpsert(broadcastedAt, conditionalFields, options = {}) 
 }
 
 /**
+ * Whether an unpaid message is taken, and the place it holds in its sender's
+ * allowance (unpaidAdmission) while it is checked and written. One admitted as
+ * it arrived (tempMessageHold) holds its place again. Otherwise an Arcane node
+ * takes a tagged one only over an authenticated link, and one without a tag is
+ * from a release that does not tag, decided by the version floor.
+ * @param {object} message
+ * @param {object} options storeAppTemporaryMessage's
+ * @param {number} daemonHeight
+ * @returns {Promise<{refused: string}|{fields: object, release?: function(): void, keep?: function(): function(): void}>}
+ */
+async function admitTemporaryMessage(message, options, daemonHeight) {
+  if (options.admitted) {
+    return { fields: options.admitted, ...await unpaidAdmission.placeOf(message.hash, options.admitted) };
+  }
+  const admission = globalState.isArcane() && !options.authenticated && message.clientTag !== undefined
+    ? { refused: 'it did not arrive over an authenticated Arcane link' }
+    : await unpaidAdmission.admitUnpaid(message, { frame: options.frame, daemonHeight });
+  fluxEventBus.publish('appmessage:admission', {
+    hash: message.hash,
+    taken: !admission.refused,
+    reason: admission.refused ?? null,
+    clientTag: admission.fields?.clientTag ?? null,
+    originKey: admission.fields?.originKey ?? null,
+  });
+  if (admission.refused) {
+    log.warn(`storeAppTemporaryMessage - not taking ${message.hash}: ${admission.refused}`);
+    options.onRefusal?.(admission.refused);
+  }
+  return admission;
+}
+
+/**
  * Store temporary app message
  * @param {object} message - Message to store
  * @param {object} [options] - Options
@@ -196,6 +230,33 @@ async function storeAppTemporaryMessage(message, options = {}) {
     appSyncEvents.emit(SYNC_EVENTS.HASH_RESPONSE_RECEIVED, appEvent.hash);
   }
 
+  // A paid message is taken whatever it carries; an unpaid one only within its
+  // sender's allowance, decided before the checks below, and its place held until
+  // it is written or let go.
+  let admission = { fields: {} };
+  try {
+    if (!result) {
+      admission = await admitTemporaryMessage(message, options, daemonHeight);
+      if (admission.refused) return false;
+    }
+    // eslint-disable-next-line no-use-before-define
+    return await checkAndWriteTemporaryMessage(message, appEvent, {
+      furtherVerification, isAppRequested, result, block, admission, beforeWrite: options.beforeWrite,
+      onRefusal: options.onRefusal,
+    });
+  } finally {
+    admission.release?.();
+  }
+}
+
+/**
+ * The checks a temporary message is held to, and its write: storeAppTemporaryMessage's,
+ * run once it is admitted.
+ * @returns {Promise<false|Error|{rebroadcast: boolean, promotion: ?object}>}
+ */
+async function checkAndWriteTemporaryMessage(message, appEvent, {
+  furtherVerification, isAppRequested, result, block, admission, beforeWrite, onRefusal,
+}) {
   // A paid message is stored on the confirmed store's rules alone (its contents
   // hash to the paid hash, its attestation verifies) and the decider judges it.
   // The checks below decide whether live traffic is taken and relayed.
@@ -277,7 +338,11 @@ async function storeAppTemporaryMessage(message, options = {}) {
         ?? (await latestAppliedState(appEvent.spec.name));
       if (!previousState) {
         log.info(`Queueing update for ${appEvent.spec.name} - no app of that name is listed or was applied`);
-        globalState.queuePendingUpdate(appEvent.spec.name, message, block);
+        // Queued with its origin, which the replay verifies again; an unpaid one
+        // keeps its place in its sender's allowance while it waits.
+        const queued = admission.fields.origin ? { ...message, origin: admission.fields.origin } : message;
+        globalState.queuePendingUpdate(appEvent.spec.name, queued, block, admission.keep?.());
+        onRefusal?.(`the registration of ${appEvent.spec.name} is not yet stored here`);
         return false;
       }
     }
@@ -314,18 +379,16 @@ async function storeAppTemporaryMessage(message, options = {}) {
     contents.extend = serialized.extend;
   }
   if (serialized.contentManifest !== undefined) contents.contentManifest = serialized.contentManifest;
+  // A peer holding a proposed message (admissionQuorum) writes it only once the
+  // node that admitted it commits.
+  if (beforeWrite && !(await beforeWrite())) return false;
   if (result) {
     // A paid hash: the contents are stored against the payment by the confirmed
     // store's rules.
     await confirmedMessageStore.storeConfirmedMessages([contents]);
-  } else {
-    await appRecords.messages().storeContents(contents, {
-      receivedAt: new Date(),
-      payableUntil: temporaryPoolSweep.payableUntil(serialized.timestamp),
-    }).catch((error) => {
-      log.error(error);
-      throw error;
-    });
+  } else if (!await insertTemporaryMessage(contents, admission.fields)) {
+    // Another copy passed its checks alongside this one and was stored first.
+    return false;
   }
   if (isAppRequested) {
     const promotion = (result && result.txid && result.height)

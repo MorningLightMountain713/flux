@@ -189,7 +189,7 @@ describe('tempMessageHold', () => {
     expect(hold.isEmpty()).to.equal(true);
   });
 
-  it('relays only what passed its checks and came with something to relay', async () => {
+  it('tells every check\'s outcome, with the broadcast a gossiped copy arrived in and none for a synced one', async () => {
     store.withArgs(sinon.match({ hash: 'refused' })).rejects(new Error('Flux App already registered'));
     await hold.hold([
       { message: message('good'), relay: { message: frameOf(message('good')), from: 'p' } },
@@ -200,7 +200,8 @@ describe('tempMessageHold', () => {
     await until(async () => await rows.countDocuments({}) === 0);
     sinon.assert.calledWith(relay, { message: frameOf(message('good')), from: 'p' }, true);
     sinon.assert.calledWith(relay, { message: frameOf(message('refused')), from: 'p' }, sinon.match.instanceOf(Error));
-    sinon.assert.calledTwice(relay);
+    sinon.assert.calledWith(relay, { message: null, from: null }, true);
+    sinon.assert.calledThrice(relay);
   });
 
   it('relays nothing the store did not take as new', async () => {

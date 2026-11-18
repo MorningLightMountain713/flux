@@ -21,6 +21,23 @@ const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonSta
 const nodeConfirmationService = require('../../ZelBack/src/services/nodeConfirmationService');
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
+const tempMessageHold = require('../../ZelBack/src/services/appMessaging/tempMessageHold');
+
+// The hold, settling each arrival at once as its drain does: the store's check of
+// the message, then what that check came to.
+const holdSettlesAtOnce = () => {
+  sinon.stub(tempMessageHold, 'isPaidAndMissing').resolves(false);
+  return sinon.stub(tempMessageHold, 'hold').callsFake(async (arrivals) => {
+    // eslint-disable-next-line no-restricted-syntax
+    for (const { message, authenticated, relay } of arrivals) {
+      // eslint-disable-next-line no-await-in-loop, no-use-before-define
+      const outcome = await messageStore.storeAppTemporaryMessage(message, { furtherVerification: true, authenticated, frame: relay?.message });
+      // eslint-disable-next-line no-use-before-define
+      fluxCommunication.settleHeldAppMessage(relay ?? { message: null, from: null }, outcome);
+    }
+    return arrivals.length;
+  });
+};
 const generalService = require('../../ZelBack/src/services/generalService');
 const nodeStartupRepository = require('../../ZelBack/src/services/appDatabase/nodeStartupRepository');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
@@ -228,6 +245,72 @@ describe('fluxCommunication tests', () => {
       peerManager.reset();
       await dbHelper.initiateDB();
       announceSpy = sinon.stub(peerManager, 'broadcastHash');
+      holdSettlesAtOnce();
+    });
+
+    it('holds a message for checking, with what relays it afterwards', async () => {
+      const store = sinon.stub(messageStore, 'storeAppTemporaryMessage');
+      tempMessageHold.hold.resetBehavior();
+      tempMessageHold.hold.resolves(1);
+      const message = { data: { type: 'fluxappregister', hash: 'h1' } };
+
+      await fluxCommunication.handleAppMessages(message, '127.0.0.5', '16127');
+
+      sinon.assert.calledOnceWithExactly(tempMessageHold.hold, [{ message: message.data, authenticated: false, relay: { message, from: '127.0.0.5:16127' } }]);
+      sinon.assert.notCalled(store);
+    });
+
+    it('stores a message the chain has paid for straight away, as a hash sync waits on it', async () => {
+      tempMessageHold.isPaidAndMissing.resolves(true);
+      const store = sinon.stub(messageStore, 'storeAppTemporaryMessage').resolves(false);
+      const message = { data: { type: 'fluxappregister', hash: 'h1' } };
+
+      await fluxCommunication.handleAppMessages(message, '127.0.0.5', '16127');
+
+      sinon.assert.calledOnceWithExactly(store, message.data, { frame: message, authenticated: false });
+      sinon.assert.notCalled(tempMessageHold.hold);
+    });
+
+    it('releases the filter for a message it could not keep', async () => {
+      tempMessageHold.hold.rejects(new Error('database gone'));
+      const message = { data: { type: 'fluxappregister', hash: 'h2' } };
+      cacheManager.announcementSeen.set(objectHash(message.data), true);
+
+      await fluxCommunication.handleAppMessages(message, '127.0.0.5', '16127');
+
+      expect(cacheManager.announcementSeen.has(objectHash(message.data))).to.equal(false);
+    });
+
+    it('relays nothing the store did not take as new', () => {
+      fluxCommunication.settleHeldAppMessage({ message: { timestamp: Date.now(), data: { hash: 'h4' } }, from: 'p' }, false);
+      sinon.assert.notCalled(announceSpy);
+    });
+
+    it('reports a held message that was refused', () => {
+      const publish = sinon.stub(fluxEventBus, 'publish');
+      fluxCommunication.settleHeldAppMessage({ message: { data: { hash: 'h5' } }, from: 'p' }, new Error('no'));
+      sinon.assert.calledOnceWithExactly(publish, 'network:appmessageRefused', {
+        hash: 'h5', type: undefined, name: undefined, reason: 'no',
+      });
+      sinon.assert.notCalled(announceSpy);
+    });
+
+    it('does not relay a broadcast too old for peers to take', () => {
+      const message = { timestamp: Date.now() - 10 * 60 * 1000, data: { type: 'fluxappregister', hash: 'h3' } };
+
+      fluxCommunication.settleHeldAppMessage({ message, from: '127.0.0.5:16127' }, { rebroadcast: true });
+
+      sinon.assert.notCalled(announceSpy);
+    });
+
+    it('schedules the promotion of a paid message a sync delivered, with nothing to relay', async () => {
+      const promote = sinon.stub(messageVerifier, 'checkAndRequestApp').resolves(true);
+
+      fluxCommunication.settleHeldAppMessage({ message: null, from: null }, { rebroadcast: false, promotion: { hash: 'paidhash' } });
+      await new Promise((resolve) => { setImmediate(resolve); });
+
+      sinon.assert.calledOnceWithExactly(promote, 'paidhash', 2);
+      sinon.assert.notCalled(announceSpy);
     });
 
     afterEach(() => {
@@ -236,7 +319,7 @@ describe('fluxCommunication tests', () => {
 
     describe('a late message for a paid hash', () => {
       const data = { type: 'fluxappregister', version: 1, hash: 'latehash' };
-      const message = { data };
+      const message = { timestamp: Date.now(), data };
 
       beforeEach(() => {
         sinon.stub(messageStore, 'storeAppTemporaryMessage').resolves({ rebroadcast: false, promotion: { hash: 'latehash' } });
@@ -306,6 +389,7 @@ describe('fluxCommunication tests', () => {
       const messageToHash = type + version + JSON.stringify(appSpecifications) + timestamp + signature;
       const hash = await generalService.messageHash(messageToHash);
       const message = {
+        timestamp: Date.now(),
         data:
         {
           type,
@@ -1669,7 +1753,8 @@ describe('fluxCommunication tests', () => {
         sinon.stub(FluxTTLCache.prototype, 'has').returns(false);
         const verifyFluxBroadcast = sinon.stub(fluxCommunicationUtils, 'verifyFluxBroadcast').returns({ result: fluxCommunicationUtils.VerifyResult.OK, announcer: null });
         sinon.stub(fluxCommunicationUtils, 'verifyTimestampInFluxBroadcast').returns(true);
-        const storeAppTemporaryMessageStub = sinon.stub(messageStore, 'storeAppTemporaryMessage').returns(false);
+        sinon.stub(tempMessageHold, 'isPaidAndMissing').resolves(false);
+        const holdStub = sinon.stub(tempMessageHold, 'hold').resolves(1);
         daemonStatusStub.returns({
           data:
           {
@@ -1680,10 +1765,10 @@ describe('fluxCommunication tests', () => {
         await fluxCommunication.initiateAndHandleConnection(ip);
 
         await waitForWsConnected(wsserver);
-        await waitFor(() => storeAppTemporaryMessageStub.called);
+        await waitFor(() => holdStub.called);
 
         sinon.assert.calledOnceWithExactly(verifyFluxBroadcast, JSON.parse(message), undefined, sinon.match.number);
-        sinon.assert.calledOnceWithExactly(storeAppTemporaryMessageStub, JSON.parse(message).data);
+        expect(holdStub.firstCall.args[0][0].message).to.deep.equal(JSON.parse(message).data);
       });
     }
 
@@ -2328,26 +2413,26 @@ describe('fluxCommunication tests', () => {
           type: 'fluxappregister', version: 1, signature: 'sig', timestamp: Date.now(), hash: 'h1', appSpecifications: { name: 'a' },
         });
 
-        it('this node\'s database could not store ends the apptemp request', async () => {
-          sinon.stub(messageStore, 'storeAppTemporaryMessage').rejects(new MongoNetworkTimeoutError('connection timed out'));
+        it('that this node could not keep ends the apptemp request', async () => {
+          sinon.stub(tempMessageHold, 'hold').rejects(new MongoNetworkTimeoutError('connection timed out'));
 
           await respond('handleTempSyncResponse', 'fluxapptempsync', [temp(), temp()], true);
 
-          expect(writeFailures, 'a response the node could not store left the request open').to.deep.equal([PEER]);
-          expect(completions, 'a response the node could not store was counted').to.deep.equal([]);
-          sinon.assert.calledOnce(messageStore.storeAppTemporaryMessage);
+          expect(writeFailures, 'a response the node could not keep left the request open').to.deep.equal([PEER]);
+          expect(completions, 'a response the node could not keep was counted').to.deep.equal([]);
         });
 
-        it('that fails its own checks is skipped, and the rest of the answer counted', async () => {
-          sinon.stub(messageStore, 'storeAppTemporaryMessage')
-            .onFirstCall().rejects(new Error('Invalid Flux App specifications'))
-            .onSecondCall().resolves(true);
+        it('counts as answered once it is kept, before any of it is checked', async () => {
+          const store = sinon.stub(messageStore, 'storeAppTemporaryMessage');
+          const hold = sinon.stub(tempMessageHold, 'hold').resolves(2);
 
           await respond('handleTempSyncResponse', 'fluxapptempsync', [temp(), temp()], true);
 
-          expect(writeFailures, 'a message the peer got wrong ended the request').to.deep.equal([]);
+          expect(writeFailures).to.deep.equal([]);
           expect(completions).to.deep.equal([{ syncType: 'apptemp', peerKey: PEER }]);
-          sinon.assert.calledTwice(messageStore.storeAppTemporaryMessage);
+          expect(hold.firstCall.args[0]).to.have.length(2);
+          expect(hold.firstCall.args[0][0].authenticated).to.equal(false);
+          sinon.assert.notCalled(store);
         });
       });
 
@@ -2495,7 +2580,7 @@ describe('fluxCommunication tests', () => {
       ['apprunning', 'fluxapprunningsync', [], () => [serviceHelper, 'processInSlices']],
       ['appinstalling', 'fluxappinstallingsync', [], () => [serviceHelper, 'processInSlices']],
       ['apperrors', 'fluxappinstallingerrorssync', [], () => [serviceHelper, 'processInSlices']],
-      ['apptemp', 'fluxapptempsync', [{ hash: 'abc' }], () => [messageStore, 'storeAppTemporaryMessage']],
+      ['apptemp', 'fluxapptempsync', [{ hash: 'abc' }], () => [tempMessageHold, 'hold']],
     ];
 
     arrivalCases.forEach(([syncType, wireType, messages, slowStep]) => {
@@ -3636,7 +3721,10 @@ describe('a relayed broadcast is handed to the peer that asks for it', () => {
   });
 
   const handlers = [
-    ['fluxapptemp', () => sinon.stub(messageStore, 'storeAppTemporaryMessage').resolves({ rebroadcast: true }), fluxCommunication.handleAppMessages],
+    ['fluxapptemp', () => {
+      sinon.stub(messageStore, 'storeAppTemporaryMessage').resolves({ rebroadcast: true });
+      holdSettlesAtOnce();
+    }, fluxCommunication.handleAppMessages],
     ['fluxapprunning', () => {
       sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: true });
       sinon.stub(messageStore, 'releaseInstallingClaims').resolves({ released: 0 });
