@@ -1,6 +1,6 @@
 // fleet: 4
 import {
-  describe, it, before,
+  describe, it, before, after,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -13,13 +13,14 @@ import { assertNoEvent, waitFor } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
+import { PRODUCTION } from '../framework/coupled-knobs.js';
 
 // A node's IP changes and fluxd confirms the new address before FluxOS has told
 // its peers, so they hear the move with the chain listing the node at the new
 // address only and nothing at the address it left. The node is held after it
-// records the move and switches to it, and before it tells anyone, until every
-// other node has read the list that holds it at the new address.
+// decides the move and switches to it, and before it tells anyone, until every
+// other node has read the list that holds it at the new address. It stores its
+// move, as its peers store it, when it tells it.
 //
 // The chain moved the node from the address it left, which proves the move is
 // its own: its peers apply the move with the time it recorded, whether or not it
@@ -31,8 +32,9 @@ const WITHOUT_APP = 1;
 const API_PORT = 16127;
 const BEFORE_RECONCILE = 'ownAddress:beforeReconcile';
 const DETECTION_MS = 6 * 60 * 1000;
-// Production's location lifetime, so the rows at the address a node left are
-// still standing when its move is heard.
+// Production's location lifetime and node-down grace, so the rows at the address
+// a node left are still standing when its move is heard: the move certifies the
+// node down at the address it left.
 const LOCATION_TTL_S = 30 * 60;
 // Longer than the peers take to reconnect and a capability check to run, so a
 // second announcement would be seen.
@@ -76,7 +78,7 @@ describe('a move heard after the chain lists the new address', function () {
     await node.waitForEvent('checkpoint:held', (d) => d.name === BEFORE_RECONCILE && d.key === newSocket, DETECTION_MS, { afterId: heldAnchor });
     const decided = await dbClient(i + 1).ownAddressRecord();
     expect([decided?.movedFrom, decided?.socketAddress], 'fixture: the node decided its move').to.deep.equal([oldSocket, newSocket]);
-    expect(await moveHeldBy(i, oldSocket, newSocket), 'fixture: the node recorded its move as its address switched').to.not.equal(undefined);
+    expect(await moveHeldBy(i, oldSocket, newSocket), 'fixture: the node stores its move when it tells it, not before').to.equal(undefined);
     await Promise.all(others(i).map((j) => client(j).waitForEvent('networkstate:updated', () => true, 120000, { afterId: listAnchors.get(j) })));
     // eslint-disable-next-line no-restricted-syntax
     for (const j of others(i)) {
@@ -102,7 +104,11 @@ describe('a move heard after the chain lists the new address', function () {
       hookCtx: this,
       nodes: 4,
       tickerAutostart: false,
-      configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1, locationTtlS: LOCATION_TTL_S } },
+      configOverrides: {
+        fluxapps: {
+          minOutgoing: 1, minIncoming: 1, locationTtlS: LOCATION_TTL_S, nodeDownGraceS: PRODUCTION.nodeDownGraceS,
+        },
+      },
     });
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1 });
     await pushImage(appName, 'v1');
@@ -132,7 +138,8 @@ describe('a move heard after the chain lists the new address', function () {
     });
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(60000);
     await Promise.all(moved.map((ip) => clearNodeAddress(ip).catch(() => {})));
     await env?.teardown();
   });
