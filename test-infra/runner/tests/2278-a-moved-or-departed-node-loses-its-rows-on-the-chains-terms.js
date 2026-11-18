@@ -240,27 +240,39 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
     const name = apps[SILENT];
     const identifiers = await appComponentIdentifiers(client(SILENT).container, name);
     const { oldSocket, newSocket, cut } = await moveAndHold(SILENT, 244);
-    await everyWatcher((j) => keptForMove(j, oldSocket, name), 'keeps the app where the node was, for its move', NEGATED_MS + 120000);
+    // However this ends, the node gets its links back and is let go: the tests
+    // after this one need every live node in their juries.
+    let released = false;
+    const release = async () => {
+      if (released) return;
+      released = true;
+      await Promise.all(cut.map(({ container, ips }) => unblockPeerAccess(container, ips, API_PORT)));
+      await client(SILENT).releaseCheckpoint(BEFORE_RECONCILE, newSocket);
+    };
+    try {
+      await everyWatcher((j) => keptForMove(j, oldSocket, name), 'keeps the app where the node was, for its move', NEGATED_MS + 120000);
 
-    // Cut off at its new address, it is certified down there: the hold ends.
-    await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0
-      && ((await client(j).getTestCounters())['location:offListJudged']?.[oldSocket]?.certifiedDown ?? 0) > 0,
-    'lets the app go once the node is certified down where the chain lists it', 600000);
+      // Cut off at its new address, it is certified down there: the hold ends.
+      await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0
+        && ((await client(j).getTestCounters())['location:offListJudged']?.[oldSocket]?.certifiedDown ?? 0) > 0,
+      'lets the app go once the node is certified down where the chain lists it', 600000);
 
-    // It returns once the certificate at its new address has passed its grace.
-    const certificates = await dbClient(WATCHERS[0] + 1).appStateEventsAt('nodedown', newSocket.split(':')[0]);
-    expect(certificates, 'fixture: the node was certified down at its new address').to.not.be.empty;
-    const pastGrace = Math.max(...certificates.map((row) => new Date(row.since).getTime())) + NODE_DOWN_GRACE_MS;
-    await waitFor(async () => Date.now() > pastGrace, {
-      timeout: NODE_DOWN_GRACE_MS + 60000, interval: 5000, label: 'the certificate at the new address passes its grace',
-    });
-    await Promise.all(cut.map(({ container, ips }) => unblockPeerAccess(container, ips, API_PORT)));
-    await client(SILENT).releaseCheckpoint(BEFORE_RECONCILE, newSocket);
-    // Back past the node-down grace, the node gives the app up; its peers hold it
-    // at neither address.
-    await waitForAppFullyGone(client(SILENT), name, { identifiers, timeout: 300000, interval: 3000 });
-    await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0 && (await rowsAt(j, newSocket, name)).length === 0,
-      'holds the app at neither address', 120000);
+      // It returns once the certificate at its new address has passed its grace.
+      const certificates = await dbClient(WATCHERS[0] + 1).appStateEventsAt('nodedown', newSocket.split(':')[0]);
+      expect(certificates, 'fixture: the node was certified down at its new address').to.not.be.empty;
+      const pastGrace = Math.max(...certificates.map((row) => new Date(row.since).getTime())) + NODE_DOWN_GRACE_MS;
+      await waitFor(async () => Date.now() > pastGrace, {
+        timeout: NODE_DOWN_GRACE_MS + 60000, interval: 5000, label: 'the certificate at the new address passes its grace',
+      });
+      await release();
+      // Back past the node-down grace, the node gives the app up; its peers hold it
+      // at neither address.
+      await waitForAppFullyGone(client(SILENT), name, { identifiers, timeout: 300000, interval: 3000 });
+      await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0 && (await rowsAt(j, newSocket, name)).length === 0,
+        'holds the app at neither address', 120000);
+    } finally {
+      await release().catch(() => {});
+    }
   });
 
   it('holds the apps where the chain lists a node once its word has run out, until it is certified down there, and the node keeps them where it is', async function () {
