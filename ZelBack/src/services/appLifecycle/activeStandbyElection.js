@@ -786,7 +786,7 @@ async function standDownMembers(members, {
 async function yieldToGrantee({ appName, members, runningIdentifiers }) {
   const [anchor] = members;
   const intent = await mastershipGrantGate.masterIntent(anchor.identifier, anchor.component);
-  if (!intent?.ip) return;
+  if (!intent?.ip || intent.here) return;
   const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
   if (!localSocketAddr || ipsMatch(localSocketAddr, intent.ip)) return;
   await standDownMembers(members, {
@@ -902,7 +902,7 @@ async function decideApp(deployment, {
   }
   // A grant names the primary at its address; FDM names an IP, which may be one the
   // primary has since moved from.
-  const ip = named && !grantIntent ? await fdmPrimaryAddress(appName, named) : named;
+  let ip = named && !grantIntent ? await fdmPrimaryAddress(appName, named) : named;
   let localSocketAddr;
   try {
     localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
@@ -918,6 +918,10 @@ async function decideApp(deployment, {
     log.error(`activeStandby: Invalid IP type for app:${appName}, got: ${typeof ip}`);
     return;
   }
+  // The primary named is this node when the grant names its collateral, or FDM
+  // names an address it has moved away from: the list holds a node at the address
+  // it left until the chain confirms its move.
+  if (ip && (grantIntent ? grantIntent.here : fluxNetworkHelper.ownAddressFor(ip) === localSocketAddr)) ip = localSocketAddr;
   // A verdict - a primary or none - is what isElectedPrimaryHere reads.
   electionCheckedAt.set(identifier, Date.now());
   const ctx = {

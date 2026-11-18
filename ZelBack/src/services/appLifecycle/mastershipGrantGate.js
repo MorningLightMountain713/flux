@@ -580,7 +580,8 @@ async function leaderIsSelf(identifier, identity, isActiveStandby) {
  *
  * @param {string} identifier component identifier
  * @param {object} comp the activeStandby deployment component
- * @returns {Promise<{ip: string|null, fdmOk: true}|null>}
+ * @returns {Promise<{ip: string|null, here: boolean, fdmOk: true}|null>} `here`:
+ *   the grantee is this node's own collateral, wherever the list holds it
  */
 async function masterIntent(identifier, comp) {
   if (!featureEnabled()) {
@@ -601,22 +602,28 @@ async function masterIntent(identifier, comp) {
   // govern (the not-applicable path above), never as an authority here.
   try {
     const key = keyFor(comp.identity);
+    const holder = grantClient.holderFor(key);
+    // A record naming another node is read without this node's own collateral.
+    const self = await nodeConfirmationService.ownCollateral().catch((error) => {
+      if (holder) throw error;
+      return null;
+    });
+    const own = self ? `${self.txhash}:${self.txindex}` : null;
     let grantee = null;
-    if (grantClient.holderFor(key)) {
-      const self = await nodeConfirmationService.ownCollateral();
-      grantee = `${self.txhash}:${self.txindex}`;
+    if (holder) {
+      grantee = own;
     } else {
       const record = await messageStore.getMasterleaseRecord(comp.identity, ROLE);
       if (record?.verified === true) grantee = record.data?.grantee ?? null;
     }
-    if (!grantee) return { ip: null, fdmOk: true };
+    if (!grantee) return { ip: null, here: false, fdmOk: true };
     const membership = networkStateService.membershipAt(networkStateService.membershipFingerprint()) ?? [];
     const node = membership.find((entry) => `${entry.txhash}:${entry.outidx}` === grantee);
     // a grantee that has left the list resolves to no primary, never a stale address
-    return { ip: node?.ip ?? null, fdmOk: true };
+    return { ip: node?.ip ?? null, here: Boolean(node) && grantee === own, fdmOk: true };
   } catch (error) {
     log.warn(`mastershipGrantGate - intent for ${comp.identity} failed: ${error.message}`);
-    return { ip: null, fdmOk: true };
+    return { ip: null, here: false, fdmOk: true };
   }
 }
 

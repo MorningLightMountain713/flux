@@ -1016,7 +1016,7 @@ describe('quorumGrant mastershipGrantGate', () => {
         { txhash: SELF_TXHASH, outidx: 0, pubkey: 'owner-self', ip: '203.0.113.5:16127' },
       ]);
       const intent = await mastershipGrantGate.masterIntent(IDENTIFIER, activeStandbyComp());
-      expect(intent).to.deep.equal({ ip: '203.0.113.5:16127', fdmOk: true });
+      expect(intent).to.deep.equal({ ip: '203.0.113.5:16127', here: true, fdmOk: true });
       expect(messageStore.getMasterleaseRecord.called, 'a holder needs no record').to.equal(false);
     });
 
@@ -1026,7 +1026,26 @@ describe('quorumGrant mastershipGrantGate', () => {
       ]);
       messageStore.getMasterleaseRecord.resolves({ data: { grantee: `${'9'.repeat(64)}:0` }, verified: true });
       const intent = await mastershipGrantGate.masterIntent(IDENTIFIER, activeStandbyComp());
-      expect(intent).to.deep.equal({ ip: '10.9.0.9:16127', fdmOk: true });
+      expect(intent).to.deep.equal({ ip: '10.9.0.9:16127', here: false, fdmOk: true });
+    });
+
+    it('a verified record naming this node\'s collateral is this node, at whatever address the list holds it', async () => {
+      networkStateService.membershipAt.returns([
+        { txhash: SELF_TXHASH, outidx: 0, pubkey: 'owner-self', ip: '203.0.113.4:16127' },
+      ]);
+      messageStore.getMasterleaseRecord.resolves({ data: { grantee: `${SELF_TXHASH}:0` }, verified: true });
+      const intent = await mastershipGrantGate.masterIntent(IDENTIFIER, activeStandbyComp());
+      expect(intent).to.deep.equal({ ip: '203.0.113.4:16127', here: true, fdmOk: true });
+    });
+
+    it('a record naming another node is read when this node\'s own collateral cannot be', async () => {
+      nodeConfirmationService.ownCollateral.rejects(new Error('daemon unreachable'));
+      networkStateService.membershipAt.returns([
+        { txhash: '9'.repeat(64), outidx: 0, pubkey: 'owner-9', ip: '10.9.0.9:16127' },
+      ]);
+      messageStore.getMasterleaseRecord.resolves({ data: { grantee: `${'9'.repeat(64)}:0` }, verified: true });
+      const intent = await mastershipGrantGate.masterIntent(IDENTIFIER, activeStandbyComp());
+      expect(intent).to.deep.equal({ ip: '10.9.0.9:16127', here: false, fdmOk: true });
     });
 
     it('an UNVERIFIED record names no primary — a forged or unprovable claim never routes', async () => {
@@ -1035,12 +1054,12 @@ describe('quorumGrant mastershipGrantGate', () => {
       ]);
       messageStore.getMasterleaseRecord.resolves({ data: { grantee: `${'9'.repeat(64)}:0` }, verified: false });
       const intent = await mastershipGrantGate.masterIntent(IDENTIFIER, activeStandbyComp());
-      expect(intent).to.deep.equal({ ip: null, fdmOk: true });
+      expect(intent).to.deep.equal({ ip: null, here: false, fdmOk: true });
     });
 
     it('no record answers no-primary for the cycle, never a guess and never FDM', async () => {
       const intent = await mastershipGrantGate.masterIntent(IDENTIFIER, activeStandbyComp());
-      expect(intent).to.deep.equal({ ip: null, fdmOk: true });
+      expect(intent).to.deep.equal({ ip: null, here: false, fdmOk: true });
     });
 
     it('masterIntent answers null ONLY when the plane is not applicable — the sole path that lets FDM answer', async () => {
@@ -1054,7 +1073,7 @@ describe('quorumGrant mastershipGrantGate', () => {
       networkStateService.membershipAt.returns([]);
       messageStore.getMasterleaseRecord.resolves({ data: { grantee: `${'9'.repeat(64)}:0` }, verified: true });
       const intent = await mastershipGrantGate.masterIntent(IDENTIFIER, activeStandbyComp());
-      expect(intent).to.deep.equal({ ip: null, fdmOk: true });
+      expect(intent).to.deep.equal({ ip: null, here: false, fdmOk: true });
     });
   });
 

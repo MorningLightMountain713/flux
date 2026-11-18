@@ -566,6 +566,31 @@ describe('activeStandbyElection', () => {
 
     const taken = () => ROLE_ACTIONS.filter((name) => role[name].called);
 
+    describe('a primary inside its own move, named at the address it left', () => {
+      const MOVED_TO = '192.168.1.5:16127';
+
+      it('holds the app when FDM names the address it moved away from', async () => {
+        sinon.stub(fluxNetworkHelper, 'ownAddressFor').callsFake((address) => (address.split(':')[0] === elsewhere.split(':')[0] ? MOVED_TO : address));
+        await pass(await FIXTURES['registered on v9'](), { names: 'other', running: true });
+
+        expect(taken()).to.deep.equal(['holdAsPrimary']);
+      });
+
+      it('holds the app when the grant names its collateral at the address the list still holds', async () => {
+        intent.resolves({ ip: elsewhere, here: true, fdmOk: true });
+        await pass(await FIXTURES['registered on v9'](), { names: 'other', running: true });
+
+        expect(taken()).to.deep.equal(['holdAsPrimary']);
+      });
+
+      it('stands down when the grant names another collateral at that address', async () => {
+        intent.resolves({ ip: elsewhere, here: false, fdmOk: true });
+        await pass(await FIXTURES['registered on v9'](), { names: 'other', running: true });
+
+        expect(taken()).to.deep.equal(['standDown']);
+      });
+    });
+
     describe('a remembered primary whose address moved', () => {
       const OLD = '192.168.1.90:16127';
       const seniorHere = { name: appName, ip: here, runningSince: '2026-01-01T00:00:00.000Z' };
