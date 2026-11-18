@@ -40,6 +40,8 @@ const deploymentProvider = require('../appRuntime/deploymentProvider');
 const { compareInstanceSeniority } = require('../utils/instanceOrdering');
 const { socketAddressesMatch } = require('../utils/socketAddressUtils');
 const peerComponent = require('../appMonitoring/peerComponent');
+const peerFolderLiveness = require('../appMonitoring/peerFolderLiveness');
+const strandedIndex = require('../appMonitoring/strandedIndex');
 
 // Two reasons, one answer. SURPLUS: the app runs on more nodes than it needs and
 // this node holds the junior instance. EVACUATION: the node is shedding what it
@@ -414,6 +416,25 @@ function evacuationVerdict(app, locations, localSocketAddr) {
 }
 
 /**
+ * The holder the probe shows running a component, other than this node.
+ * @param {Array<{ip: string}>} locations The app's holders.
+ * @param {string} localSocketAddr
+ * @param {object} ctx peerComponentState's context, less its label
+ * @returns {Promise<string|null>}
+ */
+async function peerRunningComponent(locations, localSocketAddr, ctx) {
+  // eslint-disable-next-line no-restricted-syntax
+  for (const { ip } of locations) {
+    if (!socketAddressesMatch(ip, localSocketAddr)) {
+      // eslint-disable-next-line no-await-in-loop
+      const state = await peerComponent.peerComponentState(ip, { ...ctx, label: 'holder', logPrefix: 'giveUp' });
+      if (state === peerComponent.PeerComponent.RUNNING) return ip;
+    }
+  }
+  return null;
+}
+
+/**
  * One pass: consider each installed app for hand-back, and act on at most one.
  *
  * At most one, because removing takes the app to N-1 and every other draining
@@ -453,6 +474,7 @@ async function checkAndGiveUpAnApp(deps = {}) {
   // One peer view for the pass. A peer's liveness must not be carried into the
   // next one: held over, it reports a recovered holder as dead or a dead one as
   // serving, which is the judgement this path exists to make.
+  const liveness = peerFolderLiveness.createPeerFolderLiveness();
   let considered = 0;
   for (const appName of names) {
     // eslint-disable-next-line no-await-in-loop
@@ -521,6 +543,22 @@ async function checkAndGiveUpAnApp(deps = {}) {
       if (attempted) {
         leavingCopy.giveBack(attempted);
         return { considered, gaveUp: null };
+      }
+      // An activeStandby copy no peer can be shown to hold may be holding what the
+      // node running the component deleted.
+      if (safety.code === 'NO_SYNCED_PEER' && safety.component?.activeStandby) {
+        const { component } = safety;
+        // eslint-disable-next-line no-await-in-loop
+        const primary = await peerRunningComponent(locations || [], localSocketAddr, {
+          appIds: [component.identifier, component.folderId], folderIds: [component.folderId], identifier: component.identifier, appName, liveness,
+        });
+        // eslint-disable-next-line no-await-in-loop
+        const stranded = primary ? await strandedIndex.repairIfStranded(component.folderId, primary, localSocketAddr) : null;
+        if (stranded) {
+          fluxEventBus.publish('giveUp:strandedIndex', { appName, folderId: component.folderId, code: stranded.code });
+        }
+        // A folder restart is the one action of this pass.
+        if (stranded?.code === strandedIndex.StrandedCode.REFETCHED) return { considered, gaveUp: null };
       }
       continue;
     }

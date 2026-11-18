@@ -15,6 +15,7 @@ const appUninstaller = require('../../ZelBack/src/services/appLifecycle/appUnins
 const appReconciler = require('../../ZelBack/src/services/appMonitoring/appReconciler');
 const appGiveUp = require('../../ZelBack/src/services/appLifecycle/appGiveUp');
 const peerComponent = require('../../ZelBack/src/services/appMonitoring/peerComponent');
+const strandedIndex = require('../../ZelBack/src/services/appMonitoring/strandedIndex');
 const deploymentProvider = require('../../ZelBack/src/services/appRuntime/deploymentProvider');
 const syncthingService = require('../../ZelBack/src/services/syncthingService');
 const nodeDownStore = require('../../ZelBack/src/services/appMessaging/nodeDownStore');
@@ -157,6 +158,79 @@ describe('appGiveUp - handing an app back', () => {
   // so a node that has refused the same app for a week reads exactly like one
   // that had nothing to hand back. The duration is what separates them, and it
   // is on every line rather than behind a threshold.
+  describe('a copy no peer holds', () => {
+    const component = {
+      name: 'server', identifier: 'server_appone', folderId: 'fluxserver_appone', activeStandby: true,
+    };
+    const noPeer = {
+      safe: false, code: 'NO_SYNCED_PEER', reason: 'no peer', component,
+    };
+    let repair;
+    let probe;
+
+    beforeEach(() => {
+      registryManager.appLocation.resolves([{ ip: '5.6.7.8:16127' }, { ip: '9.9.9.9:16127' }, { ip: LOCAL }]);
+      safety.resolves(noPeer);
+      repair = sinon.stub(strandedIndex, 'repairIfStranded').resolves({ code: 'NOTHING_STRANDED' });
+      probe = sinon.stub(peerComponent, 'peerComponentState').resolves(peerComponent.PeerComponent.NOT_RUNNING);
+    });
+
+    const runningOn = (address) => probe.withArgs(address).resolves(peerComponent.PeerComponent.RUNNING);
+
+    it('asks about the holder the probe shows running the component', async () => {
+      runningOn('9.9.9.9:16127');
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.calledWithExactly(repair, component.folderId, '9.9.9.9:16127', LOCAL);
+      expect(probe.calledWith(LOCAL)).to.equal(false);
+      expect(eventsOf('giveUp:strandedIndex')[0]).to.deep.equal({ appName: 'appone', folderId: component.folderId, code: 'NOTHING_STRANDED' });
+      sinon.assert.notCalled(uninstall);
+    });
+
+    it('does nothing more this pass once a folder has restarted', async () => {
+      runningOn('5.6.7.8:16127');
+      repair.resolves({ code: strandedIndex.StrandedCode.REFETCHED });
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.calledOnce(safety);
+    });
+
+    it('goes on to the next app when nothing restarted', async () => {
+      runningOn('5.6.7.8:16127');
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.calledTwice(safety);
+    });
+
+    it('leaves a copy alone while no holder shows it runs the component', async () => {
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.notCalled(repair);
+      sinon.assert.notCalled(uninstall);
+    });
+
+    it('leaves a copy of a component that is not activeStandby alone', async () => {
+      runningOn('5.6.7.8:16127');
+      safety.resolves({ ...noPeer, component: { ...component, activeStandby: false } });
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.notCalled(repair);
+    });
+
+    it('leaves a refusal of any other kind alone', async () => {
+      runningOn('5.6.7.8:16127');
+      safety.resolves({ ...noPeer, code: 'ONLY_HOST' });
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.notCalled(repair);
+    });
+  });
+
   describe('a refusal says how long it has been refusing', () => {
     let clock;
 
