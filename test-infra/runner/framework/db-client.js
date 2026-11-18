@@ -1,6 +1,6 @@
 import { MongoClient } from 'mongodb';
 import {
-  AppMessages, AppRegistry, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter,
+  AppMessages, AppRegistry, PAYMENT_WINDOW_MS, POOL_FIELDS, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter, toMongoUpdate,
 } from '@runonflux/flux-spec-backend';
 import { Chain } from '@runonflux/flux-spec';
 import { getSubnetConfig } from './subnet-config.js';
@@ -33,6 +33,70 @@ export async function closeDb() {
     await sharedClient.close();
     sharedClient = null;
   }
+}
+
+// The app messages a v9 node holds, read and written through flux-spec's AppMessages
+// as the node's own store does, so a seeded record has the node's shape.
+class AppMessagesCollection extends StorageProvider {
+  #collection;
+
+  constructor(collection) {
+    super();
+    this.#collection = collection;
+  }
+
+  #of(store) {
+    if (store !== AppMessages.STORE) throw new Error(`AppMessagesCollection: no store ${store}`);
+    return this.#collection;
+  }
+
+  async find(store, query, { fields, sort, limit } = {}) {
+    let cursor = this.#of(store).find(toMongoFilter(query), { projection: projectionOf(fields) });
+    if (sort) cursor = cursor.sort(sort);
+    if (limit !== undefined) cursor = cursor.limit(limit);
+    return cursor.toArray();
+  }
+
+  async findOne(store, query, { fields, sort } = {}) {
+    return this.#of(store).findOne(toMongoFilter(query), { projection: projectionOf(fields), ...(sort && { sort }) });
+  }
+
+  async count(store, query) {
+    return this.#of(store).countDocuments(toMongoFilter(query));
+  }
+
+  async insert(store, records) {
+    if (records.length) await this.#of(store).insertMany(records.map((record) => ({ ...record })));
+  }
+
+  async update(store, query, change) {
+    const update = toMongoUpdate(change);
+    if (!update) return this.#of(store).countDocuments(toMongoFilter(query));
+    return (await this.#of(store).updateMany(toMongoFilter(query), update)).matchedCount;
+  }
+
+  async remove(store, query) {
+    return (await this.#of(store).deleteMany(toMongoFilter(query))).deletedCount;
+  }
+}
+
+function projectionOf(fields) {
+  return fields ? Object.fromEntries([['_id', 0], ...fields.map((field) => [field, 1])]) : { _id: 0 };
+}
+
+// What a node holds of a message as it arrived: the contents, and the pool facts
+// a row carries. A row naming no payment window takes the one its timestamp gives.
+function pooledParts(row) {
+  const pool = Object.fromEntries(POOL_FIELDS.filter((field) => row[field] !== undefined).map((field) => [field, row[field]]));
+  const contents = Object.fromEntries(Object.entries(row).filter(([field]) => !POOL_FIELDS.includes(field) && field !== 'expireAt'));
+  return {
+    contents,
+    pool: {
+      receivedAt: new Date(),
+      payableUntil: new Date(row.timestamp + PAYMENT_WINDOW_MS),
+      ...pool,
+    },
+  };
 }
 
 // An address field naming the node at bareIp, with or without its port.
@@ -469,10 +533,23 @@ export function dbClient(nodeNum) {
       return globalDb.collection('zelappsinformation').countDocuments({});
     },
 
+    // flux-spec's AppMessages over this node's message records.
+    async appMessageStore() {
+      return new AppMessages(new AppMessagesCollection(await this.messages()));
+    },
+
+    // A release before v9 keeps the unpaid messages it holds in a collection of
+    // their own; a v9 node holds each as a record nothing has paid for. The
+    // pending helpers below read whichever this node's release keeps.
+    async releaseTemporaryMessages() {
+      return (await db('appsGlobal')).collection('zelappstemporarymessages');
+    },
+
     // A pending app message as the node stores it, client tag included, or null.
     async pendingMessage(hash) {
-      const globalDb = await db('appsGlobal');
-      return globalDb.collection('zelappstemporarymessages').findOne({ hash }, { projection: { _id: 0 } });
+      const record = await (await this.appMessageStore()).byHash(hash);
+      if (record) return record.isHeld && !record.isPaid ? record.temporaryForm() : null;
+      return (await this.releaseTemporaryMessages()).findOne({ hash }, { projection: { _id: 0 } });
     },
 
     async tempMessageCount() {
@@ -481,19 +558,31 @@ export function dbClient(nodeNum) {
 
     // How many pending app messages the node stores that match a query on their stored fields.
     async pendingMessageCount(query) {
-      const globalDb = await db('appsGlobal');
-      return globalDb.collection('zelappstemporarymessages').countDocuments(query);
+      const [held, released] = await Promise.all([
+        (await this.messages()).countDocuments({ ...query, held: true, paid: false }),
+        (await this.releaseTemporaryMessages()).countDocuments(query),
+      ]);
+      return held + released;
     },
 
+    // Pending app messages as a v9 node stores those it took: rows of contents
+    // with any pool facts (receivedAt, payableUntil, clientTag, origin, ...).
     async seedTempMessages(rows) {
-      const globalDb = await db('appsGlobal');
-      await globalDb.collection('zelappstemporarymessages').insertMany(rows.map((row) => ({ ...row })));
+      const store = await this.appMessageStore();
+      for (const row of rows) {
+        const { contents, pool } = pooledParts(row);
+        // eslint-disable-next-line no-await-in-loop
+        const { stored } = await store.storeContents(contents, pool);
+        if (!stored) throw new Error(`seedTempMessages: node ${nodeNum} already holds ${row.hash}`);
+      }
     },
 
     async tempMessageHashes() {
-      const globalDb = await db('appsGlobal');
-      const rows = await globalDb.collection('zelappstemporarymessages').find({}, { projection: { _id: 0, hash: 1 } }).toArray();
-      return rows.map((row) => row.hash).sort();
+      const [held, released] = await Promise.all([
+        (await this.messages()).find({ held: true, paid: false }, { projection: { _id: 0, hash: 1 } }).toArray(),
+        (await this.releaseTemporaryMessages()).find({}, { projection: { _id: 0, hash: 1 } }).toArray(),
+      ]);
+      return [...held, ...released].map((row) => row.hash).sort();
     },
 
     async heldMessageHashes() {
@@ -750,8 +839,11 @@ export function dbClient(nodeNum) {
 
     // Every unpromoted copy of a message this node holds; answers how many there were.
     async deleteTemporaryMessages(hash) {
-      const globalDb = await db('appsGlobal');
-      return (await globalDb.collection('zelappstemporarymessages').deleteMany({ hash })).deletedCount;
+      const [held, released] = await Promise.all([
+        (await this.messages()).deleteMany({ hash, held: true, paid: false }),
+        (await this.releaseTemporaryMessages()).deleteMany({ hash }),
+      ]);
+      return held.deletedCount + released.deletedCount;
     },
 
     async deleteAppHash(hash) {
@@ -800,10 +892,9 @@ export function dbClient(nodeNum) {
       await globalDb.collection('zelappsinformation').replaceOne({ nameKey: spec.name.toLowerCase() }, storedRecord(replacement), { upsert: true });
     },
 
-    // A message as the node holds one it received and has not yet seen paid for.
-    async seedTemporaryMessage(msg) {
-      const globalDb = await db('appsGlobal');
-      await globalDb.collection('zelappstemporarymessages').insertOne({ ...msg });
+    // A message as a release before v9 holds one it received and has not yet seen paid for.
+    async seedReleaseTemporaryMessage(msg) {
+      await (await this.releaseTemporaryMessages()).insertOne({ ...msg });
     },
 
     // One deduplicated tampering incident, as appTamperingRepository.upsertIncident writes it.
@@ -916,20 +1007,6 @@ export function dbClient(nodeNum) {
       await globalDb.collection('zelappsinformation').deleteOne({ name });
     },
 
-    // The node's record of app payments its scan found: { hash, txid, height, txIndex, value,
-    // message }. An entry without a position takes the next one at its height, in entry order.
-    async seedAppHashes(entries) {
-      const explorerDb = await db('explorer');
-      const nextAtHeight = new Map();
-      const records = entries.map((entry) => {
-        if (Number.isInteger(entry.txIndex)) return { ...entry };
-        const txIndex = nextAtHeight.get(entry.height) ?? 0;
-        nextAtHeight.set(entry.height, txIndex + 1);
-        return { ...entry, txIndex };
-      });
-      await explorerDb.collection('zelappshashes').insertMany(records);
-    },
-
     // The app message records this node holds, matching a query: each the payment
     // half (txid, height, txIndex, value) and the contents half (type, timestamp,
     // signature, appSpecifications) it has.
@@ -957,9 +1034,9 @@ export function dbClient(nodeNum) {
       return executionStats;
     },
 
+    // The messages this node holds whose payment it recorded, matching a query.
     async permanentMessages(query = {}) {
-      const globalDb = await db('appsGlobal');
-      return globalDb.collection('zelappsmessages').find(query, { projection: { _id: 0 } }).toArray();
+      return (await this.messages()).find({ ...query, paid: true, held: true }, { projection: { _id: 0 } }).toArray();
     },
 
     // The collections of one of the node's databases, by the key `db` takes ('appsGlobal', ...).

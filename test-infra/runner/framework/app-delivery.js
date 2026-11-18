@@ -145,7 +145,7 @@ export async function deliverApp(env, app, indices) {
   if (owed.length === 0) return;
   const released = owed.filter((i) => !onThisBuild(env, i));
   const now = Date.now();
-  await Promise.all(released.map((i) => dbClient(i + 1).seedTemporaryMessage(pendingMessage(message, now))));
+  await Promise.all(released.map((i) => dbClient(i + 1).seedReleaseTemporaryMessage(pendingMessage(message, now))));
   const paidIn = await pay(env, app, owed);
   await Promise.all([
     ...owed.filter((i) => onThisBuild(env, i)).map((i) => handAppMessage(env, app.message, [i])),
@@ -240,7 +240,7 @@ export async function deliverAppByBlock(env, app, indices) {
   const message = app.permanentMessage;
   const now = Date.now();
   await Promise.all(indices.filter((i) => !onThisBuild(env, i))
-    .map((i) => dbClient(i + 1).seedTemporaryMessage(pendingMessage(message, now))));
+    .map((i) => dbClient(i + 1).seedReleaseTemporaryMessage(pendingMessage(message, now))));
   const quoted = await quoteFrom(env, message, indices);
   // The ticker is stopped, so the block the payment lands in is the next one.
   const landsAt = (await getState()).currentHeight + 1;
