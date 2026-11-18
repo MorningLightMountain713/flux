@@ -19,6 +19,7 @@ const nodeDosState = require('../nodeDosState');
 const appReconciler = require('../appMonitoring/appReconciler');
 const migrations = require('../migrations');
 const appUninstaller = require('./appUninstaller');
+const { removeWithinDeadline, TIMED_OUT } = require('./removalDeadline');
 const specReconciler = require('./specReconciler');
 const hardwareValidationService = require('./hardwareValidationService');
 const portManager = require('../appNetwork/portManager');
@@ -521,16 +522,19 @@ async function reconcileAppsOnBoot({ placement: decided = null } = {}) {
 }
 
 /**
- * Removes every installed app, each removal broadcast.
+ * Removes every installed app, each removal broadcast and each waited for
+ * within its deadline (removalDeadline): one removal that never returns does
+ * not hold boot.
  * @param {string} reason journal only
- * @returns {Promise<string[]>} the names removed
+ * @returns {Promise<string[]>} the names removal was started for
  */
 async function removeAllApps(reason) {
   const removed = [];
   for (const name of await getInstalledAppNamesFromDb()) {
     log.warn(`REMOVAL REASON: ${reason} - removing ${name}`);
     // eslint-disable-next-line no-await-in-loop
-    await appUninstaller.uninstallApplication(name, { forceKill: true, broadcastRemoval: true });
+    const answer = await removeWithinDeadline(name, (app) => appUninstaller.uninstallApplication(app, { forceKill: true, broadcastRemoval: true }));
+    if (answer === TIMED_OUT) log.error(`appStartupManager - ${name} was not removed within its deadline, moving on`);
     removed.push(name);
   }
   return removed;

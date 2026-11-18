@@ -17,6 +17,9 @@ describe('nodeSelfDefense', () => {
   // Holds set before initialize, and what replaying them started.
   let held = [];
   let replayed;
+  let unloading;
+  let unload;
+  let deadlineAnswer;
   const UninstallStatus = Object.freeze({
     REMOVED: 'removed', SKIPPED: 'skipped', DEFERRED: 'deferred', FAILED: 'failed',
   });
@@ -29,12 +32,16 @@ describe('nodeSelfDefense', () => {
       confirmation: null, confirmationUp: null, stale: null, dos: null, sticky: null,
     };
     replayed = [];
+    unloading = false;
+    unload = sinon.stub().resolves();
+    deadlineAnswer = null;
 
     nodeSelfDefense = proxyquire('../../ZelBack/src/services/appMonitoring/nodeSelfDefense', {
       config: asConfig({ fluxapps: { nodeMonitorRemovalDelayMs: 0 } }),
       '../serviceHelper': { delay: sinon.stub().resolves() },
       '../nodeDosState': {
         onNodeDos: (cb) => { listeners.dos = cb; },
+        StickyDosOwner: { HOST_STALL: 'hostStall' },
         onStickyDos: (cb) => {
           listeners.sticky = cb;
           held.forEach(([owner, reason]) => replayed.push(cb(owner, reason)));
@@ -50,6 +57,11 @@ describe('nodeSelfDefense', () => {
       },
       '../appLifecycle/appUninstaller': { uninstallApplication, UninstallStatus },
       '../appDatabase/appRecords': { hostedInstances: () => ({ names: hostedNames }) },
+      '../appLifecycle/hostStallUnload': { unload, isUnloading: () => unloading },
+      // the removal itself unless a test answers for the deadline
+      '../appLifecycle/removalDeadline': {
+        removeWithinDeadline: (name, remove) => (deadlineAnswer ? Promise.resolve(deadlineAnswer) : remove(name)),
+      },
       '../../lib/log': logStub,
     });
     nodeSelfDefense.initialize();
@@ -132,6 +144,27 @@ describe('nodeSelfDefense', () => {
     expect(removedNames()).to.deep.equal(['A']);
   });
 
+  it('a host stall\'s hold is its unload\'s, and starts no sweep', async () => {
+    hostedNames.resolves(apps('A'));
+    await listeners.sticky('hostStall', 'Host stall: thread 12 stuck');
+    sinon.assert.calledOnce(unload);
+    sinon.assert.notCalled(uninstallApplication);
+  });
+
+  it('a sweep gives way to a host stall\'s unload', async () => {
+    unloading = true;
+    hostedNames.resolves(apps('A'));
+    await listeners.dos();
+    sinon.assert.notCalled(uninstallApplication);
+  });
+
+  it('a removal still running past its deadline is named as staying, and the sweep moves on', async () => {
+    hostedNames.onCall(0).resolves(apps('A'));
+    deadlineAnswer = 'timedOut';
+    await listeners.dos();
+    sinon.assert.calledWithMatch(logStub.error, /stayed after the sweep .*A=timedOut/);
+  });
+
   it('a hold set later removes every app', async () => {
     hostedNames.onCall(0).resolves(apps('A'));
     hostedNames.onCall(1).resolves(apps());
@@ -140,7 +173,7 @@ describe('nodeSelfDefense', () => {
   });
 
   it('a hold set before it subscribes is replayed: every app is removed', async () => {
-    held = [['hostStall', 'the host stalled']];
+    held = [['nodejsFloor', 'NodeJS below the floor']];
     hostedNames.resetBehavior();
     hostedNames.onCall(0).resolves(apps('A', 'B'));
     hostedNames.onCall(1).resolves(apps());

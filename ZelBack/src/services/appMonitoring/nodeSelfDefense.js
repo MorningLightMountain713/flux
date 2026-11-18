@@ -25,6 +25,8 @@ const capabilities = require('../utils/capabilities');
 const log = require('../../lib/log');
 const appUninstaller = require('../appLifecycle/appUninstaller');
 const appRecords = require('../appDatabase/appRecords');
+const hostStallUnload = require('../appLifecycle/hostStallUnload');
+const { removeWithinDeadline } = require('../appLifecycle/removalDeadline');
 
 let removalInProgress = false;
 
@@ -37,7 +39,9 @@ let removalInProgress = false;
  * with the uninstaller's own answer, so a stuck app is a fact in the log and
  * not a "removed" that never happened. A second trigger during a sweep is
  * folded into it: the running sweep re-lists until nothing is left, so it sees
- * whatever the second trigger saw.
+ * whatever the second trigger saw. Each removal is waited for within its
+ * deadline (removalDeadline), and the sweep gives way to a host stall's unload,
+ * which has the node.
  *
  * @param {string} reason why this node is no longer a member
  * @returns {Promise<{removed: number, remaining: Array<{name: string, status: string, reason: string|null}>, folded?: boolean}>}
@@ -50,6 +54,7 @@ async function removeAllAppsLocally(reason) {
   let remaining = [];
   try {
     for (;;) {
+      if (hostStallUnload.isUnloading()) break;
       // eslint-disable-next-line no-await-in-loop
       const names = await appRecords.hostedInstances().names();
       if (names.length === 0) break;
@@ -57,9 +62,12 @@ async function removeAllAppsLocally(reason) {
       let removedThisPass = 0;
       remaining = [];
       for (const name of names) {
+        if (hostStallUnload.isUnloading()) break;
         log.warn(`nodeSelfDefense - removing ${name}: ${reason}`);
         // eslint-disable-next-line no-await-in-loop
-        const result = await appUninstaller.uninstallApplication(name, { forceKill: true, broadcastRemoval: canBroadcast });
+        const answer = await removeWithinDeadline(name, (app) => appUninstaller.uninstallApplication(app, { forceKill: true, broadcastRemoval: canBroadcast }));
+        // TIMED_OUT or STILL_REMOVING: the removal is still running
+        const result = typeof answer === 'string' ? { status: answer, reason: null } : answer;
         if (result.status === appUninstaller.UninstallStatus.REMOVED) {
           removedThisPass += 1;
           log.warn(`nodeSelfDefense - ${name} removed`);
@@ -106,6 +114,8 @@ function initialize() {
   });
   nodeDosState.onStickyDos((owner, reason) => {
     log.info(`nodeSelfDefense - held out of service by ${owner} (${reason}), removing every app`);
+    // a stalled host's removals could hang on the stall: they are its unload's
+    if (owner === nodeDosState.StickyDosOwner.HOST_STALL) return hostStallUnload.unload();
     return sweep(`held out of service: ${reason}`);
   });
 }
