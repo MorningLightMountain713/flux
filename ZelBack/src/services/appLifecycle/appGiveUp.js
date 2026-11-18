@@ -435,6 +435,31 @@ async function peerRunningComponent(locations, localSocketAddr, ctx) {
 }
 
 /**
+ * On a hand-back refused because no peer can be shown to hold an activeStandby
+ * copy in full: whether the copy is holding deletes the node running the
+ * component made and never delivered, and if so the copy hears its index again.
+ * Asked by every refusal, a surplus trim's and an evacuation's alike.
+ * @param {string} appName
+ * @param {{code: string, component?: object}} safety the refusal
+ * @param {Array<{ip: string}>} locations the app's holders
+ * @param {string} localSocketAddr
+ * @param {object} liveness this pass's peer folder liveness
+ * @returns {Promise<boolean>} whether the folder restarted: the pass's one action
+ */
+async function repairIfStrandedOnRefusal(appName, safety, locations, localSocketAddr, liveness) {
+  if (safety.code !== 'NO_SYNCED_PEER' || !safety.component?.activeStandby) return false;
+  const { component } = safety;
+  const primary = await peerRunningComponent(locations || [], localSocketAddr, {
+    appIds: [component.identifier, component.folderId], folderIds: [component.folderId], identifier: component.identifier, appName, liveness,
+  });
+  const stranded = primary ? await strandedIndex.repairIfStranded(component.folderId, primary, localSocketAddr) : null;
+  if (stranded) {
+    fluxEventBus.publish('giveUp:strandedIndex', { appName, folderId: component.folderId, code: stranded.code });
+  }
+  return stranded?.code === strandedIndex.StrandedCode.REFETCHED;
+}
+
+/**
  * One pass: consider each installed app for hand-back, and act on at most one.
  *
  * At most one, because removing takes the app to N-1 and every other draining
@@ -460,6 +485,7 @@ async function checkAndGiveUpAnApp(deps = {}) {
   if (!residentialNodeDosService.isEvacuating()) {
     return { considered: 0, gaveUp: null };
   }
+  await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.GIVEUP_BEFORE_PASS);
 
   const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
   if (!localSocketAddr) {
@@ -544,22 +570,9 @@ async function checkAndGiveUpAnApp(deps = {}) {
         leavingCopy.giveBack(attempted);
         return { considered, gaveUp: null };
       }
-      // An activeStandby copy no peer can be shown to hold may be holding what the
-      // node running the component deleted.
-      if (safety.code === 'NO_SYNCED_PEER' && safety.component?.activeStandby) {
-        const { component } = safety;
-        // eslint-disable-next-line no-await-in-loop
-        const primary = await peerRunningComponent(locations || [], localSocketAddr, {
-          appIds: [component.identifier, component.folderId], folderIds: [component.folderId], identifier: component.identifier, appName, liveness,
-        });
-        // eslint-disable-next-line no-await-in-loop
-        const stranded = primary ? await strandedIndex.repairIfStranded(component.folderId, primary, localSocketAddr) : null;
-        if (stranded) {
-          fluxEventBus.publish('giveUp:strandedIndex', { appName, folderId: component.folderId, code: stranded.code });
-        }
-        // A folder restart is the one action of this pass.
-        if (stranded?.code === strandedIndex.StrandedCode.REFETCHED) return { considered, gaveUp: null };
-      }
+      // A folder restart is the one action of this pass.
+      // eslint-disable-next-line no-await-in-loop
+      if (await repairIfStrandedOnRefusal(appName, safety, locations, localSocketAddr, liveness)) return { considered, gaveUp: null };
       continue;
     }
 
@@ -598,4 +611,5 @@ module.exports = {
   forgetStandDowns,
   checkAndGiveUpAnApp, surplusVerdict, evacuationVerdict, writerComponent,
   isComponentRunningLocally, departingDevices, copyHoldsNothing, removalSafety, GiveUpReason,
+  repairIfStrandedOnRefusal,
 };

@@ -490,6 +490,28 @@ describe('specReconciler tests', () => {
       expect(uninstallStub.called, 'a count said trim; the data said no').to.equal(false);
     });
 
+    it('asks whether a surplus copy refused for want of a synced peer is holding a lost delete', async () => {
+      const refusal = { safe: false, code: 'NO_SYNCED_PEER', reason: 'no connected peer holds fluxweb_myapp in full' };
+      safetyStub.resolves(refusal);
+      const repair = sinon.stub(appGiveUp, 'repairIfStrandedOnRefusal').resolves(false);
+      setup({
+        installed: [await specWith(looseBlob, { instances: 1 })],
+        globalRows: [await specWith(looseBlob, { instances: 1 })],
+      });
+      const holders = [
+        { ip: '9.9.9.9:16127', runningSince: 1 },
+        { ip: LOCAL_IP, runningSince: 9 },
+      ];
+      appLocationStub.resolves(holders);
+
+      await specReconciler.requestFullConvergence({ reason: 'test' });
+
+      sinon.assert.calledOnce(repair);
+      const [appName, safety, locations, localSocketAddr] = repair.firstCall.args;
+      expect([appName, safety, locations, localSocketAddr]).to.deep.equal(['myapp', refusal, holders, LOCAL_IP]);
+      expect(uninstallStub.called).to.equal(false);
+    });
+
     it('keeps an instance that ranks within the requirement', async () => {
       setup({
         installed: [await specWith(looseBlob, { instances: 1 })],

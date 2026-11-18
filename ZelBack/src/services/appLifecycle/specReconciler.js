@@ -258,6 +258,7 @@ async function convergeApp(installed, registrySpec, ctx) {
     // election overshoot trims in a single cycle. Graceful: trimming surplus
     // is never an emergency, so it defers on any in-flight operation and
     // drains rather than force-kills.
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.GIVEUP_BEFORE_PASS);
     const runningAppList = await registryManager.appLocation(installed.name);
     // The decision is appGiveUp's, and the ordering inside it is development's
     // shared one - it normalises Date and string timestamps to epoch ms and,
@@ -318,6 +319,10 @@ async function convergeApp(installed, registrySpec, ctx) {
       // question refused for the same reasons - a node stuck on one is stuck on
       // both, and two separate streaks would each escalate at half the rate.
       appGiveUp.noteRefusal(installed.name, `surplus not trimmed: ${safety.reason}`);
+      // A folder restart is this convergence's one action.
+      if (!attempted && await appGiveUp.repairIfStrandedOnRefusal(installed.name, safety, runningAppList, ctx.localSocketAddr, liveness)) {
+        return 'stranded-index-refetched';
+      }
     }
   }
 

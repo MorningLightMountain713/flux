@@ -231,6 +231,15 @@ describe('appGiveUp - handing an app back', () => {
     });
   });
 
+  it('holds a pass at its checkpoint before it reads anything', async () => {
+    const checkpoint = sinon.stub(fluxEventBus, 'checkpoint').resolves();
+
+    await appGiveUp.checkAndGiveUpAnApp(deps());
+
+    sinon.assert.calledWith(checkpoint, fluxEventBus.Checkpoint.GIVEUP_BEFORE_PASS);
+    sinon.assert.callOrder(checkpoint, registryManager.appLocation);
+  });
+
   describe('a refusal says how long it has been refusing', () => {
     let clock;
 
