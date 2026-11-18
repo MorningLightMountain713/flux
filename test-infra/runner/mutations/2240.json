@@ -11,7 +11,8 @@
     ],
     "red": [
       "stands at the address it left while the chain lists it elsewhere and the move is unheard",
-      "stands on a peer that restarts and starts the address's grace again"
+      "stands on a peer that restarts and starts the address's grace again",
+      "follows the node to its new address when the move is heard, with the time it recorded"
     ]
   }
 ]
