@@ -708,7 +708,8 @@ async function movesTheChainVouchesFor(moves, now) {
  * - the node at the address the chain moved it to releases this one, after its
  *   last announcement here: a machine that never held this address holds
  *   none of what was announced at it;
- * - a node-down certificate at that address, after its last announcement here;
+ * - a node-down certificate at that address, after its last announcement here,
+ *   once its grace has run: until then it may be the node restarting there;
  * - the node has left the list at that address too.
  * A signed move from an off-list address carries its rows only on the same
  * terms: a node that told a move and left the list without the chain moving it
@@ -717,9 +718,10 @@ async function movesTheChainVouchesFor(moves, now) {
  *
  * @param {object} collection the app state events
  * @param {string[]} absent the off-list row addresses (departures.denySet)
+ * @param {Date} now
  * @returns {Promise<Set<string>>} the normalized addresses that stand
  */
-async function addressesAwaitingMove(collection, absent) {
+async function addressesAwaitingMove(collection, absent, now) {
   const standing = new Set();
   const judged = [...new Set(absent.map(normalizeSocketAddress))];
   if (judged.length === 0) return standing;
@@ -745,12 +747,20 @@ async function addressesAwaitingMove(collection, absent) {
   const formsOf = (address) => rowForms(normalizeSocketAddress(address));
   const involved = moved.flatMap(([from, { to }]) => [...formsOf(from), ...formsOf(to)]);
   const latest = await collection.aggregate([
-    { $match: { type: { $in: ['apprunning', 'nodedown'] }, ip: { $in: involved } } },
+    { $match: { type: 'apprunning', ip: { $in: involved } } },
     { $group: { _id: { ip: '$ip', type: '$type' }, at: { $max: '$broadcastedAt' } } },
   ]).toArray();
   const latestAt = (address, type) => Math.max(0, ...latest
     .filter(({ _id }) => _id.type === type && formsOf(address).includes(_id.ip))
     .map(({ at }) => at.getTime()));
+  const certificates = await collection.find(
+    { type: 'nodedown', ip: { $in: moved.flatMap(([, { to }]) => formsOf(to)) } },
+    { projection: { _id: 0, ip: 1, broadcastedAt: 1, since: 1 } },
+  ).toArray();
+  // A certificate at `to` stored after `after` whose grace has run.
+  const certifiedDownSince = (to, after) => certificates.some((row) => formsOf(to).includes(row.ip)
+    && row.broadcastedAt.getTime() > after
+    && (row.since ?? row.broadcastedAt).getTime() + NODE_DOWN_GRACE_MS <= now.getTime());
   const releases = await collection.find(
     { type: 'addressreleased', ip: { $in: moved.map(([from]) => normalizeSocketAddress(from)) } },
     { projection: { _id: 0, ip: 1, 'data.ip': 1, broadcastedAt: 1 } },
@@ -773,7 +783,7 @@ async function addressesAwaitingMove(collection, absent) {
       judgement(from, 'released');
       return;
     }
-    if (latestAt(to, 'nodedown') > announcedHere) {
+    if (certifiedDownSince(to, announcedHere)) {
       judgement(from, 'certifiedDown');
       return;
     }
@@ -796,7 +806,7 @@ async function addressesAwaitingMove(collection, absent) {
 async function addressRules(collection, now) {
   const { supersededIps, translate } = await resolveAddressMoves(collection, now);
   const { absent, returned: offListReturned } = departures.denySet(now.getTime());
-  const awaitingMove = await addressesAwaitingMove(collection, absent);
+  const awaitingMove = await addressesAwaitingMove(collection, absent, now);
   const offListIps = absent.filter((address) => !awaitingMove.has(normalizeSocketAddress(address)));
   return {
     supersededIps, translate, offListIps, offListReturned,

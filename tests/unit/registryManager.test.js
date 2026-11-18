@@ -2078,6 +2078,14 @@ describe('registryManager tests', () => {
         expect(await names()).to.deep.equal(['AppB@10.7.0.1:16127']);
       });
 
+      it('keeps them while the certificate where it moved to is inside its grace: it may be the node restarting there', async () => {
+        await chainMovedAToB();
+        await database.collection(eventsCollection).insertOne(makeNodeDownEvent(B, now - 10_000, now - 20_000));
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.20:16127', 'AppB@10.7.0.1:16127']);
+      });
+
       it('lets them go once the node where it moved to is certified down', async () => {
         await chainMovedAToB();
         await database.collection(eventsCollection).insertOne(makeNodeDownEvent(B, now - 10_000, now - 20 * 60_000));
