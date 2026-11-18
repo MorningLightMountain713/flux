@@ -71,6 +71,9 @@ const Checkpoint = Object.freeze({
   MASTERSLAVE_BEFORE_DECISION: 'masterSlave:beforeDecision',
   // A state-sync attempt's budget has run out and the attempt is still open.
   APPSYNC_BEFORE_BUDGET_SPENT: 'appSync:beforeBudgetSpent',
+  // A hash sync has started and has not yet read which messages are missing; a
+  // hash sync asked for while it is held does not run.
+  HASHSYNC_BEFORE_RUN: 'hashSync:beforeRun',
   // A state sync has every answer it needs and the node has not yet become
   // authoritative from them, so it still refuses to answer a peer's sync.
   APPSYNC_BEFORE_AUTHORITATIVE: 'appSync:beforeAuthoritative',

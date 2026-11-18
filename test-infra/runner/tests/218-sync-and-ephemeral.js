@@ -181,12 +181,13 @@ describe('Ephemeral connections resolve hashes via stub peers', function () {
 // passes whether or not an Arcane node takes a question on a temporary connection.
 //
 // While SUBJECT is partitioned it sees the payment and has no peer to ask, so its
-// scan leaves the message to hash sync. The fleet's unpromoted copies are gone
-// before the partition heals, as they are once they expire, so its resync brings
-// none. hashSyncMaxRounds 0 leaves the hash sync it runs on rejoining one round:
-// temporary connections. Each node dials the four after it on the ring and is
-// dialled by the four before it, so of twelve nodes SUBJECT is connected to eight
-// and the round has three to ask.
+// scan leaves the message to hash sync. A hash sync asks every peer a node holds
+// first, so the nodes SUBJECT is connected to hold the payment without the
+// message, as peers that missed it too do, and their own hash sync is held until
+// SUBJECT has asked. hashSyncMaxRounds 0 leaves SUBJECT's hash sync on rejoining
+// its peers, then temporary connections. Each node dials the four after it on the
+// ring and is dialled by the four before it, so of twelve nodes SUBJECT is
+// connected to eight and the temporary round has the other three to ask.
 describe('a node cut off while an app registered resolves its message over temporary connections to Arcane nodes', function () {
   let env;
   dumpLogsOnFailure(() => env);
@@ -194,7 +195,9 @@ describe('a node cut off while an app registered resolves its message over tempo
   // Dials the four after it, none of them SUBJECT, so the partition leaves its
   // outbound floor whole and its door takes the registration.
   const REGISTRAR = 8;
+  const BEFORE_HASH_SYNC = 'hashSync:beforeRun';
   let rest;
+  let peers;
   let appHash;
   let marks;
   let round;
@@ -209,6 +212,11 @@ describe('a node cut off while an app registered resolves its message over tempo
     });
     await bootAndPeerFleet(env);
     rest = env.clients.map((c, i) => i).filter((i) => i !== SUBJECT);
+    const { outbound, inbound } = await env.clients[SUBJECT].getTestState('peers');
+    const peerIps = new Set([...outbound, ...inbound].map((peer) => peer.ip));
+    peers = rest.filter((i) => peerIps.has(env.clients[i].ip));
+    expect(peers, 'fixture: SUBJECT holds peers and some node is not one').to.not.be.empty
+      .and.to.have.length.below(rest.length);
     await env.partitionGroups([SUBJECT], rest);
 
     const spec = buildAppSpec({ name: `e2eephemarc${Date.now()}`, instances: 3 });
@@ -225,25 +233,30 @@ describe('a node cut off while an app registered resolves its message over tempo
       async () => (await dbClient(i + 1).permanentMessages({ hash: appHash })).length === 1,
       { timeout: 60000, interval: 2000, label: `node ${i} stores the message` },
     )));
-    await Promise.all(rest.map(async (i) => {
-      await dbClient(i + 1).deleteTemporaryMessages(appHash);
-      expect(await dbClient(i + 1).pendingMessage(appHash), `fixture: node ${i} holds no unpromoted copy`).to.equal(null);
+    await Promise.all(peers.map(async (i) => {
+      await env.clients[i].holdCheckpoint(BEFORE_HASH_SYNC);
+      await dbClient(i + 1).deletePermanentMessage(appHash);
+      expect((await dbClient(i + 1).appHashRecord(appHash))?.message, `fixture: node ${i} holds the payment without the message`).to.equal(false);
     }));
     expect(await subjectDb.pendingMessage(appHash), `fixture: node ${SUBJECT} holds no unpromoted copy`).to.equal(null);
 
     marks = env.clients.map((c) => c.getLastEventId());
     await env.healPartition([SUBJECT], rest);
-    round = (await env.clients[SUBJECT].waitForEvent('hashSync:ephemeralRound', () => true, 180000,
+    // The round's outcome: the nodes it asked and what they resolved.
+    round = (await env.clients[SUBJECT].waitForEvent('hashSync:ephemeralRound', (d) => Array.isArray(d.asked), 180000,
       { afterId: marks[SUBJECT] })).data;
   });
 
   after(async function () {
     this.timeout(30000);
+    await Promise.all((peers ?? []).map((i) => env.clients[i].releaseAllCheckpoints().catch(() => {})));
     await env?.teardown();
   });
 
   it('asks nodes it holds no connection to', () => {
     expect(round.asked, 'the round opened no connection').to.not.be.empty;
+    const peerIps = peers.map((i) => env.clients[i].ip);
+    expect(round.asked.map((key) => key.split(':')[0]).filter((ip) => peerIps.includes(ip)), 'asked a node it holds a connection to').to.be.empty;
   });
 
   it('is answered by a node it asked', () => {

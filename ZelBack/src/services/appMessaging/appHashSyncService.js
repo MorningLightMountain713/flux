@@ -273,6 +273,7 @@ async function syncMissingHashes(options = {}) {
   syncRunning = true;
   fluxEventBus.count('hashSync:run');
   try {
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.HASHSYNC_BEFORE_RUN);
     let missingHashes = await getMissingHashes({ force, currentHeight });
     log.info(`syncMissingHashes - Found ${missingHashes.length} missing hashes`);
 
