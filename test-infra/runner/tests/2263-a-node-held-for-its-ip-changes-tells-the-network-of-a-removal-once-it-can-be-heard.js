@@ -10,7 +10,7 @@ import { clearNodeAddress, setNodeAddress } from '../framework/daemon-control.js
 import {
   assertNoEvent, waitFor, waitForAppRemoved,
 } from '../framework/wait.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { dbClient } from '../framework/db-client.js';
@@ -93,7 +93,7 @@ describe('a node held for its IP changes tells the network of a removal once it 
 
     const from = subject().getLastEventId();
     await subject().holdCheckpoint(BEFORE_CONTAINERS, installing);
-    await seedSpawnerApp(env, await buildSeedableTestApp({ name: installing, instances: 1 }), [SUBJECT]);
+    await seedSpawnerApp(env, await buildSeedableTestApp({ name: installing, instances: 1, nodes: pinnedTo([SUBJECT]) }), [SUBJECT]);
     await subject().waitForEvent(
       'checkpoint:held',
       (d) => d.name === BEFORE_CONTAINERS && d.key === installing,

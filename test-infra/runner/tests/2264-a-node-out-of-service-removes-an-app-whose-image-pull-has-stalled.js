@@ -11,7 +11,7 @@ import { hold, releaseAll } from '../framework/packet-hold.js';
 import { REGISTRY_ALIAS, REGISTRY_PORT } from '../framework/subnet-config.js';
 import { setNodeStatus, clearNodeStatus } from '../framework/daemon-control.js';
 import { waitForAppRemoved } from '../framework/wait.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -67,7 +67,7 @@ describe('a node out of service removes an app whose image pull has stalled', fu
 
     const from = subject().getLastEventId();
     await subject().holdCheckpoint(BEFORE_PULL, appName);
-    await seedSpawnerApp(env, await buildSeedableTestApp({ name: appName, instances: 1 }), [SUBJECT]);
+    await seedSpawnerApp(env, await buildSeedableTestApp({ name: appName, instances: 1, nodes: pinnedTo([SUBJECT]) }), [SUBJECT]);
     await subject().waitForEvent(
       'checkpoint:held',
       (d) => d.name === BEFORE_PULL && d.key === appName,

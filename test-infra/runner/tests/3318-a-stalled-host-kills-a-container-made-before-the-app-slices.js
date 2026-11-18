@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer, restartFluxos } from '../framework/container.js';
 import { waitForUp, waitForAppInstalled } from '../framework/wait.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import {
@@ -73,7 +73,9 @@ describe('a stalled host kills a container made before the app slices', function
 
     // an app that writes a log line every 200 ms, so docker writes while its disk stalls
     await pushTestApp(appName);
-    const app = await buildSeedableTestApp({ name: appName, logEveryMs: 200, instances: 1 });
+    const app = await buildSeedableTestApp({
+      name: appName, logEveryMs: 200, instances: 1, nodes: pinnedTo([SUBJECT]),
+    });
     await seedSpawnerApp(env, app, [SUBJECT]);
     await waitForAppInstalled(client, appName, 180000);
     await waitForUp(client, appName, 'the app is up');

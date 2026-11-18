@@ -7,7 +7,7 @@ import { createTestEnv } from '../framework/test-env.js';
 import { restartFluxos, setNodeApiPort } from '../framework/container.js';
 import { pushBusybox } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import {
   enableUpnpGateway, setUpnpCapacity, setUpnpDeleteFault, setUpnpLookupFault, setUpnpRefuseDeletes,
   upnpGatewayState,
@@ -89,8 +89,9 @@ describe('a node whose router refuses it is out of service until it stops', func
   const gateway = () => upnpGatewayState(nodeIp);
   const testMappings = (requests, sinceMs = 0) => requests.filter((r) => r.action === 'AddPortMapping'
     && r.description === 'Flux_Test_App' && Date.parse(r.at) >= sinceMs);
-  const buildApp = (name) => buildSeedableApp({
+  const buildApp = (name, index) => buildSeedableApp({
     name,
+    nodes: pinnedTo([index]),
     compose: [{
       name,
       description: 'holds a port on the router',
@@ -168,7 +169,7 @@ describe('a node whose router refuses it is out of service until it stops', func
   it('is out of service, with no new test mapping, once its router has refused an app\'s removal for as many passes as the threshold takes', async function () {
     this.timeout(DOS_WITHIN_MS + 400000);
     appName = `e2eupnprefuse${Date.now()}`;
-    const app = await buildApp(appName);
+    const app = await buildApp(appName, NODE);
     [appPort] = app.spec.compose[0].ports;
     const mark = node.getLastEventId();
     await seedSpawnerApp(env, app, [NODE]);
@@ -219,7 +220,7 @@ describe('a node whose router refuses it is out of service until it stops', func
     await setUpnpCapacity(nodeIp, mappings.length);
     const fullFrom = Date.now();
     const name = `e2eupnpfull${Date.now()}`;
-    const app = await buildApp(name);
+    const app = await buildApp(name, NODE);
     const [port] = app.spec.compose[0].ports;
     await seedSpawnerApp(env, app, [NODE]);
     const refusedSince = (requests) => requests.filter((r) => r.action === 'AddPortMapping' && r.refused === 728 && Date.parse(r.at) >= fullFrom);
@@ -252,7 +253,7 @@ describe('a node whose router refuses it is out of service until it stops', func
   it('stays in service when its router carries out an app\'s removal but answers it with a fault', async function () {
     this.timeout(DOS_WITHIN_MS + 400000);
     const name = `e2eupnpfault${Date.now()}`;
-    const app = await buildApp(name);
+    const app = await buildApp(name, NODE);
     const [port] = app.spec.compose[0].ports;
     const mark = node.getLastEventId();
     await seedSpawnerApp(env, app, [NODE]);
@@ -292,7 +293,7 @@ describe('a node whose router refuses it is out of service until it stops', func
     const lookup = env.clients[LOOKUP_NODE];
     const lookupIp = subnet.nodeIp(LOOKUP_NODE + 1);
     const name = `e2eupnplookup${Date.now()}`;
-    const app = await buildApp(name);
+    const app = await buildApp(name, LOOKUP_NODE);
     const [port] = app.spec.compose[0].ports;
     const mark = lookup.getLastEventId();
     await seedSpawnerApp(env, app, [LOOKUP_NODE]);
@@ -334,7 +335,7 @@ describe('a node whose router refuses it is out of service until it stops', func
     this.timeout(RELEASED_WITHIN_MS + 600000);
     const BEFORE_APP = 'portsRefresh:beforeApp';
     const name = `e2eupnprefresh${Date.now()}`;
-    const app = await buildApp(name);
+    const app = await buildApp(name, NODE);
     const [port] = app.spec.compose[0].ports;
     const mark = node.getLastEventId();
     await seedSpawnerApp(env, app, [NODE]);

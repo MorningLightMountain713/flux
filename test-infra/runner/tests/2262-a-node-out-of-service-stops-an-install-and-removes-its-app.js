@@ -9,7 +9,7 @@ import { setNodeStatus, clearNodeStatus } from '../framework/daemon-control.js';
 import {
   waitForAppInstalled, waitForAppRemoved,
 } from '../framework/wait.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -58,12 +58,12 @@ describe('a node out of service stops an install and removes its app', function 
     await pushTestApp(running);
     await pushTestApp(installing);
 
-    await seedSpawnerApp(env, await buildSeedableTestApp({ name: running, instances: 1 }), [SUBJECT]);
+    await seedSpawnerApp(env, await buildSeedableTestApp({ name: running, instances: 1, nodes: pinnedTo([SUBJECT]) }), [SUBJECT]);
     await waitForAppInstalled(client(), running, INSTALLED_MS);
 
     const from = client().getLastEventId();
     await client().holdCheckpoint(BEFORE_CONTAINERS, installing);
-    await seedSpawnerApp(env, await buildSeedableTestApp({ name: installing, instances: 1 }), [SUBJECT]);
+    await seedSpawnerApp(env, await buildSeedableTestApp({ name: installing, instances: 1, nodes: pinnedTo([SUBJECT]) }), [SUBJECT]);
     await client().waitForEvent(
       'checkpoint:held',
       (d) => d.name === BEFORE_CONTAINERS && d.key === installing,

@@ -22,7 +22,7 @@ import { crashFluxos, releaseFluxos } from '../framework/container.js';
 import { giveNodeApiPort } from '../framework/node-address.js';
 import { pushBusybox } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, retireApp, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, retireApp, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { enableUpnpGateway, upnpGatewayState } from '../framework/external-http-control.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
 import { waitFor, waitForAppInstalled, waitForAppRemoved } from '../framework/wait.js';
@@ -59,6 +59,7 @@ describe('a node maps no port of an app removed while its boot maps the installe
     });
     app = await buildSeedableApp({
       name: appName,
+      nodes: pinnedTo([SUBJECT]),
       compose: [{
         name: appName,
         description: 'holds a port on the router',

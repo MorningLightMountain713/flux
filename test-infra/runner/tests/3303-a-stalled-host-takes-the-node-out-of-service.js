@@ -6,7 +6,7 @@ import { appContainerName, execInContainer, getAppContainerStatus } from '../fra
 import {
   waitFor, waitForUp, waitForAppInstalled, assertNoEvent,
 } from '../framework/wait.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import {
@@ -92,7 +92,9 @@ function step(what) {
 // An app that writes a log line every 200 ms, installed on one of `indices` only.
 async function installOn(env, name, indices) {
   await pushTestApp(name);
-  const app = await buildSeedableTestApp({ name, logEveryMs: 200, instances: 1 });
+  const app = await buildSeedableTestApp({
+    name, logEveryMs: 200, instances: 1, nodes: pinnedTo(indices),
+  });
   await seedSpawnerApp(env, app, indices);
   return Promise.any(indices.map(async (i) => {
     await waitForAppInstalled(env.clients[i], name, 120000);

@@ -6,7 +6,7 @@ import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { isAppContainerRunning } from '../framework/container.js';
 import { waitForAppInstalled } from '../framework/wait.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { authenticate } from '../auth.js';
@@ -45,7 +45,7 @@ describe('an install is refused a port another install of the app is testing', f
 
     const from = subject().getLastEventId();
     await subject().holdCheckpoint(PORT_TEST_LISTENING, appName);
-    await seedSpawnerApp(env, await buildSeedableTestApp({ name: appName, instances: 1 }), [SUBJECT]);
+    await seedSpawnerApp(env, await buildSeedableTestApp({ name: appName, instances: 1, nodes: pinnedTo([SUBJECT]) }), [SUBJECT]);
     await subject().waitForEvent(
       'checkpoint:held',
       (d) => d.name === PORT_TEST_LISTENING && d.key === appName,

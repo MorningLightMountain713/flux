@@ -22,7 +22,7 @@ import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer, restartFluxos } from '../framework/container.js';
 import { pushBusybox } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { waitForAppInstalled, waitForAppRemoved, waitForBootSettled } from '../framework/wait.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -100,6 +100,7 @@ describe('2504 app ports answer every client on a firewalled node', function sui
     appName = `e2ev6app${Date.now()}`;
     const app = await buildSeedableApp({
       name: appName,
+      nodes: pinnedTo([NODE]),
       compose: [{
         name: appName,
         description: 'listens on its published port',

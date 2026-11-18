@@ -10,7 +10,9 @@ import {
   clearNodeAddress, setHeight, setNodeAddress, stopTicker,
 } from '../framework/daemon-control.js';
 import { waitFor, waitForAppInstalled, waitForAppRemoved } from '../framework/wait.js';
-import { bootAndPeer, seedSpawnerApp, installedInstanceIndices } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, seedSpawnerApp, installedInstanceIndices, pinnedTo,
+} from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { dbClient } from '../framework/db-client.js';
@@ -95,7 +97,7 @@ describe('a node over the limit on IP changes stays out of service until the cha
     await bootAndPeer(env);
     listed = client(SUBJECT).ip;
     await pushTestApp(appName);
-    await seedSpawnerApp(env, await buildSeedableTestApp({ name: appName, instances: 1 }), [SUBJECT]);
+    await seedSpawnerApp(env, await buildSeedableTestApp({ name: appName, instances: 1, nodes: pinnedTo([SUBJECT]) }), [SUBJECT]);
     await waitForAppInstalled(client(SUBJECT), appName, 180000);
   });
 

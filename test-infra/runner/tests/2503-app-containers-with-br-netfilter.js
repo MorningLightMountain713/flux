@@ -20,7 +20,7 @@ import {
 } from '../framework/container.js';
 import { pushBusybox } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { REGISTRY_REPO_HOST, REGISTRY_PORT, getSubnetConfig } from '../framework/subnet-config.js';
 import { waitForAppInstalled, waitForBootSettled } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -74,7 +74,9 @@ describe('2503 app containers on a node with br_netfilter loaded', function suit
     repoauth: '',
   });
   async function installApp(appName, components) {
-    const app = await buildSeedableApp({ name: appName, env, compose: components.map(listening) });
+    const app = await buildSeedableApp({
+      name: appName, env, nodes: pinnedTo([NODE]), compose: components.map(listening),
+    });
     const mark = node.getLastEventId();
     // The node's own spawner installs it, as apps land in production: seeded to this node alone, it is the only one that can select it.
     await seedSpawnerApp(env, app, [NODE]);

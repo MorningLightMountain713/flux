@@ -733,16 +733,32 @@ export async function seedAndInstallMany(env, app, minCount, { timeout = 150000 
   return installed;
 }
 
+// The socket addresses that pin an app to these node indices: buildSeedableApp's
+// `nodes`, which is signed with the spec and so is set when the app is built.
+export function pinnedTo(indices) {
+  const subnet = getSubnetConfig();
+  return indices.map((i) => `${subnet.nodeIp(i + 1)}:16127`);
+}
+
 // SPAWNER path: deliver an app to every running node (deliverToFleet) so each node's
 // spawner sees it as missing instances and self-selects. No running or installing
 // location exists, so `actual` starts at 0 and the spawner drives real placement and
 // collision resolution. The app image must be pushed first.
 //
-// `indices` limits delivery to those nodes, which orders placement by construction:
-// a node the spec has not reached cannot select the app.
+// An app for `indices` only is delivered to them and must be pinned to exactly them
+// (pinnedTo): a stored spec wakes every node's spawner and reaches every node by
+// gossip and sync within a second, so the order of delivery places nothing.
 export async function seedSpawnerApp(env, app, indices = null) {
-  if (indices) await deliverApp(env, app, indices);
-  else await deliverToFleet(env, app);
+  if (!indices) {
+    await deliverToFleet(env, app);
+    return;
+  }
+  const pinned = new Set(app.spec.nodes ?? []);
+  const wanted = pinnedTo(indices);
+  if (pinned.size !== wanted.length || !wanted.every((address) => pinned.has(address))) {
+    throw new Error(`seedSpawnerApp: ${app.spec.name} is for nodes ${indices.join(',')} and must be built pinned to them (nodes: pinnedTo([${indices.join(', ')}])), not to [${[...pinned].join(', ')}]`);
+  }
+  await deliverApp(env, app, indices);
 }
 
 // Ground-truth count of where an app is actually installed across the fleet

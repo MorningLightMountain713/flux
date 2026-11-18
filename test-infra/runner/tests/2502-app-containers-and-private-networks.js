@@ -34,7 +34,7 @@ import {
 } from '../framework/container.js';
 import { pushBusybox } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { REGISTRY_REPO_HOST, REGISTRY_PORT, getSubnetConfig } from '../framework/subnet-config.js';
 import { waitFor, waitForAppInstalled, waitForAppRemoved, waitForBootSettled } from '../framework/wait.js';
 import { dumpLogsOnFailure, startCapture, stopCapture } from '../framework/log-on-failure.js';
@@ -265,7 +265,9 @@ describe('2502 app containers are kept off private networks and off each other\'
     });
     const stamp = Date.now();
     const installed = async (name, components) => {
-      const app = await buildSeedableApp({ name, env, compose: components.map(servingComponent) });
+      const app = await buildSeedableApp({
+        name, env, nodes: pinnedTo([NODE]), compose: components.map(servingComponent),
+      });
       const mark = node.getLastEventId();
       await seedSpawnerApp(env, app, [NODE]);
       await waitForAppInstalled(node, name, 240000, { afterId: mark });
@@ -612,7 +614,9 @@ describe('2502 app containers are kept off private networks and off each other\'
         hdd: 1,
         repoauth: '',
       });
-      const app = await buildSeedableApp({ name: appName, env, compose: [component('front'), component('back')] });
+      const app = await buildSeedableApp({
+        name: appName, env, nodes: pinnedTo([NODE]), compose: [component('front'), component('back')],
+      });
       appPorts = app.spec.compose.map((c) => c.ports[0]);
       const mark = node.getLastEventId();
       // The node's own spawner installs it, as apps land in production: seeded to this node alone, it is the only one that can select it.
