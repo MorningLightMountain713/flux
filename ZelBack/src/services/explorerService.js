@@ -1754,7 +1754,7 @@ async function rescanExplorer(options = {}) {
  * @param {import('express').Response} res
  */
 async function stopBlockProcessingApi(req, res) {
-  const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+  const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
   if (authorized !== true) {
     res.json(messageHelper.errUnauthorizedMessage());
     return;
@@ -1777,7 +1777,7 @@ async function stopBlockProcessingApi(req, res) {
  * @param {import('express').Response} res
  */
 async function startBlockProcessingApi(req, res) {
-  const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+  const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
   if (authorized !== true) {
     res.json(messageHelper.errUnauthorizedMessage());
     return;
@@ -1798,7 +1798,7 @@ async function startBlockProcessingApi(req, res) {
  * @param {import('express').Response} res
  */
 async function restartBlockProcessingApi(req, res) {
-  const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+  const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
   if (authorized !== true) {
     res.json(messageHelper.errUnauthorizedMessage());
     return;

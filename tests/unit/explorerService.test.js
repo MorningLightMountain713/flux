@@ -36,6 +36,7 @@ function stubAddressRecord({ built = true } = {}) {
   };
 }
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
+const { Privilege } = require('../../ZelBack/src/services/utils/privileges');
 const { requireMongo } = require('./dbTestHelper');
 
 const chai = require('chai');
@@ -840,6 +841,23 @@ describe('explorerService tests', () => {
       expect(explorerService.scanning()).to.equal(true);
       const deepRestoreBlocks = config.get('fluxapps.explorerDeepRestoreBlocks');
       sinon.assert.calledWithMatch(logInfoSpy, `Chain state - rewinding from 1000 to ${1000 - deepRestoreBlocks}: deep restore at start`);
+    });
+  });
+
+  describe('the block processor routes', () => {
+    afterEach(() => sinon.restore());
+
+    ['stopBlockProcessingApi', 'startBlockProcessingApi', 'restartBlockProcessingApi'].forEach((route) => {
+      it(`${route} is Flux team only, as reindex and rescan are`, async () => {
+        const verify = sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
+        const res = { json: sinon.stub() };
+
+        await explorerService[route]({}, res);
+
+        sinon.assert.calledOnce(verify);
+        expect(verify.firstCall.args[0]).to.equal(Privilege.FLUX_TEAM);
+        expect(res.json.firstCall.args[0].status).to.equal('error');
+      });
     });
   });
 
