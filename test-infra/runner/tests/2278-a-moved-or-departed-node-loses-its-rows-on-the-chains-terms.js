@@ -4,7 +4,9 @@ import {
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { blockPeerAccess, moveNodeAddress, unblockPeerAccess } from '../framework/container.js';
+import {
+  appComponentIdentifiers, blockPeerAccess, moveNodeAddress, unblockPeerAccess,
+} from '../framework/container.js';
 import {
   clearNodeAddress, clearNodeStatus, clearRpcFailures, failRpc, getState, removeFromNodeList, restoreToNodeList, setNodeAddress, setNodeStatus,
 } from '../framework/daemon-control.js';
@@ -236,6 +238,7 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
   it('keeps the apps of a node the chain moved for its move until it is certified down where the chain lists it, and the node gives them up', async function () {
     this.timeout(DETECTION_MS + NODE_DOWN_GRACE_MS + 1500000);
     const name = apps[SILENT];
+    const identifiers = await appComponentIdentifiers(client(SILENT).container, name);
     const { oldSocket, newSocket, cut } = await moveAndHold(SILENT, 244);
     await everyWatcher((j) => keptForMove(j, oldSocket, name), 'keeps the app where the node was, for its move', NEGATED_MS + 120000);
 
@@ -255,7 +258,7 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
     await client(SILENT).releaseCheckpoint(BEFORE_RECONCILE, newSocket);
     // Back past the node-down grace, the node gives the app up; its peers hold it
     // at neither address.
-    await waitForAppFullyGone(client(SILENT), name, { timeout: 300000, interval: 3000 });
+    await waitForAppFullyGone(client(SILENT), name, { identifiers, timeout: 300000, interval: 3000 });
     await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0 && (await rowsAt(j, newSocket, name)).length === 0,
       'holds the app at neither address', 120000);
   });
