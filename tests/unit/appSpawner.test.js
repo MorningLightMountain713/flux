@@ -373,7 +373,7 @@ describe('appSpawner tests', () => {
       '../utils/enterpriseNetwork': {
         getCachedEnterpriseIdentity: sinon.stub().returns(opts.getCachedEnterpriseIdentity ?? false),
         getSpawnDelays: sinon.stub().returns({ shortDelayTime: 60_000, delayTime: 60_000 }),
-        filterAppsByOwnership: sinon.stub().callsFake((apps) => apps),
+        filterAppsByOwnership: opts.filterAppsByOwnership ?? sinon.stub().callsFake((apps) => apps),
         isEnterpriseAppOwner: opts.isEnterpriseAppOwner || sinon.stub().returns(false),
       },
       '../utils/cacheManager': {
@@ -2301,6 +2301,35 @@ describe('appSpawner tests', () => {
       await appSpawner.trySpawningGlobalApplication().catch(() => {});
 
       expect(installStub.called, 'a rejected awaited broadcast must abort before install').to.equal(false);
+    });
+  });
+
+  describe('the enterprise ownership filter at selection', () => {
+    const selectionLogged = (substr) => logStub.info.getCalls()
+      .some((c) => typeof c.args[0] === 'string' && c.args[0].includes(substr));
+
+    it('selects only what the ownership filter keeps, handing it whether this node is an enterprise node and each candidate\'s owner', async () => {
+      const candidate = await makeCandidate({ name: 'orbitapp', hash: 'a'.repeat(64), instances: 1, required: 1 });
+      const filter = sinon.stub().returns([]);
+      buildModule({ candidates: [candidate], getCachedEnterpriseIdentity: true, filterAppsByOwnership: filter });
+
+      await appSpawner.trySpawningGlobalApplication().catch(() => {});
+
+      sinon.assert.calledOnce(filter);
+      const [apps, isEnterprise, ownerOf] = filter.firstCall.args;
+      expect(apps.map((c) => c.registered.name)).to.deep.equal(['orbitapp']);
+      expect(isEnterprise).to.equal(true);
+      expect(ownerOf(apps[0])).to.equal(candidate.registered.owner);
+      expect(selectionLogged('selected to try to spawn')).to.be.false;
+    });
+
+    it('selects a candidate the ownership filter keeps', async () => {
+      const candidate = await makeCandidate({ name: 'orbitapp', hash: 'a'.repeat(64), instances: 1, required: 1 });
+      buildModule({ candidates: [candidate], getCachedEnterpriseIdentity: true, filterAppsByOwnership: sinon.stub().callsFake((apps) => apps) });
+
+      await appSpawner.trySpawningGlobalApplication().catch(() => {});
+
+      expect(selectionLogged('selected to try to spawn')).to.be.true;
     });
   });
 

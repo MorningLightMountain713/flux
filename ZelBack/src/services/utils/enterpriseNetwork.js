@@ -180,17 +180,21 @@ function resetEnterpriseNodeCache() {
  *
  * Relies on the identity cache, which is consistent with the isEnterprise flag
  * callers pass (both derive from isEnterpriseNode()).
+ * @param {object[]} apps
+ * @param {boolean} isEnterprise
+ * @param {function(object): string} [ownerOf] the app's owner; `app.owner` by default
+ * @returns {object[]}
  */
-function filterAppsByOwnership(apps, isEnterprise) {
+function filterAppsByOwnership(apps, isEnterprise, ownerOf = (app) => app.owner) {
   // Defensive: the spawner already declines to run at all while the policy gate is
   // shut, so this should be unreachable. Selecting nothing is the answer that cannot
   // be wrong if it ever is reached.
   if (!enterpriseConfig.isPolicyKnown()) return [];
   if (isEnterprise) {
     const allowedOwners = getCachedAllowedOwnersForNode() || [];
-    return apps.filter((app) => signatureVerifier.includesSigningIdentity(allowedOwners, app.owner));
+    return apps.filter((app) => signatureVerifier.includesSigningIdentity(allowedOwners, ownerOf(app)));
   }
-  return apps.filter((app) => isEnterpriseAppOwner(app.owner) === false);
+  return apps.filter((app) => isEnterpriseAppOwner(ownerOf(app)) === false);
 }
 
 /**

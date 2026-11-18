@@ -632,12 +632,9 @@ async function trySpawningGlobalApplication() {
       });
       survivors.afterGeolocation = globalAppNamesLocation.length;
       stages.push(['afterGeolocation', nameSet()]);
-      globalAppNamesLocation = globalAppNamesLocation.filter((c) => {
-        const { owner } = c.registered;
-        const isEnterpriseOwner = enterpriseNetwork.isEnterpriseAppOwner(owner);
-        const eligible = isEnterpriseNode ? isEnterpriseOwner : !isEnterpriseOwner;
-        return eligible;
-      });
+      // An enterprise node takes only the apps of the owners mapped to it; every
+      // other node takes no enterprise owner's app.
+      globalAppNamesLocation = enterpriseNetwork.filterAppsByOwnership(globalAppNamesLocation, isEnterpriseNode, (c) => c.registered.owner);
       survivors.afterOwnership = globalAppNamesLocation.length;
       stages.push(['afterOwnership', nameSet()]);
       // A TARGETED SPEC RUNS ON THE NODES IT NAMES AND NOWHERE ELSE, for every version

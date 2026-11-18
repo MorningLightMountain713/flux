@@ -426,6 +426,16 @@ describe('enterpriseNetwork', () => {
       expect(m.filterAppsByOwnership(apps, true)).to.deep.equal([]);
     });
 
+    it('reads each app\'s owner through the accessor it is given', async () => {
+      const { module: m } = loadModule({
+        fluxNetworkHelper: { getFluxNodePublicKey: sinon.stub().resolves('pubA') },
+      });
+      await m.isEnterpriseNode();
+      const wrapped = apps.map((app) => ({ registered: app }));
+      const kept = m.filterAppsByOwnership(wrapped, true, (c) => c.registered.owner).map((c) => c.registered.name);
+      expect(kept).to.deep.equal(['e1']);
+    });
+
     it('non-enterprise node drops apps owned by ANY enterprise owner (union)', () => {
       const { module: m } = loadModule();
       const kept = m.filterAppsByOwnership(apps, false).map((a) => a.name);
