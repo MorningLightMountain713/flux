@@ -86,6 +86,13 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
   const socketOf = (ip) => `${ip}:${API_PORT}`;
   const rowsAt = (j, socket, name) => client(j).getAppLocationsAt(name, socket);
   const awaitingMove = async (j, socket) => (await client(j).getTestCounters())['location:awaitingMove']?.[socket] ?? 0;
+  // Kept for the move, or why not: the rows held and the node's judgements of the address so far.
+  const keptForMove = async (j, socket, name) => {
+    const rows = (await rowsAt(j, socket, name)).length;
+    if (rows === 1 && await awaitingMove(j, socket) > 0) return true;
+    const judged = (await client(j).getTestCounters())['location:offListJudged']?.[socket] ?? {};
+    throw new Error(`node ${j} holds ${rows} row(s) at ${socket}, judged ${JSON.stringify(judged)}`);
+  };
   const everyWatcher = (condition, label, timeout) => Promise.all(WATCHERS.map((j) => waitFor(() => condition(j), {
     timeout, interval: 1000, label: `node ${j} ${label}`,
   })));
@@ -204,8 +211,7 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
   it('takes the apps of a node that moved and left the list, without waiting for the move', async function () {
     this.timeout(DETECTION_MS + 300000);
     const { fromIp, oldSocket } = await moveAndHold(MOVED_THEN_GONE, 243);
-    await everyWatcher(async (j) => (await rowsAt(j, oldSocket, apps[MOVED_THEN_GONE])).length === 1 && await awaitingMove(j, oldSocket) > 0,
-      'keeps the app where the node was, for its move', NEGATED_MS + 120000);
+    await everyWatcher((j) => keptForMove(j, oldSocket, apps[MOVED_THEN_GONE]), 'keeps the app where the node was, for its move', NEGATED_MS + 120000);
 
     dropped.push(fromIp);
     await removeFromNodeList(fromIp);
@@ -246,8 +252,7 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
     this.timeout(DETECTION_MS + NODE_DOWN_GRACE_MS + 1500000);
     const name = apps[SILENT];
     const { oldSocket, newSocket, cut } = await moveAndHold(SILENT, 244);
-    await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 1 && await awaitingMove(j, oldSocket) > 0,
-      'keeps the app where the node was, for its move', NEGATED_MS + 120000);
+    await everyWatcher((j) => keptForMove(j, oldSocket, name), 'keeps the app where the node was, for its move', NEGATED_MS + 120000);
 
     // Cut off at its new address, it is certified down there: the hold ends.
     await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0
