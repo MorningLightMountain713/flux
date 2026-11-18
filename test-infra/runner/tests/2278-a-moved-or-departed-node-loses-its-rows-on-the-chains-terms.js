@@ -277,6 +277,14 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
 
   it('holds the apps where the chain lists a node once its word has run out, until it is certified down there, and the node keeps them where it is', async function () {
     this.timeout(DETECTION_MS + ADDRESS_MOVE_WAIT_MS + NODE_DOWN_GRACE_MS + 300000);
+    // Its jurors are the fleet's live nodes, the silent node among them; each
+    // watches over an authenticated link it holds when the node leaves.
+    const jurorIps = [SILENT, ...WATCHERS].map((j) => client(j).ip);
+    await waitFor(async () => {
+      const { outbound, inbound } = await client(CHAIN_NEVER_REACHES).getTestState('peers');
+      const linked = new Set([...outbound, ...inbound].filter((peer) => peer.authenticated).map((peer) => peer.ip));
+      return jurorIps.every((ip) => linked.has(ip));
+    }, { timeout: 120000, interval: 1000, label: 'the node holds an authenticated link with each of its jurors' });
     const { fromIp, newSocket } = await moveUnconfirmed(CHAIN_NEVER_REACHES, 246);
     const name = apps[CHAIN_NEVER_REACHES];
     await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 1, 'carries the app to the new address on the node\'s word', DETECTION_MS);
