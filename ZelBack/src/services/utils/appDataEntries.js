@@ -147,6 +147,36 @@ async function restoreAppData(volumeDir, archivePath, deployComp) {
   return IOUtils.untarFile(primaryDir, archivePath);
 }
 
+/**
+ * How many bytes restoreAppData clears before it unpacks the archive: every
+ * app data entry of the volume for a format 2 archive, the legacy primary's
+ * directory for a format 1 archive.
+ *
+ * @param {string} volumeDir
+ * @param {string} archivePath
+ * @returns {Promise<number|null>} null when it cannot be measured
+ */
+async function replacedBytes(volumeDir, archivePath) {
+  try {
+    if (await archiveFormat(archivePath) === ARCHIVE_FORMAT) {
+      let total = 0;
+      // eslint-disable-next-line no-restricted-syntax
+      for (const entry of await listAppDataEntries(volumeDir)) {
+        // eslint-disable-next-line no-await-in-loop
+        const bytes = await IOUtils.getDirectorySizeBytes(path.join(volumeDir, entry));
+        if (bytes === null) return null;
+        total += bytes;
+      }
+      return total;
+    }
+    const { LEGACY_PRIMARY_SOURCE } = await getSpecBackend();
+    return await IOUtils.getDirectorySizeBytes(path.join(volumeDir, LEGACY_PRIMARY_SOURCE));
+  } catch (error) {
+    log.warn(`replacedBytes - ${volumeDir} cannot be measured: ${error.message}`);
+    return null;
+  }
+}
+
 module.exports = {
   ARCHIVE_FORMAT,
   MANIFEST_MEMBER,
@@ -155,4 +185,5 @@ module.exports = {
   archiveAppData,
   archiveFormat,
   restoreAppData,
+  replacedBytes,
 };

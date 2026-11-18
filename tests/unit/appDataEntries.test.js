@@ -38,6 +38,7 @@ describe('appDataEntries', () => {
       createTarGz: sinon.stub().resolves({ status: true }),
       untarFile: sinon.stub().resolves({ status: true }),
       removeDirectory: sinon.stub().resolves(true),
+      getDirectorySizeBytes: sinon.stub().resolves(0),
     };
     fsp = {
       mkdir: sinon.stub().resolves(),
@@ -48,7 +49,7 @@ describe('appDataEntries', () => {
       '../serviceHelper': { runCommand },
       '../IOUtils': IOUtils,
       'node:fs/promises': fsp,
-      '../../lib/log': { info: sinon.stub(), error: sinon.stub() },
+      '../../lib/log': { info: sinon.stub(), error: sinon.stub(), warn: sinon.stub() },
       './specLibs': { getSpecBackend: async () => flux },
     });
   });
@@ -170,6 +171,37 @@ describe('appDataEntries', () => {
       runCommand.resolves({ error: new Error('exit 2'), stdout: '', stderr: 'tar: backup/manifest.json: Not found in archive' });
 
       expect(await appDataEntries.archiveFormat('/a.tar.gz')).to.equal(1);
+    });
+  });
+
+  describe('replacedBytes', () => {
+    const format2 = () => runCommand.withArgs('tar').resolves({ error: null, stdout: `${appDataEntries.MANIFEST_MEMBER}\n`, stderr: '' });
+    const format1 = () => runCommand.withArgs('tar').resolves({ error: new Error('exit 2'), stdout: '', stderr: '' });
+
+    it('format 2: the sum of every app data entry the wipe clears', async () => {
+      format2();
+      runCommand.withArgs('find').resolves({ error: null, stdout: 'data\nnotes.txt\n', stderr: '' });
+      IOUtils.getDirectorySizeBytes.withArgs(path.join(VOL, 'data')).resolves(1000);
+      IOUtils.getDirectorySizeBytes.withArgs(path.join(VOL, 'notes.txt')).resolves(24);
+
+      expect(await appDataEntries.replacedBytes(VOL, '/a.tar.gz')).to.equal(1024);
+    });
+
+    it('format 1: the legacy primary directory alone', async () => {
+      format1();
+      IOUtils.getDirectorySizeBytes.withArgs(path.join(VOL, flux.LEGACY_PRIMARY_SOURCE)).resolves(77);
+
+      expect(await appDataEntries.replacedBytes(VOL, '/a.tar.gz')).to.equal(77);
+    });
+
+    it('null when an entry cannot be measured, or the volume cannot be listed', async () => {
+      format2();
+      runCommand.withArgs('find').resolves({ error: null, stdout: 'data\n', stderr: '' });
+      IOUtils.getDirectorySizeBytes.resolves(null);
+      expect(await appDataEntries.replacedBytes(VOL, '/a.tar.gz')).to.equal(null);
+
+      runCommand.withArgs('find').resolves({ error: new Error('denied'), stdout: '', stderr: 'denied' });
+      expect(await appDataEntries.replacedBytes(VOL, '/a.tar.gz')).to.equal(null);
     });
   });
 

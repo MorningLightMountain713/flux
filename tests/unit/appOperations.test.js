@@ -5,6 +5,7 @@ process.env.NODE_CONFIG_DIR = `${process.cwd()}/tests/unit/globalconfig`;
 
 const { expect } = require('chai');
 const sinon = require('sinon');
+const fsPromises = require('node:fs/promises');
 const appOperations = require('../../ZelBack/src/services/appLifecycle/appOperations');
 const appUninstaller = require('../../ZelBack/src/services/appLifecycle/appUninstaller');
 const appReconciler = require('../../ZelBack/src/services/appMonitoring/appReconciler');
@@ -2405,6 +2406,9 @@ describe('appOperations tests', () => {
       ]);
       const restoreAppData = sinon.stub(appDataEntries, 'restoreAppData').resolves({ status: true });
       const inspect = sinon.stub(IOUtils, 'inspectTarGz').resolves({ status: true, entries: 3, bytes: 300 });
+      // Each volume has room for its archive.
+      const statfs = sinon.stub(fsPromises, 'statfs').resolves({ bavail: 1_000_000, bsize: 4096 });
+      const replaced = sinon.stub(appDataEntries, 'replacedBytes').resolves(0);
       const removeFile = sinon.stub(IOUtils, 'removeFile').resolves();
       const pause = sinon.stub(syncthingMonitorHelpers, 'setSyncthingFolderPaused').resolves('held');
       const peers = sinon.stub(globalCommand, 'executeAppGlobalCommand').resolves();
@@ -2421,7 +2425,7 @@ describe('appOperations tests', () => {
         })])),
       }));
       return {
-        drive, restoreAppData, inspect, removeFile, pause, peers, instanceResources,
+        drive, restoreAppData, inspect, removeFile, pause, peers, instanceResources, statfs, replaced,
       };
     }
 
@@ -2442,6 +2446,59 @@ describe('appOperations tests', () => {
         },
       }]),
     )), depOpts);
+
+    describe('the room an archive needs', () => {
+      const GB = 1024 ** 3;
+
+      it('refuses an archive larger than the free space and the data it replaces, before clearing anything', async () => {
+        const {
+          inspect, statfs, replaced, restoreAppData,
+        } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
+        inspect.resolves({ status: true, entries: 3, bytes: 3 * GB });
+        statfs.resolves({ bavail: GB / 4096, bsize: 4096 });
+        replaced.resolves(GB);
+
+        const failure = await runRestore('myapp', [{ component: 'web', restore: true }], 'local');
+
+        expect(failure?.message).to.equal('Refused: web needs 3.00 GB, has 2.00 GB');
+        sinon.assert.calledWith(statfs, '/vol/web');
+        sinon.assert.notCalled(restoreAppData);
+      });
+
+      it('counts the data the restore clears toward the room', async () => {
+        const {
+          inspect, statfs, replaced, restoreAppData,
+        } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
+        inspect.resolves({ status: true, entries: 3, bytes: 3 * GB });
+        statfs.resolves({ bavail: GB / 4096, bsize: 4096 });
+        replaced.resolves(2 * GB);
+
+        await runRestore('myapp', [{ component: 'web', restore: true }], 'local');
+
+        sinon.assert.calledOnce(restoreAppData);
+      });
+
+      it('counts data it cannot measure as none', async () => {
+        const { inspect, statfs, replaced } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
+        inspect.resolves({ status: true, entries: 3, bytes: 3 * GB });
+        statfs.resolves({ bavail: GB / 4096, bsize: 4096 });
+        replaced.resolves(null);
+
+        const failure = await runRestore('myapp', [{ component: 'web', restore: true }], 'local');
+
+        expect(failure?.message).to.equal('Refused: web needs 3.00 GB, has 1.00 GB');
+      });
+
+      it('refuses when the volume cannot be measured', async () => {
+        const { statfs, restoreAppData } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
+        statfs.rejects(new Error('ENOENT'));
+
+        const failure = await runRestore('myapp', [{ component: 'web', restore: true }], 'local');
+
+        expect(failure?.message).to.match(/Refused: the volume of web cannot be measured/);
+        sinon.assert.notCalled(restoreAppData);
+      });
+    });
 
     it('refuses a component the app does not have before holding or stopping anything', async () => {
       const { drive, pause } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
@@ -2697,6 +2754,8 @@ describe('appOperations tests', () => {
       sinon.stub(serviceHelper, 'delay').resolves();
       sinon.stub(volumeService, 'listComponentVolumeMounts').resolves([{ replica: null, mount: '/vol', identifier: 'web_myapp' }]);
       sinon.stub(IOUtils, 'inspectTarGz').resolves({ status: true, entries: 3, bytes: 300 });
+      sinon.stub(fsPromises, 'statfs').resolves({ bavail: 1_000_000, bsize: 4096 });
+      sinon.stub(appDataEntries, 'replacedBytes').resolves(0);
       sinon.stub(appDataEntries, 'restoreAppData').resolves({ status: false, error: 'could not clear /vol before unpacking: Device or resource busy' });
       const reported = [];
 

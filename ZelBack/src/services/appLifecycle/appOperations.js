@@ -1450,6 +1450,22 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         if (archive.entries === 0) {
           throw new Error(`Error: archive for ${volume.forWhich} is empty`);
         }
+        // The data the restore clears is what frees the room the archive
+        // needs. Data that cannot be measured counts as none: refusing a
+        // restore that would have fitted is recoverable, running out of space
+        // halfway through the unpack is not. Read here, after any download
+        // into this same volume.
+        // eslint-disable-next-line no-await-in-loop
+        const stats = await fs.statfs(volume.mount).catch(() => null);
+        if (!stats) {
+          throw new Error(`Refused: the volume of ${volume.forWhich} cannot be measured, so its data cannot be replaced safely`);
+        }
+        // eslint-disable-next-line no-await-in-loop
+        const replaced = await appDataEntries.replacedBytes(volume.mount, volume.archivePath);
+        const room = stats.bavail * stats.bsize + (replaced ?? 0);
+        if (archive.bytes > room) {
+          throw new Error(`Refused: ${volume.forWhich} needs ${IOUtils.convertFileSize(archive.bytes, 'GB', 2)}, has ${IOUtils.convertFileSize(room, 'GB', 2)}`);
+        }
       }
     }
 
