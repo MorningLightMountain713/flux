@@ -12,7 +12,8 @@
     "red": [
       "takes the apps of a node the list dropped once the grace has run, whatever its own daemon says",
       "takes the apps of a node that moved and left the list, without waiting for the move",
-      "takes the apps of a node that told its move and left the list before the chain listed it there"
+      "takes the apps of a node that told its move and left the list before the chain listed it there",
+      "keeps the apps of a node the chain moved for its move until it is certified down where the chain lists it, and the node gives them up"
     ]
   },
   {
