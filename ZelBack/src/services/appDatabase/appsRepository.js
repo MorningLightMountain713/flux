@@ -663,6 +663,9 @@ async function movesTheChainVouchesFor(moves, now) {
  * - the node's signed move is recorded: the rows follow it (resolveAddressMoves);
  * - the node announces at the address the chain moved it to, after its last
  *   announcement here: that announcement says what it runs;
+ * - the node at the address the chain moved it to releases this one, after its
+ *   last announcement here: a machine that never held this address holds
+ *   none of what was announced at it;
  * - a node-down certificate at that address, after its last announcement here;
  * - the node has left the list at that address too.
  * A signed move from an off-list address carries its rows only on the same
@@ -706,6 +709,13 @@ async function addressesAwaitingMove(collection, absent) {
   const latestAt = (address, type) => Math.max(0, ...latest
     .filter(({ _id }) => _id.type === type && formsOf(address).includes(_id.ip))
     .map(({ at }) => at.getTime()));
+  const releases = await collection.find(
+    { type: 'addressreleased', ip: { $in: moved.map(([from]) => normalizeSocketAddress(from)) } },
+    { projection: { _id: 0, ip: 1, 'data.ip': 1, broadcastedAt: 1 } },
+  ).toArray();
+  const releasedAt = (from, to) => Math.max(0, ...releases
+    .filter((release) => release.ip === normalizeSocketAddress(from) && normalizeSocketAddress(release.data?.ip) === to)
+    .map((release) => release.broadcastedAt.getTime()));
 
   moved.forEach(([from, { to }]) => {
     if (!departures.isListed(to)) {
@@ -715,6 +725,10 @@ async function addressesAwaitingMove(collection, absent) {
     const announcedHere = latestAt(from, 'apprunning');
     if (latestAt(to, 'apprunning') > announcedHere) {
       judgement(from, 'announcedThere');
+      return;
+    }
+    if (releasedAt(from, to) > announcedHere) {
+      judgement(from, 'released');
       return;
     }
     if (latestAt(to, 'nodedown') > announcedHere) {

@@ -91,6 +91,7 @@ const SHAPES = Object.freeze({
   fluxappremoved: appRemovedShape,
   fluxnodesigterm: fixedSize((data) => isText(data.ip)),
   fluxipchanged: fixedSize((data) => isText(data.oldIP) && isText(data.newIP)),
+  fluxaddressreleased: fixedSize((data) => isText(data.ip) && isText(data.released)),
 });
 
 /**

@@ -9,6 +9,7 @@ const ownAddressRepository = require('./appDatabase/ownAddressRepository');
 const nodeDosState = require('./nodeDosState');
 const benchmarkService = require('./benchmarkService');
 const networkStateService = require('./networkStateService');
+const fluxnodeAddressRecord = require('./fluxnodeAddressRecord');
 const fluxCommunicationUtils = require('./fluxCommunicationUtils');
 const geolocationService = require('./geolocationService');
 const daemonStatus = require('./daemonService/daemonStatus');
@@ -56,6 +57,15 @@ let onOwnAddressMoved = null;
 
 function setOnOwnAddressMoved(callback) {
   onOwnAddressMoved = callback;
+}
+
+// Fired with an address the chain moved this node's collateral away from to
+// this node's own, when this machine never held it. serviceManager wires it to
+// fluxCommunication.tellAddressReleased.
+let onFormerAddressReleased = null;
+
+function setOnFormerAddressReleased(callback) {
+  onFormerAddressReleased = callback;
 }
 
 // The installed apps the network lists at a socket address. serviceManager wires
@@ -922,6 +932,9 @@ async function checkDeterministicNodesCollisions() {
           nodeDosState.releaseDosOwnedBy(isCollisionMessage);
           unansweredCollateral = null;
         }
+        if (nodeStatus.status === 'CONFIRMED' && myNode && !nodeCollateralDifferentIp) {
+          await releaseFormerAddress(myNode, localSocketAddr);
+        }
         if (nodeStatus.status === 'CONFIRMED' && nodeCollateralDifferentIp && !movedFromHere) {
           const otherAddress = normalizeSocketAddress(nodeCollateralDifferentIp.ip);
           const askingIP = extractIp(otherAddress);
@@ -984,6 +997,41 @@ async function checkDeterministicNodesCollisions() {
   } catch (error) {
     log.error(error);
   }
+}
+
+// The chain moves this node's collateral recorded as released, by
+// `<from>><to>@<height>`: each is told once per process.
+const formerAddressesReleased = new Set();
+
+/**
+ * Tells the network that this node holds nothing from the address the chain
+ * moved its collateral here from, when this machine never held that address:
+ * it has no move of its own from there and has never known that IP as its own.
+ * A machine started afresh on a collateral, or a copy of one confirmed at a new
+ * address, holds none of the apps announced at the old one, and while it runs
+ * none it announces nothing that could say so. A node that moved there itself
+ * tells its move instead.
+ * @param {{txhash: string, outidx: string|number}} listed This node's list entry.
+ * @param {string} localSocketAddr This node's socket address.
+ * @returns {Promise<void>}
+ */
+async function releaseFormerAddress(listed, localSocketAddr) {
+  if (!onFormerAddressReleased) return;
+  let arrival;
+  try {
+    arrival = await fluxnodeAddressRecord.arrivedFrom(fluxnodeAddressRecord.collateralOf(listed.txhash, listed.outidx));
+  } catch (error) {
+    log.warn(`releaseFormerAddress - the fluxnode address record cannot be read, the next pass asks again: ${error.message}`);
+    return;
+  }
+  if (!arrival || !socketAddressesMatch(arrival.to, localSocketAddr)) return;
+  const key = `${arrival.from}>${arrival.to}@${arrival.height}`;
+  if (formerAddressesReleased.has(key)) return;
+  const ownRecord = await ownAddressRepository.read();
+  const heldThere = (Boolean(ownRecord?.movedFrom) && socketAddressesMatch(ownRecord.movedFrom, arrival.from))
+    || extractIp(arrival.from) === await nodeIdentityRepository.getLastKnownIp();
+  if (heldThere) return;
+  if (await onFormerAddressReleased(arrival.from, localSocketAddr)) formerAddressesReleased.add(key);
 }
 
 // The address a collision pass last found holding this node's collateral and not
@@ -1244,6 +1292,8 @@ function resetForTests() {
   ipChangeHold = null;
   nodeDosState.clearStickyDos(nodeDosState.StickyDosOwner.IP_CHANGES);
   unansweredCollateral = null;
+  formerAddressesReleased.clear();
+  onFormerAddressReleased = null;
 }
 
 module.exports = {
@@ -1259,6 +1309,7 @@ module.exports = {
   requestOwnMoveReconcile,
   setInstalledAppsListedAt,
   setOnOwnAddressMoved,
+  setOnFormerAddressReleased,
   startOwnAddressWatch,
   checkMyFluxAvailability,
   onPeerConnected,

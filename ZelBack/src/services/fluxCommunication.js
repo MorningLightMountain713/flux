@@ -106,6 +106,7 @@ const SIGNED_EVENT_TYPES = new Map([
   ['masterlease', 'fluxmasterlease'],
   ['grantgeneration', 'fluxgrantgeneration'],
   ['nodealive', 'fluxnodealive'],
+  ['addressreleased', 'fluxaddressreleased'],
 ]);
 
 // How many events of a sync response are carried through verification and
@@ -498,7 +499,7 @@ async function handleAppRunningSyncResponse(message, peerSocket) {
     // landed in.
     for (const event of [...nodeDowns, ...stateEvents]) {
       if (event.type === 'appremoved' || event.type === 'masterlease' || event.type === 'grantgeneration'
-        || event.type === 'nodealive') {
+        || event.type === 'nodealive' || event.type === 'addressreleased') {
         await messageStore.storeAppStateEvent(event.type, { message: event.data, envelope: event.envelope, announcer: announcerOf.get(event) ?? null });
       } else if (event.type === 'ipchanged') {
         await messageStore.storeAppStateEvent(event.type, { message: event.data, envelope: event.envelope, announcer: announcerOf.get(event) ?? null });
@@ -1239,6 +1240,58 @@ async function handleNodeAliveMessage(message, fromIP, port, announcer) {
 }
 
 /**
+ * Tell the network that this node holds nothing from `from`, the address the
+ * chain moved its collateral here from: signed by this node at `to`, where the
+ * list holds it, stored here and sent to every peer.
+ * @param {string} from The released socket address.
+ * @param {string} to This node's socket address.
+ * @returns {Promise<boolean>} Whether it was signed and sent.
+ */
+async function tellAddressReleased(from, to) {
+  const message = {
+    type: 'fluxaddressreleased', version: 1, ip: to, released: from, broadcastedAt: Date.now(),
+  };
+  const signed = await fluxCommunicationMessagesSender.broadcastMessageToAll(message);
+  if (!signed) {
+    log.warn(`tellAddressReleased - this node cannot sign as itself; ${from} is not released`);
+    return false;
+  }
+  const {
+    version, timestamp, pubKey, signature,
+  } = signed;
+  await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.ADDRESSRELEASED, {
+    message, envelope: { version, timestamp, pubKey, signature },
+  });
+  log.info(`tellAddressReleased - this node holds nothing from ${from}, which the chain moved its collateral from`);
+  fluxEventBus.publish('network:addressReleased', { released: from, ip: to });
+  return true;
+}
+
+/**
+ * A node's release of the address the chain moved its collateral from,
+ * arriving off the wire: stored, and relayed when it is news here.
+ * @param {object} message Signed broadcast whose data is the release.
+ * @param {string} fromIP Sender's node ip.
+ * @param {string} port Sender's node api port.
+ */
+async function handleAddressReleasedMessage(message, fromIP, port) {
+  try {
+    const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, Date.now(), 240_000);
+    if (!timestampOK) return;
+    const envelope = {
+      version: message.version, timestamp: message.timestamp, pubKey: message.pubKey, signature: message.signature,
+    };
+    const { isNewer } = await messageStore.storeAppStateEvent(
+      messageStore.APP_STATE_EVENT_TYPES.ADDRESSRELEASED,
+      { message: message.data, envelope },
+    );
+    if (isNewer) announceToPeers(message, `${fromIP}:${port}`);
+  } catch (error) {
+    log.error(error);
+  }
+}
+
+/**
  * A node-down certificate arriving off the wire: store on independent
  * verification, relay only what was accepted — a forgery dies at this hop.
  * @param {object} message Signed broadcast whose data carries the certificate.
@@ -1827,6 +1880,7 @@ register('fluxnodesigterm', (msg, peer) => {
   announceToPeers(msg, peer.key);
 }, ROUTE.GOSSIP, INTENT.ANNOUNCE, IN_PROCESS);
 register('fluxnodealive', (msg, peer, announcer) => handleNodeAliveMessage(msg, peer.ip, peer.port, announcer), ROUTE.GOSSIP, INTENT.ANNOUNCE, STORED);
+register('fluxaddressreleased', (msg, peer) => handleAddressReleasedMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE, STORED);
 register('fluxgrantgeneration', (msg, peer) => handleGrantGenerationMessage(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE, STORED_AND_LISTED);
 register('fluxappcontentmanifest', (msg) => contentSlotService.handleIncomingManifest(msg), ROUTE.GOSSIP, INTENT.ANNOUNCE, STORED_AND_LISTED);
 register('fluxappingress', (msg, peer) => handleIngressAttestation(msg, peer.ip, peer.port), ROUTE.GOSSIP, INTENT.ANNOUNCE, STORED);
@@ -2965,6 +3019,8 @@ module.exports = {
   handleAppInstallingErrorsSyncResponse,
   dispatchSyncResponse,
   handleIPChangedMessage,
+  handleAddressReleasedMessage,
+  tellAddressReleased,
   recordOwnAddressMove,
   recordOwnAddressMoveAtSwitch,
   announceOwnAddressMove,

@@ -2010,6 +2010,48 @@ describe('messageStore tests', () => {
       });
     });
 
+    describe('a node\'s release of the address the chain moved it from', () => {
+      const release = (broadcastedAt, released = '5.6.7.8') => ({
+        message: {
+          type: 'fluxaddressreleased', version: 1, ip: '1.2.3.4:16127', released, broadcastedAt,
+        },
+        envelope: {
+          version: 1, timestamp: broadcastedAt, pubKey: 'pk', signature: 'sig',
+        },
+      });
+
+      it('is one row per released address, at that address normalized, newest wins', async () => {
+        dbHelperStub.findOneAndUpdateInDatabase.resolves(null);
+        const result = await messageStore.storeAppStateEvent(
+          messageStore.APP_STATE_EVENT_TYPES.ADDRESSRELEASED, release(Date.now()),
+        );
+        expect(result).to.deep.equal({ isNewer: true });
+        const [, , filter, update] = dbHelperStub.findOneAndUpdateInDatabase.firstCall.args;
+        expect(filter).to.deep.equal({ type: 'addressreleased', dedupKey: 'addressreleased:5.6.7.8:16127' });
+        const written = JSON.stringify(update);
+        expect(written).to.include('"5.6.7.8:16127"');
+      });
+
+      it('is not news when the row held is as new', async () => {
+        const at = Date.now();
+        dbHelperStub.findOneAndUpdateInDatabase.resolves({ broadcastedAt: new Date(at) });
+        const result = await messageStore.storeAppStateEvent(
+          messageStore.APP_STATE_EVENT_TYPES.ADDRESSRELEASED, release(at),
+        );
+        expect(result).to.deep.equal({ isNewer: false });
+      });
+
+      it('stores nothing for a release past the running lifetime or naming no address', async () => {
+        expect(await messageStore.storeAppStateEvent(
+          messageStore.APP_STATE_EVENT_TYPES.ADDRESSRELEASED, release(Date.now() - 3 * 60 * 60 * 1000),
+        )).to.deep.equal({ isNewer: false });
+        expect(await messageStore.storeAppStateEvent(
+          messageStore.APP_STATE_EVENT_TYPES.ADDRESSRELEASED, release(Date.now(), 42),
+        )).to.deep.equal({ isNewer: false });
+        expect(dbHelperStub.findOneAndUpdateInDatabase.called).to.equal(false);
+      });
+    });
+
     // What a message did here, which the handler publishes: the entries it made
     // locations of, the names it refused, and whether it cleared the sender's rows.
     describe('what an announcement did', () => {

@@ -18,6 +18,9 @@ const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper'
 const geolocationService = require('../../ZelBack/src/services/geolocationService');
 const fluxNetworkMonitor = require('../../ZelBack/src/services/fluxNetworkMonitor');
 const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
+const fluxnodeAddressRecord = require('../../ZelBack/src/services/fluxnodeAddressRecord');
+const ownAddressRepository = require('../../ZelBack/src/services/appDatabase/ownAddressRepository');
+const nodeIdentityRepository = require('../../ZelBack/src/services/appDatabase/nodeIdentityRepository');
 const appUninstaller = require('../../ZelBack/src/services/appLifecycle/appUninstaller');
 const { requireMongo } = require('./dbTestHelper');
 const availabilitySourceTest = require('../../ZelBack/src/services/utils/availabilitySourceTest');
@@ -427,6 +430,80 @@ describe('fluxNetworkMonitor tests', () => {
       sinon.assert.notCalled(deterministicFluxListStub);
       sinon.assert.notCalled(getNodeStatusStub);
       expect(nodeDosState.getDosMessage()).to.be.null;
+    });
+
+    describe('the address the chain moved this node\'s collateral here from', () => {
+      const HERE = '127.0.0.1:5050';
+      const FORMER = '203.0.113.7:16127';
+      let released;
+      let arrivedFromStub;
+      let ownRecordStub;
+      let lastKnownIpStub;
+
+      beforeEach(() => {
+        getBenchmarksStub.resolves({ value: { ipaddress: HERE } });
+        fluxNetworkHelper.setLocalSocketAddress(HERE);
+        daemonSyncStateStub.returns({ synced: true });
+        deterministicFluxListStub.returns(deterministicFluxnodeListResponse);
+        getNodeStatusStub.returns({ status: 'CONFIRMED', collateral: deterministicFluxnodeListResponse[0].collateral });
+        released = sinon.stub().resolves(true);
+        fluxNetworkMonitor.setOnFormerAddressReleased(released);
+        arrivedFromStub = sinon.stub(fluxnodeAddressRecord, 'arrivedFrom').resolves({ from: FORMER, to: HERE, height: 1_079_880 });
+        ownRecordStub = sinon.stub(ownAddressRepository, 'read').resolves(null);
+        lastKnownIpStub = sinon.stub(nodeIdentityRepository, 'getLastKnownIp').resolves('127.0.0.1');
+      });
+
+      it('is released once by a node that never held it', async () => {
+        await fluxNetworkMonitor.checkDeterministicNodesCollisions();
+        await fluxNetworkMonitor.checkDeterministicNodesCollisions();
+
+        sinon.assert.calledOnceWithExactly(released, FORMER, HERE);
+        sinon.assert.calledWith(arrivedFromStub, `${deterministicFluxnodeListResponse[0].txhash}:0`);
+      });
+
+      it('is told again on the next pass when it could not be sent', async () => {
+        released.resolves(false);
+        await fluxNetworkMonitor.checkDeterministicNodesCollisions();
+        await fluxNetworkMonitor.checkDeterministicNodesCollisions();
+
+        sinon.assert.calledTwice(released);
+      });
+
+      it('is not released by the node that moved from it: its move says what it holds', async () => {
+        ownRecordStub.resolves({ socketAddress: HERE, movedFrom: FORMER });
+        await fluxNetworkMonitor.checkDeterministicNodesCollisions();
+
+        sinon.assert.notCalled(released);
+      });
+
+      it('is not released by a node that knew its IP as its own', async () => {
+        lastKnownIpStub.resolves('203.0.113.7');
+        await fluxNetworkMonitor.checkDeterministicNodesCollisions();
+
+        sinon.assert.notCalled(released);
+      });
+
+      it('names nothing while the chain has not moved the collateral here', async () => {
+        arrivedFromStub.resolves(null);
+        await fluxNetworkMonitor.checkDeterministicNodesCollisions();
+
+        sinon.assert.notCalled(released);
+      });
+
+      it('names nothing, and the check goes on, when the record cannot be read', async () => {
+        arrivedFromStub.rejects(new Error('no database'));
+        await fluxNetworkMonitor.checkDeterministicNodesCollisions();
+
+        sinon.assert.notCalled(released);
+        expect(nodeDosState.getDosMessage()).to.be.null;
+      });
+
+      it('names nothing for a node not yet confirmed', async () => {
+        getNodeStatusStub.returns({ status: 'STARTED', collateral: deterministicFluxnodeListResponse[0].collateral });
+        await fluxNetworkMonitor.checkDeterministicNodesCollisions();
+
+        sinon.assert.notCalled(released);
+      });
     });
 
     it('should not change dosMessage', async () => {

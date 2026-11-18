@@ -849,6 +849,7 @@ async function startFluxFunctions() {
         // it knows FDM naming its old IP means itself, and tells them once it has
         // peers at the new address
         fluxNetworkMonitor.setOnOwnAddressMoved((oldIp, newIp, movedAt) => fluxCommunication.handleOwnAddressMove(oldIp, newIp, movedAt));
+        fluxNetworkMonitor.setOnFormerAddressReleased((from, to) => fluxCommunication.tellAddressReleased(from, to));
         // whether this node ran apps at an address it has no record of leaving
         fluxNetworkMonitor.setInstalledAppsListedAt((socketAddress) => appQueryService.installedAppsListedAt(socketAddress));
         fluxCommunication.announceRecordedOwnMovesWhenConnected();

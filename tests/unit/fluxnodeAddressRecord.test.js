@@ -75,6 +75,24 @@ describe('fluxnodeAddressRecord', () => {
     expect(await fluxnodeAddressRecord.movedBetween(idOf(B), '203.0.113.1:16127', '203.0.113.2:16127')).to.equal(false);
   });
 
+  it('names the address the chain moved a node to its current one from, and nothing for a node it has not moved', async () => {
+    await block(base, [confirmation(A, '203.0.113.1:16127'), confirmation(B, '203.0.113.9:16127')]);
+    await block(base + 10, [confirmation(A, '203.0.113.2:16127')]);
+    await block(base + 20, [confirmation(A, '203.0.113.3:16127')]);
+
+    expect(await fluxnodeAddressRecord.arrivedFrom(idOf(A))).to.deep.equal({ from: '203.0.113.2:16127', to: '203.0.113.3:16127', height: base + 20 });
+    expect(await fluxnodeAddressRecord.arrivedFrom(idOf(B))).to.equal(null);
+    expect(await fluxnodeAddressRecord.arrivedFrom('ee'.repeat(32) + ':0')).to.equal(null);
+  });
+
+  it('names no arrival from a change older than the blocks a change proves a move for', async () => {
+    await block(base, [confirmation(A, '203.0.113.1:16127')]);
+    await block(base + 10, [confirmation(A, '203.0.113.2:16127')]);
+    await block(base + 10 + 641, [confirmation(A, '203.0.113.2:16127')]);
+
+    expect(await fluxnodeAddressRecord.arrivedFrom(idOf(A))).to.equal(null);
+  });
+
   it('records a block processed again once', async () => {
     await block(base, [confirmation(A, '203.0.113.1:16127')]);
     await block(base + 10, [confirmation(A, '203.0.113.2:16127')]);

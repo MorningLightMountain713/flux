@@ -481,6 +481,8 @@ export function nodeClient(nodeNum) {
         'appmessage:quorum',
         'network:ingressattestation',
         'network:ipchanged',
+        // this node released the address the chain moved its collateral from
+        'network:addressReleased',
         'shutdown:started',
         'shutdown:drained',
         'ephemeralSync:requested',

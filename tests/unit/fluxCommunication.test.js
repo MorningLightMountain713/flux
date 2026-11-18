@@ -3660,6 +3660,7 @@ describe('a relayed broadcast is handed to the peer that asks for it', () => {
     ['fluxgrantgeneration', () => sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: true }), fluxCommunication.handleGrantGenerationMessage],
     ['fluxmasterlease', () => sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: true }), fluxCommunication.handleMasterleaseMessage],
     ['fluxnodealive', () => sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: true }), fluxCommunication.handleNodeAliveMessage],
+    ['fluxaddressreleased', () => sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: true }), fluxCommunication.handleAddressReleasedMessage],
     ['fluxnodedown', () => sinon.stub(nodeDownService, 'onCertificateBroadcast').resolves({ rebroadcast: true }), fluxCommunication.handleNodeDownMessage],
   ];
 

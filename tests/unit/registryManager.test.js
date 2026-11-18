@@ -2037,6 +2037,37 @@ describe('registryManager tests', () => {
         expect(await names()).to.deep.equal(['AppB@10.7.0.1:16127']);
       });
 
+      const releaseOfA = (by, at) => database.collection(eventsCollection).insertOne({
+        ip: A, type: 'addressreleased', dedupKey: `addressreleased:${A}`, broadcastedAt: new Date(at), expireAt: new Date(now + 60 * 60_000),
+        data: {
+          type: 'fluxaddressreleased', version: 1, ip: by, released: A, broadcastedAt: at,
+        },
+      });
+
+      it('lets them go once the node where it moved to releases the address it left', async () => {
+        await chainMovedAToB();
+        await releaseOfA(B, now - 10_000);
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppB@10.7.0.1:16127']);
+      });
+
+      it('keeps them for a release older than the last announcement at the address', async () => {
+        await chainMovedAToB();
+        await releaseOfA(B, now - 90_000);
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.20:16127', 'AppB@10.7.0.1:16127']);
+      });
+
+      it('keeps them for a release from a node the chain did not move there', async () => {
+        await chainMovedAToB();
+        await releaseOfA('10.7.0.2:16127', now - 10_000);
+        leaveAForB();
+
+        expect(await names()).to.deep.equal(['AppA@10.7.0.20:16127', 'AppB@10.7.0.1:16127']);
+      });
+
       it('lets them go when the address it moved to is not listed either', async () => {
         await chainMovedAToB();
         const clock = Date.now();

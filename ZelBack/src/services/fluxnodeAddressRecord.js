@@ -182,6 +182,22 @@ async function movedBetween(collateral, from, to) {
 }
 
 /**
+ * The address the chain moved the node with `collateral` to its current one
+ * from, within the CONFIRMATION_EXPIRY_BLOCKS below the highest block recorded.
+ * @param {string} collateral From collateralOf.
+ * @returns {Promise<{from: string, to: string, height: number}|null>} Null when
+ *   the record holds no such change. Rejects when the record cannot be read.
+ */
+async function arrivedFrom(collateral) {
+  const record = await collection().findOne({ _id: collateral }, { projection: { ip: 1, changes: 1 } });
+  if (!record) return null;
+  const [last] = (record.changes ?? [])
+    .filter((change) => change.to === record.ip && change.height > recordedHeight - CONFIRMATION_EXPIRY_BLOCKS)
+    .sort((a, b) => b.height - a.height);
+  return last ? { from: last.from, to: last.to, height: last.height } : null;
+}
+
+/**
  * Whether the record holds every block up to `height`.
  * @param {number} height
  * @returns {boolean}
@@ -360,6 +376,7 @@ module.exports = {
   holds,
   highestRecorded,
   movedBetween,
+  arrivedFrom,
   movedAwayFrom,
   movedAwayFromEach,
   restoreToHeight,

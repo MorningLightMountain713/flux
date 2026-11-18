@@ -21,7 +21,9 @@ const appHistory = require('../appDecisions/appHistory');
 const temporaryPoolSweep = require('./temporaryPoolSweep');
 const confirmedMessageStore = require('./confirmedMessageStore');
 const serviceHelper = require('../serviceHelper');
-const { extractIp, extractPort, socketAddressesMatch } = require('../utils/socketAddressUtils');
+const {
+  extractIp, extractPort, socketAddressesMatch, normalizeSocketAddress,
+} = require('../utils/socketAddressUtils');
 const { addressMoveEvents, EVENTS: ADDRESS_MOVE_EVENTS } = require('../utils/addressMoveEvents');
 const globalState = require('../utils/globalState');
 const { wellFormed } = require('../utils/broadcastShape');
@@ -60,6 +62,7 @@ const APP_STATE_EVENT_TYPES = Object.freeze({
   GRANTGENERATION: 'grantgeneration',
   NODEDOWN: 'nodedown',
   NODEALIVE: 'nodealive',
+  ADDRESSRELEASED: 'addressreleased',
 });
 
 /**
@@ -911,6 +914,43 @@ async function handleIPChangedEvent({ message, envelope }) {
 }
 
 /**
+ * A node's statement that it holds nothing from the address the chain moved its
+ * collateral away from: the row sits at the released address, the node's own in
+ * `data.ip`, newest per released address wins. It counts only while the chain's
+ * record shows that move, judged where the rows are read
+ * (appsRepository.addressesAwaitingMove), and only against rows announced at the
+ * released address before it; those rows expire within RUNNING_EXPIRY_MS, and so
+ * does it.
+ */
+async function handleAddressReleasedEvent({ message, envelope }) {
+  if (!message || typeof message.ip !== 'string' || typeof message.released !== 'string') return { isNewer: false };
+  if (!broadcastedAtUsable(message.broadcastedAt, RUNNING_EXPIRY_MS)) return { isNewer: false };
+  const released = normalizeSocketAddress(message.released);
+  if (!released) return { isNewer: false };
+  try {
+    const db = dbHelper.databaseConnection();
+    const database = db.db(config.get('database.appsglobal.database'));
+    const dedupKey = `addressreleased:${released}`;
+    const prior = await dbHelper.findOneAndUpdateInDatabase(
+      database, globalAppStateEvents,
+      { type: APP_STATE_EVENT_TYPES.ADDRESSRELEASED, dedupKey },
+      buildConditionalUpsert(message.broadcastedAt, {
+        ip: released, type: APP_STATE_EVENT_TYPES.ADDRESSRELEASED, dedupKey,
+        broadcastedAt: new Date(message.broadcastedAt),
+        expireAt: new Date(message.broadcastedAt + RUNNING_EXPIRY_MS),
+        data: message, envelope: envelope ?? null,
+      }, { alwaysSetFields: { receivedAt: new Date() } }),
+      { upsert: true, returnDocument: 'before', projection: { _id: 0, broadcastedAt: 1 } },
+    );
+    const priorAt = prior && prior.broadcastedAt ? new Date(prior.broadcastedAt).getTime() : 0;
+    return { isNewer: message.broadcastedAt > priorAt };
+  } catch (err) {
+    log.error(`storeAppStateEvent(addressreleased): ${err.message}`);
+    return { isNewer: false };
+  }
+}
+
+/**
  * A node's own statement that it is alive: the refutation of any node-down
  * certificate about it stamped at or before it, whether or not the node runs
  * an app. One row per node, newest wins, kept as long as a certificate it can
@@ -1526,6 +1566,7 @@ function storeAppStateEvent(type, received) {
     case APP_STATE_EVENT_TYPES.MASTERLEASE: return handleMasterleaseEvent(payload);
     case APP_STATE_EVENT_TYPES.GRANTGENERATION: return handleGrantGenerationEvent(payload);
     case APP_STATE_EVENT_TYPES.NODEALIVE: return handleNodeAliveEvent(payload);
+    case APP_STATE_EVENT_TYPES.ADDRESSRELEASED: return handleAddressReleasedEvent(payload);
     default: log.error(`storeAppStateEvent: unknown type ${type}`); return undefined;
   }
 }
