@@ -2,8 +2,8 @@
 /*
  * A peer sending what no node takes is refused by the node it reaches, and so
  * relayed by none: a broadcast over the per-message limit, an install error over
- * its length, an enterprise string over its length, and a frame over the frame
- * limit. A caller that opens connections and never finishes their link handshake
+ * its length, an enterprise spec over the size bound of every v8 spec, and a
+ * frame over the frame limit. A caller that opens connections and never finishes their link handshake
  * is held to the node's inbound limit and to its allowed ports, and a frame
  * replayed on an authenticated link is dropped.
  *
@@ -27,7 +27,8 @@ import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
-import { buildSeedableApp } from '../framework/seed-helper.js';
+import { SealedSpecV8 } from '@runonflux/flux-spec-backend';
+import { buildSeedableApp, signedAsGiven } from '../framework/seed-helper.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import { pendingMessage, pendingMessageOn, pendingVerdict } from '../framework/unpaid-messages.js';
 import { waitFor, waitForFirstEvent } from '../framework/wait.js';
@@ -36,7 +37,7 @@ import limits from '../framework/message-limits.cjs';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
 const {
-  GOSSIP_MESSAGE_MAX_BYTES, PEER_FRAME_MAX_BYTES, MAX_ENTERPRISE_LENGTH, INSTALL_ERROR_MAX_LENGTH,
+  GOSSIP_MESSAGE_MAX_BYTES, PEER_FRAME_MAX_BYTES, INSTALL_ERROR_MAX_LENGTH,
 } = limits;
 
 const NODES = 5;
@@ -142,38 +143,45 @@ describe('a peer sending what no node takes is refused at every node and relayed
     }
   });
 
-  it('refuses an enterprise string over its length on both nodes, and only a node that decrypts refuses one of exactly its length', async function () {
+  it('refuses an enterprise spec over the v8 size bound on both nodes, and only a node that decrypts refuses one of exactly that size', async function () {
     this.timeout(300000);
-    const over = await buildSeedableApp({
-      env, name: name('long'), instances: 1, compose: [], enterprise: 'A'.repeat(MAX_ENTERPRISE_LENGTH + 1),
+    // The enterprise string fills the spec to the bound: the same spec with a
+    // one-character string, then with as many more as the bound has bytes left.
+    const appName = name('size');
+    const bytesOf = (app) => Buffer.byteLength(JSON.stringify(app.permanentMessage.appSpecifications));
+    const probe = await buildSeedableApp({
+      env, name: appName, instances: 1, compose: [], enterprise: 'A',
     });
     const exact = await buildSeedableApp({
-      env, name: name('exact'), instances: 1, compose: [], enterprise: 'A'.repeat(MAX_ENTERPRISE_LENGTH),
+      env, name: appName, instances: 1, compose: [], enterprise: 'A'.repeat(1 + SealedSpecV8.maxWireBytes - bytesOf(probe)),
     });
+    expect(bytesOf(exact), 'fixture: the spec is exactly the bound').to.equal(SealedSpecV8.maxWireBytes);
+    const exactSpec = exact.permanentMessage.appSpecifications;
+    const over = await signedAsGiven({ ...exactSpec, enterprise: `${exactSpec.enterprise}A` });
 
     let marks = marksOf(REACHED);
     await stub.broadcast(pendingMessage(over));
     for (const i of REACHED) {
       // eslint-disable-next-line no-await-in-loop
       const verdict = await pendingVerdict(env.clients[i], over.hash, refusedFor(over.hash), {
-        afterId: marks[i], label: `node ${i}'s verdict on the enterprise string over its length`,
+        afterId: marks[i], label: `node ${i}'s verdict on the spec over the bound`,
       });
       expect(verdict, `node ${i}: ${JSON.stringify(verdict)}`).to.have.nested.property('refused.reason')
-        .that.includes('Enterprise specification is too long');
+        .that.includes('exceeds maximum size');
     }
 
     marks = marksOf(REACHED);
     await stub.broadcast(pendingMessage(exact));
-    // The legacy node keeps it without decrypting; ENTRY gets past the length
+    // The legacy node keeps it without decrypting; ENTRY gets past the bound
     // and refuses it only at the decrypt, as the string is no ciphertext.
     const legacy = await pendingVerdict(env.clients[LEGACY], exact.hash, refusedFor(exact.hash), {
-      afterId: marks[LEGACY], label: 'the legacy node\'s verdict on the enterprise string of exactly its length',
+      afterId: marks[LEGACY], label: 'the legacy node\'s verdict on the spec of exactly the bound',
     });
     expect(legacy, JSON.stringify(legacy)).to.deep.equal({ stored: true });
     const entry = await pendingVerdict(env.clients[ENTRY], exact.hash, refusedFor(exact.hash), {
-      afterId: marks[ENTRY], label: 'ENTRY\'s verdict on the enterprise string of exactly its length',
+      afterId: marks[ENTRY], label: 'ENTRY\'s verdict on the spec of exactly the bound',
     });
-    expect(entry, JSON.stringify(entry)).to.have.nested.property('refused.reason').that.does.not.include('too long');
+    expect(entry, JSON.stringify(entry)).to.have.nested.property('refused.reason').that.does.not.include('exceeds maximum size');
   });
 
   // The stub already holds a connection with ENTRY on 16127, so it dials on the

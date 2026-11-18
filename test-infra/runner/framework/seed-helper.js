@@ -75,6 +75,27 @@ function signingTime() {
   return lastSigningTime;
 }
 
+/**
+ * A registration of a specification exactly as given, signed by its owner and
+ * neither spelled nor checked: for a suite sending what no node takes.
+ * @param {object} spec
+ * @param {{pubkey: string, privkey: string}} [ownerKey]
+ * @returns {Promise<{permanentMessage: object, hash: string}>} the shape pendingMessage takes
+ */
+export async function signedAsGiven(spec, ownerKey = appOwnerKey()) {
+  const type = 'fluxappregister';
+  const version = 1;
+  const timestamp = signingTime();
+  const signature = await signBtcMessage(type + version + JSON.stringify(spec) + timestamp, ownerKey.privkey);
+  const hash = sha256(type + version + JSON.stringify(spec) + timestamp + signature);
+  return {
+    permanentMessage: {
+      type, version, appSpecifications: spec, hash, timestamp, signature,
+    },
+    hash,
+  };
+}
+
 // Every option this builder reads. An option outside this set is a fixture
 // describing an app it did not build, so it is refused here rather than dropped.
 const SEEDABLE_APP_OPTIONS = new Set([
