@@ -21,13 +21,13 @@
     "edits": [
       {
         "file": "ZelBack/src/services/appDatabase/appsRepository.js",
-        "from": "    standing.add(from);\n    fluxEventBus.count('location:awaitingMove', from);\n",
+        "from": "    standing.add(from);\n    judgement(from, 'held');\n    fluxEventBus.count('location:awaitingMove', from);\n",
         "to": ""
       }
     ],
     "red": [
       "takes the apps of a node that moved and left the list, without waiting for the move",
-      "keeps the apps of a node the chain moved that has not told its move, with no limit in blocks, until it tells it"
+      "keeps the apps of a node the chain moved for its move until it is certified down where the chain lists it, and the node gives them up"
     ]
   },
   {
@@ -36,7 +36,7 @@
     "edits": [
       {
         "file": "ZelBack/src/services/appDatabase/appsRepository.js",
-        "from": "    if (!departures.isListed(to)) return;\n",
+        "from": "    if (!departures.isListed(to)) {\n      judgement(from, 'movedOffList');\n      return;\n    }\n",
         "to": ""
       }
     ],
@@ -55,7 +55,7 @@
       }
     ],
     "red": [
-      "holds the apps where the chain lists a node once its word has run out, and the node keeps them where it is"
+      "stops carrying the apps of a node once its word has run out, and the node keeps them where it is"
     ]
   },
   {
@@ -70,7 +70,7 @@
     ],
     "red": [
       "takes the apps of a node that told its move and left the list before the chain listed it there",
-      "holds the apps where the chain lists a node once its word has run out, and the node keeps them where it is"
+      "stops carrying the apps of a node once its word has run out, and the node keeps them where it is"
     ]
   },
   {
@@ -84,7 +84,7 @@
       }
     ],
     "red": [
-      "holds the apps where the chain lists a node once its word has run out, and the node keeps them where it is"
+      "stops carrying the apps of a node once its word has run out, and the node keeps them where it is"
     ]
   }
 ]

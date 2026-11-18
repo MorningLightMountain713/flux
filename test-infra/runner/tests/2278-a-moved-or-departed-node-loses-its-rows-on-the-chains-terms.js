@@ -11,7 +11,7 @@ import {
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
-import { waitFor } from '../framework/wait.js';
+import { waitFor, waitForAppFullyGone } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -24,9 +24,10 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // its own daemon says.
 //
 // A node the chain moved that has not told its move: its apps stand at the
-// address it left, with no limit in blocks, until it tells the move, which
-// carries them to where it is. (A certificate that the new address is down also
-// ends the hold; that ending is proved by the unit suite only.)
+// address it left, for the move, until it tells it or a certificate that it is
+// down where the chain lists it ends the hold. A node nobody can reach is down
+// wherever it went: past the node-down grace it gives its apps up when it
+// returns, and its peers hold none of them.
 //
 // A node that moved and then left the list: nothing is left to wait for.
 //
@@ -35,7 +36,8 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 //
 // A node that tells of a move the chain never reaches: a node can sign a move to
 // any address, so its peers carry its apps there for addressMoveWaitMs from its
-// first move, then hold them where the chain lists it. The node itself goes on
+// first move, then no further. Where the chain lists it, nothing answers: it is
+// certified down there, and its apps stand nowhere. The node itself goes on
 // holding them where it is.
 //
 // Nodes 1 and 2 watch. Node 0 never tells its move, node 3 moves and is dropped,
@@ -53,8 +55,6 @@ const WATCHERS = [1, 2];
 const API_PORT = 16127;
 const BEFORE_RECONCILE = 'ownAddress:beforeReconcile';
 const DETECTION_MS = 6 * 60 * 1000;
-// Development's limit on a hold, in blocks: the hold here has none.
-const PAST_BLOCKS = 45;
 // Two list refreshes, the most any two peers' passes are apart, and a poll of it.
 const LIST_UPDATES_MS = 75 * 1000;
 // A dropped address is negated once its grace has run on the list that dropped it.
@@ -214,40 +214,37 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
     await everyWatcher(async (j) => (await rowsAt(j, newSocket, apps[TOLD_THEN_GONE])).length === 0, 'drops the app of the node that told its move and left', NEGATED_MS);
   });
 
-  it('holds the apps where the chain lists a node once its word has run out, and the node keeps them where it is', async function () {
+  it('stops carrying the apps of a node once its word has run out, and the node keeps them where it is', async function () {
     this.timeout(DETECTION_MS + ADDRESS_MOVE_WAIT_MS + 300000);
     const { fromIp, newSocket } = await moveUnconfirmed(CHAIN_NEVER_REACHES, 246);
     const name = apps[CHAIN_NEVER_REACHES];
     await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 1, 'carries the app to the new address on the node\'s word', DETECTION_MS);
     const { movedAt } = await dbClient(CHAIN_NEVER_REACHES + 1).ownAddressRecord();
 
-    await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 0 && (await rowsAt(j, socketOf(fromIp), name)).length === 1,
-      'holds the app where the chain lists the node', ADDRESS_MOVE_WAIT_MS + LIST_UPDATES_MS + 60000);
+    await everyWatcher(async (j) => (await rowsAt(j, newSocket, name)).length === 0 && (await rowsAt(j, socketOf(fromIp), name)).length === 0,
+      'holds the app nowhere: not where its word took it, not where the chain lists the node, certified down there', ADDRESS_MOVE_WAIT_MS + LIST_UPDATES_MS + 60000);
     expect(Date.now() - movedAt, 'how long the watchers carried the app on the node\'s word').to.be.at.least(ADDRESS_MOVE_WAIT_MS);
     expect(await rowsAt(CHAIN_NEVER_REACHES, newSocket, name), 'the app the node holds of itself').to.have.length(1);
   });
 
-  it('keeps the apps of a node the chain moved that has not told its move, with no limit in blocks, until it tells it', async function () {
+  it('keeps the apps of a node the chain moved for its move until it is certified down where the chain lists it, and the node gives them up', async function () {
     this.timeout(DETECTION_MS + 900000);
     const name = apps[SILENT];
-    const {
-      oldSocket, newSocket, height, cut,
-    } = await moveAndHold(SILENT, 244);
+    const { oldSocket, newSocket, cut } = await moveAndHold(SILENT, 244);
     await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 1 && await awaitingMove(j, oldSocket) > 0,
       'keeps the app where the node was, for its move', NEGATED_MS + 120000);
 
-    await waitFor(async () => (await getState()).currentHeight >= height + PAST_BLOCKS, {
-      timeout: 600000, interval: 5000, label: `the chain passes ${PAST_BLOCKS} blocks after the move`,
-    });
-    // eslint-disable-next-line no-restricted-syntax
-    for (const j of WATCHERS) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await rowsAt(j, oldSocket, name), `the app node ${j} holds where the node was, ${PAST_BLOCKS} blocks on`).to.have.length(1);
-    }
+    // Cut off at its new address, it is certified down there: the hold ends.
+    await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0
+      && ((await client(j).getTestCounters())['location:offListJudged']?.[oldSocket]?.certifiedDown ?? 0) > 0,
+    'lets the app go once the node is certified down where the chain lists it', 600000);
 
     await Promise.all(cut.map(({ container, ips }) => unblockPeerAccess(container, ips, API_PORT)));
     await client(SILENT).releaseCheckpoint(BEFORE_RECONCILE, newSocket);
-    await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0 && (await rowsAt(j, newSocket, name)).length === 1,
-      'carries the app to where the node is once it tells its move', 300000);
+    // Back past the node-down grace, the node gives the app up; its peers hold it
+    // at neither address.
+    await waitForAppFullyGone(client(SILENT), name, { timeout: 300000, interval: 3000 });
+    await everyWatcher(async (j) => (await rowsAt(j, oldSocket, name)).length === 0 && (await rowsAt(j, newSocket, name)).length === 0,
+      'holds the app at neither address', 120000);
   });
 });

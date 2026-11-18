@@ -5,7 +5,7 @@
     "edits": [
       {
         "file": "ZelBack/src/services/appDatabase/appsRepository.js",
-        "from": "    standing.add(from);\n    fluxEventBus.count('location:awaitingMove', from);\n",
+        "from": "    standing.add(from);\n    judgement(from, 'held');\n    fluxEventBus.count('location:awaitingMove', from);\n",
         "to": ""
       }
     ],
