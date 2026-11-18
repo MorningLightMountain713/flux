@@ -48,15 +48,16 @@ const holders = new OffListDepartures({ keyOf: outpointKey, forms: (key) => [key
  *
  * @param {Iterable<{txhash: string, outidx: number|string}>} entries
  * @param {number} [nowMs]
+ * @param {number|null} [block] the block height the list was taken at
  * @returns {{departed: number, distrusted: boolean}}
  */
-function noteList(entries, nowMs = Date.now()) {
+function noteList(entries, nowMs = Date.now(), block = null) {
   const keys = [];
   for (const entry of entries) {
     const key = outpointOf(entry);
     if (key) keys.push(key);
   }
-  return holders.noteList(keys, nowMs);
+  return holders.noteList(keys, nowMs, 0, block);
 }
 
 /**

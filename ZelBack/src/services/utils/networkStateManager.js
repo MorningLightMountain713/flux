@@ -71,6 +71,14 @@ class NetworkStateManager extends EventEmitter {
    */
   #chainAnchor = null;
 
+  /**
+   * The block height the held list was taken at: the snapshot's or delta's
+   * height, or the block that triggered the fetch. Null when the fetch that
+   * produced it had no block (the first fetch, or one on a timer).
+   * @type {number | null}
+   */
+  #listedAt = null;
+
   #controller = new FluxController();
 
   #started = false;
@@ -668,6 +676,7 @@ class NetworkStateManager extends EventEmitter {
     // never before it, so a waiter cannot read the empty index.
     this.#markAnswerable();
     this.#chainAnchor = { height, hash };
+    this.#listedAt = height;
     this.#membershipHistory.record(this.#state, this.#chainAnchor);
 
     log.info(`Network state snapshot applied at ${height}: ${nodes.length} nodes`);
@@ -687,6 +696,14 @@ class NetworkStateManager extends EventEmitter {
    */
   get chainAnchor() {
     return this.#chainAnchor ? { ...this.#chainAnchor } : null;
+  }
+
+  /**
+   * The block height the held list was taken at, or null when unknown.
+   * @returns {number | null}
+   */
+  get listedAt() {
+    return this.#listedAt;
   }
 
   /**
@@ -795,6 +812,7 @@ class NetworkStateManager extends EventEmitter {
     });
 
     this.#chainAnchor = { height: delta.toHeight, hash: delta.toHash };
+    this.#listedAt = delta.toHeight;
     this.#membershipHistory.record(this.#state, this.#chainAnchor);
 
     log.info(
@@ -898,6 +916,7 @@ class NetworkStateManager extends EventEmitter {
 
     if (state.length && this.#stops === stops) {
       this.#state = state;
+      this.#listedAt = blockHeight;
 
       const indexStart = process.hrtime.bigint();
 

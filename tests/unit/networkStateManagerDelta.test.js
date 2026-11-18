@@ -103,6 +103,14 @@ describe('networkStateManager applyDelta tests', () => {
       expect(manager.chainAnchor).to.eql({ height: 2001, hash: '2'.repeat(64) });
     });
 
+    it('the list is taken at the delta destination', async () => {
+      await seed([rpcNode()]);
+
+      await manager.applyDelta(delta(), sinon.stub());
+
+      expect(manager.listedAt).to.equal(2001);
+    });
+
     it('should accept a transition whose height goes backwards after a reorg', async () => {
       await seed([rpcNode()]);
 

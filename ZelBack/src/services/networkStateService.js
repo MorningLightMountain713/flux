@@ -120,10 +120,11 @@ async function start(options = {}) {
     // way to know when this node has read the change, because the endpoints that
     // report one ask the daemon rather than this cache.
     fluxEventBus.publish('networkstate:updated', { nodes: stateManager.nodeCount });
-    departures.noteList(listed.map((node) => node.ip), Date.now(), highestConfirmedHeight());
+    const now = Date.now();
+    departures.noteList(listed.map((node) => node.ip), now, highestConfirmedHeight(), stateManager.listedAt);
     // the same refresh, keyed on outpoints, for the mesh seats: a seat whose
     // holder left the list reads as free at this cell once the grace has run
-    delistedHolders.noteList(listed);
+    delistedHolders.noteList(listed, now, stateManager.listedAt);
   });
 
   // Readiness is a fact about the STATE, not about the route that filled it.

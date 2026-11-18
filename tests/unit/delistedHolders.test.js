@@ -45,10 +45,12 @@ describe('delistedHolders — a delisted holder resolves to nobody: a seat whose
     expect(delistedHolders.isDelistedHolder(outpoint(20), 0, T0 + 30_000 + 10 * RUNNING_EXPIRY_MS)).to.equal(true);
   });
 
-  it('the mass-disappearance halt is shared: a refresh that empties more than a tenth of the list records nothing', () => {
-    delistedHolders.noteList(fleet(20), T0);
-    expect(delistedHolders.noteList(fleet(17), T0 + 30_000)).to.deep.equal({ departed: 0, distrusted: true });
+  it('the mass-disappearance hold is shared: a refresh that empties more than a tenth of the list is held until a newer block confirms it', () => {
+    delistedHolders.noteList(fleet(20), T0, 100);
+    expect(delistedHolders.noteList(fleet(17), T0 + 30_000, 101)).to.deep.equal({ departed: 0, distrusted: true });
     expect(delistedHolders.isDelistedHolder(outpoint(20), 0, T0 + 30_000 + OFF_LIST_GRACE_MS + 1)).to.equal(false);
+    expect(delistedHolders.noteList(fleet(17), T0 + 60_000, 102)).to.deep.equal({ departed: 3, distrusted: false });
+    expect(delistedHolders.isDelistedHolder(outpoint(20), 0, T0 + 30_000 + OFF_LIST_GRACE_MS + 1)).to.equal(true);
   });
 
   it('the boot sweep: seat holders not on the current list start their grace at the sweep', () => {

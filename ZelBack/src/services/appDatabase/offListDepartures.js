@@ -31,8 +31,12 @@ const { normalizeSocketAddress } = require('../utils/socketAddressUtils');
 // would insure against is the observer's own daemon lying wholesale — a
 // mid-reindex or a truncated list making a chunk of the network vanish at
 // once — and that is caught by its own guard: a refresh that removes more
-// than a sanity fraction of the known addresses records nothing and the
-// known list holds.
+// than a sanity fraction of the known addresses is held, not applied. A
+// later list taken at a newer block that still lacks those keys confirms
+// them, their grace counted from the held list; keys back on it were the
+// glitch, and the held list is dropped. A genuine mass expiry is therefore
+// recorded one block late, and a fleet too small for one departure to pass
+// the fraction records each departure the same way.
 //
 // A departure past the grace negates the rows the node announced BEFORE it
 // left, and keeps negating them if the node comes back: a node that leaves
@@ -73,6 +77,12 @@ class OffListDepartures {
   /** The highest confirmation height on the last trusted list, when given. */
   #listHeight = 0;
 
+  /**
+   * A refresh past the sanity fraction, awaiting a list from a newer block:
+   * {gone: Set of keys it lacked, since: epoch ms, block: number|null}.
+   */
+  #held = null;
+
   /** key (normalized) -> {since: epoch ms first seen missing, returnedAt: epoch ms back on the list, or null} */
   #departed = new Map();
 
@@ -104,9 +114,12 @@ class OffListDepartures {
    * @param {Iterable<string>} keys the listed nodes' keys
    * @param {number} [nowMs]
    * @param {number} [height] the highest confirmation height the list holds
-   * @returns {{departed: number, distrusted: boolean}}
+   * @param {number|null} [block] the block height the list was taken at;
+   *   null when unknown, and then any later refresh counts as newer
+   * @returns {{departed: number, distrusted: boolean}} distrusted: this
+   *   refresh is held until a list from a newer block confirms it
    */
-  noteList(keys, nowMs = Date.now(), height = 0) {
+  noteList(keys, nowMs = Date.now(), height = 0, block = null) {
     const current = new Set();
     for (const raw of keys) {
       const key = this.#keyOf(raw);
@@ -117,10 +130,27 @@ class OffListDepartures {
       this.#listHeight = height;
       return { departed: 0, distrusted: false };
     }
-    const gone = [...this.#known].filter((key) => !current.has(key));
-    if (gone.length > MASS_DEPARTURE_FRACTION * this.#known.size) {
-      return { departed: 0, distrusted: true };
+    const at = Number.isFinite(block) ? block : null;
+    let gone = [...this.#known].filter((key) => !current.has(key));
+    const held = this.#held;
+    this.#held = null;
+    let confirmed = 0;
+    if (held && (at === null || held.block === null || at > held.block)) {
+      gone.filter((key) => held.gone.has(key)).forEach((key) => {
+        if (!this.#departed.has(key)) this.#departed.set(key, { since: held.since, returnedAt: null });
+        this.#known.delete(key);
+        confirmed += 1;
+      });
+      gone = gone.filter((key) => !held.gone.has(key));
+    } else if (held) {
+      // a refresh from the held list's own block cannot confirm it
+      this.#held = held;
     }
+    if (gone.length > MASS_DEPARTURE_FRACTION * this.#known.size) {
+      if (!this.#held) this.#held = { gone: new Set(gone), since: nowMs, block: at };
+      return { departed: confirmed, distrusted: true };
+    }
+    this.#held = null;
     gone.forEach((key) => {
       if (!this.#departed.has(key)) this.#departed.set(key, { since: nowMs, returnedAt: null });
     });
@@ -136,7 +166,7 @@ class OffListDepartures {
     });
     this.#known = current;
     this.#listHeight = height;
-    return { departed: gone.length, distrusted: false };
+    return { departed: confirmed + gone.length, distrusted: false };
   }
 
   /**
@@ -221,6 +251,7 @@ class OffListDepartures {
   resetForTests() {
     this.#known = new Set();
     this.#listHeight = 0;
+    this.#held = null;
     this.#departed = new Map();
   }
 }

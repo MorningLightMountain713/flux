@@ -1097,6 +1097,23 @@ describe('networkStateManager tests', () => {
   });
 
 
+  describe('the block a list was taken at', () => {
+    it('a snapshot is taken at its height, a fetch at the block that triggered it, and a fetch with no block at an unknown one', async () => {
+      fetcher.callsFake(async () => defaultNetworkState);
+      const nsm = new NetworkStateManager(fetcher);
+      expect(nsm.listedAt).to.equal(null);
+
+      await nsm.applySnapshot(defaultNetworkState, 1_079_889, 'hash');
+      expect(nsm.listedAt).to.equal(1_079_889);
+
+      await nsm.fetchNetworkState(1_079_890);
+      expect(nsm.listedAt).to.equal(1_079_890);
+
+      await nsm.fetchNetworkState();
+      expect(nsm.listedAt).to.equal(null);
+    });
+  });
+
   describe('a snapshot is a population', () => {
     it('answers a lookup from an anchored snapshot with no fetch having run', async () => {
       fetcher.callsFake(async () => defaultNetworkState);
