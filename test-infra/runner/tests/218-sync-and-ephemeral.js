@@ -12,8 +12,6 @@ import {
   startTicker, advanceBlock, advanceBlocks, queueAppTx,
 } from '../framework/daemon-control.js';
 import { bootAndPeer as bootAndPeerFleet } from '../framework/reconciler-suite.js';
-import { buildAppSpec, registerAndConfirm } from '../framework/app-helper.js';
-import { nodeKey } from '../framework/keys.js';
 import {
   waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed,
   waitForAppInstalled, waitForOrchestratorState, waitFor,
@@ -175,101 +173,54 @@ describe('Ephemeral connections resolve hashes via stub peers', function () {
   });
 });
 
-// A node cut off while an app registered asks, over temporary connections, nodes
-// it holds no connection to for the message, and between Arcane nodes they answer.
-// Every node here is Arcane and real: a stub offers no link, so the case above
-// passes whether or not an Arcane node takes a question on a temporary connection.
-//
-// While SUBJECT is partitioned it sees the payment and has no peer to ask, so its
-// scan leaves the message to hash sync. A hash sync asks every peer a node holds
-// first, so the nodes SUBJECT is connected to hold the payment without the
-// message, as peers that missed it too do, and their own hash sync is held until
-// SUBJECT has asked. hashSyncMaxRounds 0 leaves SUBJECT's hash sync on rejoining
-// its peers, then temporary connections. Each node dials the four after it on the
-// ring and is dialled by the four before it, so of twelve nodes SUBJECT is
-// connected to eight and the temporary round has the other three to ask.
-describe('a node cut off while an app registered resolves its message over temporary connections to Arcane nodes', function () {
+// An Arcane node answers a question for a message that arrives over a temporary
+// connection, from a node it holds no connection to. The stub asks as a node
+// asks in its temporary round: X-Flux-Ephemeral, no link protocol, a signed
+// fluxapprequest. Nobody is a standing peer of the stub. The asking side of the
+// round is the case above; this is the answering side, between real nodes'
+// rules.
+describe('an Arcane node answers a question for a message over a temporary connection', function () {
   let env;
+  let stub;
+  let app;
   dumpLogsOnFailure(() => env);
-  const SUBJECT = 5;
-  // Dials the four after it, none of them SUBJECT, so the partition leaves its
-  // outbound floor whole and its door takes the registration.
-  const REGISTRAR = 8;
-  const BEFORE_HASH_SYNC = 'hashSync:beforeRun';
-  let rest;
-  let peers;
-  let appHash;
-  let marks;
-  let round;
+  const NODES = 4;
+  const ANSWERER = 0;
+  const STUB = 3;
 
   before(async function () {
     this.timeout(600000);
     env = await createTestEnv({
       hookCtx: this,
-      nodes: 12,
-      tickerAutostart: false,
-      configOverrides: { fluxapps: { hashSyncMaxRounds: 0 } },
+      nodes: NODES,
+      stubPeers: [STUB],
+      stubPeeredWith: { [STUB]: [] },
     });
     await bootAndPeerFleet(env);
-    rest = env.clients.map((c, i) => i).filter((i) => i !== SUBJECT);
-    const { outbound, inbound } = await env.clients[SUBJECT].getTestState('peers');
-    const peerIps = new Set([...outbound, ...inbound].map((peer) => peer.ip));
-    peers = rest.filter((i) => peerIps.has(env.clients[i].ip));
-    expect(peers, 'fixture: SUBJECT holds peers and some node is not one').to.not.be.empty
-      .and.to.have.length.below(rest.length);
-    await env.partitionGroups([SUBJECT], rest);
+    stub = env.stubPeerClients.get(STUB);
 
-    const spec = buildAppSpec({ name: `e2eephemarc${Date.now()}`, instances: 3 });
-    const registered = await registerAndConfirm(
-      env.clients[REGISTRAR].url, nodeKey(REGISTRAR + 1), spec, rest.map((i) => env.clients[i]),
-    );
-    expect(registered.status, JSON.stringify(registered)).to.equal('success');
-    ({ appHash } = registered);
-
-    const subjectDb = dbClient(SUBJECT + 1);
-    await waitFor(async () => (await subjectDb.appHashRecord(appHash))?.message === false,
-      { timeout: 120000, interval: 2000, label: `node ${SUBJECT} records the payment without its message` });
-    await Promise.all(rest.map((i) => waitFor(
-      async () => (await dbClient(i + 1).permanentMessages({ hash: appHash })).length === 1,
-      { timeout: 60000, interval: 2000, label: `node ${i} stores the message` },
-    )));
-    await Promise.all(peers.map(async (i) => {
-      await env.clients[i].holdCheckpoint(BEFORE_HASH_SYNC);
-      await dbClient(i + 1).deletePermanentMessage(appHash);
-      expect((await dbClient(i + 1).appHashRecord(appHash))?.message, `fixture: node ${i} holds the payment without the message`).to.equal(false);
-    }));
-    expect(await subjectDb.pendingMessage(appHash), `fixture: node ${SUBJECT} holds no unpromoted copy`).to.equal(null);
-
-    marks = env.clients.map((c) => c.getLastEventId());
-    await env.healPartition([SUBJECT], rest);
-    // The round's outcome: the nodes it asked and what they resolved.
-    round = (await env.clients[SUBJECT].waitForEvent('hashSync:ephemeralRound', (d) => Array.isArray(d.asked), 180000,
-      { afterId: marks[SUBJECT] })).data;
+    app = await buildSeedableApp({ env, name: `e2eephemanswer${Date.now()}`, instances: 1 });
+    await deliverApp(env, app, [ANSWERER]);
+    await waitFor(async () => (await dbClient(ANSWERER + 1).permanentMessages({ hash: app.hash })).length === 1,
+      { timeout: 120000, interval: 2000, label: `node ${ANSWERER} holds the message` });
+    expect((await stub.getStats()).connectionsOpen, 'fixture: the stub holds no connection').to.equal(0);
   });
 
   after(async function () {
     this.timeout(30000);
-    await Promise.all((peers ?? []).map((i) => env.clients[i].releaseAllCheckpoints().catch(() => {})));
     await env?.teardown();
   });
 
-  it('asks nodes it holds no connection to', () => {
-    expect(round.asked, 'the round opened no connection').to.not.be.empty;
-    const peerIps = peers.map((i) => env.clients[i].ip);
-    expect(round.asked.map((key) => key.split(':')[0]).filter((ip) => peerIps.includes(ip)), 'asked a node it holds a connection to').to.be.empty;
-  });
+  it('answers with the message', async function () {
+    this.timeout(120000);
+    const answerer = env.clients[ANSWERER];
+    const mark = answerer.getLastEventId();
+    await stub.askOverTemporaryConnection(`${answerer.ip}:16127`, [app.hash]);
 
-  it('is answered by a node it asked', () => {
-    const subjectIp = env.clients[SUBJECT].ip;
-    const askedIps = round.asked.map((key) => key.split(':')[0]);
-    const answered = env.clients.filter((c, i) => i !== SUBJECT && askedIps.includes(c.ip) && c.getEventBuffer()
-      .some((e) => e.id > marks[i] && e.event === 'hashRequest:responded'
-        && e.data.peer.split(':')[0] === subjectIp && e.data.found === 1));
-    expect(answered.map((c) => c.ip), `asked: ${round.asked.join(', ')}`).to.not.be.empty;
-  });
-
-  it('resolves the message in that round and holds it', async () => {
-    expect(round).to.include({ requested: 1, unresolved: 0 });
-    expect((await dbClient(SUBJECT + 1).permanentMessages({ hash: appHash })).map((m) => m.hash)).to.deep.equal([appHash]);
+    const { data } = await answerer.waitForEvent('hashRequest:responded',
+      (d) => d.peer.split(':')[0] === stub.ip, 60000, { afterId: mark });
+    expect(data, JSON.stringify(data)).to.include({ requested: 1, found: 1 });
+    await waitFor(async () => (await stub.appMessagesReceived()).some((m) => m.hash === app.hash),
+      { timeout: 30000, interval: 1000, label: 'the stub received the message' });
   });
 });

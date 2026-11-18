@@ -170,6 +170,18 @@ export function stubPeerClient(ip) {
       return res.json();
     },
 
+    // Ask a node for app messages by hash over a temporary connection, opened as
+    // a node opens one. What it sends back shows in appMessagesReceived().
+    async askOverTemporaryConnection(target, hashes) {
+      const res = await controlFetch(`${controlUrl}/ask-over-temporary-connection`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target, hashes }),
+      });
+      if (!res.ok) throw new Error(`stub ${ip} could not ask ${target} over a temporary connection: ${res.status} ${await res.text()}`);
+      return res.json();
+    },
+
     // Send every connected node a message under a signature that does not verify.
     // Answers how many it sent.
     async forgeBroadcast(data) {
