@@ -104,7 +104,7 @@ describe('a message whose first copy is forged arrives from a peer that holds it
       nodes: 4,
       nodeImageTags: { [RELEASED]: BASE_TAG },
       stubPeers: [STUB],
-      stubPeeredWith: { [STUB]: [SUBJECT] },
+      stubPeeredWith: { [STUB]: [SUBJECT, RELAY] },
       configOverrides: { fluxapps: { admissionLinkTarget: 0 } },
     });
     await bootAndPeer(env);
