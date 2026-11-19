@@ -18,7 +18,7 @@ import { getSubnetConfig } from './subnet-config.js';
 import {
   currentTagHeight, freshClientTag, pendingMessage, admissionOf, pendingMessageOn,
 } from './unpaid-messages.js';
-import { waitFor } from './wait.js';
+import { waitFor, waitForCapabilityUp } from './wait.js';
 
 export const REAL = Array.from({ length: 12 }, (_, i) => i);
 export const ARCANE_STUB = 12;
@@ -85,6 +85,9 @@ export function mixedNetworkChecks(getEnv, { legacy, observer }) {
 
   return {
     async doorAdmitsOnlyOnArcaneNodes() {
+      // A node answers its door only once its app registry is built: before that
+      // it says so (503), whatever kind of node it is.
+      await Promise.all(REAL.map((index) => waitForCapabilityUp(getEnv().clients[index], 'appRegistryConsistent', 300000)));
       const answers = await Promise.all(REAL.map(async (index) => ({ index, ...(await registerThrough(index)) })));
       answers.forEach(({ index, status, body }) => {
         if (legacy.includes(index)) {
