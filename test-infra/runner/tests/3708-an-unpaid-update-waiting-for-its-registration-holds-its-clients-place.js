@@ -9,15 +9,18 @@
  * allowance is 2. Two updates for apps no node has registered are taken and
  * parked; the client's next message, a registration, is refused because the two
  * waiting updates hold its places. A registration under another tag is taken
- * through the same stub, so the refusal is the client's.
+ * through the same stub, so the refusal is the client's. Once an app's
+ * registration is stored, its parked update is replayed as it arrived, over the
+ * authenticated link, and stored.
  */
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.js';
+import { deliverApp } from '../framework/app-delivery.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import {
-  currentTagHeight, freshClientTag, pendingMessage, admissionOf, pendingMessageOn,
+  currentTagHeight, freshClientTag, pendingMessage, admissionOf, pendingMessageOn, pendingVerdict,
 } from '../framework/unpaid-messages.js';
 import { waitFor } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -48,6 +51,9 @@ describe('an unpaid update waiting for its registration holds its client\'s plac
     await stub.broadcast(message);
     return admissionOf(env.clients[OBSERVER], message.hash, mark);
   };
+
+  // The client's parked updates, each with the app it updates.
+  const parked = [];
 
   const tagged = async (clientTag) => ({ clientTag, clientTagHeight: await currentTagHeight() });
 
@@ -86,6 +92,7 @@ describe('an unpaid update waiting for its registration holds its client\'s plac
       const decision = await admitAsStub(message);
       expect(decision, `update ${i}: ${JSON.stringify(decision)}`).to.include({ taken: true, clientTag: client });
       updates.push(message.hash);
+      parked.push({ app, hash: message.hash });
     }
 
     const held = await Promise.all(updates.map((hash) => pendingMessageOn(env.clients[OBSERVER], hash)));
@@ -104,5 +111,17 @@ describe('an unpaid update waiting for its registration holds its client\'s plac
     await waitFor(async () => (await pendingMessageOn(env.clients[OBSERVER], other.hash)) !== null, {
       timeout: 30000, interval: 1000, label: 'the other client\'s registration held by the observer',
     });
+  });
+
+  it('stores a parked update once its app\'s registration is stored', async function () {
+    this.timeout(300000);
+    const [{ app, hash }] = parked;
+    const mark = env.clients[OBSERVER].getLastEventId();
+    await deliverApp(env, app, [OBSERVER]);
+
+    const verdict = await pendingVerdict(env.clients[OBSERVER], hash, {
+      event: 'appmessage:admission', matches: (d) => d.hash === hash && !d.taken,
+    }, { afterId: mark, timeout: 60000, label: 'the replayed update stored or refused' });
+    expect(verdict, JSON.stringify(verdict)).to.deep.equal({ stored: true });
   });
 });

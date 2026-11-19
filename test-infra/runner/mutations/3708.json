@@ -1,0 +1,16 @@
+[
+  {
+    "name": "replay-not-authenticated",
+    "breaks": "a parked update is replayed as one that arrived over an authenticated link",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/appMessaging/messageStore.js",
+        "from": "        await storeAppTemporaryMessage(pendingUpdates[idx].message, { authenticated: true });",
+        "to": "        await storeAppTemporaryMessage(pendingUpdates[idx].message);"
+      }
+    ],
+    "red": [
+      "stores a parked update once its app's registration is stored"
+    ]
+  }
+]
