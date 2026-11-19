@@ -26,13 +26,14 @@ import {
   bootResidentialFleet, seedApp, returnToService, elapseSettleWindow, departureWaitMs, retireSeededApps, expectHoldsOnly,
 } from '../framework/residential-fleet.js';
 import { keysOf, turnOf } from '../framework/handback-turns.js';
-import { loadSharedConfig } from '../framework/coupled-knobs.js';
+import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
 
 const FLEET = [1, 2, 3, 4, 5];
 const HOLDERS = keysOf(FLEET);
 const PERIOD = PASS_PERIOD_BLOCKS * 4;
 const TURN_MS = RESIDENTIAL_PACING.handbackTurnMs;
-const NODE_DOWN_GRACE_MS = loadSharedConfig().fluxapps.nodeDownGraceS * 1000;
+// The node-down grace this fleet runs (bootResidentialFleet: production's location expiries).
+const NODE_DOWN_GRACE_MS = PRODUCTION_LOCATION_EXPIRIES.nodeDownGraceS * 1000;
 // Node 4's collateral, as the fleet's node list carries it (node n is entry n - 1).
 const NODE_4_OUTPOINT = (() => {
   const list = JSON.parse(readFileSync(new URL('../../fixtures/deterministic-list.json', import.meta.url), 'utf-8'));
