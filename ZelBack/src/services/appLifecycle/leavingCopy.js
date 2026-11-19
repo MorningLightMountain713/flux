@@ -38,6 +38,25 @@ function refused(code, reason) {
 }
 
 /**
+ * The container's state once it is down, or as it stands at the deadline: a stop
+ * the reconciler asked for may be a graceful drain (flux-shutdownd) that ends after
+ * the reconciler's pass returns.
+ * @param {string} identifier Component identifier.
+ * @param {number} [deadline] Epoch ms; by default the leaving copy's own wait from now.
+ * @returns {Promise<object>} appReconciler.observedContainerState's answer
+ */
+async function untilStopped(identifier, deadline = Date.now() + WAIT_MS) {
+  let actual = await appReconciler.observedContainerState(identifier);
+  while (actual.reachable && !actual.indeterminate && actual.running && Date.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop
+    await serviceHelper.delay(POLL_MS);
+    // eslint-disable-next-line no-await-in-loop
+    actual = await appReconciler.observedContainerState(identifier);
+  }
+  return actual;
+}
+
+/**
  * Stops these components, scans their folders and waits for each to be held elsewhere.
  * The holds stay up whatever this answers: the caller ends the attempt with
  * giveBack or removed.
@@ -56,16 +75,8 @@ async function stopAndProve(components, isHeldElsewhere) {
   for (const { identifier } of components) {
     // eslint-disable-next-line no-await-in-loop
     await appReconciler.holdLeavingCopy(identifier);
-    // The hold's pass has asked for the stop; a graceful drain (flux-shutdownd)
-    // ends after it, so the copy is watched until it is down, within the attempt.
     // eslint-disable-next-line no-await-in-loop
-    let actual = await appReconciler.observedContainerState(identifier);
-    while (actual.reachable && !actual.indeterminate && actual.running && Date.now() < deadline) {
-      // eslint-disable-next-line no-await-in-loop
-      await serviceHelper.delay(POLL_MS);
-      // eslint-disable-next-line no-await-in-loop
-      actual = await appReconciler.observedContainerState(identifier);
-    }
+    const actual = await untilStopped(identifier, deadline);
     if (!actual.reachable || actual.indeterminate || actual.running) {
       return refused(AttemptCode.NOT_STOPPED, `${identifier} is not confirmed stopped`);
     }
@@ -136,4 +147,5 @@ module.exports = {
   giveBack,
   removed,
   stopAndProve,
+  untilStopped,
 };

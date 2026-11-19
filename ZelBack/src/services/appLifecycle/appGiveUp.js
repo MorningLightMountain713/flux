@@ -653,19 +653,35 @@ async function runPass(deps) {
       // by which time the election has given the role to a peer and the safety
       // check means something stronger.
       if (safety.code === 'STAND_DOWN_REQUIRED' && safety.standDown?.length) {
+        for (const identifier of safety.standDown) {
+          // Excluded from the election from here on, or the election hands the
+          // role straight back. A stand-down renewed here starts its wait for an
+          // owned turn again. Unmarked unless the component is confirmed stopped:
+          // one this node still runs is one it must stay electable for, and the
+          // next pass tries again.
+          standingDown.set(identifier, { appName, turn: currentTurn });
+          try {
+            // The CONTROLLER, not docker: a container stopped behind the
+            // controller's back is restarted by the next reconcile pass, which is
+            // the standby coming up against the election's intent. Its stop may be
+            // a graceful drain that ends after the pass, so the copy is watched
+            // until it is down.
+            // eslint-disable-next-line no-await-in-loop
+            await appReconciler.setControllerDesiredAndWait(identifier, 'stopped', 'standing down to hand the app back');
+            // eslint-disable-next-line no-await-in-loop
+            const actual = await leavingCopy.untilStopped(identifier);
+            if (!actual.reachable || actual.indeterminate || actual.running) {
+              standingDown.delete(identifier);
+              log.error(`giveUp - ${appName}: could not stand down ${identifier}: it is not confirmed stopped`);
+            }
+          } catch (error) {
+            standingDown.delete(identifier);
+            log.error(`giveUp - ${appName}: could not stand down ${identifier}: ${error.message}`);
+          }
+        }
         fluxEventBus.publish('giveUp:standDown', {
           appName, identifiers: safety.standDown, reason: decision.reason,
         });
-        for (const identifier of safety.standDown) {
-          // The CONTROLLER, not docker: a container stopped behind the
-          // controller's back is restarted by the next reconcile pass, which is
-          // the standby coming up against the election's intent.
-          appReconciler.setControllerDesired(identifier, 'stopped', 'standing down to hand the app back');
-          // Excluded from the election from this pass on, or the election
-          // hands the role straight back. A stand-down renewed here starts its
-          // wait for an owned turn again.
-          standingDown.set(identifier, { appName, turn: currentTurn });
-        }
         noteRefusal(appName, `standing down ${safety.standDown.join(', ')} before handing it back`);
       } else {
         noteRefusal(appName, `not handed back yet: ${safety.reason}`);

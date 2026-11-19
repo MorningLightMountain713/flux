@@ -569,15 +569,43 @@ describe('appGiveUp - handing an app back', () => {
       standDown: [IDENTIFIER],
     };
 
+    let untilStopped;
+
+    beforeEach(() => {
+      untilStopped = sinon.stub(leavingCopy, 'untilStopped').resolves({ reachable: true, exists: true, running: false });
+    });
+
     afterEach(() => {
       appGiveUp.forgetStandDowns();
+    });
+
+    it('announces the stand-down only once the component is confirmed stopped', async () => {
+      safety.resolves(standDown);
+      const setDesired = sinon.stub(appReconciler, 'setControllerDesiredAndWait').resolves(true);
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.calledWithExactly(untilStopped, IDENTIFIER);
+      const announced = publish.getCalls().find((c) => c.args[0] === 'giveUp:standDown');
+      expect(announced.calledAfter(untilStopped.firstCall), 'announced before the stop was confirmed').to.equal(true);
+      expect(setDesired.firstCall.calledBefore(untilStopped.firstCall)).to.equal(true);
+    });
+
+    it('stays electable when the component is not confirmed stopped', async () => {
+      safety.resolves(standDown);
+      sinon.stub(appReconciler, 'setControllerDesiredAndWait').resolves(true);
+      untilStopped.resolves({ reachable: true, exists: true, running: true });
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(false);
     });
 
     it('tells the CONTROLLER to stop, not docker, and says why', async () => {
       // A container stopped behind the controller's back is restarted by the next
       // reconcile pass - the standby coming up against the election's intent.
       safety.resolves(standDown);
-      const setDesired = sinon.stub(appReconciler, 'setControllerDesired');
+      const setDesired = sinon.stub(appReconciler, 'setControllerDesiredAndWait').resolves(true);
 
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
@@ -590,7 +618,7 @@ describe('appGiveUp - handing an app back', () => {
       // start it again within a cycle, undoing the stand-down every cycle.
       safety.withArgs('appone').resolves(standDown);
       safety.withArgs('apptwo').resolves(safe);
-      sinon.stub(appReconciler, 'setControllerDesired');
+      sinon.stub(appReconciler, 'setControllerDesiredAndWait').resolves(true);
 
       await appGiveUp.checkAndGiveUpAnApp(deps());
       expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(true);
@@ -607,7 +635,7 @@ describe('appGiveUp - handing an app back', () => {
       // Stopped here and running nowhere is worse than the stuck-but-serving
       // state a stand-down exists to end.
       safety.resolves(standDown);
-      sinon.stub(appReconciler, 'setControllerDesired');
+      sinon.stub(appReconciler, 'setControllerDesiredAndWait').resolves(true);
       const owned = sinon.stub(residentialNodeDosService, 'ownedTurnSince').returns(false);
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
@@ -626,7 +654,7 @@ describe('appGiveUp - handing an app back', () => {
 
     it('stands for election again once the node stops evacuating', async () => {
       safety.resolves(standDown);
-      sinon.stub(appReconciler, 'setControllerDesired');
+      sinon.stub(appReconciler, 'setControllerDesiredAndWait').resolves(true);
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
       residentialNodeDosService.isEvacuating.returns(false);
@@ -643,7 +671,7 @@ describe('appGiveUp - handing an app back', () => {
         residentialNodeDosService.isEvacuating.returns(false);
         residentialNodeDosService.listInstalledApps.resolves(['appone']);
         sinon.stub(handbackTurns, 'mayHandBack').returns(ok);
-        sinon.stub(appReconciler, 'setControllerDesired');
+        sinon.stub(appReconciler, 'setControllerDesiredAndWait').resolves(true);
         geoVerdict.resolves(tableFail);
         safety.resolves(standDown);
       });
@@ -682,7 +710,7 @@ describe('appGiveUp - handing an app back', () => {
       // is what proves a stand-down is not a full stop of the pass.
       safety.withArgs('appone').resolves(standDown);
       safety.withArgs('apptwo').resolves(safe);
-      sinon.stub(appReconciler, 'setControllerDesired');
+      sinon.stub(appReconciler, 'setControllerDesiredAndWait').resolves(true);
 
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
@@ -695,7 +723,7 @@ describe('appGiveUp - handing an app back', () => {
 
     it('does not pace a departure for an app that only stood down', async () => {
       safety.resolves(standDown);
-      sinon.stub(appReconciler, 'setControllerDesired');
+      sinon.stub(appReconciler, 'setControllerDesiredAndWait').resolves(true);
 
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
