@@ -51,6 +51,7 @@ describe('appGiveUp - handing an app back', () => {
   let blockCount;
 
   const deps = () => ({
+    height: DUE_HEIGHT,
     pass: PASS,
     dueHeight: DUE_HEIGHT,
     period: PERIOD,
@@ -300,6 +301,43 @@ describe('appGiveUp - handing an app back', () => {
 
     sinon.assert.calledWith(checkpoint, fluxEventBus.Checkpoint.GIVEUP_BEFORE_PASS);
     sinon.assert.callOrder(checkpoint, registryManager.appLocation);
+  });
+
+  describe('one pass at a time', () => {
+    it('holds a pass at its checkpoint even on a node that is not evacuating', async () => {
+      residentialNodeDosService.isEvacuating.returns(false);
+      const checkpoint = sinon.stub(fluxEventBus, 'checkpoint').resolves();
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.calledWith(checkpoint, fluxEventBus.Checkpoint.GIVEUP_BEFORE_PASS);
+    });
+
+    it('skips a pass that falls due while one is running, and says so', async () => {
+      let release;
+      sinon.stub(fluxEventBus, 'checkpoint').onFirstCall().returns(new Promise((resolve) => { release = resolve; }))
+        .resolves();
+      const first = appGiveUp.checkAndGiveUpAnApp(deps());
+
+      const second = await appGiveUp.checkAndGiveUpAnApp({ ...deps(), height: DUE_HEIGHT + PERIOD });
+
+      expect(second).to.deep.equal({ considered: 0, gaveUp: null, skipped: true });
+      expect(eventsOf('giveUp:passSkipped')).to.deep.equal([{ height: DUE_HEIGHT + PERIOD }]);
+      release();
+      await first;
+    });
+
+    it('runs the next pass once the running one has ended, whatever it threw', async () => {
+      registryManager.appLocation.rejects(new Error('location read failed'));
+      await expect(appGiveUp.checkAndGiveUpAnApp(deps())).to.be.rejectedWith('location read failed');
+      registryManager.appLocation.resolves([{ ip: LOCAL }, { ip: '5.6.7.8:16127' }]);
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal('appone');
+      expect(eventsOf('giveUp:passStarted')).to.have.lengthOf(2);
+      expect(eventsOf('giveUp:passEnded')).to.have.lengthOf(2);
+    });
   });
 
   describe('a refusal says how long it has been refusing', () => {

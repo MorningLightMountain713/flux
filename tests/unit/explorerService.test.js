@@ -406,6 +406,7 @@ describe('explorerService tests', () => {
       sinon.assert.calledOnce(giveUpStub);
       const [deps] = giveUpStub.firstCall.args;
       expect(deps).to.deep.equal({
+        height: blockHeight,
         pass: { timeMs: 1_700_000_000_000, previousTimeMs: (1_700_000_000 - 11 * 30) * 1000 },
         dueHeight: blockHeight,
         period: 11,

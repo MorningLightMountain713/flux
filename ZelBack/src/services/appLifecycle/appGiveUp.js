@@ -91,6 +91,9 @@ const refusedSince = new Map();
 // for an office it is trying to leave.
 const standingDown = new Map();
 
+// Whether a give-up pass is running on this node.
+let passRunning = false;
+
 /**
  * Whether the give-up pass has this component standing down, so the election
  * leaves it stopped.
@@ -495,7 +498,7 @@ async function repairIfStrandedOnRefusal(appName, safety, locations, localSocket
  * @param {function} [deps.runningLocally] injected for testing
  * @returns {Promise<{considered: number, gaveUp: string|null}>}
  */
-async function checkAndGiveUpAnApp(deps) {
+async function runPass(deps) {
   const {
     pass,
     dueHeight,
@@ -503,6 +506,8 @@ async function checkAndGiveUpAnApp(deps) {
     isElectedPrimary,
     runningLocally = isComponentRunningLocally,
   } = deps;
+
+  await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.GIVEUP_BEFORE_PASS);
 
   // A folder-set-changing operation anywhere on the node means the picture this
   // pass reads is mid-change. Not per-app: an install elsewhere moves the same
@@ -515,7 +520,6 @@ async function checkAndGiveUpAnApp(deps) {
     if (standingDown.size) releaseStandDowns(new Set(await residentialNodeDosService.listInstalledApps() || []), false);
     return { considered: 0, gaveUp: null };
   }
-  await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.GIVEUP_BEFORE_PASS);
 
   const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
   if (!localSocketAddr) {
@@ -665,6 +669,32 @@ async function checkAndGiveUpAnApp(deps) {
   }
 
   return { considered, gaveUp: null };
+}
+
+/**
+ * One give-up pass at a time. The block scanner starts a pass without awaiting
+ * it, so the chain is never held by a pass waiting on a removal; a pass that
+ * falls due while one is still running is skipped and says so.
+ *
+ * @param {object} deps runPass's, and the tip height the pass started at
+ * @param {number} deps.height the tip block that started this pass
+ * @returns {Promise<{considered: number, gaveUp: string|null, skipped?: true}>}
+ */
+async function checkAndGiveUpAnApp(deps) {
+  const { height } = deps;
+  if (passRunning) {
+    log.info('giveUp - pass skipped: another give-up pass is running');
+    fluxEventBus.publish('giveUp:passSkipped', { height });
+    return { considered: 0, gaveUp: null, skipped: true };
+  }
+  passRunning = true;
+  fluxEventBus.publish('giveUp:passStarted', { height });
+  try {
+    return await runPass(deps);
+  } finally {
+    passRunning = false;
+    fluxEventBus.publish('giveUp:passEnded', { height });
+  }
 }
 
 module.exports = {

@@ -826,22 +826,23 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
           // evaluates the same pass. It decides nothing unless this node is
           // already evacuating, and hands back at most one app per pass. It is
           // judged at the times of the blocks it and the pass before it fell due
-          // on, which every node reads the same however late it runs. Never
-          // throws: a give-up that cannot decide must not stall the block loop.
+          // on, which every node reads the same however late it runs. Started,
+          // not awaited: a pass waiting on a removal must not hold the block loop.
           const dueHeight = Math.floor(blockHeight / giveUpPeriod) * giveUpPeriod;
           try {
             const [time, previousTime] = await Promise.all([
               blockTimeAt(blockDataVerbose, dueHeight),
               blockTimeAt(blockDataVerbose, dueHeight - giveUpPeriod),
             ]);
-            await appGiveUp.checkAndGiveUpAnApp({
+            appGiveUp.checkAndGiveUpAnApp({
+              height: blockHeight,
               pass: { timeMs: time * 1000, previousTimeMs: previousTime * 1000 },
               dueHeight,
               period: giveUpPeriod,
               isElectedPrimary: appOperations.isElectedPrimary,
-            });
+            }).catch((error) => log.error(`give-up pass for ${dueHeight} error: ${error?.message ?? error}`));
           } catch (error) {
-            log.error(`give-up pass for ${dueHeight} error: ${error?.message ?? error}`);
+            log.error(`Give-up pass for ${dueHeight} not run: its block times could not be read: ${error?.message ?? error}`);
           }
         }
       }
