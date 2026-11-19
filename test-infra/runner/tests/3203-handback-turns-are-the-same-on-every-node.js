@@ -6,11 +6,12 @@
  * number and its signing key; the holders are the ones the app's signed announcements name. A
  * holder acts only on the second pass of a turn it owns, and not once the chain has reached the
  * next pass; it tells the network before it tears the app down. Each test here moves one input a
- * holder could otherwise disagree on - when a holder started counting, a restart, a late pass, an
- * eviction, an address move, a spare copy, a lapsing announcement, a decision the chain outran, a
- * removal still running - and checks the turn did not move with it.
+ * holder could otherwise disagree on - when a holder started counting, a restart, a late pass, a
+ * certificate of a holder's death, an address move, a spare copy, a lapsing announcement, a
+ * decision the chain outran, a removal still running - and checks the turn did not move with it.
  */
-import { describe, it, before } from 'mocha';
+import { readFileSync } from 'node:fs';
+import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { dbClient } from '../framework/db-client.js';
 import {
@@ -25,12 +26,18 @@ import {
   bootResidentialFleet, seedApp, returnToService, elapseSettleWindow, departureWaitMs, retireSeededApps, expectHoldsOnly,
 } from '../framework/residential-fleet.js';
 import { keysOf, turnOf } from '../framework/handback-turns.js';
-import { afterTeardown } from '../framework/teardown-hook.js';
+import { loadSharedConfig } from '../framework/coupled-knobs.js';
 
 const FLEET = [1, 2, 3, 4, 5];
 const HOLDERS = keysOf(FLEET);
 const PERIOD = PASS_PERIOD_BLOCKS * 4;
 const TURN_MS = RESIDENTIAL_PACING.handbackTurnMs;
+const NODE_DOWN_GRACE_MS = loadSharedConfig().fluxapps.nodeDownGraceS * 1000;
+// Node 4's collateral, as the fleet's node list carries it (node n is entry n - 1).
+const NODE_4_OUTPOINT = (() => {
+  const list = JSON.parse(readFileSync(new URL('../../fixtures/deterministic-list.json', import.meta.url), 'utf-8'));
+  return `${list[3].txhash}:${list[3].outidx}`;
+})();
 
 const eventsOf = (client, name, predicate = () => true, afterId = 0) => client.getEventBuffer()
   .filter((e) => e.id > afterId && e.event === name && predicate(e.data));
@@ -68,7 +75,8 @@ describe('handback turns are the same on every node', function () {
     env = await bootResidentialFleet(this);
   });
 
-  afterTeardown(async function () {
+  after(async function () {
+    this.timeout(120000);
     await Promise.all((env?.clients ?? []).map((client) => client.releaseAllCheckpoints().catch(() => {})));
     await clearSystemSecure().catch(() => {});
     await stopTicker().catch(() => {});
@@ -251,33 +259,38 @@ describe('handback turns are the same on every node', function () {
     }
   });
 
-  it('an eviction does not take a holder out of the count', async function () {
+  it('a certificate of a holder\'s death does not take it out of the count', async function () {
     this.timeout(900000);
     const one = env.clients[TARGET - 1];
-    await seedAndEvacuate(env, 'evictapp', [TARGET]);
-    const evicted = `${subnet.nodeIp(4)}:16127`;
-    const missing = async () => !(await env.clients[TARGET - 1].appLocationRows('evictapp')).some((l) => l.ip === evicted);
+    await seedAndEvacuate(env, 'downapp', [TARGET]);
+    const certified = `${subnet.nodeIp(4)}:16127`;
+    const missing = async () => !(await one.appLocationRows('downapp')).some((l) => l.ip === certified);
 
-    // An eviction a peer passed on in a sync: unsigned, and the rows it covers gone.
-    // Bracketed, because the evicted node's next announcement puts its row back.
+    // The jury's certificate as node 1 holds it: past its grace, so node 4's rows
+    // leave node 1's location view, while node 4's own announcement still stands.
+    // Bracketed, because node 4's next announcement puts its rows back.
     let judged = null;
     for (let attempt = 0; attempt < 5 && !judged; attempt += 1) {
       const now = Date.now();
       // eslint-disable-next-line no-await-in-loop
       await dbClient(TARGET).seedAppStateEvent({
-        ip: evicted, type: 'evicted', dedupKey: `evicted-${attempt}`, createdAt: new Date(now), expireAt: new Date(now + 60000),
+        type: 'nodedown',
+        dedupKey: `nodedown-3203-${attempt}`,
+        subject: NODE_4_OUTPOINT,
+        ip: certified,
+        broadcastedAt: new Date(now),
+        since: new Date(now - NODE_DOWN_GRACE_MS - 1000),
+        expireAt: new Date(now + 600000),
       });
-      // eslint-disable-next-line no-await-in-loop
-      await dbClient(TARGET).deleteAppLocation('evictapp', evicted);
       const anchor = one.getLastEventId();
       // eslint-disable-next-line no-await-in-loop
-      await driveUntil(one, async () => turnsOf(one, 'evictapp', anchor).length > 0, { blocks: PERIOD * 2 });
+      await driveUntil(one, async () => turnsOf(one, 'downapp', anchor).length > 0, { blocks: PERIOD * 2 });
       // eslint-disable-next-line no-await-in-loop
-      if (await missing()) [judged] = turnsOf(one, 'evictapp', anchor);
+      if (await missing()) [judged] = turnsOf(one, 'downapp', anchor);
     }
     await startTicker();
 
-    expect(judged, 'no pass ran while the eviction stood').to.not.equal(null);
+    expect(judged, 'no pass ran while the certificate stood').to.not.equal(null);
     expect([...judged.data.holders].sort()).to.eql([...HOLDERS].sort());
   });
 
