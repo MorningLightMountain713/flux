@@ -76,14 +76,25 @@ describe('leavingCopy tests', () => {
     ['docker unreachable', { reachable: false, running: false }],
     ['indeterminate', { reachable: true, running: false, indeterminate: true }],
   ].forEach(([name, actual]) => {
-    it(`refuses before any scan when the stop is not confirmed: ${name}`, async () => {
-      appReconciler.observedContainerState.onCall(0).resolves(actual);
+    it(`refuses before any scan when the stop is not confirmed within the wait: ${name}`, async () => {
+      appReconciler.observedContainerState.resolves(actual);
 
       const result = await leavingCopy.stopAndProve([component], async () => true);
 
       expect(result).to.include({ proven: false, code: 'COPY_NOT_STOPPED' });
       sinon.assert.notCalled(syncthingService.scanFolder);
     });
+  });
+
+  it('waits for a graceful stop to end before it scans', async () => {
+    appReconciler.observedContainerState.onCall(0).resolves({ reachable: true, running: true });
+    appReconciler.observedContainerState.onCall(1).resolves({ reachable: true, running: true });
+
+    const result = await leavingCopy.stopAndProve([component], async () => true);
+
+    expect(result).to.include({ proven: true, code: 'PROVEN' });
+    sinon.assert.callCount(serviceHelper.delay, 2);
+    expect(serviceHelper.delay.secondCall.calledBefore(syncthingService.scanFolder.firstCall)).to.equal(true);
   });
 
   it('refuses when the scan does not finish, without asking for the proof', async () => {

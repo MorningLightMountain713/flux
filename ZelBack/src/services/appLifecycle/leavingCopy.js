@@ -56,8 +56,16 @@ async function stopAndProve(components, isHeldElsewhere) {
   for (const { identifier } of components) {
     // eslint-disable-next-line no-await-in-loop
     await appReconciler.holdLeavingCopy(identifier);
+    // The hold's pass has asked for the stop; a graceful drain (flux-shutdownd)
+    // ends after it, so the copy is watched until it is down, within the attempt.
     // eslint-disable-next-line no-await-in-loop
-    const actual = await appReconciler.observedContainerState(identifier);
+    let actual = await appReconciler.observedContainerState(identifier);
+    while (actual.reachable && !actual.indeterminate && actual.running && Date.now() < deadline) {
+      // eslint-disable-next-line no-await-in-loop
+      await serviceHelper.delay(POLL_MS);
+      // eslint-disable-next-line no-await-in-loop
+      actual = await appReconciler.observedContainerState(identifier);
+    }
     if (!actual.reachable || actual.indeterminate || actual.running) {
       return refused(AttemptCode.NOT_STOPPED, `${identifier} is not confirmed stopped`);
     }
