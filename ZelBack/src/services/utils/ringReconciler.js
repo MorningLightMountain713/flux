@@ -465,9 +465,14 @@ class RingReconciler {
     await this.#holdLinks();
 
     // --- inbound: ask the jury when short, with margin above the DOS fuse ---
+    // Not a juror this node is the designated dialer of a mutual duty with: that
+    // connection is this node's to open, and the juror lets go of any it opens
+    // itself, so a dial-back it was asked for is dropped and asked for again.
     if (this.#deps.inboundCount() < this.#askThreshold) {
       const jury = topology.jury(myOutpoint) || [];
       jury.forEach((juror) => {
+        if (this.#duties.has(juror.outpoint) && topology.designatedDialer
+          && topology.designatedDialer(myOutpoint, juror.outpoint) === 'self') return;
         const socketAddress = this.#deps.resolveOutpoint(juror.outpoint);
         if (socketAddress && !this.#deps.isHeld(socketAddress)) {
           this.#deps.ask(socketAddress);

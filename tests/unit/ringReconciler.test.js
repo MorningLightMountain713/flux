@@ -450,6 +450,18 @@ describe('ringReconciler', () => {
     });
   });
 
+  describe('asking the jury for inbound', () => {
+    it('does not ask a juror it is the designated dialer of a mutual duty with: it dials that one itself', async () => {
+      const world = makeWorld({ duties: ['j1:0', 'j2:0'], jury: ['j1:0', 'j2:0', 'j3:0'], peerDials: ['j2:0'] });
+      world.inbound = 0;
+      reconciler = makeReconciler(world);
+      await tick();
+
+      expect(world.asks.sort()).to.deep.equal(['addr-j2:0', 'addr-j3:0']);
+      expect(world.dials.map((d) => d.socketAddress)).to.include('addr-j1:0');
+    });
+  });
+
   describe('a mutual duty the peer is the designated dialer of', () => {
     it('lets go of a connection it opened to a peer that dials by the rule, and does not dial it again', async () => {
       const world = makeWorld({ duties: ['p:0'], peerDials: ['p:0'], advertises: ['addr-p:0'] });
