@@ -243,7 +243,9 @@ class RingReconciler {
    * on one IP group, none in this node's own, and at most one per reporter, so no
    * peer decides where a node's links go. A dial in flight counts toward the
    * target until it resolves; a node whose link does not authenticate loses its
-   * mark. A link is never released for being over the target.
+   * mark. A link is never released for being over the target. A node that is one
+   * of this node's duties or top-ups is the ring's to hold, by the ring's rules: a
+   * link dialled to it would be one the ring drops.
    */
   async #holdLinks() {
     this.#links.forEach((entry, socketAddress) => {
@@ -256,11 +258,12 @@ class RingReconciler {
     let short = target - linked.size - [...pending].filter((ip) => !linked.has(ip)).length;
     const reporters = new Set();
     const groups = new Set();
+    const ring = new Set([...this.#duties.values(), ...this.#topups.values()].map((entry) => entry.socketAddress));
     while (short > 0) {
       // eslint-disable-next-line no-await-in-loop
       const candidate = await this.#deps.arcaneCandidate((socketAddress, reporter) => {
         const ip = extractIp(socketAddress);
-        return linked.has(ip) || pending.has(ip)
+        return ring.has(socketAddress) || linked.has(ip) || pending.has(ip)
           || groups.has(this.#deps.ipGroupOf(ip))
           || (reporter !== this.#deps.selfReporter && reporters.has(reporter))
           || this.#deps.isHeld(socketAddress)

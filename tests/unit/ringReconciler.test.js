@@ -618,6 +618,15 @@ describe('ringReconciler: authenticated links', () => {
     expect(dialled(world)).to.deep.equal(['10.6.0.1:16127']);
   });
 
+  it('never dials a node that is one of its duties: the ring holds that connection by its own rules', async () => {
+    const world = linkWorld({ target: 2, marks: [['addr-d1:0', 'p1'], ['10.3.0.1:16127', 'p2']] });
+    world.duties = ['d1:0'];
+    reconciler = makeReconciler(world);
+    await tick();
+
+    expect(dialled(world)).to.deep.equal(['10.3.0.1:16127']);
+  });
+
   it('a node whose link does not authenticate loses its mark, and a pass dials another', async () => {
     const world = linkWorld({ target: 1, marks: [['10.2.0.1:16127', 'p1'], ['10.3.0.1:16127', 'p2']] });
     reconciler = makeReconciler(world);
