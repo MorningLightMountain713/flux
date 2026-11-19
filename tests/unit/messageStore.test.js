@@ -2048,6 +2048,63 @@ describe('messageStore tests', () => {
     });
   });
 
+  describe('processPendingUpdates', () => {
+    const queuedUpdate = (n) => ({
+      message: {
+        type: 'fluxappupdate', version: 1, appSpecifications: { name: 'test' }, hash: `u${n}`, timestamp: Date.now() + n, signature: `sig${n}`, clientTag: 'c'.repeat(64),
+      },
+      height: 1000 + n,
+      release: sinon.stub(),
+    });
+    const refusals = () => fluxEventBus.publish.getCalls()
+      .filter(({ args }) => args[0] === 'appmessage:admission' && !args[1].taken);
+
+    beforeEach(() => {
+      appsRepositoryStub.getPermanentMessage.resolves(null);
+      appsRepositoryStub.getTempMessage.resolves(null);
+      dbHelperStub.databaseConnection.returns({ db: sinon.stub().returns('database') });
+      dbHelperStub.findOneInDatabase.resolves(null);
+      dbHelperStub.insertOneToDatabase.resolves();
+      sinon.stub(fluxEventBus, 'publish');
+      globalStateStub.isArcane.returns(true);
+      globalStateStub.clearPendingUpdates = sinon.stub();
+    });
+
+    it('replays each queued update on an Arcane node as one that arrived over an authenticated link', async () => {
+      const queued = [queuedUpdate(1), queuedUpdate(2)];
+      globalStateStub.getPendingUpdates = sinon.stub().returns(queued);
+
+      await messageStore.processPendingUpdates('test');
+
+      expect(refusals()).to.deep.equal([]);
+      sinon.assert.calledTwice(unpaidAdmissionStub.admitUnpaid);
+    });
+
+    it('gives back each one\'s place in its sender\'s allowance once every replay has run', async () => {
+      const queued = [queuedUpdate(1), queuedUpdate(2)];
+      globalStateStub.getPendingUpdates = sinon.stub().returns(queued);
+
+      await messageStore.processPendingUpdates('test');
+
+      queued.forEach(({ release }) => {
+        sinon.assert.calledOnce(release);
+        expect(release.firstCall.callId, 'a place was given back before its replay took one').to.be.above(unpaidAdmissionStub.admitUnpaid.secondCall.callId);
+      });
+    });
+
+    it('gives back the place of every queued update when one fails and the rest are dropped', async () => {
+      const queued = [queuedUpdate(1), queuedUpdate(2), queuedUpdate(3)];
+      globalStateStub.getPendingUpdates = sinon.stub().returns(queued);
+      unpaidAdmissionStub.admitUnpaid.onSecondCall().rejects(new Error('not valid'));
+
+      await messageStore.processPendingUpdates('test');
+
+      sinon.assert.calledTwice(unpaidAdmissionStub.admitUnpaid);
+      sinon.assert.calledOnceWithExactly(globalStateStub.clearPendingUpdates, 'test');
+      queued.forEach(({ release }) => sinon.assert.calledOnce(release));
+    });
+  });
+
   describe('appRunningBroadcastOf', () => {
     function databaseAnswering(findOne) {
       dbHelperStub.databaseConnection.returns({

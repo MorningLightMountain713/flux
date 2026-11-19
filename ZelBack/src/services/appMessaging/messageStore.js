@@ -1960,16 +1960,23 @@ async function processPendingUpdates(appName) {
   const pendingUpdates = globalState.getPendingUpdates(appName);
   if (pendingUpdates.length === 0) return;
   log.info(`Processing ${pendingUpdates.length} pending updates for ${appName}`);
-  for (let idx = 0; idx < pendingUpdates.length; idx += 1) {
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      await storeAppTemporaryMessage(pendingUpdates[idx].message);
-      log.info(`Processed pending update ${idx + 1}/${pendingUpdates.length} for ${appName}`);
-    } catch (error) {
-      log.warn(`Pending update for ${appName} failed: ${error.message}. Clearing ${pendingUpdates.length - idx} remaining updates.`);
-      globalState.clearPendingUpdates(appName);
-      break;
+  // In height order. Each gives back its place in its sender's allowance once its
+  // replay has taken a place of its own, or it is dropped.
+  try {
+    for (let idx = 0; idx < pendingUpdates.length; idx += 1) {
+      try {
+        // It passed the authenticated-link rule when it was queued.
+        // eslint-disable-next-line no-await-in-loop
+        await storeAppTemporaryMessage(pendingUpdates[idx].message, { authenticated: true });
+        log.info(`Processed pending update ${idx + 1}/${pendingUpdates.length} for ${appName}`);
+      } catch (error) {
+        log.warn(`Pending update for ${appName} failed: ${error.message}. Clearing ${pendingUpdates.length - idx} remaining updates.`);
+        globalState.clearPendingUpdates(appName);
+        break;
+      }
     }
+  } finally {
+    pendingUpdates.forEach((pendingUpdate) => pendingUpdate.release?.());
   }
 }
 
