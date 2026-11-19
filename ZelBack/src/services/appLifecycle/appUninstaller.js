@@ -1008,6 +1008,8 @@ async function uninstallApplication(appName, options = {}) {
       }
     }
 
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.REMOVAL_BEFORE_TEARDOWN, appName);
+
     // Drive the deferred destructive teardown. A background removal (cancel/expiry) fires
     // it and returns now; a foreground removal (redeploy/rollback/REST) awaits it.
     teardownStarted = true;

@@ -386,7 +386,7 @@ describe('explorerService tests', () => {
       sinon.assert.calledWith(logInfoSpy, 'Processing Explorer Block Height: 695000');
     });
 
-    it('hands the give-up pass the installed apps and the elected-primary check at a removal-period tip block', async () => {
+    it('hands the give-up pass the block times it and the pass before fell due on, and the elected-primary check, at a removal-period tip block', async () => {
       // 695,002 is a multiple of removeFluxAppsPeriod (11) below the PON fork, and of
       // neither the hash-rebuild nor the benchmark period.
       const blockHeight = 695_002;
@@ -394,18 +394,23 @@ describe('explorerService tests', () => {
       dbStubUpdate.returns(true);
       dbStubCollectionStats.returns({ size: 10_000, count: 15, avgObjSize: 1111 });
       daemonStatusStub.returns({ synced: true });
-      daemonServiceBlockchainRpcsStub.returns({
+      daemonServiceBlockchainRpcsStub.callsFake(async ({ hashheight }) => ({
         status: 'success',
         data: {
-          tx: [], height: blockHeight, time: 1_700_000_000, confirmations: 1,
+          tx: [], height: hashheight, time: 1_700_000_000 - (blockHeight - hashheight) * 30, confirmations: 1,
         },
-      });
+      }));
 
       await explorerService.processOneBlock(blockHeight, true, { atTip: true });
 
       sinon.assert.calledOnce(giveUpStub);
       const [deps] = giveUpStub.firstCall.args;
-      expect(deps).to.deep.equal({ isElectedPrimary: appOperations.isElectedPrimary });
+      expect(deps).to.deep.equal({
+        pass: { timeMs: 1_700_000_000_000, previousTimeMs: (1_700_000_000 - 11 * 30) * 1000 },
+        dueHeight: blockHeight,
+        period: 11,
+        isElectedPrimary: appOperations.isElectedPrimary,
+      });
     });
 
     it('past the Proof of Node height the removal period counts four blocks for each of the chain\'s first', async () => {

@@ -25,6 +25,7 @@ const fluxEventBus = require('../utils/fluxEventBus');
 const operationRegistry = require('../utils/operationRegistry');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const registryManager = require('../appDatabase/registryManager');
+const daemonServiceUtils = require('../daemonService/daemonServiceUtils');
 const appRecords = require('../appDatabase/appRecords');
 const residentialNodeDosService = require('../residentialNodeDosService');
 const appEvacuationSafety = require('./appEvacuationSafety');
@@ -79,7 +80,7 @@ const GiveUpReason = Object.freeze({ SURPLUS: 'SURPLUS', EVACUATION: 'EVACUATION
 // next pass re-establishes.
 const refusedSince = new Map();
 
-// Component identifier -> give-up passes it has spent stood down.
+// Component identifier -> the hand-back turn it stood down in.
 //
 // A stood-down component is one this node stopped so it could hand the app
 // back. THIS IS WHAT KEEPS IT STOPPED: the election runs every few seconds and
@@ -89,12 +90,6 @@ const refusedSince = new Map();
 // whole mechanism: no wire state, no negotiation, this node declining to stand
 // for an office it is trying to leave.
 const standingDown = new Map();
-
-// Passes a stood-down component may wait before this node gives up on leaving
-// and stands for election again. The alternative to a cap is a component
-// stopped here AND running nowhere else, which is worse than the
-// stuck-but-serving state the stand-down exists to end.
-const STAND_DOWN_PASSES_BEFORE_GIVING_UP = 6;
 
 /**
  * Whether the give-up pass has this component standing down, so the election
@@ -127,25 +122,46 @@ function appOfIdentifier(identifier) {
 }
 
 /**
- * Age every stand-down by one pass. A component whose app this node no longer
- * holds left by some route this pass never saw, so its record is a leak; one
- * that has waited out the cap is stopped here and running nowhere, so it
- * stands for election again.
+ * End the stand-downs that have nothing left to hold: one for an app this node
+ * no longer holds left by some route this pass never saw, and one on a node no
+ * longer evacuating has nothing left to wait for, so it stands for election
+ * again. Run before the pass acts on any app, so a stopped component is not
+ * held a pass longer by an action on another.
  *
  * @param {Set<string>} heldNames apps installed on this node
+ * @param {boolean} evacuating
  */
-function ageStandDowns(heldNames) {
-  for (const [identifier, passes] of standingDown) {
+function releaseStandDowns(heldNames, evacuating) {
+  for (const identifier of [...standingDown.keys()]) {
     if (!heldNames.has(appOfIdentifier(identifier))) {
       standingDown.delete(identifier);
-      continue;
-    }
-    if (passes >= STAND_DOWN_PASSES_BEFORE_GIVING_UP) {
+    } else if (!evacuating) {
       standingDown.delete(identifier);
-      log.warn(`giveUp - ${identifier} stood down ${passes} passes without being able to leave; standing for election again`);
-      continue;
+      log.warn(`giveUp - ${identifier} stood down on a node that is no longer evacuating; standing for election again`);
+      fluxEventBus.publish('giveUp:standDownReleased', { identifier, reason: 'NOT_EVACUATING' });
     }
-    standingDown.set(identifier, passes + 1);
+  }
+}
+
+/**
+ * End this app's stand-downs whose component has owned a whole turn since it
+ * stood down without the app leaving: a component stopped here and running
+ * nowhere is worse than the state the stand-down exists to end, so it stands
+ * for election again.
+ *
+ * @param {string} appName
+ * @param {string[]} holderKeys the app's holders by their signed announcements
+ * @param {string|null} ownKey this node's signing key
+ * @param {number} currentTurn
+ */
+function releaseOwnedTurnStandDowns(appName, holderKeys, ownKey, currentTurn) {
+  for (const [identifier, stoodDownTurn] of [...standingDown]) {
+    if (appOfIdentifier(identifier) === appName
+      && residentialNodeDosService.ownedTurnSince(holderKeys, ownKey, stoodDownTurn, currentTurn)) {
+      standingDown.delete(identifier);
+      log.warn(`giveUp - ${identifier} stood down and owned a turn since without being able to leave; standing for election again`);
+      fluxEventBus.publish('giveUp:standDownReleased', { identifier, reason: 'OWNED_TURN_PASSED' });
+    }
   }
 }
 
@@ -395,18 +411,18 @@ async function surplusVerdict(app, locations, localSocketAddr, deps) {
  * The pacing half of the drain; says nothing about safety.
  *
  * @param {{name: string, instances: number}} app
- * @param {object[]} locations
- * @param {string} localSocketAddr
+ * @param {{holders: Array<{key: string, expireAt: Date}>, ownKey: string|null,
+ *   pass: {timeMs: number, previousTimeMs: number}}} turn the app's holders by
+ *   their signed announcements, this node's signing key, and the block times the
+ *   pass and the one before it fell due on
  * @returns {{giveUp: boolean, code: string|null, detail: string}}
  */
-function evacuationVerdict(app, locations, localSocketAddr) {
+function evacuationVerdict(app, { holders, ownKey, pass }) {
   if (!residentialNodeDosService.isEvacuating()) {
     return { giveUp: false, code: null, detail: '' };
   }
   const minInstances = app.instances || config.get('fluxapps.minimumInstances');
-  const verdict = residentialNodeDosService.mayEvacuateApp(
-    app.name, locations, localSocketAddr, minInstances,
-  );
+  const verdict = residentialNodeDosService.mayEvacuateApp(holders, ownKey, minInstances, pass);
   if (verdict.ok) {
     return {
       giveUp: true, code: verdict.code, detail: 'node is not fit to serve and is handing its apps back',
@@ -467,11 +483,23 @@ async function repairIfStrandedOnRefusal(appName, safety, locations, localSocket
  * departures in a pass would take a second copy off an app that is already
  * mid-replacement.
  *
- * @param {object} [deps] injected for testing
+ * Every node judges a pass at the block times it and the pass before it fell
+ * due on, so the turn each holder computes is the same however late it runs.
+ *
+ * @param {object} deps
+ * @param {{timeMs: number, previousTimeMs: number}} deps.pass the block times,
+ *   epoch ms, of the block this pass fell due on and of the one before it
+ * @param {number} deps.dueHeight the height this pass fell due on
+ * @param {number} deps.period blocks between passes
+ * @param {function} [deps.isElectedPrimary]
+ * @param {function} [deps.runningLocally] injected for testing
  * @returns {Promise<{considered: number, gaveUp: string|null}>}
  */
-async function checkAndGiveUpAnApp(deps = {}) {
+async function checkAndGiveUpAnApp(deps) {
   const {
+    pass,
+    dueHeight,
+    period,
     isElectedPrimary,
     runningLocally = isComponentRunningLocally,
   } = deps;
@@ -482,7 +510,9 @@ async function checkAndGiveUpAnApp(deps = {}) {
   if (operationRegistry.anyHeldOfType('install', 'remove', 'redeploy', 'rebuild', 'reconcile')) {
     return { considered: 0, gaveUp: null };
   }
-  if (!residentialNodeDosService.isEvacuating()) {
+  const evacuating = residentialNodeDosService.isEvacuating();
+  if (!evacuating) {
+    if (standingDown.size) releaseStandDowns(new Set(await residentialNodeDosService.listInstalledApps() || []), false);
     return { considered: 0, gaveUp: null };
   }
   await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.GIVEUP_BEFORE_PASS);
@@ -494,8 +524,12 @@ async function checkAndGiveUpAnApp(deps = {}) {
   }
 
   const names = await residentialNodeDosService.listInstalledApps();
-  ageStandDowns(new Set(names || []));
+  releaseStandDowns(new Set(names || []), evacuating);
   if (!names || !names.length) return { considered: 0, gaveUp: null };
+
+  const currentTurn = residentialNodeDosService.turnOf(pass.timeMs);
+  const previousTurn = residentialNodeDosService.turnOf(pass.previousTimeMs);
+  const ownKey = await fluxNetworkHelper.getFluxNodePublicKey();
 
   // One peer view for the pass. A peer's liveness must not be carried into the
   // next one: held over, it reports a recovered holder as dead or a dead one as
@@ -509,11 +543,23 @@ async function checkAndGiveUpAnApp(deps = {}) {
     const installed = await appRecords.hostedInstances().byName(appName);
     if (!installed) continue;
 
+    // eslint-disable-next-line no-await-in-loop
+    const holders = await registryManager.signedHoldersOf(appName, pass.timeMs);
+    const holderKeys = holders.map((holder) => holder.key);
+    // What this node judged the turn on, so nodes judging one pass can be compared.
+    fluxEventBus.publish('giveUp:turn', {
+      appName,
+      dueHeight,
+      turn: currentTurn,
+      previousTurn,
+      owner: residentialNodeDosService.turnOwner(holderKeys, currentTurn),
+      holders: holderKeys,
+    });
+    releaseOwnedTurnStandDowns(appName, holderKeys, ownKey, currentTurn);
+
     const decision = {
       reason: GiveUpReason.EVACUATION,
-      ...evacuationVerdict(
-        { name: appName, instances: installed.spec.instances }, locations || [], localSocketAddr,
-      ),
+      ...evacuationVerdict({ name: appName, instances: installed.spec.instances }, { holders, ownKey, pass }),
     };
     considered += 1;
     // Emitted once per app per pass, whichever way it went, so a reader can tell
@@ -557,9 +603,9 @@ async function checkAndGiveUpAnApp(deps = {}) {
           // the standby coming up against the election's intent.
           appReconciler.setControllerDesired(identifier, 'stopped', 'standing down to hand the app back');
           // Excluded from the election from this pass on, or the election
-          // hands the role straight back. Aged on every pass, so a stand-down
-          // renewed here starts its wait again.
-          standingDown.set(identifier, 0);
+          // hands the role straight back. A stand-down renewed here starts its
+          // wait for an owned turn again.
+          standingDown.set(identifier, currentTurn);
         }
         noteRefusal(appName, `standing down ${safety.standDown.join(', ')} before handing it back`);
       } else {
@@ -577,6 +623,23 @@ async function checkAndGiveUpAnApp(deps = {}) {
     }
 
     clearRefusals(appName);
+
+    // The next holder to own a turn decides no sooner than two passes after the
+    // one this decided on. A removal tells the network before it tears anything
+    // down, and one started within a pass of its decision leaves a whole pass for
+    // that to reach every holder first. Later, it is left to a later turn.
+    // eslint-disable-next-line no-await-in-loop
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.GIVEUP_BEFORE_REMOVAL, appName);
+    // eslint-disable-next-line no-await-in-loop
+    const count = await daemonServiceUtils.executeCall('getBlockCount', [], { useCache: false });
+    const tip = count?.status === 'success' ? count.data : null;
+    if (tip === null || tip >= dueHeight + period) {
+      log.warn(`giveUp - ${appName} not handed back: the chain is at ${tip ?? 'an unknown height'} and this pass decided on ${dueHeight}; a later turn asks again`);
+      fluxEventBus.publish('giveUp:decisionStale', { appName, dueHeight, tip });
+      if (attempted) leavingCopy.giveBack(attempted);
+      return { considered, gaveUp: null };
+    }
+
     log.warn(`REMOVAL REASON: ${decision.reason} - ${appName} (${decision.detail}; ${safety.reason})`);
     let result;
     try {

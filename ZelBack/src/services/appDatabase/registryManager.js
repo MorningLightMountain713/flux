@@ -204,6 +204,66 @@ async function appsListedAt(socketAddress) {
   return [...new Set(rows.map((row) => row.name))];
 }
 
+/**
+ * The holders of an app by their own signed word: each signing key whose newest
+ * standing version 2 announcement names the app, and which has signed no removal
+ * of the app since. A record stands while its expireAt is after `atMs`, so nodes
+ * judging one instant count the same records whether or not their own expiry
+ * sweep has run.
+ *
+ * Certificates, departures and the location table are not read: each node holds
+ * them on its own evidence, so they can count an app's holders differently on
+ * two nodes. Nothing here is removed except by the holder that signed it, or by
+ * time.
+ * @param {string} appName Global app name, in any letter case.
+ * @param {number} atMs The instant judged at, epoch ms.
+ * @returns {Promise<Array<{key: string, ip: string, expireAt: Date}>>} One per
+ *   signing key, its newest announcement's address and expiry.
+ */
+async function signedHoldersOf(appName, atMs) {
+  const nameKey = String(appName).toLowerCase();
+  const standing = { $gt: new Date(atMs) };
+  const projection = {
+    _id: 0, ip: 1, type: 1, broadcastedAt: 1, expireAt: 1, appNames: 1, 'envelope.pubKey': 1,
+  };
+  const events = stateEvents();
+  const naming = await events.find({
+    type: 'apprunning', dedupKey: 'v2', appNames: nameKey, expireAt: standing,
+  }, { projection }).toArray();
+  const keys = [...new Set(naming.map((event) => event.envelope?.pubKey).filter(Boolean))];
+  if (!keys.length) return [];
+
+  // A key's newest announcement decides: one made since, from any address, that
+  // no longer names the app means it no longer holds it.
+  const [announcements, removals] = await Promise.all([
+    events.find({
+      type: 'apprunning', dedupKey: 'v2', 'envelope.pubKey': { $in: keys }, expireAt: standing,
+    }, { projection }).toArray(),
+    events.find({
+      type: 'appremoved', appNameLower: nameKey, 'envelope.pubKey': { $in: keys }, expireAt: standing,
+    }, { projection }).toArray(),
+  ]);
+  const newest = new Map();
+  announcements.forEach((event) => {
+    const key = event.envelope.pubKey;
+    const held = newest.get(key);
+    if (!held || event.broadcastedAt > held.broadcastedAt) newest.set(key, event);
+  });
+  const removedAt = new Map();
+  removals.forEach((event) => {
+    const key = event.envelope.pubKey;
+    if (!removedAt.has(key) || event.broadcastedAt > removedAt.get(key)) removedAt.set(key, event.broadcastedAt);
+  });
+
+  const holders = [];
+  newest.forEach((event, key) => {
+    if (!(event.appNames ?? []).includes(nameKey)) return;
+    if (removedAt.has(key) && removedAt.get(key) > event.broadcastedAt) return;
+    holders.push({ key, ip: event.ip, expireAt: event.expireAt });
+  });
+  return holders;
+}
+
 // How many recorded moves are followed from one address.
 const MAX_ADDRESS_MOVES_FOLLOWED = 8;
 
@@ -1394,6 +1454,7 @@ module.exports = {
   getScannedHeight,
   storeGlobalSpec,
   setOnSpecStored,
+  signedHoldersOf,
   getAppHashes,
   getAppHashesAPI,
   appLocation,

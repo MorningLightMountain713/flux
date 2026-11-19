@@ -1445,6 +1445,85 @@ describe('registryManager tests', () => {
     });
   });
 
+  describe('signedHoldersOf', () => {
+    const eventsCollection = config.database.appsglobal.collections.appStateEvents;
+    const AT = 1_800_000_000_000;
+    const standing = new Date(AT + 3_600_000);
+
+    const report = (ip, key, names, broadcastedAt, expireAt = standing) => ({
+      ip,
+      type: 'apprunning',
+      dedupKey: 'v2',
+      broadcastedAt: new Date(broadcastedAt),
+      expireAt,
+      appNames: names.map((name) => name.toLowerCase()),
+      data: { version: 2, apps: names.map((name) => ({ name })) },
+      envelope: { pubKey: key },
+    });
+    const removal = (ip, key, appName, broadcastedAt) => ({
+      ip,
+      type: 'appremoved',
+      dedupKey: `appremoved:${appName}`,
+      broadcastedAt: new Date(broadcastedAt),
+      expireAt: standing,
+      appNameLower: appName.toLowerCase(),
+      data: { appName },
+      envelope: { pubKey: key },
+    });
+
+    beforeEach(async () => {
+      await database.collection(eventsCollection).deleteMany({});
+    });
+
+    it('names each key whose newest standing report names the app, in any letter case', async () => {
+      await database.collection(eventsCollection).insertMany([
+        report('1.1.1.1:16127', 'k1', ['MyApp', 'other'], AT - 1000),
+        report('2.2.2.2:16127', 'k2', ['other'], AT - 1000),
+      ]);
+
+      const holders = await registryManager.signedHoldersOf('myapp', AT);
+
+      expect(holders).to.deep.equal([{ key: 'k1', ip: '1.1.1.1:16127', expireAt: standing }]);
+    });
+
+    it('counts a key once, by its newest report: one at a new address that no longer names the app ends it', async () => {
+      await database.collection(eventsCollection).insertMany([
+        report('1.1.1.1:16127', 'k1', ['myapp'], AT - 5000),
+        report('9.9.9.9:16127', 'k1', ['other'], AT - 1000),
+        report('2.2.2.2:16127', 'k2', ['myapp'], AT - 5000),
+        report('8.8.8.8:16127', 'k2', ['myapp'], AT - 1000),
+      ]);
+
+      const holders = await registryManager.signedHoldersOf('myapp', AT);
+
+      expect(holders).to.deep.equal([{ key: 'k2', ip: '8.8.8.8:16127', expireAt: standing }]);
+    });
+
+    it('drops a key that signed a removal of the app after its report, and keeps one that reported it again since', async () => {
+      await database.collection(eventsCollection).insertMany([
+        report('1.1.1.1:16127', 'k1', ['myapp'], AT - 5000),
+        removal('1.1.1.1:16127', 'k1', 'MyApp', AT - 1000),
+        report('2.2.2.2:16127', 'k2', ['myapp'], AT - 1000),
+        removal('2.2.2.2:16127', 'k2', 'myapp', AT - 5000),
+      ]);
+
+      const holders = await registryManager.signedHoldersOf('myapp', AT);
+
+      expect(holders.map((holder) => holder.key)).to.deep.equal(['k2']);
+    });
+
+    it('counts only records still standing at the instant judged, whether or not they are swept', async () => {
+      await database.collection(eventsCollection).insertMany([
+        report('1.1.1.1:16127', 'k1', ['myapp'], AT - 5000, new Date(AT)),
+        report('2.2.2.2:16127', 'k2', ['myapp'], AT - 5000),
+      ]);
+
+      const holders = await registryManager.signedHoldersOf('myapp', AT);
+
+      expect(holders.map((holder) => holder.key)).to.deep.equal(['k2']);
+    });
+  });
+
   describe('the v1 list routes', () => {
     it('getGlobalAppsSpecifications asks the registry for the records matching the hash, owner and name given, and serves each as registered', async () => {
       const app = await registeredSpec(await v8Spec({ name: 'listed' }), { hash: 'h-listed', height: 10 });

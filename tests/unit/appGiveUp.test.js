@@ -22,6 +22,7 @@ const nodeDownStore = require('../../ZelBack/src/services/appMessaging/nodeDownS
 const leavingCopy = require('../../ZelBack/src/services/appLifecycle/leavingCopy');
 const syncthingIgnorePolicy = require('../../ZelBack/src/services/appSystem/syncthingIgnorePolicy');
 const syncthingFolderStateMachine = require('../../ZelBack/src/services/appMonitoring/syncthingFolderStateMachine');
+const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
 const domain = require('./fixtures/appDomain');
 const { loadSpecLibrary, v9Spec, V9_SUBMISSION } = require('./fixtures/fluxSpec');
 const { stubHostedInstances, installedRecord } = require('./fixtures/appRecords');
@@ -37,7 +38,22 @@ describe('appGiveUp - handing an app back', () => {
   let mayEvacuate;
   let safety;
 
+  const OWN_KEY = '04own';
+  const HOLDERS = [
+    { key: OWN_KEY, ip: LOCAL, expireAt: new Date(2_000_000_000_000) },
+    { key: '04peer', ip: '5.6.7.8:16127', expireAt: new Date(2_000_000_000_000) },
+  ];
+  const DUE_HEIGHT = 1000;
+  const PERIOD = 10;
+  // The block times the pass and the one before it fell due on.
+  const PASS = { timeMs: 1_800_000_000_000, previousTimeMs: 1_800_000_000_000 - 300_000 };
+  let holdersOf;
+  let blockCount;
+
   const deps = () => ({
+    pass: PASS,
+    dueHeight: DUE_HEIGHT,
+    period: PERIOD,
     isElectedPrimary: async () => false,
     runningLocally: async () => false,
   });
@@ -66,6 +82,10 @@ describe('appGiveUp - handing an app back', () => {
     noteEvacuated = sinon.stub(residentialNodeDosService, 'noteEvacuated');
     sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves(LOCAL);
     sinon.stub(registryManager, 'appLocation').resolves([{ ip: LOCAL }, { ip: '5.6.7.8:16127' }]);
+    holdersOf = sinon.stub(registryManager, 'signedHoldersOf').resolves(HOLDERS);
+    sinon.stub(fluxNetworkHelper, 'getFluxNodePublicKey').resolves(OWN_KEY);
+    blockCount = sinon.stub(daemonServiceUtils, 'executeCall').withArgs('getBlockCount')
+      .resolves({ status: 'success', data: DUE_HEIGHT + 1 });
     stubHostedInstances().byName.resolves(installedRecord(installedAppOne));
     safety = sinon.stub(appEvacuationSafety, 'canSafelyRemoveApp').resolves(safe);
     uninstall = sinon.stub(appUninstaller, 'uninstallApplication')
@@ -101,7 +121,49 @@ describe('appGiveUp - handing an app back', () => {
   it('paces a departure against the app\'s own instance count', async () => {
     await appGiveUp.checkAndGiveUpAnApp(deps());
 
-    expect(mayEvacuate.firstCall.args[3]).to.equal(5);
+    expect(mayEvacuate.firstCall.args[2]).to.equal(5);
+  });
+
+  describe('the hand-back turn', () => {
+    it('asks the turn rule with the app\'s signed holders at the pass\'s block time, this node\'s key and the pass', async () => {
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.calledWithExactly(holdersOf, 'appone', PASS.timeMs);
+      expect(mayEvacuate.firstCall.args).to.deep.equal([HOLDERS, OWN_KEY, 5, PASS]);
+    });
+
+    it('says what it judged the turn on, for every app it considers', async () => {
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      const turn = residentialNodeDosService.turnOf(PASS.timeMs);
+      const keys = HOLDERS.map((holder) => holder.key);
+      expect(eventsOf('giveUp:turn')[0]).to.deep.equal({
+        appName: 'appone',
+        dueHeight: DUE_HEIGHT,
+        turn,
+        previousTurn: residentialNodeDosService.turnOf(PASS.previousTimeMs),
+        owner: residentialNodeDosService.turnOwner(keys, turn),
+        holders: keys,
+      });
+    });
+
+    it('does not make a removal the chain has outrun since the pass decided it', async () => {
+      blockCount.resolves({ status: 'success', data: DUE_HEIGHT + PERIOD });
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal(null);
+      expect(uninstall.called).to.be.false;
+      expect(eventsOf('giveUp:decisionStale')).to.deep.equal([{ appName: 'appone', dueHeight: DUE_HEIGHT, tip: DUE_HEIGHT + PERIOD }]);
+    });
+
+    it('does not make a removal when the chain\'s height cannot be read', async () => {
+      blockCount.resolves({ status: 'error', data: { message: 'down' } });
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(uninstall.called).to.be.false;
+    });
   });
 
   it('does nothing at all when the node is not evacuating', async () => {
@@ -422,22 +484,37 @@ describe('appGiveUp - handing an app back', () => {
       expect(appGiveUp.isStandingDown('web_appone')).to.equal(false);
     });
 
-    it('stands for election again after six passes stood down without leaving', async () => {
+    it('stands for election again once it has owned a turn since it stood down without leaving', async () => {
       // Stopped here and running nowhere is worse than the stuck-but-serving
       // state a stand-down exists to end.
       safety.resolves(standDown);
       sinon.stub(appReconciler, 'setControllerDesired');
+      const owned = sinon.stub(residentialNodeDosService, 'ownedTurnSince').returns(false);
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
       safety.resolves({ safe: false, code: 'NO_SYNCED_PEER', reason: 'no connected peer holds the folder in full' });
-      for (let pass = 1; pass <= 6; pass += 1) {
-        // eslint-disable-next-line no-await-in-loop
-        await appGiveUp.checkAndGiveUpAnApp(deps());
-        expect(appGiveUp.isStandingDown('web_appone'), `pass ${pass}`).to.equal(true);
-      }
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+      expect(appGiveUp.isStandingDown('web_appone'), 'released before it owned a turn').to.equal(true);
+
+      owned.returns(true);
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      const turn = residentialNodeDosService.turnOf(PASS.timeMs);
+      sinon.assert.calledWithExactly(owned, HOLDERS.map((holder) => holder.key), OWN_KEY, turn, turn);
+      expect(appGiveUp.isStandingDown('web_appone')).to.equal(false);
+      expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([{ identifier: 'web_appone', reason: 'OWNED_TURN_PASSED' }]);
+    });
+
+    it('stands for election again once the node stops evacuating', async () => {
+      safety.resolves(standDown);
+      sinon.stub(appReconciler, 'setControllerDesired');
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      residentialNodeDosService.isEvacuating.returns(false);
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
       expect(appGiveUp.isStandingDown('web_appone')).to.equal(false);
+      expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([{ identifier: 'web_appone', reason: 'NOT_EVACUATING' }]);
     });
 
     it('announces the stand-down, naming what must stop', async () => {
