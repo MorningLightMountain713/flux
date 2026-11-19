@@ -14,8 +14,9 @@ import { componentIdentifier, folderIdOf } from '../framework/container.js';
 import { loadSharedConfig } from '../framework/coupled-knobs.js';
 import {
   subnet, TARGET, SECOND_TARGET, bootResidentialFleet, seedApp, returnToService,
-  elapseSettleWindow, runningComponents, departureWaitMs, RESIDENTIAL_PACING, PASS_MS,
+  elapseSettleWindow, runningComponents, departureWaitMs, RESIDENTIAL_PACING, PASS_MS, fleetNodes,
 } from '../framework/residential-fleet.js';
+import { allowFromNow } from '../framework/time-budget.js';
 import { keysOf, untilOwnedTurnEndsMs } from '../framework/handback-turns.js';
 
 // Where an app runs, as node 2 derives it from its app state event log and
@@ -173,14 +174,16 @@ describe('Residential node evacuation: standing down as the elected primary', fu
     const client = env.clients[TARGET - 1];
     const removal = () => client.getEventBuffer().find((e) => e.event === 'app:removed' && e.data?.name === 'primaryapp');
     await stopTicker();
-    await driveUntil(client, async () => removal() !== undefined, {
-      timeoutMs: untilOwnedTurnEndsMs({
-        holders: keysOf([1, 2, 3, 4, 5]),
-        owners: keysOf([TARGET]),
-        turnMs: RESIDENTIAL_PACING.handbackTurnMs,
-        fromMs: stoodDownTurn * RESIDENTIAL_PACING.handbackTurnMs,
-      }) + (2 * PASS_MS),
-    });
+    // The pass it stood down on may be the last of its turn, so the budget runs to
+    // the end of the next turn it owns; a later pass of the same turn comes sooner.
+    const budgetMs = untilOwnedTurnEndsMs({
+      holders: keysOf(fleetNodes(env)),
+      owners: keysOf([TARGET]),
+      turnMs: RESIDENTIAL_PACING.handbackTurnMs,
+      fromMs: (stoodDownTurn + 1) * RESIDENTIAL_PACING.handbackTurnMs,
+    }) + (2 * PASS_MS);
+    allowFromNow(this, budgetMs + 180000);
+    await driveUntil(client, async () => removal() !== undefined, { timeoutMs: budgetMs });
     await startTicker();
     const removed = removal();
 
