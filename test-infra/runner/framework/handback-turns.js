@@ -21,10 +21,14 @@ export function keysOf(nodes) {
  * @param {number} opts.turnMs
  * @param {number} opts.fromMs Block time to search from.
  * @returns {{turn: number, owner: string, startMs: number}}
+ * @throws when none of `owners` is among `holders`: no turn is ever theirs.
  */
 export function nextOwnedTurn({
   holders, owners, turnMs, fromMs,
 }) {
+  if (!owners.some((owner) => holders.includes(owner))) {
+    throw new Error(`nextOwnedTurn: none of the ${owners.length} owner(s) is among the ${holders.length} holder(s), so no turn is ever theirs`);
+  }
   for (let turn = turnOf(fromMs, turnMs); ; turn += 1) {
     const owner = turnOwner(holders, turn);
     if (owners.includes(owner)) return { turn, owner, startMs: turn * turnMs };

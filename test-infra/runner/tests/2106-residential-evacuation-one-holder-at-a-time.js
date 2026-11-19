@@ -93,7 +93,7 @@ describe('Residential node evacuation: one holder at a time', function () {
     await stopTicker();
     await driveUntil(env.clients[TARGET - 1],
       async () => refusal !== null || departures() >= 2,
-      { timeoutMs: departureWaitMs([TARGET, SECOND_TARGET]) });
+      { timeoutMs: departureWaitMs([TARGET, SECOND_TARGET], env.nodeCount) });
     await startTicker();
 
     expect(departures(), 'both holders handed the same app back, so one-at-a-time did not hold')

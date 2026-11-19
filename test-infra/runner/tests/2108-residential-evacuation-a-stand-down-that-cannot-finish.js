@@ -59,7 +59,7 @@ describe('Residential node evacuation: a stand-down that cannot finish', functio
     const stoodDown = () => client.getEventBuffer().find((e) => e.id > anchor && e.event === 'giveUp:standDown'
       && e.data?.appName === appName);
     await stopTicker();
-    await driveUntil(client, async () => stoodDown() !== undefined, { timeoutMs: departureWaitMs([TARGET]) });
+    await driveUntil(client, async () => stoodDown() !== undefined, { timeoutMs: departureWaitMs([TARGET], env.nodeCount) });
     return { event: stoodDown(), folder, identifier };
   }
 

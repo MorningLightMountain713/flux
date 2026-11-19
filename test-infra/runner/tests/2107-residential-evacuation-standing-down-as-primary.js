@@ -110,7 +110,7 @@ describe('Residential node evacuation: standing down as the elected primary', fu
     // stand-down is the first thing its evacuation reaches.
     await stopTicker();
     await driveUntil(env.clients[TARGET - 1], async () => standDownVerdict !== null,
-      { timeoutMs: departureWaitMs([TARGET]) });
+      { timeoutMs: departureWaitMs([TARGET], env.nodeCount) });
     await startTicker();
 
     const verdict = await stoodDown;
@@ -299,7 +299,7 @@ describe('Residential node evacuation: standing down as the elected primary', fu
       // has its own couplings to check first.
       await stopTicker();
       await driveUntil(env.clients[TARGET - 1], async () => unknownRefusal !== null,
-      { timeoutMs: departureWaitMs([TARGET]) });
+      { timeoutMs: departureWaitMs([TARGET], env.nodeCount) });
       await startTicker();
 
       const verdict = await refused;
