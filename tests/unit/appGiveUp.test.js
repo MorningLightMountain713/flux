@@ -482,11 +482,13 @@ describe('appGiveUp - handing an app back', () => {
   });
 
   describe('standing down', () => {
+    // A v9 component identifier: the component's name and the app's minted identity.
+    const IDENTIFIER = 'web_bq4xjzvhk2mfa7';
     const standDown = {
       safe: false,
       code: 'STAND_DOWN_REQUIRED',
       reason: 'this node is the elected primary; stop the component before handing the app back',
-      standDown: ['web_appone'],
+      standDown: [IDENTIFIER],
     };
 
     afterEach(() => {
@@ -501,25 +503,26 @@ describe('appGiveUp - handing an app back', () => {
 
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
-      sinon.assert.calledWith(setDesired, 'web_appone', 'stopped', 'standing down to hand the app back');
+      sinon.assert.calledWith(setDesired, IDENTIFIER, 'stopped', 'standing down to hand the app back');
       expect(uninstall.called, 'a stand-down is not a removal').to.be.false;
     });
 
     it('keeps a stood-down component out of the election until the app has left this node', async () => {
       // The election would otherwise find the component not running here and
       // start it again within a cycle, undoing the stand-down every cycle.
-      safety.resolves(standDown);
+      safety.withArgs('appone').resolves(standDown);
+      safety.withArgs('apptwo').resolves(safe);
       sinon.stub(appReconciler, 'setControllerDesired');
 
       await appGiveUp.checkAndGiveUpAnApp(deps());
-      expect(appGiveUp.isStandingDown('web_appone')).to.equal(true);
+      expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(true);
 
       // the app leaves this node by any route: the next pass no longer holds it
       residentialNodeDosService.listInstalledApps.resolves(['apptwo']);
       safety.resolves(safe);
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
-      expect(appGiveUp.isStandingDown('web_appone')).to.equal(false);
+      expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(false);
     });
 
     it('stands for election again once it has owned a turn since it stood down without leaving', async () => {
@@ -532,15 +535,15 @@ describe('appGiveUp - handing an app back', () => {
 
       safety.resolves({ safe: false, code: 'NO_SYNCED_PEER', reason: 'no connected peer holds the folder in full' });
       await appGiveUp.checkAndGiveUpAnApp(deps());
-      expect(appGiveUp.isStandingDown('web_appone'), 'released before it owned a turn').to.equal(true);
+      expect(appGiveUp.isStandingDown(IDENTIFIER), 'released before it owned a turn').to.equal(true);
 
       owned.returns(true);
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
       const turn = residentialNodeDosService.turnOf(PASS.timeMs);
       sinon.assert.calledWithExactly(owned, HOLDERS.map((holder) => holder.key), OWN_KEY, turn, turn);
-      expect(appGiveUp.isStandingDown('web_appone')).to.equal(false);
-      expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([{ identifier: 'web_appone', reason: 'OWNED_TURN_PASSED' }]);
+      expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(false);
+      expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([{ identifier: IDENTIFIER, reason: 'OWNED_TURN_PASSED' }]);
     });
 
     it('stands for election again once the node stops evacuating', async () => {
@@ -551,8 +554,8 @@ describe('appGiveUp - handing an app back', () => {
       residentialNodeDosService.isEvacuating.returns(false);
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
-      expect(appGiveUp.isStandingDown('web_appone')).to.equal(false);
-      expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([{ identifier: 'web_appone', reason: 'NOT_EVACUATING' }]);
+      expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(false);
+      expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([{ identifier: IDENTIFIER, reason: 'NOT_EVACUATING' }]);
     });
 
     it('announces the stand-down, naming what must stop', async () => {
@@ -565,7 +568,7 @@ describe('appGiveUp - handing an app back', () => {
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
       expect(eventsOf('giveUp:standDown')).to.deep.equal([
-        { appName: 'appone', identifiers: ['web_appone'], reason: 'EVACUATION' },
+        { appName: 'appone', identifiers: [IDENTIFIER], reason: 'EVACUATION' },
       ]);
       // and the pass went on to hand back the app that was ready
       sinon.assert.calledOnceWithExactly(noteEvacuated, 'apptwo');

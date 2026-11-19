@@ -80,7 +80,8 @@ const GiveUpReason = Object.freeze({ SURPLUS: 'SURPLUS', EVACUATION: 'EVACUATION
 // next pass re-establishes.
 const refusedSince = new Map();
 
-// Component identifier -> the hand-back turn it stood down in.
+// Component identifier -> { appName, turn }: the app it belongs to and the
+// hand-back turn it stood down in.
 //
 // A stood-down component is one this node stopped so it could hand the app
 // back. THIS IS WHAT KEEPS IT STOPPED: the election runs every few seconds and
@@ -113,18 +114,6 @@ function forgetStandDowns() {
 }
 
 /**
- * The app an identifier belongs to: `<component>_<app>` above the flat spec
- * versions, the bare app name below them.
- *
- * @param {string} identifier
- * @returns {string}
- */
-function appOfIdentifier(identifier) {
-  const at = identifier.indexOf('_');
-  return at === -1 ? identifier : identifier.slice(at + 1);
-}
-
-/**
  * End the stand-downs that have nothing left to hold: one for an app this node
  * no longer holds left by some route this pass never saw, and one on a node no
  * longer evacuating has nothing left to wait for, so it stands for election
@@ -135,8 +124,8 @@ function appOfIdentifier(identifier) {
  * @param {boolean} evacuating
  */
 function releaseStandDowns(heldNames, evacuating) {
-  for (const identifier of [...standingDown.keys()]) {
-    if (!heldNames.has(appOfIdentifier(identifier))) {
+  for (const [identifier, { appName }] of [...standingDown]) {
+    if (!heldNames.has(appName)) {
       standingDown.delete(identifier);
     } else if (!evacuating) {
       standingDown.delete(identifier);
@@ -158,9 +147,9 @@ function releaseStandDowns(heldNames, evacuating) {
  * @param {number} currentTurn
  */
 function releaseOwnedTurnStandDowns(appName, holderKeys, ownKey, currentTurn) {
-  for (const [identifier, stoodDownTurn] of [...standingDown]) {
-    if (appOfIdentifier(identifier) === appName
-      && residentialNodeDosService.ownedTurnSince(holderKeys, ownKey, stoodDownTurn, currentTurn)) {
+  for (const [identifier, stoodDown] of [...standingDown]) {
+    if (stoodDown.appName === appName
+      && residentialNodeDosService.ownedTurnSince(holderKeys, ownKey, stoodDown.turn, currentTurn)) {
       standingDown.delete(identifier);
       log.warn(`giveUp - ${identifier} stood down and owned a turn since without being able to leave; standing for election again`);
       fluxEventBus.publish('giveUp:standDownReleased', { identifier, reason: 'OWNED_TURN_PASSED' });
@@ -609,7 +598,7 @@ async function runPass(deps) {
           // Excluded from the election from this pass on, or the election
           // hands the role straight back. A stand-down renewed here starts its
           // wait for an owned turn again.
-          standingDown.set(identifier, currentTurn);
+          standingDown.set(identifier, { appName, turn: currentTurn });
         }
         noteRefusal(appName, `standing down ${safety.standDown.join(', ')} before handing it back`);
       } else {
