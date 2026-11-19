@@ -439,9 +439,8 @@ async function processContainerData(params) {
     unsafeFolderIds,
   } = params;
 
-  // Only syncthing-enabled components need folder management. In v9 a sync mode
-  // is minted only for activeStandby and syncFirst, so hasSyncthing()
-  // is exactly the old requiresSyncing() gate.
+  // Only syncthing-enabled components need folder management: activeStandby,
+  // syncFirst and sync.
   if (!deployComp.hasSyncthing()) {
     return;
   }
@@ -576,6 +575,9 @@ async function processContainerData(params) {
       if (syncFolder) delete syncthingFolder.type;
       else syncthingFolder.type = primaryRole.CREATED_FOLDER_TYPE;
     }
+  } else {
+    // A sync folder sends from every holder.
+    syncthingFolder.type = 'sendreceive';
   }
 
   // Nothing arrives in a folder whose local appdata is still to be cleared: what

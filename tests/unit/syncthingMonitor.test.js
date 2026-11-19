@@ -77,12 +77,12 @@ const syncthingFolderStateMachineMock = {
 const syncthingMonitorHelpersMock = {
   sortAndFilterLocations: sinon.stub().callsFake((locs) => locs),
   buildDeviceConfiguration: sinon.stub().resolves([]),
-  createSyncthingFolderConfig: sinon.stub().callsFake((id, label, path, devices, type) => ({
+  // As the helper builds it: without a type, which the monitor decides.
+  createSyncthingFolderConfig: sinon.stub().callsFake((id, label, path, devices) => ({
     id,
     label,
     path,
     devices,
-    type: type || 'sendreceive',
   })),
   // Creates the .stfolder marker on disk - I/O. True means the marker is ready.
   ensureStfolderExists: sinon.stub().resolves(true),
@@ -2160,6 +2160,31 @@ describe('syncthingMonitor tests', () => {
 
         sinon.assert.calledWith(syncthingServiceMock.adjustConfigFolders, sinon.match({ method: 'put' }));
         expect([...globalStateModule.promotedFolderIds]).to.deep.equal([syncFolderId]);
+      });
+
+      // A sync folder sends from every holder. One syncthing does not have yet is
+      // created whole, type and all: a write without a type is a patch, which
+      // syncthing refuses for a folder it does not have.
+      it('creates a sync folder syncthing does not have yet as sendreceive', async () => {
+        const plainSync = await deploymentFor('testapp', 'web', {
+          persistentStorage: { ...ACTIVE_STANDBY_STORAGE, sync: { mode: 'sync' } },
+        }, 'ab12cd34ef56');
+        const comp = plainSync.getComponent('web');
+        expect(comp.hasSyncthing() && !comp.requiresSyncBeforeStart() && !comp.hasActiveStandbySyncthing(), 'a plain sync component').to.equal(true);
+        deploymentProviderMock.listInstalledDeployments.resolves([plainSync]);
+        syncthingServiceMock.getConfigFolders.resolves([]);
+        syncthingServiceMock.getConfigDevices.resolves([]);
+        syncthingServiceMock.getDeviceId.resolves('DEVICE-ID');
+        fluxNetworkHelperMock.getLocalSocketAddress.resolves('10.0.0.1:16127');
+        syncthingMonitorHelpersMock.folderNeedsUpdate.returns(true);
+
+        monitorControl = syncthingMonitor.syncthingApps(mockState, mockGetGlobalStateFn);
+        await clock.tickAsync(100);
+
+        sinon.assert.calledWith(syncthingServiceMock.adjustConfigFolders, sinon.match({
+          method: 'put', config: sinon.match((folders) => folders.some((f) => f.id === comp.syncFolderId && f.type === 'sendreceive')),
+        }));
+        sinon.assert.neverCalledWith(syncthingServiceMock.adjustConfigFolders, sinon.match({ method: 'patch', id: comp.syncFolderId }));
       });
 
       // The sweep logs "Removing unused Syncthing folder" before asking, so a
