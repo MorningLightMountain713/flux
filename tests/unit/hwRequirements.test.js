@@ -143,6 +143,8 @@ function buildHw(opts = {}) {
     // the vocabulary a real Placement matches against: geonames continent code
     // plus ISO 3166-1 alpha-2 country. null = the node cannot place itself.
     nodeLocation = { continent: 'EU', country: 'CZ' },
+    // What placed it: the published table, or the node's own report.
+    nodeSource = 'table',
     localSocketAddr = MY_ADDR,
     collateral = { txhash: MY_TXHASH, txindex: 0 },
     operatorPubKey = MY_OPERATOR,
@@ -167,6 +169,7 @@ function buildHw(opts = {}) {
       isStaticIP: sinon.stub().returns(isStaticIP),
       isDataCenter: sinon.stub().returns(isDataCenter),
       getPlacementLocation: sinon.stub().resolves(nodeLocation),
+      placementLocation: sinon.stub().resolves(nodeLocation ? { location: nodeLocation, source: nodeSource } : null),
     },
     '../fluxNetworkHelper': {
       getLocalSocketAddress: sinon.stub().resolves(localSocketAddr),
@@ -330,6 +333,59 @@ describe('hwRequirements', () => {
         expect(spec.placement.geoDeny, 'the DSL really converted to a deny entry')
           .to.deep.equal([{ continent: 'EU' }]);
         await rejectsWith(hw.checkPlacement(spec), 'forbidden');
+      });
+    });
+
+    describe('appGeolocationVerdict', () => {
+      const verdictOf = async (opts, placement) => buildHw(opts).appGeolocationVerdict(await v9Spec({ placement }));
+
+      it('passes an app with no geolocation', async () => {
+        expect(await verdictOf({}, undefined)).to.deep.equal({ verdict: 'PASS', source: null, reason: null });
+      });
+
+      it('passes a node the allow list admits', async () => {
+        expect((await verdictOf({}, { geoAllow: [{ continent: 'EU', country: 'CZ' }] })).verdict).to.equal('PASS');
+      });
+
+      it('fails on the table\'s word, and says so', async () => {
+        expect(await verdictOf({}, { geoAllow: [{ continent: 'NA' }] })).to.deep.equal({
+          verdict: 'FAIL', source: 'table', reason: 'App specs of geolocation set is not matching to run on node geolocation. Aborting.',
+        });
+      });
+
+      it('fails on the node\'s own report when the table cannot place it, and says so', async () => {
+        expect(await verdictOf({ nodeSource: 'self' }, { geoDeny: [{ continent: 'EU' }] })).to.deep.equal({
+          verdict: 'FAIL', source: 'self', reason: 'App specs of geolocation set is forbidden to run on node geolocation. Aborting.',
+        });
+      });
+
+      it('is unknown for a node with no location', async () => {
+        expect(await verdictOf({ nodeLocation: null }, { geoAllow: [{ continent: 'EU' }] }))
+          .to.deep.equal({ verdict: 'UNKNOWN', source: null, reason: 'Node Geolocation not set. Aborting.' });
+      });
+
+      it('is unknown for a region pin in the node\'s own country the table holds no region for', async () => {
+        const result = await verdictOf({}, { geoAllow: [{ continent: 'EU', country: 'CZ', region: 'CZ-10' }] });
+        expect(result).to.include({ verdict: 'UNKNOWN', source: null });
+      });
+
+      it('fails a region pin the table proves is another region', async () => {
+        const result = await verdictOf(
+          { nodeLocation: { continent: 'EU', country: 'CZ', region: 'CZ-20' } },
+          { geoAllow: [{ continent: 'EU', country: 'CZ', region: 'CZ-10' }] },
+        );
+        expect(result).to.include({ verdict: 'FAIL', source: 'table' });
+      });
+
+      it('fails a region pin in another country, region proven or not', async () => {
+        const result = await verdictOf({}, { geoAllow: [{ continent: 'EU', country: 'DE', region: 'DE-BY' }] });
+        expect(result).to.include({ verdict: 'FAIL', source: 'table' });
+      });
+
+      it('an install refuses an unknown verdict with its reason', async () => {
+        const hw = buildHw();
+        const spec = await v9Spec({ placement: { geoAllow: [{ continent: 'EU', country: 'CZ', region: 'CZ-10' }] } });
+        await rejectsWith(hw.checkPlacement(spec), 'not matching');
       });
     });
 

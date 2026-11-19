@@ -25,7 +25,9 @@ const syncthingFolderStateMachine = require('../../ZelBack/src/services/appMonit
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
 const domain = require('./fixtures/appDomain');
 const { loadSpecLibrary, v9Spec, V9_SUBMISSION } = require('./fixtures/fluxSpec');
-const { stubHostedInstances, installedRecord } = require('./fixtures/appRecords');
+const { stubHostedInstances, stubRegistry, installedRecord } = require('./fixtures/appRecords');
+const hwRequirements = require('../../ZelBack/src/services/appRequirements/hwRequirements');
+const handbackTurns = require('../../ZelBack/src/services/utils/handbackTurns');
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
@@ -36,6 +38,7 @@ describe('appGiveUp - handing an app back', () => {
   let uninstall;
   let noteEvacuated;
   let mayEvacuate;
+  let geoVerdict;
   let safety;
 
   const OWN_KEY = '04own';
@@ -88,6 +91,8 @@ describe('appGiveUp - handing an app back', () => {
     blockCount = sinon.stub(daemonServiceUtils, 'executeCall').withArgs('getBlockCount')
       .resolves({ status: 'success', data: DUE_HEIGHT + 1 });
     stubHostedInstances().byName.resolves(installedRecord(installedAppOne));
+    stubRegistry().byName.resolves(installedAppOne);
+    geoVerdict = sinon.stub(hwRequirements, 'appGeolocationVerdict').resolves({ verdict: 'PASS', source: null, reason: null });
     safety = sinon.stub(appEvacuationSafety, 'canSafelyRemoveApp').resolves(safe);
     uninstall = sinon.stub(appUninstaller, 'uninstallApplication')
       .resolves({ status: appUninstaller.UninstallStatus.REMOVED, reason: null });
@@ -167,13 +172,77 @@ describe('appGiveUp - handing an app back', () => {
     });
   });
 
-  it('does nothing at all when the node is not evacuating', async () => {
+  it('does nothing at all when the node is not evacuating and every app is placed', async () => {
     residentialNodeDosService.isEvacuating.returns(false);
 
     const result = await appGiveUp.checkAndGiveUpAnApp(deps());
 
     expect(result).to.deep.equal({ considered: 0, gaveUp: null });
     expect(uninstall.called).to.be.false;
+  });
+
+  describe('a node the location table places outside an app\'s geolocation', () => {
+    const tableFail = { verdict: 'FAIL', source: 'table', reason: 'App specs of geolocation set is not matching to run on node geolocation. Aborting.' };
+    let mayHandBack;
+
+    beforeEach(() => {
+      residentialNodeDosService.isEvacuating.returns(false);
+      residentialNodeDosService.listInstalledApps.resolves(['appone']);
+      mayHandBack = sinon.stub(handbackTurns, 'mayHandBack').returns(ok);
+    });
+
+    it('gives the app up in its turn, by the turn rule alone, and paces no evacuation', async () => {
+      geoVerdict.resolves(tableFail);
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal('appone');
+      sinon.assert.calledOnceWithExactly(mayHandBack, HOLDERS, OWN_KEY, 5, PASS, residentialNodeDosService.TURN_MS);
+      sinon.assert.notCalled(mayEvacuate);
+      sinon.assert.notCalled(noteEvacuated);
+      expect(eventsOf('giveUp:considered')[0]).to.include({ appName: 'appone', giveUp: true, reason: 'MISPLACED' });
+    });
+
+    it('asks the verdict of the app\'s global specification', async () => {
+      geoVerdict.resolves(tableFail);
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.calledWithExactly(geoVerdict, installedAppOne.spec);
+    });
+
+    it('waits while its turn has not come', async () => {
+      geoVerdict.resolves(tableFail);
+      mayHandBack.returns({ ok: false, code: 'BELOW_INSTANCE_COUNT', reason: 'app is below its instance count (4/5)' });
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal(null);
+      expect(uninstall.called).to.be.false;
+      expect(eventsOf('giveUp:considered')[0]).to.include({ giveUp: false, reason: 'MISPLACED', code: 'BELOW_INSTANCE_COUNT' });
+    });
+
+    [
+      ['a FAIL on the node\'s own report', { verdict: 'FAIL', source: 'self', reason: 'x' }],
+      ['an unproven region', { verdict: 'UNKNOWN', source: null, reason: 'x' }],
+    ].forEach(([name, verdict]) => {
+      it(`moves nothing on ${name}`, async () => {
+        geoVerdict.resolves(verdict);
+
+        const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+        expect(result).to.deep.equal({ considered: 0, gaveUp: null });
+        expect(uninstall.called).to.be.false;
+      });
+    });
+
+    it('moves nothing when the app\'s specification cannot be read', async () => {
+      stubRegistry().byName.rejects(new Error('database down'));
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result).to.deep.equal({ considered: 0, gaveUp: null });
+    });
   });
 
   it('holds off while any folder-set-changing operation is in flight', async () => {
@@ -555,7 +624,48 @@ describe('appGiveUp - handing an app back', () => {
       await appGiveUp.checkAndGiveUpAnApp(deps());
 
       expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(false);
-      expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([{ identifier: IDENTIFIER, reason: 'NOT_EVACUATING' }]);
+      expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([{ identifier: IDENTIFIER, reason: 'NOT_LEAVING' }]);
+    });
+
+    describe('a misplaced primary', () => {
+      const tableFail = { verdict: 'FAIL', source: 'table', reason: 'not matching' };
+
+      beforeEach(() => {
+        residentialNodeDosService.isEvacuating.returns(false);
+        residentialNodeDosService.listInstalledApps.resolves(['appone']);
+        sinon.stub(handbackTurns, 'mayHandBack').returns(ok);
+        sinon.stub(appReconciler, 'setControllerDesired');
+        geoVerdict.resolves(tableFail);
+        safety.resolves(standDown);
+      });
+
+      it('stands down before it hands the app back', async () => {
+        await appGiveUp.checkAndGiveUpAnApp(deps());
+
+        expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(true);
+        expect(eventsOf('giveUp:standDown')).to.deep.equal([{ appName: 'appone', identifiers: [IDENTIFIER], reason: 'MISPLACED' }]);
+      });
+
+      it('stands for election again once the table places the node inside the geolocation', async () => {
+        await appGiveUp.checkAndGiveUpAnApp(deps());
+
+        geoVerdict.resolves({ verdict: 'PASS', source: null, reason: null });
+        await appGiveUp.checkAndGiveUpAnApp(deps());
+
+        expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(false);
+        expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([{ identifier: IDENTIFIER, reason: 'NOT_LEAVING' }]);
+      });
+
+      it('keeps the stand-down while the placement cannot be read', async () => {
+        await appGiveUp.checkAndGiveUpAnApp(deps());
+
+        geoVerdict.resolves({ verdict: 'UNKNOWN', source: null, reason: 'Node Geolocation not set. Aborting.' });
+        safety.resolves(safe);
+        await appGiveUp.checkAndGiveUpAnApp(deps());
+
+        expect(appGiveUp.isStandingDown(IDENTIFIER)).to.equal(true);
+        expect(eventsOf('giveUp:standDownReleased')).to.deep.equal([]);
+      });
     });
 
     it('announces the stand-down, naming what must stop', async () => {

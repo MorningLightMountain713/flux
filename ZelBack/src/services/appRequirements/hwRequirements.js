@@ -56,20 +56,63 @@ function checkDataCenter(spec) {
   return true;
 }
 
-async function checkGeolocation(spec) {
-  const { placement } = spec;
-  if (!placement.hasGeoRestrictions()) return true;
+/**
+ * Whether an app's geolocation admits this node: PASS, FAIL, or UNKNOWN when the
+ * node has no location or fails only on a region the table does not prove.
+ */
+const GeoVerdict = Object.freeze({ PASS: 'PASS', FAIL: 'FAIL', UNKNOWN: 'UNKNOWN' });
 
-  const location = await geolocationService.getPlacementLocation();
-  if (!location) {
-    throw new Error('Node Geolocation not set. Aborting.');
-  }
-  if (placement.isDeniedIn(location)) {
-    throw new Error('App specs of geolocation set is forbidden to run on node geolocation. Aborting.');
-  }
-  if (!placement.isAllowedIn(location)) {
-    throw new Error('App specs of geolocation set is not matching to run on node geolocation. Aborting.');
-  }
+/**
+ * What a FAIL rests on: TABLE, the published location table at the address this
+ * node has now; SELF, this node's own report, for a node the table cannot place.
+ */
+const GeoSource = Object.freeze({ TABLE: 'table', SELF: 'self' });
+
+const GEO_REASON_NOT_SET = 'Node Geolocation not set. Aborting.';
+const GEO_REASON_FORBIDDEN = 'App specs of geolocation set is forbidden to run on node geolocation. Aborting.';
+const GEO_REASON_NOT_MATCHING = 'App specs of geolocation set is not matching to run on node geolocation. Aborting.';
+
+/**
+ * Whether an allow entry names this node's continent and country with a region
+ * the location does not prove: such an entry is unproven here, not unmet.
+ * @param {object} placement the spec's Placement
+ * @param {{continent: string, country: string, region?: string}} location
+ * @returns {boolean}
+ */
+function regionUnproven(placement, location) {
+  if (location.region) return false;
+  const { geoAllow } = placement.toCanonical();
+  return (geoAllow ?? []).some((entry) => entry.region
+    && entry.continent === location.continent && entry.country === location.country);
+}
+
+/**
+ * Whether an app's geolocation admits this node, and what that answer rests on.
+ *
+ * Callers decide what a verdict costs. An install refuses anything but PASS. A
+ * removal acts only on a FAIL that rests on the table: the node's own report can
+ * be wrong about where it is, and an unproven region is not a wrong one.
+ * @param {object} spec the app's specification
+ * @returns {Promise<{verdict: string, source: (string|null), reason: (string|null)}>}
+ *   `verdict` is a GeoVerdict; `source` a GeoSource for a FAIL, else null;
+ *   `reason` the message an install refuses with, null on PASS.
+ */
+async function appGeolocationVerdict(spec) {
+  const { placement } = spec;
+  if (!placement.hasGeoRestrictions()) return { verdict: GeoVerdict.PASS, source: null, reason: null };
+
+  const placed = await geolocationService.placementLocation();
+  if (!placed) return { verdict: GeoVerdict.UNKNOWN, source: null, reason: GEO_REASON_NOT_SET };
+  const { location, source } = placed;
+  if (placement.isDeniedIn(location)) return { verdict: GeoVerdict.FAIL, source, reason: GEO_REASON_FORBIDDEN };
+  if (placement.isAllowedIn(location)) return { verdict: GeoVerdict.PASS, source: null, reason: null };
+  if (regionUnproven(placement, location)) return { verdict: GeoVerdict.UNKNOWN, source: null, reason: GEO_REASON_NOT_MATCHING };
+  return { verdict: GeoVerdict.FAIL, source, reason: GEO_REASON_NOT_MATCHING };
+}
+
+async function checkGeolocation(spec) {
+  const { verdict, reason } = await appGeolocationVerdict(spec);
+  if (verdict !== GeoVerdict.PASS) throw new Error(reason);
   return true;
 }
 
@@ -286,6 +329,9 @@ async function replacementShortfall(appName, deployments) {
 module.exports = {
   systemArchitecture,
   checkPlacement,
+  appGeolocationVerdict,
+  GeoVerdict,
+  GeoSource,
   targetsNameThisNode,
   checkNodeResources,
   checkNodeResourcesReclaiming,

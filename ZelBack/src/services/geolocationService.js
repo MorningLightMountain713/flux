@@ -593,6 +593,17 @@ async function getNodeGeolocation() {
  * @returns {Promise<{continent: string, country: string, region?: string} | null>}
  */
 async function getPlacementLocation() {
+  return (await placementLocation())?.location ?? null;
+}
+
+/**
+ * getPlacementLocation's answer and what it rests on: 'table' when the published
+ * table placed this node at the address it has now, 'self' when the node's own
+ * report did.
+ * @returns {Promise<{location: {continent: string, country: string, region?: string},
+ *   source: ('table'|'self')} | null>}
+ */
+async function placementLocation() {
   const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
   const localIp = localSocketAddr ? extractIp(localSocketAddr) : null;
   let hit = null;
@@ -608,11 +619,11 @@ async function getPlacementLocation() {
   if (hit?.continentCode && hit.countryCode) {
     const location = { continent: hit.continentCode, country: hit.countryCode };
     if (hit.region) location.region = hit.region;
-    return location;
+    return { location, source: 'table' };
   }
   const nodeGeo = await getNodeGeolocation();
   if (!nodeGeo?.continentCode || !nodeGeo.countryCode) return null;
-  return { continent: nodeGeo.continentCode, country: nodeGeo.countryCode };
+  return { location: { continent: nodeGeo.continentCode, country: nodeGeo.countryCode }, source: 'self' };
 }
 
 /**
@@ -747,6 +758,7 @@ module.exports = {
   stopNodeGeolocation,
   getNodeGeolocation,
   getPlacementLocation,
+  placementLocation,
   isStaticIP,
   getStaticIpState,
   isDataCenter,

@@ -28,6 +28,8 @@ const registryManager = require('../appDatabase/registryManager');
 const daemonServiceUtils = require('../daemonService/daemonServiceUtils');
 const appRecords = require('../appDatabase/appRecords');
 const residentialNodeDosService = require('../residentialNodeDosService');
+const hwRequirements = require('../appRequirements/hwRequirements');
+const handbackTurns = require('../utils/handbackTurns');
 const appEvacuationSafety = require('./appEvacuationSafety');
 const appUninstaller = require('./appUninstaller');
 const appReconciler = require('../appMonitoring/appReconciler');
@@ -54,7 +56,9 @@ const strandedIndex = require('../appMonitoring/strandedIndex');
 // function's SURPLUS branch now - a count has never been able to tell a
 // redundant copy from the last one holding the data, and that trim asked
 // nothing else.
-const GiveUpReason = Object.freeze({ SURPLUS: 'SURPLUS', EVACUATION: 'EVACUATION', NONE: 'NONE' });
+const GiveUpReason = Object.freeze({
+  SURPLUS: 'SURPLUS', EVACUATION: 'EVACUATION', MISPLACED: 'MISPLACED', NONE: 'NONE',
+});
 
 // App name -> when this node FIRST refused to hand it back, unbroken.
 //
@@ -115,24 +119,72 @@ function forgetStandDowns() {
 
 /**
  * End the stand-downs that have nothing left to hold: one for an app this node
- * no longer holds left by some route this pass never saw, and one on a node no
- * longer evacuating has nothing left to wait for, so it stands for election
- * again. Run before the pass acts on any app, so a stopped component is not
- * held a pass longer by an action on another.
+ * no longer holds left by some route this pass never saw, and one for an app
+ * this node is no longer leaving has nothing left to wait for, so it stands for
+ * election again. Run before the pass acts on any app, so a stopped component
+ * is not held a pass longer by an action on another.
  *
  * @param {Set<string>} heldNames apps installed on this node
- * @param {boolean} evacuating
+ * @param {function(string): boolean} stillLeaving whether this node is still
+ *   leaving an app
  */
-function releaseStandDowns(heldNames, evacuating) {
+function releaseStandDowns(heldNames, stillLeaving) {
   for (const [identifier, { appName }] of [...standingDown]) {
     if (!heldNames.has(appName)) {
       standingDown.delete(identifier);
-    } else if (!evacuating) {
+    } else if (!stillLeaving(appName)) {
       standingDown.delete(identifier);
-      log.warn(`giveUp - ${identifier} stood down on a node that is no longer evacuating; standing for election again`);
-      fluxEventBus.publish('giveUp:standDownReleased', { identifier, reason: 'NOT_EVACUATING' });
+      log.warn(`giveUp - ${identifier} stood down on a node no longer leaving ${appName}; standing for election again`);
+      fluxEventBus.publish('giveUp:standDownReleased', { identifier, reason: 'NOT_LEAVING' });
     }
   }
+}
+
+/**
+ * Where the app's global specification places this node. Misplaced only on a
+ * FAIL that rests on the location table; a FAIL on the node's own report and an
+ * unproven region move nothing. Unread when the specification or the verdict
+ * cannot be had: that says nothing has changed.
+ *
+ * @param {string} appName
+ * @returns {Promise<{misplaced: object|null, unread: boolean}>}
+ */
+async function placementOf(appName) {
+  try {
+    const registered = await appRecords.registry().byName(appName);
+    if (!registered) return { misplaced: null, unread: true };
+    const geo = await hwRequirements.appGeolocationVerdict(registered.spec);
+    const onTable = geo.verdict === hwRequirements.GeoVerdict.FAIL && geo.source === hwRequirements.GeoSource.TABLE;
+    return { misplaced: onTable ? geo : null, unread: geo.verdict === hwRequirements.GeoVerdict.UNKNOWN };
+  } catch (error) {
+    log.warn(`giveUp - the placement of ${appName} could not be read: ${error.message}`);
+    return { misplaced: null, unread: true };
+  }
+}
+
+/**
+ * Whether a misplaced holder's turn has come. Misplaced holders leave one per
+ * refill, never all at once: a departure takes the app below its instance
+ * count, and every other misplaced holder waits until a correctly placed node
+ * has taken the gap. With nowhere correctly placed to go, the gap stays open and
+ * the rest stay where they are: an app running outside its geolocation keeps its
+ * data and keeps serving, which is better than an app that has neither.
+ *
+ * @param {{name: string, instances: number}} app
+ * @param {object} misplaced the table's FAIL
+ * @param {{holders: Array<{key: string, expireAt: Date}>, ownKey: string|null,
+ *   pass: {timeMs: number, previousTimeMs: number}}} turn as evacuationVerdict's
+ * @returns {{giveUp: boolean, code: string|null, detail: string}}
+ */
+function misplacedVerdict(app, misplaced, { holders, ownKey, pass }) {
+  const minInstances = app.instances || config.get('fluxapps.minimumInstances');
+  const verdict = handbackTurns.mayHandBack(holders, ownKey, minInstances, pass, residentialNodeDosService.TURN_MS);
+  if (verdict.ok) {
+    return {
+      giveUp: true, code: verdict.code, detail: `the location table places this node outside the app's geolocation (${misplaced.reason})`,
+    };
+  }
+  return { giveUp: false, code: verdict.code, detail: verdict.reason };
 }
 
 /**
@@ -505,20 +557,26 @@ async function runPass(deps) {
     return { considered: 0, gaveUp: null };
   }
   const evacuating = residentialNodeDosService.isEvacuating();
-  if (!evacuating) {
-    if (standingDown.size) releaseStandDowns(new Set(await residentialNodeDosService.listInstalledApps() || []), false);
-    return { considered: 0, gaveUp: null };
+  const names = await residentialNodeDosService.listInstalledApps() || [];
+  // Once per app per pass.
+  const placements = new Map();
+  // eslint-disable-next-line no-restricted-syntax
+  for (const appName of names) {
+    // eslint-disable-next-line no-await-in-loop
+    placements.set(appName, await placementOf(appName));
   }
+  // A placement that could not be read says nothing has changed: only an answer
+  // ends a leave, and an owned turn ends it for good.
+  releaseStandDowns(new Set(names), (appName) => evacuating
+    || placements.get(appName).misplaced !== null || placements.get(appName).unread);
+  const leaving = names.filter((appName) => evacuating || placements.get(appName).misplaced !== null);
+  if (!leaving.length) return { considered: 0, gaveUp: null };
 
   const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
   if (!localSocketAddr) {
     log.warn('giveUp - local socket address unknown, holding this pass');
     return { considered: 0, gaveUp: null };
   }
-
-  const names = await residentialNodeDosService.listInstalledApps();
-  releaseStandDowns(new Set(names || []), evacuating);
-  if (!names || !names.length) return { considered: 0, gaveUp: null };
 
   const currentTurn = residentialNodeDosService.turnOf(pass.timeMs);
   const previousTurn = residentialNodeDosService.turnOf(pass.previousTimeMs);
@@ -529,7 +587,7 @@ async function runPass(deps) {
   // serving, which is the judgement this path exists to make.
   const liveness = peerFolderLiveness.createPeerFolderLiveness();
   let considered = 0;
-  for (const appName of names) {
+  for (const appName of leaving) {
     // eslint-disable-next-line no-await-in-loop
     const locations = await registryManager.appLocation(appName);
     // eslint-disable-next-line no-await-in-loop
@@ -550,10 +608,11 @@ async function runPass(deps) {
     });
     releaseOwnedTurnStandDowns(appName, holderKeys, ownKey, currentTurn);
 
-    const decision = {
-      reason: GiveUpReason.EVACUATION,
-      ...evacuationVerdict({ name: appName, instances: installed.spec.instances }, { holders, ownKey, pass }),
-    };
+    const app = { name: appName, instances: installed.spec.instances };
+    const { misplaced } = placements.get(appName);
+    const decision = evacuating
+      ? { reason: GiveUpReason.EVACUATION, ...evacuationVerdict(app, { holders, ownKey, pass }) }
+      : { reason: GiveUpReason.MISPLACED, ...misplacedVerdict(app, misplaced, { holders, ownKey, pass }) };
     considered += 1;
     // Emitted once per app per pass, whichever way it went, so a reader can tell
     // "the pass declined" from "the pass never ran" - which the logs cannot,
