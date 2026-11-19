@@ -5,6 +5,7 @@ const { DIAL_PLAN } = require('./flapLadder');
 
 const log = require('../../lib/log');
 const fluxEventBus = require('./fluxEventBus');
+const { extractIp } = require('./socketAddressUtils');
 
 // The rings maintenance loop: reconcile, do not discover.
 // duties(me) is a pure function of the committed list, so there is nothing to
@@ -63,6 +64,9 @@ class RingReconciler {
   /** @type {Set<string>} duties whose peer advertised DESIGNATED_DIALER while held */
   #peerDialsByRule = new Set();
 
+  /** @type {Map<string, {state: string}>} socket address → authenticated-link dial */
+  #links = new Map();
+
   #passRunning = false;
 
   #passQueued = false;
@@ -105,6 +109,21 @@ class RingReconciler {
    *   held this pass — the ladder's clock
    * @param {(socketAddress: string, capability: string) => boolean} [deps.peerAdvertises]
    *   the held peer at the address advertised the capability
+   * @param {() => number} [deps.linkTarget] the authenticated links on distinct IPs
+   *   this node keeps; 0, or absent, holds none
+   * @param {() => string[]} [deps.linkedIps] the IPs this node holds an authenticated link to
+   * @param {(avoid: (socketAddress: string, reporter: string) => boolean) =>
+   *   Promise<{socketAddress: string, reporter: string}|null>} [deps.arcaneCandidate]
+   *   a node marked Arcane, drawn at random from the whole node list, and the peer
+   *   that reported it, or null when every marked node is avoided
+   * @param {string} [deps.selfReporter] the reporter of a mark this node made itself
+   * @param {(ip: string) => string} [deps.ipGroupOf] the IP group an address is in
+   * @param {(socketAddress: string) => boolean} [deps.mayDialLink] this node may open an
+   *   outbound connection to the address
+   * @param {(socketAddress: string) => Promise<boolean|null>} [deps.dialLink] resolves
+   *   true when the connection joins authenticated, false when it does not (a joined
+   *   connection opened for it is closed), null when no dial was made
+   * @param {(socketAddress: string) => void} [deps.unmarkArcane] drop a node's Arcane mark
    * @param {object} [options]
    * @param {number} [options.floor] outbound connection floor
    * @param {number} [options.releaseMargin] hysteresis above the floor
@@ -214,6 +233,61 @@ class RingReconciler {
   #noteDutyHeld(outpoint) {
     this.#dutiesHeld.add(outpoint);
     this.#failedDials.delete(outpoint);
+  }
+
+  /**
+   * Authenticated links: an Arcane node keeps linkTarget of them on distinct IPs,
+   * dialling nodes its Arcane peers report having authenticated. Short of the
+   * target, a pass dials one candidate per missing link, drawn at random from the
+   * whole node list so the links stay as mixed as the rest of the peer set: no two
+   * on one IP group, none in this node's own, and at most one per reporter, so no
+   * peer decides where a node's links go. A dial in flight counts toward the
+   * target until it resolves; a node whose link does not authenticate loses its
+   * mark. A link is never released for being over the target.
+   */
+  async #holdLinks() {
+    this.#links.forEach((entry, socketAddress) => {
+      if (entry.state !== DUTY_STATE.PENDING) this.#links.delete(socketAddress);
+    });
+    const target = this.#deps.linkTarget ? this.#deps.linkTarget() : 0;
+    if (target <= 0) return;
+    const linked = new Set(this.#deps.linkedIps());
+    const pending = new Set([...this.#links.keys()].map(extractIp));
+    let short = target - linked.size - [...pending].filter((ip) => !linked.has(ip)).length;
+    const reporters = new Set();
+    const groups = new Set();
+    while (short > 0) {
+      // eslint-disable-next-line no-await-in-loop
+      const candidate = await this.#deps.arcaneCandidate((socketAddress, reporter) => {
+        const ip = extractIp(socketAddress);
+        return linked.has(ip) || pending.has(ip)
+          || groups.has(this.#deps.ipGroupOf(ip))
+          || (reporter !== this.#deps.selfReporter && reporters.has(reporter))
+          || this.#deps.isHeld(socketAddress)
+          || !this.#deps.mayDial(socketAddress)
+          || !this.#deps.mayDialLink(socketAddress);
+      });
+      if (!candidate) break;
+      const ip = extractIp(candidate.socketAddress);
+      reporters.add(candidate.reporter);
+      groups.add(this.#deps.ipGroupOf(ip));
+      pending.add(ip);
+      this.#dialLink(candidate.socketAddress);
+      short -= 1;
+    }
+  }
+
+  #dialLink(socketAddress) {
+    const entry = { state: DUTY_STATE.PENDING };
+    this.#links.set(socketAddress, entry);
+    const settle = (authenticated) => {
+      entry.state = authenticated ? DUTY_STATE.CONNECTED : DUTY_STATE.FAILED;
+      if (authenticated === false) {
+        this.#deps.unmarkArcane(socketAddress);
+        this.schedule('link-failed');
+      }
+    };
+    this.#deps.dialLink(socketAddress).then(settle).catch(() => settle(false));
   }
 
   /**
@@ -384,6 +458,9 @@ class RingReconciler {
       }
     }
 
+    // --- authenticated links: held toward their own target ---
+    await this.#holdLinks();
+
     // --- inbound: ask the jury when short, with margin above the DOS fuse ---
     if (this.#deps.inboundCount() < this.#askThreshold) {
       const jury = topology.jury(myOutpoint) || [];
@@ -407,6 +484,7 @@ class RingReconciler {
     return {
       duties: dump(this.#duties),
       topups: dump(this.#topups),
+      links: dump(this.#links),
       outboundStanding: this.#outboundStanding(),
     };
   }

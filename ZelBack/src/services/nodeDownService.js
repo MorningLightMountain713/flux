@@ -877,7 +877,9 @@ async function mayDialBack(socketAddress) {
  * comes in through `injectedTransport`:
  * dial(socketAddress, {witness}) -> Promise<boolean|null>,
  * openEphemeralConnection, sendSignedMessage, broadcastMessageToAll,
- * closePeer(socketAddress, reason), peerManager.
+ * closePeer(socketAddress, reason), peerManager, and the authenticated links'
+ * linkTarget, linkedIps, arcaneCandidate, selfReporter, ipGroupOf, mayDialLink,
+ * dialLink and unmarkArcane (RingReconciler's deps of those names).
  *
  * @param {object} injectedTransport
  */
@@ -937,6 +939,14 @@ function start(injectedTransport) {
     noteDutyUnreachable: (outpoint) => {
       if (juror) juror.look(outpoint, 'dial-failed');
     },
+    linkTarget: transport.linkTarget,
+    linkedIps: transport.linkedIps,
+    arcaneCandidate: transport.arcaneCandidate,
+    selfReporter: transport.selfReporter,
+    ipGroupOf: transport.ipGroupOf,
+    mayDialLink: transport.mayDialLink,
+    dialLink: transport.dialLink,
+    unmarkArcane: transport.unmarkArcane,
   });
 
   juror = new NodeDownJuror({
@@ -1050,9 +1060,18 @@ function stop() {
   pendingDrops.clear();
 }
 
+/**
+ * Ask the ring reconciler for a pass: something it reconciles against changed.
+ * @param {string} reason for the journal only
+ */
+function requestPass(reason) {
+  if (reconciler) reconciler.schedule(reason);
+}
+
 module.exports = {
   setPlacementCheck,
   start,
+  requestPass,
   stop,
   probe,
   onVerdictMessage,

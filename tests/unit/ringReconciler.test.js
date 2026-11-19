@@ -542,3 +542,129 @@ describe('ringReconciler', () => {
     }
   });
 });
+
+describe('ringReconciler: authenticated links', () => {
+  let reconciler;
+  afterEach(() => { if (reconciler) reconciler.stop(); });
+
+  // Marked nodes as the node list draws them: in order here, at random in the node.
+  function linkWorld({ target = 5, linked = [], marks = [] } = {}) {
+    const world = makeWorld();
+    world.inbound = 99;
+    world.linked = [...linked];
+    world.marks = marks.map(([socketAddress, reporter]) => ({ socketAddress, reporter }));
+    world.linkDials = [];
+    world.unmarked = [];
+    world.refused = new Set();
+    Object.assign(world.deps, {
+      linkTarget: () => target,
+      linkedIps: () => world.linked,
+      arcaneCandidate: async (avoid) => world.marks.find((m) => !avoid(m.socketAddress, m.reporter)) ?? null,
+      selfReporter: 'self',
+      // the first two octets name a group
+      ipGroupOf: (ip) => ip.split('.').slice(0, 2).join('.'),
+      mayDialLink: (socketAddress) => !world.refused.has(socketAddress),
+      dialLink: (socketAddress) => new Promise((resolve) => { world.linkDials.push({ socketAddress, resolve }); }),
+      unmarkArcane: (socketAddress) => {
+        world.unmarked.push(socketAddress);
+        world.marks = world.marks.filter((m) => m.socketAddress !== socketAddress);
+      },
+    });
+    return world;
+  }
+  const dialled = (world) => world.linkDials.map((d) => d.socketAddress);
+
+  it('dials one marked node per missing link, on distinct IP groups, at most one per reporter', async () => {
+    const world = linkWorld({
+      target: 5,
+      linked: ['10.0.0.1', '10.1.0.1'],
+      marks: [
+        ['10.2.0.1:16127', 'p1'], ['10.2.0.2:16127', 'p2'], // one group
+        ['10.3.0.1:16127', 'p1'], // reporter p1 already chosen
+        ['10.4.0.1:16127', 'p3'], ['10.5.0.1:16127', 'self'], ['10.6.0.1:16127', 'self'],
+      ],
+    });
+    reconciler = makeReconciler(world);
+    await tick();
+
+    expect(dialled(world)).to.deep.equal(['10.2.0.1:16127', '10.4.0.1:16127', '10.5.0.1:16127']);
+    expect(reconciler.snapshot().links).to.deep.equal({
+      '10.2.0.1:16127': 'pending', '10.4.0.1:16127': 'pending', '10.5.0.1:16127': 'pending',
+    });
+  });
+
+  it('counts a dial in flight toward the target: the next pass dials no more', async () => {
+    const world = linkWorld({ target: 2, marks: [['10.2.0.1:16127', 'p1'], ['10.3.0.1:16127', 'p2'], ['10.4.0.1:16127', 'p3']] });
+    reconciler = makeReconciler(world);
+    await tick();
+    expect(world.linkDials).to.have.lengthOf(2);
+
+    await reconciler.schedule('again');
+    expect(world.linkDials).to.have.lengthOf(2);
+  });
+
+  it('skips a node it holds, one in backoff, one it may not dial, and one on an IP it is linked to', async () => {
+    const world = linkWorld({
+      target: 5,
+      linked: ['10.2.0.1'],
+      marks: [['10.2.0.1:16127', 'p1'], ['10.3.0.1:16127', 'p2'], ['10.4.0.1:16127', 'p3'], ['10.5.0.1:16127', 'p4'], ['10.6.0.1:16127', 'p5']],
+    });
+    world.held.set('10.3.0.1:16127', 'outbound');
+    world.backoff.add('10.4.0.1:16127');
+    world.refused.add('10.5.0.1:16127');
+    reconciler = makeReconciler(world);
+    await tick();
+
+    expect(dialled(world)).to.deep.equal(['10.6.0.1:16127']);
+  });
+
+  it('a node whose link does not authenticate loses its mark, and a pass dials another', async () => {
+    const world = linkWorld({ target: 1, marks: [['10.2.0.1:16127', 'p1'], ['10.3.0.1:16127', 'p2']] });
+    reconciler = makeReconciler(world);
+    await tick();
+    expect(dialled(world)).to.deep.equal(['10.2.0.1:16127']);
+
+    world.linkDials[0].resolve(false);
+    await tick();
+    await tick();
+
+    expect(world.unmarked).to.deep.equal(['10.2.0.1:16127']);
+    expect(dialled(world)).to.deep.equal(['10.2.0.1:16127', '10.3.0.1:16127']);
+  });
+
+  it('an authenticated link counts once it joins, and a dial no one made unmarks nothing', async () => {
+    const world = linkWorld({ target: 2, marks: [['10.2.0.1:16127', 'p1'], ['10.3.0.1:16127', 'p2'], ['10.4.0.1:16127', 'p3']] });
+    reconciler = makeReconciler(world);
+    await tick();
+    world.linkDials[0].resolve(true);
+    world.linked.push('10.2.0.1');
+    world.linkDials[1].resolve(null);
+    await tick();
+
+    await reconciler.schedule('again');
+    expect(world.unmarked).to.deep.equal([]);
+    expect(dialled(world)).to.deep.equal(['10.2.0.1:16127', '10.3.0.1:16127', '10.3.0.1:16127']);
+  });
+
+  it('holds no links on a node whose target is 0, and releases none for being over it', async () => {
+    const off = linkWorld({ target: 0, marks: [['10.2.0.1:16127', 'p1']] });
+    reconciler = makeReconciler(off);
+    await tick();
+    expect(off.linkDials).to.deep.equal([]);
+    reconciler.stop();
+
+    const over = linkWorld({ target: 2, linked: ['10.2.0.1', '10.3.0.1', '10.4.0.1'], marks: [['10.5.0.1:16127', 'p1']] });
+    reconciler = makeReconciler(over);
+    await tick();
+    expect(over.linkDials).to.deep.equal([]);
+    expect(over.drops).to.deep.equal([]);
+  });
+
+  it('a reconciler built without the link dependencies dials no links', async () => {
+    const world = makeWorld();
+    world.inbound = 99;
+    reconciler = makeReconciler(world);
+    await tick();
+    expect(reconciler.snapshot().links).to.deep.equal({});
+  });
+});

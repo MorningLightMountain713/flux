@@ -69,7 +69,7 @@ const fetchedAfterAnnouncement = new TTLCache({ max: 10_000, ttl: 5 * 60 * 1000 
 const testListCache = new LRUCache(LRUTest); */
 
 const {
-  DIRECTION, FLUX_VERSION, isValidPeerKey,
+  FluxPeerManager, DIRECTION, FLUX_VERSION, isValidPeerKey,
 } = require('./utils/FluxPeerManager');
 const { NetworkStateManager } = require('./utils/networkStateManager');
 const { arrivedAuthenticated } = require('./utils/FluxPeerSocket');
@@ -1888,7 +1888,7 @@ register('fluxappingresssync', (msg, peer) => handleIngressSyncResponse(msg, pee
 peerManager.messageDispatcher = dispatchFluxMessage;
 // A link that joins authenticated is marked and told this node's authenticated
 // links; a change to them is reported to every authenticated peer, and a lost one
-// brings the next discovery pass forward while this node is short of the target.
+// asks the ring reconciler for a pass.
 function onAuthenticatedPeer(key) {
   const peer = peerManager.get(key);
   if (!peer?.link?.authenticated) return;
@@ -1900,6 +1900,7 @@ function onAuthenticatedPeer(key) {
 }
 peerManager.on('peerConnected', onAuthenticatedPeer);
 peerManager.on('authenticatedLinkGained', onAuthenticatedPeer);
+peerManager.on('authenticatedLinkLost', () => nodeDownService.requestPass('link-lost'));
 peerManager.on('authenticatedLinkLost', () => {
   // eslint-disable-next-line no-use-before-define
   scheduleArcaneReport();
@@ -2626,11 +2627,10 @@ async function addOutgoingPeer(req, res) {
 // authenticated links on distinct IPs, and takes one only over such a link, so it
 // keeps admissionLinkTarget of them. Arcane nodes tell each other, over their
 // authenticated links, which of their peers they have authenticated; each node
-// marks those listed nodes as Arcane (networkStateManager). Short of the target,
-// discovery dials marked nodes drawn at random from the whole node list, so the
-// links stay as mixed as the rest of the peer set, and at most one per pass from
-// any one reporter, so no peer decides where a node's links go. A dialled node
-// whose link does not authenticate loses its mark and is closed.
+// marks those listed nodes as Arcane (networkStateManager). The ring reconciler
+// holds the links (RingReconciler: dialLink below, and a pass on a lost link or a
+// fresh report); a dialled node whose link does not authenticate is closed and
+// loses its mark.
 
 const ARCANE_PEERS_TYPE = 'arcanepeers';
 // The most addresses one report carries, and so the most nodes one peer marks.
@@ -2673,6 +2673,60 @@ function takeArcanePeers(msg, peer) {
   const reported = msg.peers.slice(0, ARCANE_PEERS_MAX)
     .filter((key) => isValidPeerKey(key) && key !== own);
   networkStateService.replaceArcaneReport(peer.key, reported);
+  nodeDownService.requestPass('arcane-report');
+}
+
+/**
+ * Dial a node for an authenticated link. Resolves when the connection joins the
+ * peer set, which it does once its link handshake has settled: true when the link
+ * authenticated, false when it did not (a connection opened for it is closed with
+ * NOT_ARCANE_LINK) or the connection went, null when no dial was made.
+ * @param {string} socketAddress
+ * @returns {Promise<boolean|null>}
+ */
+function dialLink(socketAddress) {
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = (result) => {
+      if (finished) return;
+      finished = true;
+      // eslint-disable-next-line no-use-before-define
+      peerManager.off('peerConnected', joined);
+      // eslint-disable-next-line no-use-before-define
+      peerManager.off('peerDisconnected', left);
+      resolve(result);
+    };
+    const judge = (peer) => {
+      if (peer.link?.authenticated) {
+        finish(true);
+        return;
+      }
+      if (peer.source === PEER_SOURCE.ARCANE) peer.close(CLOSE_CODES.NOT_ARCANE_LINK, 'not an Arcane link');
+      finish(false);
+    };
+    const joined = (key) => {
+      if (key !== socketAddress) return;
+      const peer = peerManager.get(key);
+      if (peer) judge(peer);
+      else finish(false);
+    };
+    const left = (key) => { if (key === socketAddress) finish(false); };
+    peerManager.on('peerConnected', joined);
+    peerManager.on('peerDisconnected', left);
+    // eslint-disable-next-line no-use-before-define
+    initiateAndHandleConnection(socketAddress, PEER_SOURCE.ARCANE, {
+      onSettle: (result) => {
+        if (result === DIAL_RESULT.FAILED) finish(false);
+        else if (result === DIAL_RESULT.NO_DIAL) finish(null);
+        else {
+          // Held: a connection that has joined already is judged now; one still
+          // handshaking is judged when it joins.
+          const peer = peerManager.get(socketAddress);
+          if (peer && !peer.handshaking) judge(peer);
+        }
+      },
+    }).catch(() => finish(false));
+  });
 }
 
 function startDiscovery() {
@@ -2703,6 +2757,19 @@ function startDiscovery() {
       if (peer) peer.close(CLOSE_CODES.CLOSED_OUTBOUND, reason);
     },
     peerManager,
+    linkTarget: () => (globalState.isArcane() ? config.get('fluxapps.admissionLinkTarget') : 0),
+    linkedIps: () => peerManager.getAuthenticatedPeers().map((peer) => peer.ip),
+    arcaneCandidate: (avoid) => networkStateService.getRandomArcaneSocketAddress(peerManager.getOwnSocketAddress(), avoid),
+    selfReporter: NetworkStateManager.SELF_REPORTED,
+    ipGroupOf: (ip) => FluxPeerManager.getIpGroup(ip),
+    mayDialLink: (socketAddress) => {
+      const own = peerManager.getOwnSocketAddress();
+      const myIpGroup = own ? FluxPeerManager.getIpGroup(extractIp(own)) : null;
+      return !peerManager.isPending(socketAddress)
+        && peerManager.canAcceptPeer(extractIp(socketAddress), extractPort(socketAddress), DIRECTION.OUTBOUND, myIpGroup);
+    },
+    dialLink,
+    unmarkArcane: (socketAddress) => networkStateService.unmarkArcane(socketAddress),
   });
 }
 
