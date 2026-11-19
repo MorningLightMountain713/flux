@@ -1346,6 +1346,39 @@ describe('registryManager tests', () => {
       expect(result).to.be.true;
     });
 
+    it('never reads every app for one name', async () => {
+      const everyRegistered = sinon.spy(appRecords.registry(), 'all');
+      const everyHosted = sinon.spy(appRecords.hostedInstances(), 'apps');
+
+      await registryManager.checkApplicationRegistrationNameConflicts(await v9Spec({ name: 'freshapp' }));
+
+      expect(everyRegistered.called, 'a name check read every registered app').to.equal(false);
+      expect(everyHosted.called, 'a name check read every hosted app').to.equal(false);
+      sinon.restore();
+    });
+
+    it('refuses a name an app this node hosts holds, in any letter case', async () => {
+      const hosted = installedRecord(await registeredSpec(await v8Spec({ name: 'LocalOne' }), { hash: 'h-local', height: 10 }));
+      await appRecords.hostedInstances().put(hosted);
+      try {
+        const refusal = await registryManager.checkApplicationRegistrationNameConflicts(await v9Spec({ name: 'localone' }))
+          .then(() => null, (error) => error);
+        expect(refusal?.message).to.include('already assigned to local application');
+      } finally {
+        await appRecords.hostedInstances().removeAll('LocalOne');
+      }
+    });
+
+    it('refuses a name whose registered app has outlived its term', async () => {
+      const outlivedAt = existingExpiresAt + 1;
+      await appRecords.messages().recordPayment({ hash: 'latehash', height: outlivedAt, txid: 'tx2', value: 1 });
+
+      const refusal = await registryManager.checkApplicationRegistrationNameConflicts(await v8Spec({ name: 'existingapp' }), 'latehash')
+        .then(() => null, (error) => error);
+
+      expect(refusal?.message).to.include('already assigned to local application');
+    });
+
     it('lets an app be named "share": nothing reserves the name', async () => {
       const appSpec = await v9Spec({ name: 'share' });
 

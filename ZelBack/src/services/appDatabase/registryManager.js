@@ -1309,9 +1309,7 @@ async function checkApplicationRegistrationNameConflicts(appSpecFormatted, hash)
     }
   }
 
-  const localApps = await availableApps();
-  const appExists = localApps.find((localApp) => localApp.name.toLowerCase() === appSpecFormatted.name.toLowerCase());
-  if (appExists) {
+  if (existingApp || await appRecords.hostedInstances().byName(appSpecFormatted.name)) {
     throw new Error(`Flux App ${appSpecFormatted.name} already assigned to local application. Flux App has to be registered under different name.`);
   }
   return true;
