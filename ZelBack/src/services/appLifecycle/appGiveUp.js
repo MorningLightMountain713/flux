@@ -570,6 +570,13 @@ async function runPass(deps) {
   releaseStandDowns(new Set(names), (appName) => evacuating
     || placements.get(appName).misplaced !== null || placements.get(appName).unread);
   const leaving = names.filter((appName) => evacuating || placements.get(appName).misplaced !== null);
+  // Every app this node is not leaving is judged too, so a reader can tell the
+  // pass that declined from the pass that never ran.
+  names.filter((appName) => !leaving.includes(appName)).forEach((appName) => {
+    fluxEventBus.publish('giveUp:considered', {
+      appName, giveUp: false, reason: GiveUpReason.NONE, code: null, detail: '',
+    });
+  });
   if (!leaving.length) return { considered: 0, gaveUp: null };
 
   const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();

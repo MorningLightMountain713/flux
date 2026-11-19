@@ -222,6 +222,15 @@ describe('appGiveUp - handing an app back', () => {
       expect(eventsOf('giveUp:considered')[0]).to.include({ giveUp: false, reason: 'MISPLACED', code: 'BELOW_INSTANCE_COUNT' });
     });
 
+    it('judges an app it is not leaving, and says so', async () => {
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result).to.deep.equal({ considered: 0, gaveUp: null });
+      expect(eventsOf('giveUp:considered')).to.deep.equal([{
+        appName: 'appone', giveUp: false, reason: 'NONE', code: null, detail: '',
+      }]);
+    });
+
     [
       ['a FAIL on the node\'s own report', { verdict: 'FAIL', source: 'self', reason: 'x' }],
       ['an unproven region', { verdict: 'UNKNOWN', source: null, reason: 'x' }],
