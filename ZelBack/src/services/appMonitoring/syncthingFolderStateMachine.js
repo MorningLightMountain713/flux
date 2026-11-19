@@ -1199,11 +1199,13 @@ async function findSyncedPeer(folderId, { exclude = new Set() } = {}) {
 
     const folder = config?.folders?.find((f) => f.id === folderId);
     if (!folder) {
+      log.warn(`findSyncedPeer - ${folderId}: not configured on this node; no peer can be shown to hold it`);
       return null;
     }
 
     const { devices = [] } = folder;
     if (devices.length === 0) {
+      log.warn(`findSyncedPeer - ${folderId}: shared with no device; no peer can be shown to hold it`);
       return null;
     }
 
@@ -1221,6 +1223,8 @@ async function findSyncedPeer(folderId, { exclude = new Set() } = {}) {
     // canSafelyRemoveApp would return safe for a single-copy stateful app on
     // the strength of the copy it is about to delete.
     const localDeviceId = await syncthingService.getDeviceId().catch(() => null);
+    let leaving = 0;
+    let asked = 0;
 
     // Get device completion status for each remote device
     // eslint-disable-next-line no-restricted-syntax
@@ -1231,8 +1235,12 @@ async function findSyncedPeer(folderId, { exclude = new Set() } = {}) {
         // eslint-disable-next-line no-continue
         continue;
       }
-      // eslint-disable-next-line no-continue
-      if (exclude.has(device.deviceID)) continue;
+      if (exclude.has(device.deviceID)) {
+        leaving += 1;
+        // eslint-disable-next-line no-continue
+        continue;
+      }
+      asked += 1;
       try {
         // eslint-disable-next-line no-await-in-loop
         const { completion = 0, globalBytes = 0, remoteState = 'unknown' } = await syncthingService.getDbCompletion({
@@ -1266,6 +1274,7 @@ async function findSyncedPeer(folderId, { exclude = new Set() } = {}) {
       }
     }
 
+    log.warn(`findSyncedPeer - ${folderId}: no peer holds it in full (${devices.length} device(s) share it: ${leaving} leaving, ${asked} asked)`);
     return null;
   } catch (error) {
     log.error(`findSyncedPeer - Error checking peers for ${folderId}: ${error.message}`);
