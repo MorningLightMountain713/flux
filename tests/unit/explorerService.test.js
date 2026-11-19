@@ -386,6 +386,25 @@ describe('explorerService tests', () => {
       sinon.assert.calledWith(logInfoSpy, 'Processing Explorer Block Height: 695000');
     });
 
+    it('leaves the work paced by the chain to the tip when a newer tip arrived while the block waited', async () => {
+      const blockHeight = 695_002;
+      const giveUpStub = sinon.stub(appGiveUp, 'checkAndGiveUpAnApp').resolves();
+      dbStubUpdate.returns(true);
+      dbStubCollectionStats.returns({ size: 10_000, count: 15, avgObjSize: 1111 });
+      daemonStatusStub.returns({ synced: true, height: blockHeight + 2 });
+      daemonServiceBlockchainRpcsStub.returns({
+        status: 'success',
+        data: {
+          tx: [], height: blockHeight, time: 1_700_000_000, confirmations: 3,
+        },
+      });
+
+      await explorerService.processOneBlock(blockHeight, true, { atTip: true });
+
+      sinon.assert.notCalled(giveUpStub);
+      sinon.assert.notCalled(reconcileInstalledAppsStub);
+    });
+
     it('finishes a tip block while the block\'s convergence and give-up pass are still running', async () => {
       const blockHeight = 695_002;
       const never = new Promise(() => {});

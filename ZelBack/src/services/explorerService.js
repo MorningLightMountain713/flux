@@ -773,8 +773,11 @@ function speedMultiplierAt(blockHeight) {
 
 async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
   {
-    const atTip = Boolean(loopOptions && loopOptions.atTip);
     await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.EXPLORER_BEFORE_BLOCK);
+    // Asked once the block is started: a tip that arrived while it waited
+    // leaves it behind, and the work paced by the chain waits for that tip.
+    const tipNow = Math.max(daemonStatus.daemonSyncState().height ?? 0, pushedTipHeight);
+    const atTip = Boolean(loopOptions && loopOptions.atTip) && blockHeight >= tipNow;
     const db = dbHelper.databaseConnection();
     const database = db.db(config.get('database.daemon.database'));
     // get Block information
