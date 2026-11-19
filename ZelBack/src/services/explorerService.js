@@ -818,8 +818,11 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
         // Desired-state convergence at every tip block: cheap (this node's
         // handful of installed rows), level-triggered, and the reconciler
         // staggers any actual redeploys itself — so evaluating every block
-        // cannot stampede anything.
-        await specReconciler.requestFullConvergence({ reason: 'block' });
+        // cannot stampede anything. Started, not awaited: a pass waiting on a
+        // removal must not hold the block loop, and a block that finds one
+        // running leaves the work to it.
+        specReconciler.requestFullConvergence({ reason: 'block' })
+          .catch((error) => log.error(`specReconciler: block convergence failed - ${error?.message ?? error}`));
         const giveUpPeriod = config.get('fluxapps.removeFluxAppsPeriod') * speedMultiplier;
         if (blockWorkDue('checkAndRemoveApplicationInstance', blockHeight, giveUpPeriod)) {
           // The give-up-an-app pass, on the chain's cadence so every node

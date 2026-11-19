@@ -312,7 +312,7 @@ describe('explorerService tests', () => {
       dbStubUpdate = sinon.stub(dbHelper, 'updateOneInDatabase');
       dbStubCollectionStats = sinon.stub(dbHelper, 'collectionStats');
       blockScannedStub = sinon.stub(chainState, 'blockScanned').resolves();
-      reconcileInstalledAppsStub = sinon.stub(specReconciler, 'requestFullConvergence');
+      reconcileInstalledAppsStub = sinon.stub(specReconciler, 'requestFullConvergence').resolves();
       restorePortsSupportStub = sinon.stub(portManager, 'restorePortsSupport');
       await dbHelper.initiateDB();
       dbHelper.databaseConnection();
@@ -386,6 +386,27 @@ describe('explorerService tests', () => {
       sinon.assert.calledWith(logInfoSpy, 'Processing Explorer Block Height: 695000');
     });
 
+    it('finishes a tip block while the block\'s convergence and give-up pass are still running', async () => {
+      const blockHeight = 695_002;
+      const never = new Promise(() => {});
+      reconcileInstalledAppsStub.returns(never);
+      const giveUpStub = sinon.stub(appGiveUp, 'checkAndGiveUpAnApp').returns(never);
+      dbStubUpdate.returns(true);
+      dbStubCollectionStats.returns({ size: 10_000, count: 15, avgObjSize: 1111 });
+      daemonStatusStub.returns({ synced: true });
+      daemonServiceBlockchainRpcsStub.returns({
+        status: 'success',
+        data: {
+          tx: [], height: blockHeight, time: 1_700_000_000, confirmations: 1,
+        },
+      });
+
+      await explorerService.processOneBlock(blockHeight, true, { atTip: true });
+
+      sinon.assert.calledOnce(reconcileInstalledAppsStub);
+      sinon.assert.calledOnce(giveUpStub);
+    });
+
     it('hands the give-up pass the block times it and the pass before fell due on, and the elected-primary check, at a removal-period tip block', async () => {
       // 695,002 is a multiple of removeFluxAppsPeriod (11) below the PON fork, and of
       // neither the hash-rebuild nor the benchmark period.
@@ -439,7 +460,7 @@ describe('explorerService tests', () => {
       const blockHeight = 900_009;
       const isInsightExplorer = true;
       dbStubUpdate.returns(true);
-      reconcileInstalledAppsStub.returns(true);
+      reconcileInstalledAppsStub.resolves(true);
       // prevent infinite func loop while testing
       dbStubCollectionStats.returns({
         size: 10_000,
@@ -515,7 +536,7 @@ describe('explorerService tests', () => {
       const blockHeight = 900_025;
       const isInsightExplorer = true;
       dbStubUpdate.returns(true);
-      reconcileInstalledAppsStub.returns(true);
+      reconcileInstalledAppsStub.resolves(true);
       // prevent infinite func loop while testing
       dbStubCollectionStats.returns({
         size: 10_000,
