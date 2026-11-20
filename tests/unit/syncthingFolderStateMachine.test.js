@@ -767,6 +767,187 @@ describe('syncthingFolderStateMachine tests', () => {
     // to the address order over a holder that may hold the owner's data. So nobody
     // seeds while one has not looked. This node's address sorts first and it holds
     // nothing, so the address order would give it the seed.
+    describe('what a sending folder publishes', () => {
+      beforeEach(() => {
+        globalStateMock.publishedFileBytes.clear();
+        mockParams.syncFolder = { type: 'sendreceive' };
+        dockerServiceMock.dockerContainerInspect.resolves({ State: { Running: true } });
+        syncthingServiceMock.getDbStatus.resetHistory();
+      });
+
+      it('reads a folder publishing nothing on every pass, so a joiner decides on this pass', async () => {
+        syncthingServiceMock.getDbStatus.resolves({ globalBytes: 0, inSyncBytes: 0, state: 'idle' });
+        await stateMachine.manageFolderSyncState(mockParams);
+        expect(globalStateMock.publishedFileBytes.get('test-app')).to.equal(0);
+
+        syncthingServiceMock.getDbStatus.resolves({
+          globalBytes: 4096, globalFiles: 1, inSyncBytes: 4096, state: 'idle',
+        });
+        await stateMachine.manageFolderSyncState(mockParams);
+        expect(globalStateMock.publishedFileBytes.get('test-app')).to.equal(4096);
+      });
+
+      it('reads nothing for a folder publishing bytes', async () => {
+        globalStateMock.publishedFileBytes.set('test-app', 4096);
+
+        await stateMachine.manageFolderSyncState(mockParams);
+
+        sinon.assert.notCalled(syncthingServiceMock.getDbStatus);
+      });
+
+      it('withdraws the figure when the status cannot be read', async () => {
+        globalStateMock.publishedFileBytes.set('test-app', 0);
+        syncthingServiceMock.getDbStatus.rejects(new Error('down'));
+
+        await stateMachine.manageFolderSyncState(mockParams);
+
+        expect(globalStateMock.publishedFileBytes.has('test-app')).to.equal(false);
+      });
+    });
+
+    describe('a copy whose cluster index holds nothing', () => {
+      const HOLDER_B = '10.0.0.2:16127';
+      const HOLDER_C = '10.0.0.3:16127';
+      const writable = (published) => ({ ready: true, folders: ['test-app'], published });
+      const answers = (byHolder) => axiosMock.get.callsFake(async (url) => {
+        const holder = Object.keys(byHolder).find((ip) => url.includes(ip.split(':')[0]));
+        const answer = byHolder[holder];
+        if (answer instanceof Error) throw answer;
+        return { data: { data: answer } };
+      });
+      const expectWaits = (result) => {
+        expect(result.syncthingFolder.type).to.equal('receiveonly');
+        expect(result.cache.restarted).to.not.equal(true);
+        sinon.assert.notCalled(appReconcilerMock.setControllerDesired);
+      };
+      const activeStandby = () => {
+        mockParams.isActiveStandby = true;
+        mockParams.requiresSyncBeforeStart = false;
+        mockParams.syncthingFolder = { id: 'test-app', path: '/apps/test-app' };
+      };
+
+      beforeEach(() => {
+        mockParams.receiveOnlySyncthingAppsCache.set('test-app', { restarted: false, numberOfExecutions: 1 });
+        mockParams.appLocation.resolves([
+          { ip: '10.0.0.1:16127', runningSince: null, broadcastedAt: 1000 },
+          { ip: HOLDER_B, runningSince: null, broadcastedAt: 1000 },
+        ]);
+        syncthingServiceMock.getDbStatus.resolves({
+          globalBytes: 0, inSyncBytes: 0, state: 'idle', receiveOnlyChangedFiles: 0,
+        });
+        syncthingServiceMock.getConfig.resolves({ folders: [{ id: 'test-app', path: '/apps/test-app' }] });
+        fsMock.promises.readdir.resolves([]);
+        syncthingServiceMock.scanFolder.resetHistory();
+      });
+
+      it('holding nothing, starts beside a writable peer that published nothing', async () => {
+        answers({ [HOLDER_B]: writable({ 'test-app': 0 }) });
+
+        const result = await stateMachine.manageFolderSyncState(mockParams);
+
+        expect(result.syncthingFolder.type).to.equal('sendreceive');
+        expect(result.cache.restarted).to.be.true;
+        sinon.assert.calledWith(appReconcilerMock.setControllerDesired, 'bare-app', 'running', sinon.match.string);
+      });
+
+      it('holding nothing on an activeStandby folder, becomes a ready standby with no type decided', async () => {
+        activeStandby();
+        answers({ [HOLDER_B]: writable({ 'test-app': 0 }) });
+
+        const result = await stateMachine.manageFolderSyncState(mockParams);
+
+        expect(result.cache.restarted).to.be.true;
+        expect(result.syncthingFolder, 'an activeStandby folder\'s type is its primary role\'s').to.not.have.property('type');
+        sinon.assert.notCalled(appReconcilerMock.setControllerDesired);
+      });
+
+      it('waits while a writable peer has published bytes its index has not brought here', async () => {
+        answers({ [HOLDER_B]: writable({ 'test-app': 4096 }) });
+
+        expectWaits(await stateMachine.manageFolderSyncState(mockParams));
+        sinon.assert.notCalled(fsMock.promises.readdir);
+      });
+
+      it('waits on a writable peer that does not say what it published', async () => {
+        answers({ [HOLDER_B]: { ready: true, folders: ['test-app'] } });
+
+        expectWaits(await stateMachine.manageFolderSyncState(mockParams));
+      });
+
+      it('asks every holder, not the first writable one', async () => {
+        mockParams.appLocation.resolves([
+          { ip: '10.0.0.1:16127', runningSince: null, broadcastedAt: 1000 },
+          { ip: HOLDER_B, runningSince: null, broadcastedAt: 1000 },
+          { ip: HOLDER_C, runningSince: null, broadcastedAt: 1000 },
+        ]);
+        answers({ [HOLDER_B]: writable({ 'test-app': 0 }), [HOLDER_C]: writable({ 'test-app': 4096 }) });
+
+        expectWaits(await stateMachine.manageFolderSyncState(mockParams));
+      });
+
+      it('waits on a holder that is up and does not answer', async () => {
+        mockParams.appLocation.resolves([
+          { ip: '10.0.0.1:16127', runningSince: null, broadcastedAt: 1000 },
+          { ip: HOLDER_B, runningSince: null, broadcastedAt: 1000 },
+          { ip: HOLDER_C, runningSince: null, broadcastedAt: 1000 },
+        ]);
+        answers({ [HOLDER_B]: writable({ 'test-app': 0 }), [HOLDER_C]: { ready: false, folders: [] } });
+
+        expectWaits(await stateMachine.manageFolderSyncState(mockParams));
+      });
+
+      it('waits with no writable peer, leaving the cold start to the election', async () => {
+        answers({ [HOLDER_B]: { ready: true, folders: [], published: {} } });
+        mockParams.receiveOnlySyncthingAppsCache.get('test-app').leaderStreak = 0;
+
+        const result = await stateMachine.manageFolderSyncState(mockParams);
+
+        expect(result.cache.designationPending, 'promoted outside the election').to.not.equal(true);
+      });
+
+      it('hands syncthing a file only the disk shows, and waits', async () => {
+        fsMock.promises.readdir.resolves([dirent('unscanned.db')]);
+        answers({ [HOLDER_B]: writable({ 'test-app': 0 }) });
+
+        expectWaits(await stateMachine.manageFolderSyncState(mockParams));
+        sinon.assert.calledOnceWithExactly(syncthingServiceMock.scanFolder, 'test-app');
+      });
+
+      it('waits on a volume that is not mounted', async () => {
+        volumeServiceMock.isPathMounted.resolves(false);
+        answers({ [HOLDER_B]: writable({ 'test-app': 0 }) });
+
+        expectWaits(await stateMachine.manageFolderSyncState(mockParams));
+      });
+
+      it('holding what the cluster has no index of, publishes it', async () => {
+        syncthingServiceMock.eachDbLocalChanged.callsFake(feed({ files: [localEntry('world.db', 5000)] }));
+        answers({ [HOLDER_B]: writable({ 'test-app': 0 }) });
+
+        const result = await stateMachine.manageFolderSyncState(mockParams);
+
+        expect(result.syncthingFolder.type).to.equal('sendreceive');
+        sinon.assert.notCalled(fsMock.promises.readdir);
+      });
+
+      it('holding data on an activeStandby folder, leaves it to the election', async () => {
+        activeStandby();
+        syncthingServiceMock.eachDbLocalChanged.callsFake(feed({ files: [localEntry('world.db', 5000)] }));
+        answers({ [HOLDER_B]: writable({ 'test-app': 0 }) });
+
+        const result = await stateMachine.manageFolderSyncState(mockParams);
+
+        expect(result.cache.restarted).to.not.equal(true);
+      });
+
+      it('with holdings it cannot read, waits', async () => {
+        syncthingServiceMock.eachDbLocalChanged.rejects(new Error('syncthing down'));
+        answers({ [HOLDER_B]: writable({ 'test-app': 0 }) });
+
+        expectWaits(await stateMachine.manageFolderSyncState(mockParams));
+      });
+    });
+
     describe('a holder that has not yet looked at the folder', () => {
       const coldStartBeside = (peerAnswer) => {
         mockParams.localSocketAddr = '10.0.0.1:16127';
@@ -1724,10 +1905,11 @@ describe('syncthingFolderStateMachine tests', () => {
         }
       });
 
-      it('does not seed when a peer already holds the writable copy', async () => {
-        // Winning is not the same as winning first. The peer decided from a smaller
-        // view of the holder list and promoted; seeding here too would leave two
-        // first copies of the same folder.
+      it('names no seed while a peer already holds the writable copy', async () => {
+        // The peer decided from a smaller view of the holder list and seeded; seeding
+        // here too would leave two first copies of the same folder. With the copy
+        // already held there is nothing left to seed, so this node is not elected, and
+        // announces no intent to seed for its peers to stand aside for.
         mockParams.receiveOnlySyncthingAppsCache.set('test-app', {
           restarted: false,
           numberOfExecutions: 1,
@@ -1744,12 +1926,13 @@ describe('syncthingFolderStateMachine tests', () => {
         expect(result.syncthingFolder.type).to.equal('receiveonly');
         expect(result.cache.restarted).to.not.equal(true);
         sinon.assert.notCalled(appReconcilerMock.setControllerDesired);
+        expect(globalStateMock.seedMarks.has('test-app'), 'a seed mark raised beside the writable copy').to.equal(false);
+        expect(result.cache.leaderStreak, 'elected to seed beside the writable copy').to.equal(0);
       });
 
-      // The election goes on naming the lowest address for as long as it wins the
-      // tiebreak, so a node that lost the seed to a peer would otherwise stay
-      // receiveonly for as long as that peer holds the copy - receiving the data and
-      // never eligible to take over.
+      // A node whose peer holds the writable copy is a standby like any other
+      // holder: kept receiveonly for as long as that peer holds the copy, it would
+      // receive the data and never be eligible to take over.
       it('goes on as a standby once a peer holds the writable copy, and turns writable when synced', async () => {
         mockParams.receiveOnlySyncthingAppsCache.set('test-app', {
           restarted: false,
