@@ -282,9 +282,13 @@ export function ringConnections(ring, {
 /**
  * The nodes that start with their app state already synced, so that every other
  * node completes its own state sync from its neighbours rather than waiting out
- * the block fallback: the fewest of `candidates` that give each node outside them
- * `needOf(i)` neighbours able to answer, the highest indices among sets of one
- * size. `answering` are stubs that answer a sync.
+ * the block fallback: each node outside them has `needOf(i)` neighbours able to
+ * answer. `answering` are stubs that answer a sync.
+ *
+ * Chosen greedily: each pick is the candidate that removes the most outstanding
+ * need - its own, and one from each neighbour still short - the highest index on
+ * a tie. Linear in the fleet per pick at any fleet size and any need; the set can
+ * be larger than the fewest that would do.
  *
  * With no candidate there is nothing to choose: a node alone in its fleet has
  * nobody to sync from. Otherwise throws, naming each node, when no choice of
@@ -303,28 +307,36 @@ export function chooseSyncedNodes(nodes, {
   candidates, connections, needOf, answering = [],
 }) {
   if (!candidates.length) return [];
-  const answerers = (i, synced) => [...(connections.get(i) ?? [])]
-    .filter((peer) => synced.includes(peer) || answering.includes(peer)).length;
-  const short = nodes.filter((i) => !candidates.includes(i) && answerers(i, candidates) < needOf(i));
-  if (short.length) {
-    throw new Error(`createTestEnv: node${short.length > 1 ? 's' : ''} ${short.join(', ')} cannot be connected to enough synced nodes to complete a state sync; declare syncedNodes`);
-  }
-  const satisfies = (synced) => nodes.every((i) => synced.includes(i) || answerers(i, synced) >= needOf(i));
+  const neighbours = (i) => [...(connections.get(i) ?? [])];
+  const answeringSet = new Set(answering);
+  const deficit = new Map(nodes.map((i) => [
+    i, Math.max(0, needOf(i) - neighbours(i).filter((peer) => answeringSet.has(peer)).length),
+  ]));
+  const short = (i) => (deficit.get(i) ?? 0) > 0;
+  const gainOf = (candidate) => (deficit.get(candidate) ?? 0) + neighbours(candidate).filter(short).length;
   const pool = [...candidates].sort((a, b) => b - a);
-  // Every set of `size` from pool[start..], in order of their highest indices.
-  const subsets = (start, size) => {
-    if (size === 0) return [[]];
-    const sets = [];
-    for (let i = start; i <= pool.length - size; i += 1) {
-      subsets(i + 1, size - 1).forEach((rest) => sets.push([pool[i], ...rest]));
-    }
-    return sets;
-  };
-  for (let size = 0; size <= pool.length; size += 1) {
-    const synced = subsets(0, size).find(satisfies);
-    if (synced) return synced.sort((a, b) => a - b);
+  const synced = new Set();
+  for (;;) {
+    let best = null;
+    let bestGain = 0;
+    pool.forEach((candidate) => {
+      if (synced.has(candidate)) return;
+      const gain = gainOf(candidate);
+      if (gain > bestGain) {
+        best = candidate;
+        bestGain = gain;
+      }
+    });
+    if (best === null) break;
+    synced.add(best);
+    if (deficit.has(best)) deficit.set(best, 0);
+    neighbours(best).filter(short).forEach((i) => deficit.set(i, deficit.get(i) - 1));
   }
-  return pool.sort((a, b) => a - b);
+  const unserved = nodes.filter(short);
+  if (unserved.length) {
+    throw new Error(`createTestEnv: node${unserved.length > 1 ? 's' : ''} ${unserved.join(', ')} cannot be connected to enough synced nodes to complete a state sync; declare syncedNodes`);
+  }
+  return [...synced].sort((a, b) => a - b);
 }
 
 /**
