@@ -295,13 +295,17 @@ module.exports = {
     globalCmdDelayMs: 100,
     discoveryAutostart: false,
     connectionBackoffMs: [2000, 5000, 10000, 15000],
+    // A politeness deferral lets a better-placed node take the app first, which holds
+    // only while the deferral outlasts that node's idle spawn pass (5 min x
+    // spawnDelayMultiplier = 6 s) by production's factor of at least 2.4. These do not,
+    // so the harness does not keep that order and no suite may assert it.
     spawnDeferrals: {
-      staticIpMs: { encrypted: 200, standard: 400 },
-      datacenterMs: { encrypted: 250, standard: 500 },
+      staticIpMs: { encrypted: 2000, standard: 4000 },
+      datacenterMs: { encrypted: 2500, standard: 5000 },
       capacityGap: {
-        largeMs: { encrypted: 350, standard: 700 },
-        mediumMs: { encrypted: 400, standard: 800 },
-        smallMs: { encrypted: 450, standard: 900 },
+        largeMs: { encrypted: 3500, standard: 7000 },
+        mediumMs: { encrypted: 4000, standard: 8000 },
+        smallMs: { encrypted: 4500, standard: 9000 },
       },
       // Not scaled like the rest, and longer than any suite waits: the placement-split
       // suite (77) asserts three distinct domains, and a deferred node returning inside
@@ -309,7 +313,7 @@ module.exports = {
       // suite that watches the placement after the window (223) sets its own.
       domainShareMs: { enterprise: 600000, standard: 600000 },
     },
-    spawnDelayMultiplier: 0.002,
+    spawnDelayMultiplier: 0.02,
     daemonInfoIntervalMs: 5000,
     // The poll is NOT how often the chain is asked - pollForNewBlocks reads a
     // height cached by daemonStatus and refreshed on its own

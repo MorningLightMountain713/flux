@@ -128,7 +128,7 @@ describe('Arcane spawner deferrals', function () {
       this.timeout(60000);
       const deferred = await anyDeferralEvent(env, appName, 'static_ip');
       expect(deferred.reason).to.equal('static_ip');
-      expect(deferred.delayMs).to.equal(400);
+      expect(deferred.delayMs).to.equal(4000);
     });
 
     it('should install after deferral expires', async function () {
@@ -151,7 +151,7 @@ describe('Arcane spawner deferrals', function () {
       this.timeout(60000);
       const deferred = await anyDeferralEvent(env, appName, 'static_ip');
       expect(deferred.reason).to.equal('static_ip');
-      expect(deferred.delayMs).to.equal(200);
+      expect(deferred.delayMs).to.equal(2000);
     });
 
     it('should install after deferral expires', async function () {
@@ -174,7 +174,7 @@ describe('Arcane spawner deferrals', function () {
       this.timeout(60000);
       const deferred = await anyDeferralEvent(env, appName, 'datacenter');
       expect(deferred.reason).to.equal('datacenter');
-      expect(deferred.delayMs).to.equal(250);
+      expect(deferred.delayMs).to.equal(2500);
     });
 
     it('should install after deferral expires', async function () {
@@ -216,7 +216,7 @@ describe('Legacy spawner deferrals', function () {
       this.timeout(60000);
       const deferred = await anyDeferralEvent(env, appName, 'static_ip');
       expect(deferred.reason).to.equal('static_ip');
-      expect(deferred.delayMs).to.equal(400);
+      expect(deferred.delayMs).to.equal(4000);
     });
 
     it('should install after deferral expires', async function () {
@@ -239,7 +239,7 @@ describe('Legacy spawner deferrals', function () {
       this.timeout(60000);
       const deferred = await anyDeferralEvent(env, appName, 'datacenter');
       expect(deferred.reason).to.equal('datacenter');
-      expect(deferred.delayMs).to.equal(500);
+      expect(deferred.delayMs).to.equal(5000);
     });
 
     it('should install after deferral expires', async function () {
