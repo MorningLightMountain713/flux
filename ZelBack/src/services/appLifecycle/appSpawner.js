@@ -805,12 +805,10 @@ async function trySpawningGlobalApplication() {
 
       if (globalAppNamesLocation.length === 0) {
         log.info(`trySpawningGlobalApplication - No app currently to be processed (${JSON.stringify(survivors)})`);
-        // A TALLY, not a stream. This is true on every pass of a fleet whose apps
-        // are all at their instance count - roughly every 240ms per node under
-        // the harness multiplier - and as an event it spent a ring every other
-        // consumer shares, which is why nothing could afford to subscribe to it.
-        // The breakdown stays in the log line above, and what CHANGED went out as
-        // spawner:candidacy.
+        // A TALLY, not a stream: this is true on every pass of a fleet whose apps
+        // are all at their instance count, and as an event it would spend the ring
+        // every other consumer shares. The breakdown is in the log line above, and
+        // what changed goes out as spawner:candidacy.
         fluxEventBus.count('spawner:noCandidates');
         return delayTime;
       }
