@@ -7,9 +7,9 @@
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-// The harness fleets live in 25.192.0.0/10 (runner/framework/subnet-config.js).
-const HARNESS_NET_START = (25 * 2 ** 24) + (192 * 2 ** 16);
-const HARNESS_NET_END = HARNESS_NET_START + (64 * 2 ** 16) - 1;
+// The harness fleets live in 25.0.0.0/8 (runner/framework/subnet-config.js).
+const HARNESS_NET_START = 25 * 2 ** 24;
+const HARNESS_NET_END = HARNESS_NET_START + 2 ** 24 - 1;
 
 const GEO_MAGIC = 'FLXGEO';
 const GEO_FORMAT = 2;
@@ -132,7 +132,7 @@ function regionAssignment(domains, withRegions) {
  * written against that keep their meaning while now exercising the real table
  * reader rather than skipping it.
  *
- * `domains: n` with a `subnet` (`25.196.0`) assigns that /24's addresses to n
+ * `domains: n` with a `subnet` (`25.144.0`) assigns that /24's addresses to n
  * organisations ROUND-ROBIN, one range per address. The harness gives its
  * nodes consecutive addresses from .10, so anything coarser than per-address
  * puts the whole fleet in one bucket; interleaving is what actually splits it.
@@ -153,7 +153,7 @@ function regionAssignment(domains, withRegions) {
  * classification should see: an organisation with no verdict is one nothing
  * enforces against.
  * @param {number} domains How many organisations to split across
- * @param {string} [subnet] Dotted /24 prefix to split, e.g. '25.196.0'
+ * @param {string} [subnet] Dotted /24 prefix to split, e.g. '25.144.0'
  * @param {boolean} [withRegions] Whether rows carry a region
  * `countryByIp` places single addresses in another country - `{ '25.193.0.11':
  * 'FR' }` - over whatever the rows above say, keeping each address's

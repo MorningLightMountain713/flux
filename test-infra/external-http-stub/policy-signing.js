@@ -22,7 +22,7 @@
 //              a different refusal from an untrusted one.
 //
 // These are test keys. They are in the repository on purpose and sign nothing outside a fleet
-// of containers on 25.192.0.0/10.
+// of containers on 25.0.0.0/8.
 
 const crypto = require('crypto');
 

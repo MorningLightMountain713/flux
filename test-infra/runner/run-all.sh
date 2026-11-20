@@ -98,11 +98,11 @@ DOCKER_EVENTS_PID=$!
 # no concurrency race and benefit from its crash safety.
 export TESTCONTAINERS_RYUK_DISABLED=true
 
-# Pick the /14 slot (its base, three octets) all suites in this run will use. Each
-# suite creates+tears down its own network on the slot; a single run defaults to
-# 25.192.0, and parallel run-all.sh invocations auto-pick distinct free slots so their
-# fleets don't collide. The pool is the 16 /14s of 25.192.0.0/10 (see
-# subnet-config.js). Override with TEST_SUBNET_BASE=25.<192..252 by 4>.0.
+# Pick the slot (its base, three octets) all suites in this run will use. Each
+# suite creates+tears down its own network on the slot; parallel run-all.sh
+# invocations auto-pick distinct free slots so their fleets don't collide. The
+# slots are the /12s of SLOT_SECOND_OCTETS in subnet-config.js, in its order.
+# Override with TEST_SUBNET_BASE=25.<slot>.0.
 #
 # A base is claimed by creating a lock directory (mkdir is atomic), so two run-all
 # processes scanning at once can never grab the same /24 — closing the read-then-create
@@ -115,9 +115,12 @@ CLAIMED_BASE=""
 _scan_and_claim() {            # sets CLAIMED_BASE ('' if the pool is exhausted)
   local used o3 b owner
   used="$(docker network ls -q | xargs -r docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null)"
-  for slot in $(seq 0 15); do
-    b="25.$((192 + 4 * slot)).0"
-    case " $used " in *" $b.0/14 "*) continue;; esac   # a live network already owns it
+  for o2 in 0 64 80 144 160 176 192 208 224 240; do
+    b="25.$o2.0"
+    # a live network anywhere in the slot's /12 owns it, whatever its own width
+    if printf '%s\n' $used | awk -F'[./]' -v lo="$o2" -v hi="$((o2 + 15))" '
+      $1 == 25 { w = ($5 >= 16) ? 1 : 2 ^ (16 - $5); s = $2 - ($2 % w); if (s <= hi && s + w - 1 >= lo) found = 1 }
+      END { exit !found }'; then continue; fi
     if [ -d "$LOCK_ROOT/$b" ]; then
       owner="$(cat "$LOCK_ROOT/$b/pid" 2>/dev/null)"
       if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then continue; fi  # claimed by a live run
@@ -180,7 +183,7 @@ cleanup_on_exit() {
 trap cleanup_on_exit EXIT INT TERM
 if [ -z "${TEST_SUBNET_BASE:-}" ]; then
   pick_free_base
-  export TEST_SUBNET_BASE="${CLAIMED_BASE:-25.192.0}"   # 25.192.0 fallback if pool exhausted
+  export TEST_SUBNET_BASE="${CLAIMED_BASE:-25.0.0}"   # the first slot if the pool is exhausted
 fi
 echo "###SUBNET-BASE $TEST_SUBNET_BASE"
 

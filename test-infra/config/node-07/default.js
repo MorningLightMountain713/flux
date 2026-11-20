@@ -3,7 +3,7 @@ const shared = require('../shared.js');
 module.exports = {
   ...shared,
   database: {
-    "url": "25.192.0.2",
+    "url": "25.0.0.2",
     "port": 27017,
     "local": {
         "database": "node07_zelfluxlocal",

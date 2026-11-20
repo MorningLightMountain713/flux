@@ -16,7 +16,7 @@ const production = require(join(__dirname, '..', '..', 'ZelBack', 'config', 'def
 // Each node gets its own databases on the one mongo; the collections within them
 // are production's.
 function databaseConfig(prefix) {
-  const database = { url: '25.192.0.2', port: 27017 };
+  const database = { url: '25.0.0.2', port: 27017 };
   for (const [name, section] of Object.entries(production)) {
     if (typeof section !== 'object' || section === null) continue;
     database[name] = { ...section, database: `${prefix}${section.database}` };
