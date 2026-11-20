@@ -59,7 +59,7 @@ describe('Boot: prerequisites', function () {
   });
 
   it('should reach the Docker daemon inside the container', async function () {
-    const unit = await execInContainer(env.clients[0].container, 'systemctl is-active dockerd');
+    const unit = await execInContainer(env.clients[0].container, 'systemctl is-active docker');
     expect(unit.stdout.trim()).to.equal('active');
     await waitForCapabilityUp(env.clients[0], 'dockerReachable');
   });
