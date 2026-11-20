@@ -32,7 +32,7 @@ import {
   clearInfraDeath, infraDeathError, reportInfraDeath, sleepUnlessInfraDead,
 } from './infra-death.js';
 import { acquireBootLock, releaseBootLock, BOOT_LOCK_MAX_WAIT_MS } from './boot-lock.js';
-import { BOOT_WINDOW, startInWindow } from './boot-window.js';
+import { BOOT_WINDOW, PEER_WINDOW, startInWindow } from './boot-window.js';
 import { stubPeerClient } from './stub-peer-helper.js';
 import { harnessClockFor } from './harness-clock.js';
 import { fluxDriveEnv } from './fluxdrive-env.js';
@@ -3189,7 +3189,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
       const targets = indices
         ? indices.map((i) => clients[i]).filter(Boolean)
         : clients.filter(Boolean);
-      await Promise.all(targets.map(async (client) => {
+      const discover = async (client) => {
         // Authenticating here races the node's own availability check. A fleet
         // boots together, so a node can ask a peer that is not answering yet,
         // and it refuses logins until its recheck (availabilityRecheckMs) finds
@@ -3224,7 +3224,22 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
           const marked = await execInContainer(client.container, 'node /flux/test-infra/rejoin-discovery.cjs mark');
           if (marked.exitCode !== 0) throw new Error(`startDiscovery: could not mark ${client.url} to rejoin on restart: ${marked.output}`);
         }
-      }));
+      };
+
+      // A whole fleet larger than the window starts discovery PEER_WINDOW nodes at
+      // a time, and a node leaves the window once it holds the outbound floor
+      // bootAndPeer waits for. A node accepts inbound before its own discovery
+      // starts, so the nodes already started can always give it that floor - and
+      // may have given it already, which is why the wait reads the whole buffer.
+      if (!indices && targets.length > PEER_WINDOW) {
+        const floor = Math.min(4, Math.max(dialerCount(clients.length, clients.length - targets.length) - 1, 1));
+        await startInWindow(targets, PEER_WINDOW, async (client) => {
+          await discover(client);
+          await client.waitForEvent('peers:added', (d) => d.total >= floor, 120000);
+        });
+      } else {
+        await Promise.all(targets.map(discover));
+      }
 
       // AND THEN POLICY, because a peered fleet is not yet one that can serve.
       //

@@ -7,6 +7,10 @@
 // all at once; only larger fleets are spread.
 export const BOOT_WINDOW = Math.max(1, Number(process.env.E2E_BOOT_WINDOW ?? 16));
 
+// How many nodes of a fleet may be starting discovery at once; the same rule
+// for a fleet's peering as BOOT_WINDOW is for its start-up.
+export const PEER_WINDOW = Math.max(1, Number(process.env.E2E_PEER_WINDOW ?? 16));
+
 /**
  * Runs start(item) for every item, at most `width` at a time, in order. Resolves
  * with the results in item order; on the first rejection starts nothing more and
