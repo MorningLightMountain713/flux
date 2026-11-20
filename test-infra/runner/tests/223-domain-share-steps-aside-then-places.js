@@ -1,4 +1,4 @@
-// fleet: 1
+// fleet: 6
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -20,9 +20,9 @@ import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 // indices 0, 2 and 4 in one, 1, 3 and 5 in the other. Two instances over two domains
 // is a share of one per domain.
 //
-// Placement is ordered by seeding, never by racing: the spec reaches one node at a
-// time, and a node the spec has not reached cannot select the app. So the copy each
-// step expects can only land where the step says.
+// Placement is ordered by holding, never by racing: every node's spawner is held at
+// its attempt on the app until the step lets it go, and a held node cannot select
+// the app. So the copy each step expects can only land where the step says.
 
 const DOMAINS = 2;
 const DOMAIN_SHARE_WINDOW_MS = 60000;
@@ -74,11 +74,21 @@ async function buildApp(prefix) {
   return { appName, app };
 }
 
-// The first copy, placed on FIRST alone, and known to STEPS_ASIDE before the spec
-// reaches it: the share is counted from STEPS_ASIDE's own location view, so a copy it
-// has not heard of does not count against its domain.
+// The spawner's checkpoint before it attempts an app, keyed by app name.
+const SPAWNER_ATTEMPT = 'spawner:beforeAttempt';
+
+function release(env, index, appName) {
+  return env.clients[index].releaseCheckpoint(SPAWNER_ATTEMPT, appName);
+}
+
+// The first copy, placed on FIRST alone, and known to STEPS_ASIDE before it may
+// attempt the app: the share is counted from STEPS_ASIDE's own location view, so a
+// copy it has not heard of does not count against its domain. Every other node is
+// held at its attempt on the app until a step releases it.
 async function placeFirstCopy(env, app, appName) {
-  await seedSpawnerApp(env, app, [FIRST]);
+  await Promise.all(env.clients.map((client, index) => (
+    index === FIRST ? null : client.holdCheckpoint(SPAWNER_ATTEMPT, appName))));
+  await seedSpawnerApp(env, app);
   await waitFor(
     async () => (await installedInstanceIndices(env, appName)).includes(FIRST),
     { timeout: 150000, interval: 3000, label: `${appName} installed on node index ${FIRST}` },
@@ -135,7 +145,7 @@ describe('the domain share steps aside, then places', function () {
       await placeFirstCopy(env, app, appName);
 
       const anchor = env.clients[STEPS_ASIDE].getLastEventId();
-      await seedSpawnerApp(env, app, [1, 2, 3, 4, 5]);
+      await release(env, STEPS_ASIDE, appName);
       await waitForShareDeferral(env, appName, anchor);
       await waitForShareDeferralToMature(env, appName, anchor);
 
@@ -174,10 +184,10 @@ describe('the domain share steps aside, then places', function () {
       await placeFirstCopy(env, app, appName);
 
       const anchor = env.clients[STEPS_ASIDE].getLastEventId();
-      await seedSpawnerApp(env, app, [STEPS_ASIDE]);
+      await release(env, STEPS_ASIDE, appName);
       await waitForShareDeferral(env, appName, anchor);
 
-      await seedSpawnerApp(env, app, [OTHER_DOMAIN]);
+      await release(env, OTHER_DOMAIN, appName);
       await waitFor(
         async () => (await installedInstanceIndices(env, appName)).includes(OTHER_DOMAIN),
         { timeout: 150000, interval: 3000, label: `${appName} installed on node index ${OTHER_DOMAIN}` },
