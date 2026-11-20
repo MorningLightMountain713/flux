@@ -565,6 +565,10 @@ describe('bundles a node must refuse', function () {
   //
   // Not an override on the suite above: a node polling in the background makes "the source
   // served nothing" false, and that is how the boot-fetch test next door proves its point.
+  //
+  // PEERED, because a node with no peer never runs its hash sync and so never builds its
+  // app registry: a submission it is asked to verify is refused for that before policy is
+  // read, and the last test here is about what policy says.
   let env;
   let db;
   let node;
@@ -581,7 +585,7 @@ describe('bundles a node must refuse', function () {
     this.timeout(360000);
     env = await createTestEnv({
       hookCtx: this,
-      nodes: 1,
+      nodes: 3,
       tickerAutostart: false,
       policy: { documents: { enterprisenodes: ENTERPRISE_MAP } },
       configOverrides: { policy: { refreshIntervalMs: 15000 } },
@@ -589,6 +593,7 @@ describe('bundles a node must refuse', function () {
     [node] = env.clients;
     db = dbClient(1);
     await pushTestApp(APP_IMAGE);
+    await bootAndPeer(env, { minOutbound: 1, minInbound: 1 });
     await waitForBootSettled(node);
     await waitFor(async () => Boolean(await db.policyBundle()), {
       timeout: 90000,
