@@ -284,8 +284,10 @@ const image = (name) => `${name}:${IMAGE_TAG}`;
 const nodeImageRef = (tag) => `${NODE_IMAGE}:${tag}`;
 // Pinned by digest so a crash can be bisected across image updates.
 const MONGO_IMAGE = 'mongo:8@sha256:a706cb4e493bcd0262f345b3b0c78732ca0e54301f0d7bbe2b66f26313ce7ccb';
-// FluxOS runs no server-side JavaScript, so a fleet's mongod holds none.
-const MONGO_ARGS = ['--noscripting', '--wiredTigerCacheSizeGB', '1', '--setParameter', 'maxNumActiveUserIndexBuilds=64', '--setParameter', 'enableTestCommands=1'];
+// FluxOS runs no server-side JavaScript, so a fleet's mongod holds none. The journal
+// is 10 MB files, never preallocated: WiredTiger's default preallocates two 100 MB
+// files, which on a tmpfs is memory every mongod holds whether it writes or not.
+const MONGO_ARGS = ['--noscripting', '--wiredTigerEngineConfigString', 'log=(file_max=10MB,prealloc=false)', '--wiredTigerCacheSizeGB', '1', '--setParameter', 'maxNumActiveUserIndexBuilds=64', '--setParameter', 'enableTestCommands=1'];
 
 async function assertNodeImageStamped(tag) {
   const ref = nodeImageRef(tag);
