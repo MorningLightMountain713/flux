@@ -40,7 +40,7 @@ import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import {
-  appDataRoot, execInContainer, getAppContainerId, requireAppContainerName,
+  appDataRoot, componentIdentifier, execInContainer, getAppContainerId, requireAppContainerName,
 } from '../framework/container.js';
 import { waitFor } from '../framework/wait.js';
 import { driveUntil, stopTicker } from '../framework/daemon-control.js';
@@ -152,7 +152,7 @@ describe('a mount directory a specification update adds is writable by the app\'
     // carries out on its next pass: until then the container is about to stop.
     await holder.waitForEvent(
       'reconciler:actuated',
-      (d) => d.identifier === `${appName}_${appName}` && d.action === 'restarted',
+      (d) => d.identifier === componentIdentifier(app) && d.action === 'restarted',
       120000,
       { afterId: mark },
     );

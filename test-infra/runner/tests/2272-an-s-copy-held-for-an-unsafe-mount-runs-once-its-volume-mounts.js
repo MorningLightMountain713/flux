@@ -16,7 +16,7 @@ import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import {
-  crashFluxos, releaseFluxos, stopAppContainer, isAppContainerRunning,
+  componentIdentifier, crashFluxos, folderIdOf, releaseFluxos, stopAppContainer, isAppContainerRunning,
 } from '../framework/container.js';
 import { breakFolderVolume, restoreFolderVolume } from '../framework/volume-fixture.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
@@ -31,8 +31,9 @@ describe('an s: copy held for an unsafe mount runs once its volume mounts', func
   dumpLogsOnFailure(() => env);
 
   const appName = `e2emounthold${Date.now()}`;
-  const identifier = `${appName}_${appName}`;
-  const folder = `flux${identifier}`;
+  // Named by the identity the registration mints, once the app is built.
+  let identifier;
+  let folder;
   const HOLDERS = [1, 2];
   const BROKEN = 1;
   const client = (i) => env.clients[i];
@@ -43,7 +44,7 @@ describe('an s: copy held for an unsafe mount runs once its volume mounts', func
     await bootAndPeer(env);
 
     await pushTestApp(appName, 'v1', appName, { user: 1000 });
-    await installOnNodes(env, await buildSeedableApp({
+    const app = await buildSeedableApp({
       env,
       name: appName,
       instances: HOLDERS.length,
@@ -62,7 +63,10 @@ describe('an s: copy held for an unsafe mount runs once its volume mounts', func
         hdd: 1,
         repoauth: '',
       }],
-    }), HOLDERS);
+    });
+    identifier = componentIdentifier(app);
+    folder = folderIdOf(app);
+    await installOnNodes(env, app, HOLDERS);
     await waitFor(async () => (await Promise.all(HOLDERS.map((i) => isAppContainerRunning(client(i).container, appName)))).every(Boolean), {
       timeout: 240000, interval: 3000, label: `${appName} running on every holder`,
     });

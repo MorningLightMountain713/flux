@@ -7,7 +7,7 @@ import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
-import { getAppContainerStatus } from '../framework/container.js';
+import { componentIdentifier, folderIdOf, getAppContainerStatus } from '../framework/container.js';
 import { electMaster, resetFdm } from '../framework/fdm-control.js';
 import {
   waitFor, waitHolding, waitForFolderTakenOn, waitForUp, waitForElectionDecisions,
@@ -31,14 +31,14 @@ const A = 0;
 const B = 1;
 // Folder passes and election cycles on the standby over which it is watched.
 const WATCHED_PASSES = 6;
-const appDir = (name) => `/mnt/appdata/flux-apps/flux${name}_${name}/appdata`;
 
 describe('a standby beside a writable copy announces no seed', function () {
   let env;
   dumpLogsOnFailure(() => env);
   const appName = `e2eseedmark${Date.now()}`;
-  const identifier = `${appName}_${appName}`;
-  const folder = `flux${identifier}`;
+  // Named by the identity the registration mints, once the app is built.
+  let identifier;
+  let folder;
   const client = (i) => env.clients[i];
   const isUp = async (i) => {
     const status = await getAppContainerStatus(client(i).container, appName);
@@ -64,6 +64,8 @@ describe('a standby beside a writable copy announces no seed', function () {
     await resetFdm();
     await pushImage(appName, 'v1');
     const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby', instances: 2 });
+    identifier = componentIdentifier(app);
+    folder = folderIdOf(app);
 
     await electMaster(appName, client(B).ip);
     const primaryAfter = client(B).getLastEventId();
@@ -85,7 +87,7 @@ describe('a standby beside a writable copy announces no seed', function () {
   it('raises no seed mark on the standby while the primary holds the writable copy', async function () {
     this.timeout(900000);
     expect(syncthingSeedIndex([A, B]), 'fixture: the standby is the lowest address of the holders').to.equal(A);
-    const primaryFiles = (await listFolderFiles(client(B), appDir(appName))).split(' ').filter((entry) => entry && !entry.startsWith('.'));
+    const primaryFiles = (await listFolderFiles(client(B), `/mnt/appdata/flux-apps/${identifier}/appdata`)).split(' ').filter((entry) => entry && !entry.startsWith('.'));
     expect(primaryFiles, 'fixture: the primary holds no data').to.deep.equal([]);
     await waitFor(async () => (await client(B).getPromotedFolders())?.data?.folders?.includes(folder), {
       timeout: 120000, interval: 3000, label: 'the primary holds the writable copy',

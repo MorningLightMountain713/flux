@@ -20,7 +20,7 @@ import { createTestEnv } from '../framework/test-env.js';
 import { nodeKey } from '../framework/keys.js';
 import { buildAppSpec, registerApp, registerAndConfirm } from '../framework/app-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { execInContainer } from '../framework/container.js';
+import { appComponentIdentifier, componentIdentifier, execInContainer } from '../framework/container.js';
 import { dbClient } from '../framework/db-client.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
@@ -130,14 +130,16 @@ describe('1903 a component always runs under a CPU limit', function suite() {
       const installed = await Promise.any(
         env.clients.map((c, i) => waitForAppInstalled(c, appName, 180000).then(() => i)),
       );
-      const nanoCpus = await nanoCpusOf(env.clients[installed].container, `${appName}_${appName}`);
+      const { container } = env.clients[installed];
+      const nanoCpus = await nanoCpusOf(container, await appComponentIdentifier(container, appName, appName));
       expect(nanoCpus, 'the container was not limited to the cpu its spec names').to.equal(100000000);
     });
   });
 
   describe('a message already on chain that asks for no cpu', () => {
     const appName = `e2ecpureplay${Date.now()}`;
-    const component = `${appName}_${appName}`;
+    // Named by the identity the registration mints, once the app is built.
+    let component;
 
     before(async function hook() {
       this.timeout(60000);
@@ -149,6 +151,7 @@ describe('1903 a component always runs under a CPU limit', function suite() {
         instances: 1,
         compose: composeWith(appName, 0),
       });
+      component = componentIdentifier(app);
       await deliverApp(env, app, [0]);
 
       // Every other node learns the hash from the chain and has to go and get
