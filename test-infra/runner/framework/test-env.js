@@ -287,7 +287,9 @@ const MONGO_IMAGE = 'mongo:8@sha256:a706cb4e493bcd0262f345b3b0c78732ca0e54301f0d
 // FluxOS runs no server-side JavaScript, so a fleet's mongod holds none. The journal
 // is 10 MB files, never preallocated: WiredTiger's default preallocates two 100 MB
 // files, which on a tmpfs is memory every mongod holds whether it writes or not.
-const MONGO_ARGS = ['--noscripting', '--wiredTigerEngineConfigString', 'log=(file_max=10MB,prealloc=false)', '--wiredTigerCacheSizeGB', '1', '--setParameter', 'maxNumActiveUserIndexBuilds=64', '--setParameter', 'enableTestCommands=1'];
+// No diagnostic data capture: it samples serverStatus every second into
+// diagnostic.data, more than half an idle mongod's CPU, and nothing reads it.
+const MONGO_ARGS = ['--noscripting', '--wiredTigerEngineConfigString', 'log=(file_max=10MB,prealloc=false)', '--wiredTigerCacheSizeGB', '1', '--setParameter', 'maxNumActiveUserIndexBuilds=64', '--setParameter', 'enableTestCommands=1', '--setParameter', 'diagnosticDataCollectionEnabled=false'];
 
 async function assertNodeImageStamped(tag) {
   const ref = nodeImageRef(tag);
