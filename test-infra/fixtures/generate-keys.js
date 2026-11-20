@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import * as secp256k1 from '@noble/secp256k1';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { ripemd160 } from '@noble/hashes/ripemd160.js';
@@ -14,8 +13,16 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const keysDir = join(__dirname, 'keys');
 mkdirSync(keysDir, { recursive: true });
 
+// Every identity derives from its label, so the fixtures are the same bytes on
+// every regeneration and a fleet of any size up to NODE_COUNT has its keys.
+function seededBytes(label) {
+  let bytes = sha256(new TextEncoder().encode(`flux-e2e:${label}`));
+  while (!secp256k1.utils.isValidPrivateKey(bytes)) bytes = sha256(bytes);
+  return bytes;
+}
+
 function generateKeypair(label) {
-  const privKeyBytes = randomBytes(32);
+  const privKeyBytes = seededBytes(label);
   const pubKeyBytes = secp256k1.getPublicKey(privKeyBytes, true);
 
   const sha = sha256(pubKeyBytes);
@@ -37,7 +44,8 @@ function generateKeypair(label) {
   };
 }
 
-const NODE_COUNT = 16;
+const NODE_COUNT = 64;
+// Node attributes repeat every 16 nodes.
 const tiers = [
   'CUMULUS', 'CUMULUS', 'CUMULUS', 'CUMULUS',
   'NIMBUS', 'NIMBUS', 'NIMBUS', 'NIMBUS',
@@ -64,31 +72,27 @@ const nodes = [];
 for (let i = 0; i < NODE_COUNT; i++) {
   const num = String(i + 1).padStart(2, '0');
   const kp = generateKeypair(`node-${num}`);
-  // Every node joins in the same block, and discovery orders same-block nodes by
-  // txhash, highest first: the leading byte falls with the index, so the ring
-  // runs in index order, the order suites place nodes and stubs by.
-  const txhash = (0xff - i).toString(16).padStart(2, '0') + Buffer.from(randomBytes(31)).toString('hex');
+  const txhash = Buffer.from(sha256(new TextEncoder().encode(`flux-e2e-collateral:node-${num}`))).toString('hex');
 
   nodes.push({
     ...kp,
     index: i,
-    tier: tiers[i],
-    region: regions[i],
-    staticIp: staticIps[i],
+    tier: tiers[i % tiers.length],
+    region: regions[i % regions.length],
+    staticIp: staticIps[i % staticIps.length],
     txhash,
     outidx: '0',
-    ip: `25.192.0.${i + 10}`,
+    ip: `25.0.0.${i + 10}`,
   });
 
   writeFileSync(join(keysDir, `node-${num}.json`), JSON.stringify(kp, null, 2) + '\n');
 }
 
-const appOwner = generateKeypair('app-owner');
-const fluxTeam = generateKeypair('flux-team');
-const user = generateKeypair('user');
-writeFileSync(join(keysDir, 'app-owner.json'), JSON.stringify(appOwner, null, 2) + '\n');
-writeFileSync(join(keysDir, 'flux-team.json'), JSON.stringify(fluxTeam, null, 2) + '\n');
-writeFileSync(join(keysDir, 'user.json'), JSON.stringify(user, null, 2) + '\n');
+const [appOwner, fluxTeam, user] = ['app-owner', 'flux-team', 'user', 'app-owner-2', 'app-owner-3'].map((label) => {
+  const kp = generateKeypair(label);
+  writeFileSync(join(keysDir, `${label}.json`), JSON.stringify(kp, null, 2) + '\n');
+  return kp;
+});
 
 const deterministicList = nodes.map((n) => ({
   collateral: `COutPoint(${n.txhash}, ${n.outidx})`,
@@ -104,8 +108,8 @@ const deterministicList = nodes.map((n) => ({
   tier: n.tier,
   payment_address: n.zelid,
   pubkey: n.pubkey,
-  activesince: Math.floor(Date.now() / 1000) - 86400 * 30,
-  lastpaid: Math.floor(Date.now() / 1000) - 3600,
+  activesince: 1774877244,
+  lastpaid: 1777465644,
   rank: n.index + 1,
 }));
 

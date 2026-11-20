@@ -2,7 +2,7 @@ module.exports = {
   testEventStream: true,
   logConsole: true,
   logLevel: 'debug',
-  fluxTeamFluxID: '19J4Ef396goaQhrqgNLTFvtCXYqjFAx2Js',
+  fluxTeamFluxID: '19983z1ACi5kW7rfSX2z6T93dR9AnmDmAH',
   // The harness chain: mainnet's block times and rule heights, with v9's rules
   // in force from 2,000,000, below the chain the fleet starts at.
   daemon: { host: '25.0.0.3', chain: 'harness', harnessV9ActivationHeight: 2_000_000 },

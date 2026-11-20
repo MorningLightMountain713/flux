@@ -2,172 +2,652 @@
   "nodes": [
     {
       "label": "node-01",
-      "ip": "25.192.0.10",
-      "zelid": "14dQFmgDLVEVG7vNH8ibWuUEkuvxuogg13",
-      "pubkey": "02bb0c6ae7fd788911562daf2c781d6f4cf83a2916a9956f26adff88b2f973242a",
+      "ip": "25.0.0.10",
+      "zelid": "16ofj3KxGaD2CLNZqvwsizhZGkejxz6yT7",
+      "pubkey": "027a703250b3a067b2f8a58f91acca3cfaf229dc36605f437efed6f85209575af6",
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "ff7c2a5f894aef9ad4f1d791476630d48370206583c1ec1999e852e6ad8e7e70"
+      "txhash": "a1d8bd86784306c9dc32864e0ef2de5e0e0bef1369fbf8ef79531ae17f16531b"
     },
     {
       "label": "node-02",
-      "ip": "25.192.0.11",
-      "zelid": "1HeAi8u8gAr89ekYsemWqwwg9wp3zXohkq",
-      "pubkey": "03d08b7eaa1e7edb1487b86e89ee2c652d96971f316c861f3008a17965012c317c",
+      "ip": "25.0.0.11",
+      "zelid": "18Y9BLJiqcviEtP3E159MT2e52n7bo7f72",
+      "pubkey": "02f8c17e59aee977680c1dd63b0020379284b179ede425b2d88db6b4d848e32e86",
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": false,
-      "txhash": "fe89bb476c8d8b6fe29558b750864ce41e58af74f38199e76116bfc38c7a7079"
+      "txhash": "80a342bb3c324d7d36ffe39711e25685b8144c92162c6f181684650e6c22f260"
     },
     {
       "label": "node-03",
-      "ip": "25.192.0.12",
-      "zelid": "1NeQjrGRuAhAQYgugBPBEMB3BW2tnqLE2G",
-      "pubkey": "026df75069da3fe4a46c1140f8bacb8f2ed02fcf2ad078656bbcbf41f669ecc63a",
+      "ip": "25.0.0.12",
+      "zelid": "1H9UsyY1UEtHhPjTi2cXWmU6N9X33jQhaR",
+      "pubkey": "03fc0279a10d5ad6f364b6967417d790b5467e777fad2ab7381702cecfa2eb01a9",
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "fd51c6986d6f36d39d44864b5b4d1e7693b08513aa8c62cdb77896116f09ad18"
+      "txhash": "20d608f6cb76fac8e34cd70d7274548f0a6edfd269fcf351f07125f4233410dd"
     },
     {
       "label": "node-04",
-      "ip": "25.192.0.13",
-      "zelid": "17bNDmy6nN2jMz4v6BWZxCpLAkVze6zrUH",
-      "pubkey": "03568f92074082b3c8c6bc726f4313f9e1dcbe08cf2ef47da05d3af2ceb8abaa38",
+      "ip": "25.0.0.13",
+      "zelid": "1B1PJ93XsgbJXQNjkRKtRcJLEoqb6sfBA4",
+      "pubkey": "02d3c40296b0052c241ca6e6f69ac6e5aa9b0425b0dfbeccac6a7b128ee08d65b0",
       "tier": "CUMULUS",
       "region": "EU_CZ",
       "staticIp": true,
-      "txhash": "fc343eb6ffc2b5a22f4c090d6d4f3def64b7d159c8a61fa38eda98f419c26365"
+      "txhash": "96355d7df19b7fa328a6a002483caaaa6e8909252c7a3cd91ea6c1a1a0de6b86"
     },
     {
       "label": "node-05",
-      "ip": "25.192.0.14",
-      "zelid": "1AFfatFHuMpgmuRkfW4vLiqDQQPksLeFBu",
-      "pubkey": "0352bc068c6ffd9d2a1328070a2355b0562f7551e684acadd83d38a23924910a6e",
+      "ip": "25.0.0.14",
+      "zelid": "12JDJZkyRaD43KfK71EEzgxSa1NothdTRa",
+      "pubkey": "02567e5ef6c6aba2e067b3f144c393fbcb68c7f436361596c71b746035ca9c21c2",
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "fb543f437e488bcce15f1cdb0de37831cfecc4186ffd301e560b6aedcce36e6a"
+      "txhash": "a4853197ecb1003ec61e45e9f8398e7601e71a201bd94154be80958caf3ffa19"
     },
     {
       "label": "node-06",
-      "ip": "25.192.0.15",
-      "zelid": "1AjGYYAdkLZLJQHC8A4PNQcTds6SNaowaK",
-      "pubkey": "03d90366e9009235ccf24d39e9297d4ec89b8c93eb6e2c27bfa375345684c76b5d",
+      "ip": "25.0.0.15",
+      "zelid": "1BVJR5ne3MyVDdf8Xv92Hek3KhKpyziC3R",
+      "pubkey": "0262ee238cf5c8041f13e43f3f7f50dceb9565a8dd7662363ae137cc9cd2ac60f1",
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "fa14b62cf2582a4907e0c5ce43632e6597ac470e5fcfe6b3e31ccbb3aa93a0e5"
+      "txhash": "6eb04e1f4db5d24c0ec46c6e72ca6273c9fdbbac5f49eec62032f7a022024482"
     },
     {
       "label": "node-07",
-      "ip": "25.192.0.16",
-      "zelid": "1L5TLXRGRcyPtopXYYHtpxe9CHAaeh3rYw",
-      "pubkey": "02efc8420a84633f92fba33b4d6b4018f84750806e5eda7e618cc7ce13fcad9a36",
+      "ip": "25.0.0.16",
+      "zelid": "17KG9AxAbXbRMm6WvmbJCyKUiZrawJgdaa",
+      "pubkey": "020f3776c53a9cc4e2f0a8c1823555974f9c59eba728b6c5e3911ec99b931351a0",
       "tier": "NIMBUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "f986f4424122486917278f3d9988fb0fd5eeb8b7280fe84931dc3ab7c06456a7"
+      "txhash": "424c080146e7175aae74fa1e1b46293b889d181e0e2d45830d70acc8c48a520c"
     },
     {
       "label": "node-08",
-      "ip": "25.192.0.17",
-      "zelid": "12TrNc2yK8MAy9gBv3Qw6qjFqDZSZQZq6h",
-      "pubkey": "02a2d216bcb522eea0b1257a43e66c3d8e25ac78fd2e26a93d6965c6e8f3b99442",
+      "ip": "25.0.0.17",
+      "zelid": "1JgqHEu5wdc7QxYSrBLF9XEbzQuAnyLm7n",
+      "pubkey": "02b0f1d8d9eab1f85614c9b1fc7576a49451416f2fc4c90139bdce3868cb5d1886",
       "tier": "NIMBUS",
       "region": "US_TX",
       "staticIp": false,
-      "txhash": "f8c37236424fdd9899590088de6a9de9b42df5fb9e69268d0947ef656854ad31"
+      "txhash": "dbc9e848e1dd44580a100ac8b50e4a32a4bc6c253d2c72e188ebe0e8a0c99e8a"
     },
     {
       "label": "node-09",
-      "ip": "25.192.0.18",
-      "zelid": "15uqimLo5QqMV2uEoUEFMKD8FnpVrBpgYb",
-      "pubkey": "03496b4f97a3a744cdc4b98f1707327dbc2e5c318d052d022b5c7f8f20057b2caf",
+      "ip": "25.0.0.18",
+      "zelid": "1qPvSeUgMP8KuzxjtXTzjChpXT6s8Zgig",
+      "pubkey": "03fa8643846a38b663daf54b38b9e3ba992b0082e0749c2e545662471db537be5c",
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "f7917729eb8239fc3a6a3f78ca683bb58092cf300ccc95533b45978d822ca067"
+      "txhash": "275b828b8ddc1ce42fa153b109c3f0a8b21e3ff1a82052bb00a6b35e5b624e89"
     },
     {
       "label": "node-10",
-      "ip": "25.192.0.19",
-      "zelid": "1GxtCJwXU4pQiTfqbPxUPdQbogTvrtf4p",
-      "pubkey": "02c657c98b0b2553798dd777f764181c4e012a515fbb2244bbd14aa550557fca11",
+      "ip": "25.0.0.19",
+      "zelid": "1DQYnAyU4MVCyHwUKnJmmTEhpKoWM52Vd",
+      "pubkey": "030cc769b64b7ba1c4bbda7340479583c6066193a9e2389adc0ba32f812f09d214",
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "f6dfd34f37210ddfdd856d9c3024b438d5acf5abc6cbdae4e16134b9bb38f1f9"
+      "txhash": "30ada86e9e3420dd8d303cf028c424d2c112b514fd3be6147ca3dacb841c7cd1"
     },
     {
       "label": "node-11",
-      "ip": "25.192.0.20",
-      "zelid": "1DsGyjKcvSS2HPbwcA3FJtmxnzTuppG9LN",
-      "pubkey": "02cf74bdbeca0cf5f18771f08d010f9a3c7874d7e639b69b685a215a0557bf56e4",
+      "ip": "25.0.0.20",
+      "zelid": "16PaNBC7vPm7hbsnsoiPfTrCFYWnVvL3MX",
+      "pubkey": "0237dcd852c968219ce531b6407a50ebff55b17f308660f862b76e1ab626c84d20",
       "tier": "STRATUS",
       "region": "AS_SG",
       "staticIp": true,
-      "txhash": "f518dfe928bf409d2806e4a995e650ec963731be3ec060d0f04fc400dd7720b7"
+      "txhash": "f5f2fcb8ab7eea41abc2d6df5826a3f272a17dd552408124141cae7f64d4158f"
     },
     {
       "label": "node-12",
-      "ip": "25.192.0.21",
-      "zelid": "1G27Ms8zJqqtfJbec8poTwWLwNuRHp7ZpL",
-      "pubkey": "037765f4a95550dea3af60f17e81f75da14ede502dc7abba97c36c22bc6b88ddd5",
+      "ip": "25.0.0.21",
+      "zelid": "1Lu6bUozpxp35kUB3JK6oTEfXdSuXrYaQ6",
+      "pubkey": "027797fff26006c3e8b0756acc8bdeccd16c6d6d5224f2b2711722203f7048738d",
       "tier": "STRATUS",
       "region": "AS_SG",
       "staticIp": true,
-      "txhash": "f4b9941d777e67e1385b4b211c67f4b936bba6b1024881cf843044368cb5c9c1"
+      "txhash": "a5fd1e23650b810d53d61148b2abe1329a0023e26f1e6edca65918188dbc6414"
     },
     {
       "label": "node-13",
-      "ip": "25.192.0.22",
-      "zelid": "1B4KkvzmF47CmAmZmksGLoaXWaswF9TApp",
-      "pubkey": "02559fce2984a24d3b4bd306bafce638bedb7c4befad938223b205c45d6ae12916",
+      "ip": "25.0.0.22",
+      "zelid": "14Ps1nLfzyBkvqbdYbimoWBopwXgEzGTdr",
+      "pubkey": "03f904b4598881369852600cd976081699c8d064593d53a1ca986fd6e9d5bdbc66",
       "tier": "STRATUS",
       "region": "AS_JP",
       "staticIp": true,
-      "txhash": "f3c1f523bdfcb9131a2cc024944ae44d3d48b6c06dcc5638d7d69550cee709a8"
+      "txhash": "06c37d995dfd9448cce8d48eda6973999e221728282f5b3d1ba25d0a895d14e9"
     },
     {
       "label": "node-14",
-      "ip": "25.192.0.23",
-      "zelid": "1LC59SMrRCefaAa8GRSG7A91XgXJykQg6E",
-      "pubkey": "0214802f1ef688c1070c9e44c7272a3aeda5cccbae12e9227d0c904535d1e72da2",
+      "ip": "25.0.0.23",
+      "zelid": "1CaRBpqLNUHdg9CDVPCeYJYz2MyMYDKqpc",
+      "pubkey": "02d44f2386c8aa13a928b242f6082c414cc82c6edbde6947064eb0063591b49535",
       "tier": "STRATUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "f2195543047750aa7720cc5e4e51cad7adb9cf189a5d4ddfa3fc4907bcf8a42b"
+      "txhash": "9861c3127fae2a622dddc80d4354722938b7da66b15f8f9a9957f3191f75250d"
     },
     {
       "label": "node-15",
-      "ip": "25.192.0.24",
-      "zelid": "19ndcTikMqWatuCBbiD4jJ5JeBRJkxmTak",
-      "pubkey": "02cd864f39c55ec9216554f3e2dfda00e7e25eb8327cf2f881cd90f44692492f18",
+      "ip": "25.0.0.24",
+      "zelid": "16WMpLwbH4X8iQb3qUVr4hS7eZuK6HFADo",
+      "pubkey": "02b4057902524a733b44c1af6778ebc9642e53d47ae9ac3b5c178da1cd74d7d2ad",
       "tier": "STRATUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "f1526190d8d93552d73a1b4514b1eb43de460bab87a5562eb422bb24f1b16c17"
+      "txhash": "64cbd8e08478623ec032a56904a7177fe9f357f16e34abef2909abff8a07e90c"
     },
     {
       "label": "node-16",
-      "ip": "25.192.0.25",
-      "zelid": "1EpVCybiP1dbPEgu82bcotZ6NKN28U4iXU",
-      "pubkey": "03ab8ed906423a301fa447230d90e98ad7eb039c7fb6267b5771ce3beda0307d1f",
+      "ip": "25.0.0.25",
+      "zelid": "18Z1Mqq65qywLxAH4NShk8XJWhZSW9Pcoa",
+      "pubkey": "023bab4b1b40b00f8d4e3cf5b4fefd29e86cf45a73c796778d2cc559f9ec1aff74",
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "f0a6ac49519f023b04ae706e3f6238dc8cba69e48814064e7054120af9def25b"
+      "txhash": "7943f4e4c2bb8b41300b17965d513be79ebbb3f0551202928d3bf351b3a9b3a6"
+    },
+    {
+      "label": "node-17",
+      "ip": "25.0.0.26",
+      "zelid": "1BfoTAtgN9xYhh7ajaxs1GhVf2TGp1euY9",
+      "pubkey": "023d6dcf80739593af7252519bd2529feb05401dbce18460b27fbce5b7be560be1",
+      "tier": "CUMULUS",
+      "region": "EU_DE",
+      "staticIp": true,
+      "txhash": "b9d8bbefc964455ea3137830094f98a725f58b45cf10f08f6500a4c0bf77cfb5"
+    },
+    {
+      "label": "node-18",
+      "ip": "25.0.0.27",
+      "zelid": "19DbyPhKyxp3nxHa3Jd6uuVdajihz8vr9H",
+      "pubkey": "0203cb9907c6fff70d6e36af9c5dce57fd346fa9dc6aa3b2418ace7d7c9f3523d3",
+      "tier": "CUMULUS",
+      "region": "EU_DE",
+      "staticIp": false,
+      "txhash": "3ebba0136cbf7be558419d9c50d9ed0483afba9f55273ef27ca9284239e95301"
+    },
+    {
+      "label": "node-19",
+      "ip": "25.0.0.28",
+      "zelid": "15yP9S9xyf7CvPrYKQYwCEGFJNbHsMfY7y",
+      "pubkey": "02f34d43ac844fdd6f5ff35274ba6f4ea9676aaa4e08c20e9b6b61a0fc59565397",
+      "tier": "CUMULUS",
+      "region": "EU_FR",
+      "staticIp": true,
+      "txhash": "63cbaba00e269fb381afc56994877943e768ebd5baaf08f0912f4775ca71e259"
+    },
+    {
+      "label": "node-20",
+      "ip": "25.0.0.29",
+      "zelid": "17ZJqDaPnuy7HZhcYh3UtQubtRCoUE6yzu",
+      "pubkey": "02601b745129a39afbdc4bd2281b45027dcf9df41aa191bfe7ffb57851c429c638",
+      "tier": "CUMULUS",
+      "region": "EU_CZ",
+      "staticIp": true,
+      "txhash": "a7475452d0f2d7a895de8fb98680738c168c9f8c7b8af9b9ac475b5288220405"
+    },
+    {
+      "label": "node-21",
+      "ip": "25.0.0.30",
+      "zelid": "1LQ5oLtUw4M497N6LbuhqVsqXUMyccs9nD",
+      "pubkey": "036330ac0a8535caf7496ac7d8e5420fde8e789f0fd3775c8abe91ce2b4f12b320",
+      "tier": "NIMBUS",
+      "region": "US_NY",
+      "staticIp": true,
+      "txhash": "e68602039785bc5a96e1f72208b8f633b88014f629a9cac84e54b37d096bd38b"
+    },
+    {
+      "label": "node-22",
+      "ip": "25.0.0.31",
+      "zelid": "1Dan3f39EB5mSxFt84emEFoahuVGQUrx7J",
+      "pubkey": "03bdb40f4ca8be78934a96bc89ac098f24703848b0050a9d8963c86a89328535c5",
+      "tier": "NIMBUS",
+      "region": "US_NY",
+      "staticIp": true,
+      "txhash": "10f5bd33b3ee8b490cc0dc0e6a54c7b3230798816a24d8724938e8b743c26421"
+    },
+    {
+      "label": "node-23",
+      "ip": "25.0.0.32",
+      "zelid": "1KGXeFhcAKNw3eJydyJ59FfPJrKx2wk345",
+      "pubkey": "03c6db6e743e142a6f8b71ac771e6145ef3781f7b5e360ea17c7fd01f2e4ac3e5f",
+      "tier": "NIMBUS",
+      "region": "US_CA",
+      "staticIp": true,
+      "txhash": "c055ded3123b423d70ed438a7d9a50428d787c593a83444d3f289b8b889a7773"
+    },
+    {
+      "label": "node-24",
+      "ip": "25.0.0.33",
+      "zelid": "1LmMrgEPshv3KTDEPjEbKoLvAfK5bYvXzE",
+      "pubkey": "035de59ed3b29a63b32c00bff23ce4a901368705dcc215bcbd39ba196f610e3e99",
+      "tier": "NIMBUS",
+      "region": "US_TX",
+      "staticIp": false,
+      "txhash": "9d307e65afe0b2ed184e4cc4ae68f982111018f97597a0bba7a76a75da21962d"
+    },
+    {
+      "label": "node-25",
+      "ip": "25.0.0.34",
+      "zelid": "1LAYihaU8KFzsK6iLT6bCtA3m3MsfPwnGG",
+      "pubkey": "0236ad45428f622ff1430496c741b06d0680334e4fb98ec6f3f9a5a4c1594bcc99",
+      "tier": "NIMBUS",
+      "region": "US_VA",
+      "staticIp": true,
+      "txhash": "6b3e5717ec03d8848ddd9b56d216e6a47d763aa50cf2b76cc8ca85b25928320e"
+    },
+    {
+      "label": "node-26",
+      "ip": "25.0.0.35",
+      "zelid": "1N4umi5yRCrLXuEAg1TTLgQVLzhq9WUNMB",
+      "pubkey": "026cfa98b8f19bcee51bd3fbdb9ac21c0b15ab34b04d799f1178dce2fdffce1dbc",
+      "tier": "NIMBUS",
+      "region": "US_VA",
+      "staticIp": true,
+      "txhash": "3174a5a3e43156747ec5a4a81a0f0626eef2622906460df3f265a48abbb1d815"
+    },
+    {
+      "label": "node-27",
+      "ip": "25.0.0.36",
+      "zelid": "17EwxjfPpxfkLHZH7RQa9Uv51CRGGckbz4",
+      "pubkey": "02d448af6a5b1d13cdca7b2fcbe7015f400b995b28d4134513338acfc573897922",
+      "tier": "STRATUS",
+      "region": "AS_SG",
+      "staticIp": true,
+      "txhash": "6b5208e60b96c614192ab5805ce181deb6deffaee5c04c3cc7e1ba3e8388beb2"
+    },
+    {
+      "label": "node-28",
+      "ip": "25.0.0.37",
+      "zelid": "158neEHC2pnFbuEFEimmu5NR7zJ9Pxe7Re",
+      "pubkey": "026d4a312acfb10e4e43cd131e55d4a1551e5515d93424cb66ff7a7e1d1049bc1a",
+      "tier": "STRATUS",
+      "region": "AS_SG",
+      "staticIp": true,
+      "txhash": "1b9406b750a081c90cf8d029ad82ee8591941c9cb89601fe2fa24bd45e820e3d"
+    },
+    {
+      "label": "node-29",
+      "ip": "25.0.0.38",
+      "zelid": "1HZ9jL1xftj93o5SsaG84RyckhDmewTiGD",
+      "pubkey": "02bde788a4e2ebef824ffdefef4ac471ed6c3c9f6737f1685e2ad535fdad049a9f",
+      "tier": "STRATUS",
+      "region": "AS_JP",
+      "staticIp": true,
+      "txhash": "32818d83d516bfb8671a11b093d8620ff2eb7fa5c0fa6621c34ce5760fab407e"
+    },
+    {
+      "label": "node-30",
+      "ip": "25.0.0.39",
+      "zelid": "1JESz3nuq8sZVX8APQYPngxmqBnV1ksFzW",
+      "pubkey": "036025e99328fd68436c2d5010db8f86544577b54535e5f4751c6edece8e91b34e",
+      "tier": "STRATUS",
+      "region": "EU_DE",
+      "staticIp": true,
+      "txhash": "681d41c609bdac24b8d0990ad3f6f4bb78849326f7f7abe4d6bdab0dff8c619d"
+    },
+    {
+      "label": "node-31",
+      "ip": "25.0.0.40",
+      "zelid": "1GgERFbgZeBD8dwVNQhLe5KMCTUFaHf7Cu",
+      "pubkey": "03ffc00172460f6cff14a1f6be2b0a230b7a038205bccfe1a4fdda15ea294dc823",
+      "tier": "STRATUS",
+      "region": "US_CA",
+      "staticIp": true,
+      "txhash": "ec20e6e616292a1fac088489da182a0f99a1d20ba9e62dffd79cff3c8a933c11"
+    },
+    {
+      "label": "node-32",
+      "ip": "25.0.0.41",
+      "zelid": "1CtaXt24h53pnySs2qHDUXmGDpjGBcoLCj",
+      "pubkey": "02517b747a8fdb9e1babea87ae0ab801e12d8949d900581db99ee7cd7d8ed61373",
+      "tier": "CUMULUS",
+      "region": "EU_FR",
+      "staticIp": true,
+      "txhash": "85608d2ff1b58d4b186397cdc718118ee8d1ba0c0ed05c09bbc3e2ce073428de"
+    },
+    {
+      "label": "node-33",
+      "ip": "25.0.0.42",
+      "zelid": "16Ay5CwNMyifj8QXCjEet9GkYF9coQRTdC",
+      "pubkey": "023459a83d584619d6accb604dce3c73eb7eb7492d7dbcad18fe73772f18b1ea58",
+      "tier": "CUMULUS",
+      "region": "EU_DE",
+      "staticIp": true,
+      "txhash": "e50354d5c697d5d4e976112580066ee6477ee987764450a7728fedd757334c66"
+    },
+    {
+      "label": "node-34",
+      "ip": "25.0.0.43",
+      "zelid": "1N1Unt66QqbGF1MoYcFPoazhuG4EtSYT4o",
+      "pubkey": "036c41ea08a3573963066c11a00a3bc810dbc6b4b0209f17f55f614e672b285130",
+      "tier": "CUMULUS",
+      "region": "EU_DE",
+      "staticIp": false,
+      "txhash": "3cef6a564c07a660ad733334b4c519e066ca4772ff4766003ad1ffb05461db68"
+    },
+    {
+      "label": "node-35",
+      "ip": "25.0.0.44",
+      "zelid": "1Ar5kcpzSe5q8JgJFCY8PGQPfQYorbbHb6",
+      "pubkey": "028270cc51fa32f690aa102e2db827d819eb466c7c634ebee20cb89b0d2303561e",
+      "tier": "CUMULUS",
+      "region": "EU_FR",
+      "staticIp": true,
+      "txhash": "cbb034e79a0bd247ca2a8abc99313d7f6fb743d01a29208f4c9e4ef2d89fbf66"
+    },
+    {
+      "label": "node-36",
+      "ip": "25.0.0.45",
+      "zelid": "1K4NeYXPFH8pqXS9Dqbb8GjfQ1gkjfEACb",
+      "pubkey": "0347fce63f2c04781900032904929fd53c4c31da47409262483f466f958eb05e36",
+      "tier": "CUMULUS",
+      "region": "EU_CZ",
+      "staticIp": true,
+      "txhash": "c3752274109236cdd04f549670ee5b26d50dfd2513e49691bc6215f6517c9a4f"
+    },
+    {
+      "label": "node-37",
+      "ip": "25.0.0.46",
+      "zelid": "1MbRgkp481tFxdxbDh9LXLBUxnuSj1twYg",
+      "pubkey": "03b61428a60738e2d3d3d39ca1337405b93dacbf67861bdb09b002bf4f9b301f7c",
+      "tier": "NIMBUS",
+      "region": "US_NY",
+      "staticIp": true,
+      "txhash": "972b7ed3c8fa7aa9676749b0832cd53defb5c67ed707bb1b00083a8645b4f2d0"
+    },
+    {
+      "label": "node-38",
+      "ip": "25.0.0.47",
+      "zelid": "16RqqRoqCVPqCDG6tS9aHjDCUfC6tqThA1",
+      "pubkey": "03f9e575e6ff3ec54c0551da52127ea2d7ea49d30a8f6785453a43b90cc57ad122",
+      "tier": "NIMBUS",
+      "region": "US_NY",
+      "staticIp": true,
+      "txhash": "fae5e01bd9d137c7545e77105930ee66b0fd912235db2855173a4e026fc0daf3"
+    },
+    {
+      "label": "node-39",
+      "ip": "25.0.0.48",
+      "zelid": "1Ep4toKATNn77V4KNnZMRQKggzGWoCSRT6",
+      "pubkey": "03fff306a6ed6ed82d9d8150232a70bb9a8cfb82df5186af69ac320412b285bf67",
+      "tier": "NIMBUS",
+      "region": "US_CA",
+      "staticIp": true,
+      "txhash": "cb55cd95fbeaa068415276b8a1ed75d0765a498c670bd627943daa08160c0edc"
+    },
+    {
+      "label": "node-40",
+      "ip": "25.0.0.49",
+      "zelid": "1H1oy4KWi68oWV23NLkJGvY5NxagQa3kaj",
+      "pubkey": "034d58079e2f99525e7997b40cd9a9673fb926d549bdfec365e803a3d9a377c474",
+      "tier": "NIMBUS",
+      "region": "US_TX",
+      "staticIp": false,
+      "txhash": "11c1e9cf42e6ea12ebdba07f823bba682d2a2a973b38e35af4873384521faae7"
+    },
+    {
+      "label": "node-41",
+      "ip": "25.0.0.50",
+      "zelid": "1KsGGsDsqDMYYn7p1iWFKuYujDbGo9qLVJ",
+      "pubkey": "02d9fa663888ab0eb7ac76fe402e061a4191b3cb9809f586bef979ea9658be3a2a",
+      "tier": "NIMBUS",
+      "region": "US_VA",
+      "staticIp": true,
+      "txhash": "64860f5409ee5f626006ae8f4ee0af31076113b88dc025a95b2887a4ca760a54"
+    },
+    {
+      "label": "node-42",
+      "ip": "25.0.0.51",
+      "zelid": "1AGohAyvcw4izoVhBUP5YfcX3Nqt9aVWLA",
+      "pubkey": "02961b0a2878721a18391e919523c58ea25f53dd7773cf2909912dd94d0d2d94db",
+      "tier": "NIMBUS",
+      "region": "US_VA",
+      "staticIp": true,
+      "txhash": "6c61a930f2dc0810402fba21e1ce59f29992075c571ea0dcd9f1c7e1d72b54f7"
+    },
+    {
+      "label": "node-43",
+      "ip": "25.0.0.52",
+      "zelid": "1m6smkG7BJ6kUUd4wPVqs1c2Mpv6Afjk7",
+      "pubkey": "037d44861fcd44a1ffd2f5bcabf2d1eea4a7dc83e5b6bb1e048c1b73e3556fdf24",
+      "tier": "STRATUS",
+      "region": "AS_SG",
+      "staticIp": true,
+      "txhash": "25dbb8e91ba0f7bcc0b029443584e4efc254751bae1466054b80ebfabbdb2a01"
+    },
+    {
+      "label": "node-44",
+      "ip": "25.0.0.53",
+      "zelid": "13sTgXqRcUmWWrrmHhiLnJYNRaYt754ZGS",
+      "pubkey": "03edc4bb0d2fbf108eb2fee3a7a467ca4480c35f00c643f3781cea1c999dda881b",
+      "tier": "STRATUS",
+      "region": "AS_SG",
+      "staticIp": true,
+      "txhash": "8615826020a466dd4e6777ded560240a52089c329693cfd9e91361e35cb4ea72"
+    },
+    {
+      "label": "node-45",
+      "ip": "25.0.0.54",
+      "zelid": "172pPxpLCVDadqGoX9J4tfx8sL3DQZauUF",
+      "pubkey": "03fce3a4a7f7f8b534c1fd1b79cf466df439c3065f7ebca685f5e60b7a7ee49e4a",
+      "tier": "STRATUS",
+      "region": "AS_JP",
+      "staticIp": true,
+      "txhash": "7f6576cf4a3a140b749c270c64ebe5e3e451539a9fe2841f39749ecfc4f0e63a"
+    },
+    {
+      "label": "node-46",
+      "ip": "25.0.0.55",
+      "zelid": "1Ff7hKq5hGjq5hZxf1jYvhqW6TeSnV3NoN",
+      "pubkey": "03cd7cf23897c74f393cf5f327a956a7ee64606d9520e40238e4d08f1d7ab4dbe8",
+      "tier": "STRATUS",
+      "region": "EU_DE",
+      "staticIp": true,
+      "txhash": "70e695575db1320651d10a7e05f0f1b0731c45ad5007e13f20e021bf4f62217c"
+    },
+    {
+      "label": "node-47",
+      "ip": "25.0.0.56",
+      "zelid": "1PYBSmZGJCSDvr3j5f1w9ryGRRkJ5akm2B",
+      "pubkey": "03bcf7bcb8431ebe37838e750ce44830141fc2e68cf34d0089689163daf491855f",
+      "tier": "STRATUS",
+      "region": "US_CA",
+      "staticIp": true,
+      "txhash": "06b260e08ab542cb3fe53ff0bde7be88dbd08d74b7c5ca274aa273be2cd8354b"
+    },
+    {
+      "label": "node-48",
+      "ip": "25.0.0.57",
+      "zelid": "1KjL2PXJMSDdMek1ZPhS4nSMrxrWHJVBan",
+      "pubkey": "03eb97be6896c771fe2216b8eb5af24d0f782add2213748ea911874dc1bb66df51",
+      "tier": "CUMULUS",
+      "region": "EU_FR",
+      "staticIp": true,
+      "txhash": "26f9818acdfd005317b71170ead0b6cee580b7b6de67e75c0ffee91f3b3cf747"
+    },
+    {
+      "label": "node-49",
+      "ip": "25.0.0.58",
+      "zelid": "1DNLpU685nPjwgWfcGpNq7PHPuTXCksBVQ",
+      "pubkey": "02e2fdd9b41cd9af1245ee6763102aa75cb790d031b20881b99ed7c38629a21162",
+      "tier": "CUMULUS",
+      "region": "EU_DE",
+      "staticIp": true,
+      "txhash": "2aa2848f1704703b326c89f440555c71585307fdf8fb8d19ab84cd7a3c965618"
+    },
+    {
+      "label": "node-50",
+      "ip": "25.0.0.59",
+      "zelid": "1NQ91TycBXpWiCVWHUHoYxgpwRftJZ1UmL",
+      "pubkey": "02ea5680afc4598b729095642d9b0bbfdcb8e679544c639037c0700b6c8ed1a52d",
+      "tier": "CUMULUS",
+      "region": "EU_DE",
+      "staticIp": false,
+      "txhash": "f2b1aa6ccf6dbb955b13be27349ed105d41a9491e1bd5084dc19e68c5ee7a295"
+    },
+    {
+      "label": "node-51",
+      "ip": "25.0.0.60",
+      "zelid": "15Y8N4UWoDNUbHViTPWMfzMM7X6KsVsqpZ",
+      "pubkey": "0214fbdccbafed1fef2b690ced76dfbae81e20f7c911e1fa0663eb6ab8145a74b5",
+      "tier": "CUMULUS",
+      "region": "EU_FR",
+      "staticIp": true,
+      "txhash": "18e2987249f3a99b6cb28daa95b7f5d04dd1624912c6c3fd52a2b276c039d846"
+    },
+    {
+      "label": "node-52",
+      "ip": "25.0.0.61",
+      "zelid": "1K4TKZuB25FV6nuMuFZW2LsB1xC248FvNw",
+      "pubkey": "02f04a65a82f2cef636c537f3867f1c31045110a8abcf6e224494d4ec99c11cc9f",
+      "tier": "CUMULUS",
+      "region": "EU_CZ",
+      "staticIp": true,
+      "txhash": "48a9fed36c85db71e6e79a399e0d9aa94584707a8958d7d96fa75e11308768b6"
+    },
+    {
+      "label": "node-53",
+      "ip": "25.0.0.62",
+      "zelid": "1KcWLRVFAzPHVGssV1dErpxcWkUPmPtCin",
+      "pubkey": "03ecdab31b7004f1193bdc77165459f08cc51d66bd03adf48a4390c20c93447f4d",
+      "tier": "NIMBUS",
+      "region": "US_NY",
+      "staticIp": true,
+      "txhash": "38426e03276e0972c4da423b10bf39075d0c9bac09b1985befe5d3458d1ef394"
+    },
+    {
+      "label": "node-54",
+      "ip": "25.0.0.63",
+      "zelid": "1MvcBQjTorEWwWEBxjAN1yQHXassSA5mhv",
+      "pubkey": "02630ed35cf9a88d6aa0bed84e14594a810a415af1e2e855e14eb5a775f781a6ce",
+      "tier": "NIMBUS",
+      "region": "US_NY",
+      "staticIp": true,
+      "txhash": "7b3bc4dd66a376340f6586dfb5175eb99fa4b0ffabaaf7adea94675c12ca965f"
+    },
+    {
+      "label": "node-55",
+      "ip": "25.0.0.64",
+      "zelid": "1JNJcY4jaSVh936rEXBXfnRZktBX4jUXCi",
+      "pubkey": "0211825c2f27b4e24bbb8ec6703c86b3117cb587654080b97776ace4595e86052c",
+      "tier": "NIMBUS",
+      "region": "US_CA",
+      "staticIp": true,
+      "txhash": "305399d553668ec188a9655faaf205c2d9c925b3a2f52d45e8ee03c97d069593"
+    },
+    {
+      "label": "node-56",
+      "ip": "25.0.0.65",
+      "zelid": "1PvAryMmtdxUfm435r7Y1twDXvoKZucjxL",
+      "pubkey": "03c4fba95a8ea18c504d18d0a4aab6b698b2c0fc37c07bc70c3b24356ad565bf4b",
+      "tier": "NIMBUS",
+      "region": "US_TX",
+      "staticIp": false,
+      "txhash": "5388c9625008608894471e542bc23ca12355a9f555e6bc10d1ec9fb1ab56b3d6"
+    },
+    {
+      "label": "node-57",
+      "ip": "25.0.0.66",
+      "zelid": "1FsoU4ep6EnvYYdWbTN8X2R4WEHit2oHKS",
+      "pubkey": "03fc90331f503327bfae251a33fcfa38b34b118919624aa04aeab5b707190f49a5",
+      "tier": "NIMBUS",
+      "region": "US_VA",
+      "staticIp": true,
+      "txhash": "346eb321621a9bc54d5a7c121c9c08685063b4bd9dfa41bbf170051e4eeef2b2"
+    },
+    {
+      "label": "node-58",
+      "ip": "25.0.0.67",
+      "zelid": "1HV3yo8JpVxGqVZDFkLAKs9YThiSzapwJV",
+      "pubkey": "02750e3df28845c230af5fdb071daa00ad6cad7e098012223c97d7ae644a52da0c",
+      "tier": "NIMBUS",
+      "region": "US_VA",
+      "staticIp": true,
+      "txhash": "89d4ed13fe5babe2b40723f24d3d842edeb81360e8a530db7eb8b2d87d73d590"
+    },
+    {
+      "label": "node-59",
+      "ip": "25.0.0.68",
+      "zelid": "1Bz3LYQMGgv8ErzXaSY9JApwLU3e3xo6Xg",
+      "pubkey": "034090b1f2d1878053f9250f6b58380a1d2dcd2cf54bf2c157982d217dea3ac310",
+      "tier": "STRATUS",
+      "region": "AS_SG",
+      "staticIp": true,
+      "txhash": "cce9483f406836f85c2589b4ff31707230175d648363eebbe6eb3ace09c381d2"
+    },
+    {
+      "label": "node-60",
+      "ip": "25.0.0.69",
+      "zelid": "1PH3FmxWHk2Cj46V3QGDVowNL6bVncaFro",
+      "pubkey": "0383f3495416e5e5938efc367ed4ea0c7c8fe8bc4c976a5544d124ddeb719a0950",
+      "tier": "STRATUS",
+      "region": "AS_SG",
+      "staticIp": true,
+      "txhash": "d4253230d38c7baec304f49e057676de508e80ed1f37da56931b0cf24c6cb896"
+    },
+    {
+      "label": "node-61",
+      "ip": "25.0.0.70",
+      "zelid": "1KabdptS84qB2bE5bDYd5J9oghtbyjkip6",
+      "pubkey": "02d14184bbaf1f0dae3d4003f5a6a2df26427f4164fac0cd4e224f43661c74d1f9",
+      "tier": "STRATUS",
+      "region": "AS_JP",
+      "staticIp": true,
+      "txhash": "0590de9adef0c598769bf3c8077752f10ab5392b1a1fcf44cd2b2691c4357095"
+    },
+    {
+      "label": "node-62",
+      "ip": "25.0.0.71",
+      "zelid": "14VzJUjfB8nSFLvL8YDRLSFwrnDpJyot6E",
+      "pubkey": "02ddf9bca1d74975535b7d477dc37b7d79dd8ea584c861a1e68957dc63934201fb",
+      "tier": "STRATUS",
+      "region": "EU_DE",
+      "staticIp": true,
+      "txhash": "bc6977ed5be78cb68a1dccc4b33aeced5ceb4ef09e11e01691d50522fe6e9dc4"
+    },
+    {
+      "label": "node-63",
+      "ip": "25.0.0.72",
+      "zelid": "18CfUKCrmvWALPxZdjLftf3ER29ARjPofU",
+      "pubkey": "02de178e2fef61dedac00f6310e39505ace67c8ba973d64cc563c537dd16adcc17",
+      "tier": "STRATUS",
+      "region": "US_CA",
+      "staticIp": true,
+      "txhash": "7fc7255e14d3abece5fa0c1d16d430a7acb11177e7bb963e5b3d4a3ff4da45b1"
+    },
+    {
+      "label": "node-64",
+      "ip": "25.0.0.73",
+      "zelid": "1K2CNt6E2X6TzfJ6PFBfKvoN4MyLBt95q8",
+      "pubkey": "03d5f8ef48d933a83c5c648824398931eff54b71be8af0646ebd741ff3593e3b35",
+      "tier": "CUMULUS",
+      "region": "EU_FR",
+      "staticIp": true,
+      "txhash": "efa8faf7232778ca18d08fff023525e23d4e59761b04c5e7ff35c0fe76d2efa5"
     }
   ],
   "appOwner": {
-    "zelid": "1L2cmJ69frZTg83izRNJsYwDWh5ZmdoUSx"
+    "zelid": "13Z6ks16tKdTpfiQQVHBatCB7xUsgNyGq7"
   },
   "fluxTeam": {
-    "zelid": "19J4Ef396goaQhrqgNLTFvtCXYqjFAx2Js"
+    "zelid": "19983z1ACi5kW7rfSX2z6T93dR9AnmDmAH"
   },
   "user": {
-    "zelid": "14BKBi3zwPG66UmbfKLRfT78Vs1bL4uiMv"
+    "zelid": "1N17mmuYpj58PDiWqyxMuD8NVQBFAUuvQQ"
   }
 }
