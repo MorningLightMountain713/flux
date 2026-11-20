@@ -32,6 +32,7 @@ import {
   clearInfraDeath, infraDeathError, reportInfraDeath, sleepUnlessInfraDead,
 } from './infra-death.js';
 import { acquireBootLock, releaseBootLock, BOOT_LOCK_MAX_WAIT_MS } from './boot-lock.js';
+import { BOOT_WINDOW, startInWindow } from './boot-window.js';
 import { stubPeerClient } from './stub-peer-helper.js';
 import { harnessClockFor } from './harness-clock.js';
 import { fluxDriveEnv } from './fluxdrive-env.js';
@@ -2615,9 +2616,10 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     });
   }
 
-  const startPromises = nodeConfigs
-    .filter((n) => n.index < firstDeferred)
-    .map(async (n) => {
+  const startedNodes = await startInWindow(
+    nodeConfigs.filter((n) => n.index < firstDeferred),
+    BOOT_WINDOW,
+    async (n) => {
       const container = await n.builder.start();
       started.push(container);
       if (fluxosHeldNodes.includes(n.index)) {
@@ -2625,9 +2627,8 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
         if (booted.stdout.trim() === 'starting') throw new Error(`createTestEnv: held node ${n.index} never finished booting`);
       }
       return { ...n, container };
-    });
-
-  const startedNodes = await Promise.all(startPromises);
+    },
+  );
   const startedByIndex = new Map(startedNodes.map((n) => [n.index, n]));
 
   for (const stubIdx of stubPeers) {
