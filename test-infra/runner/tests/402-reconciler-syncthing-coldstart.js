@@ -104,7 +104,8 @@ describe('reconciler cold start - fresh multi-node placement, no seeded source',
   });
 
   after(async function () {
-    this.timeout(30000);
+    // Ten nodes and six infra containers: their stops alone run past 30 s on a busy box.
+    this.timeout(60000);
     await resetSyncState().catch(() => {});
     await resetFdm().catch(() => {});
     await env?.teardown();
