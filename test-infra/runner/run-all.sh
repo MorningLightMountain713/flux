@@ -112,29 +112,52 @@ export TESTCONTAINERS_RYUK_DISABLED=true
 LOCK_ROOT="${E2E_BASE_LOCK_DIR:-/tmp/e2e-base-locks}"
 mkdir -p "$LOCK_ROOT" 2>/dev/null
 CLAIMED_BASE=""
+# A clone on the /14 layout claims bases 25.<192..252 by 4>.0 under the same lock
+# root and skips a base whose lock a live process holds, but sees a live network
+# only when it is exactly its own /14. The four /14 bases inside a slot at or above
+# 25.192 are therefore claimed with the slot, and a live claim on any of them takes
+# the slot: neither layout can then place a network inside the other's.
+CLAIMED_SLOT_BASES=""
+_slot_bases() {                # the slot's own base, then any /14 base inside it
+  local o2=$1 k
+  echo "25.$o2.0"
+  if [ "$o2" -ge 192 ]; then for k in 0 4 8 12; do echo "25.$((o2 + k)).0"; done; fi
+}
+_held() {                      # 0 when a live process holds the lock on base $1; a dead owner's lock is removed
+  local owner
+  [ -d "$LOCK_ROOT/$1" ] || return 1
+  owner="$(cat "$LOCK_ROOT/$1/pid" 2>/dev/null)"
+  if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then return 0; fi
+  rm -rf "${LOCK_ROOT:?}/$1"; return 1
+}
 _scan_and_claim() {            # sets CLAIMED_BASE ('' if the pool is exhausted)
-  local used o3 b owner
+  local used b o2 bases taken
   used="$(docker network ls -q | xargs -r docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null)"
   for o2 in 0 64 80 144 160 176 192 208 224 240; do
-    b="25.$o2.0"
     # a live network anywhere in the slot's /12 owns it, whatever its own width
     if printf '%s\n' $used | awk -F'[./]' -v lo="$o2" -v hi="$((o2 + 15))" '
       $1 == 25 { w = ($5 >= 16) ? 1 : 2 ^ (16 - $5); s = $2 - ($2 % w); if (s <= hi && s + w - 1 >= lo) found = 1 }
       END { exit !found }'; then continue; fi
-    if [ -d "$LOCK_ROOT/$b" ]; then
-      owner="$(cat "$LOCK_ROOT/$b/pid" 2>/dev/null)"
-      if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then continue; fi  # claimed by a live run
-      rm -rf "$LOCK_ROOT/$b"                            # stale claim from a dead run — reclaim
-    fi
-    if mkdir "$LOCK_ROOT/$b" 2>/dev/null; then
+    bases="$(_slot_bases "$o2" | sort -u)"
+    taken=""
+    for b in $bases; do _held "$b" && taken=1; done
+    [ -n "$taken" ] && continue
+    CLAIMED_SLOT_BASES=""
+    for b in $bases; do
+      if ! mkdir "$LOCK_ROOT/$b" 2>/dev/null; then taken=1; break; fi
       # The run label as well as the pid. A gate-level sweep reaps by run label
       # and the claim is the only place a live run's label can be read from
       # outside it - without it the sweep cannot tell a leftover from a fleet
       # that is still using its containers.
       echo "$$" > "$LOCK_ROOT/$b/pid"
       echo "$RUN_LABEL" > "$LOCK_ROOT/$b/run-label"
-      CLAIMED_BASE="$b"; return 0
+      CLAIMED_SLOT_BASES="$CLAIMED_SLOT_BASES $b"
+    done
+    if [ -n "$taken" ]; then
+      for b in $CLAIMED_SLOT_BASES; do rm -rf "${LOCK_ROOT:?}/$b"; done
+      CLAIMED_SLOT_BASES=""; continue
     fi
+    CLAIMED_BASE="25.$o2.0"; return 0
   done
 }
 pick_free_base() {             # sets CLAIMED_BASE
@@ -145,7 +168,7 @@ pick_free_base() {             # sets CLAIMED_BASE
     _scan_and_claim            # mkdir-claim is atomic on its own; reclaim race is moot single-host
   fi
 }
-release_base() { [ -n "${CLAIMED_BASE:-}" ] && rm -rf "${LOCK_ROOT:?}/$CLAIMED_BASE" 2>/dev/null; }
+release_base() { local b; for b in ${CLAIMED_SLOT_BASES:-}; do rm -rf "${LOCK_ROOT:?}/$b" 2>/dev/null; done; }
 # On ANY trapped exit (normal completion, INT, TERM, or an unwinding crash) reap
 # THIS run's docker objects, so a hard stop never strands its containers,
 # networks, or volumes. The syncthing-stub now mounts each node's appdata volume,
