@@ -1054,8 +1054,10 @@ export function dbClient(nodeNum) {
     // materialized row to write; writing one would seed a shape nothing consults.
     // One v2 apprunning event per holder, as the wire carries it: a second app
     // seeded on the same holder joins that event's apps rather than becoming a
-    // second event the unique index refuses.
+    // second event the unique index refuses. An entry is a location only with a
+    // string name and hash, so a call without the app's hash is refused.
     async seedAppLocation({ name, ip, hash, broadcastedAt, runningSince }) {
+      if (typeof hash !== 'string' || !hash) throw new Error(`seedAppLocation: ${name} at ${ip} needs the app's hash, or the node reads no location from it`);
       const globalDb = await db('appsGlobal');
       const ts = broadcastedAt ?? Date.now();
       const entry = { name, hash, runningSince: runningSince ?? ts };

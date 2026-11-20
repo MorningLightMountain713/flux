@@ -114,11 +114,11 @@ describe('syncthing asks a peer once per pass, not once per folder', function ()
     // the stub's answer keeps it from seeding.
     for (const name of [appOne, appTwo]) {
       // eslint-disable-next-line no-await-in-loop
-      await seedSyncthingApp(env, { name, syncMode: 'syncFirst', index: subject });
+      const { app } = await seedSyncthingApp(env, { name, syncMode: 'syncFirst', index: subject });
       // The stub joins each app's holder list, so both folders put the same
       // question to the same peer - the shape that charged the probe twice.
       // eslint-disable-next-line no-await-in-loop
-      await dbClient(subject + 1).seedAppLocation({ name, ip: stubIp });
+      await dbClient(subject + 1).seedAppLocation({ name, ip: stubIp, hash: app.hash });
     }
   });
 
