@@ -299,8 +299,8 @@ module.exports = [
   // carries a hash of the caller and no credential, so a peer can spend someone's
   // allowance but can never become them. The handler declines any key this node
   // does not actually hold.
-  { method: 'post', path: '/flux/limitcounter/reserve', none: NONE.PEER, handler: 'utils/limitCounterController#reserve' },
-  { method: 'post', path: '/flux/limitcounter/release', none: NONE.PEER, handler: 'utils/limitCounterController#release' },
+  { method: 'post', path: '/flux/limitcounter/reserve', none: NONE.PEER, body: 'object', handler: 'utils/limitCounterController#reserve' },
+  { method: 'post', path: '/flux/limitcounter/release', none: NONE.PEER, body: 'object', handler: 'utils/limitCounterController#release' },
   // Node-to-node: the quorum-grant plane. A grant is a WRITE, unlike the tally
   // above, so every ask is signed with the asker's node operator key and must
   // originate from the asker's registered address; the handler declines any

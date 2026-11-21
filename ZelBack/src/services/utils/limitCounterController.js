@@ -2,7 +2,6 @@
 
 const config = require('config');
 const messageHelper = require('../messageHelper');
-const serviceHelper = require('../serviceHelper');
 const limitCounter = require('./limitCounter');
 const limitCounterStore = require('./limitCounterStore');
 const limitCounterRecords = require('./limitCounterRecords');
@@ -58,8 +57,7 @@ function configuredPurpose(purpose) {
  * @returns {Promise<{ok: true, purpose: string, key: string}|{ok: false, code: number, message: string}>}
  */
 async function readRequest(req) {
-  const body = serviceHelper.ensureObject(req.body) ?? {};
-  const { purpose, key } = body;
+  const { purpose, key } = req.inputs.body;
 
   if (!configuredPurpose(purpose)) {
     return { ok: false, code: 400, message: 'Unknown limit purpose' };
@@ -124,7 +122,7 @@ async function release(req, res) {
     if (!parsed.ok) {
       return res.status(parsed.code).json(messageHelper.createErrorMessage(parsed.message));
     }
-    const { token } = serviceHelper.ensureObject(req.body) ?? {};
+    const { token } = req.inputs.body;
     const released = limitCounterStore.release(parsed.purpose, parsed.key, token);
     return res.json(messageHelper.createDataMessage({ released }));
   } catch (error) {

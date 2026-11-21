@@ -4,6 +4,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const { asConfig } = require('./fixtures/config');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 describe('limitCounterController tests', () => {
   let controller;
@@ -29,7 +30,6 @@ describe('limitCounterController tests', () => {
         createErrorMessage: (message) => ({ status: 'error', data: { message } }),
         createDataMessage: (data) => ({ status: 'success', data }),
       },
-      '../serviceHelper': { ensureObject: (o) => (o && typeof o === 'object' ? o : {}) },
       './limitCounter': { localRoleForKey: stubs.localRoleForKey },
       './limitCounterStore': { reserve: stubs.reserve, release: stubs.release },
       '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
@@ -45,7 +45,7 @@ describe('limitCounterController tests', () => {
     };
   }
 
-  const mkReq = (body, peer = '10.0.0.1') => ({ body, socket: { remoteAddress: peer } });
+  const mkReq = (body, peer = '10.0.0.1') => ({ inputs: { body }, socket: { remoteAddress: peer } });
 
   beforeEach(() => { controller = load(); });
   afterEach(() => { controller.reset(); sinon.restore(); });
@@ -109,11 +109,19 @@ describe('limitCounterController tests', () => {
     });
   });
 
-  it('rejects a missing body', async () => {
+  it('rejects a body without a purpose or key', async () => {
     const res = mkRes();
-    await controller.reserve({ socket: { remoteAddress: '10.0.0.1' } }, res);
+    await controller.reserve(mkReq({}), res);
 
     expect(res.captured.code).to.equal(400);
+  });
+
+  // The routes parse their body (lib/routeInputs): an absent body, or one that is
+  // not an object, never reaches the handler.
+  it('is routed with an object body', () => {
+    const bodyOf = (handler) => routeTable.find((entry) => entry.handler === `utils/limitCounterController#${handler}`).body;
+    expect(bodyOf('reserve')).to.equal('object');
+    expect(bodyOf('release')).to.equal('object');
   });
 
   it('caps how fast one peer can ask', async () => {
