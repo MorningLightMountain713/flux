@@ -74,8 +74,9 @@ async function walkedUsage(source) {
   // on a failed exit precisely so the number survives. Treating the exit code
   // alone as failure would throw away a figure we already have, once a minute,
   // on exactly the apps that write the most.
-  const reported = stdout ? serviceHelper.ensureNumber(stdout.split('\t')[0]) : NaN;
-  if (Number.isNaN(reported)) {
+  const total = stdout.split('\t')[0].trim();
+  const reported = /^\d+$/.test(total) ? Number(total) : NaN;
+  if (!Number.isSafeInteger(reported)) {
     // Nothing usable came back. This is the genuine failure, and the caller has
     // to know the total it builds is short rather than serve it as complete.
     throw error || new Error(`du reported no size for ${source}`);
@@ -103,7 +104,7 @@ async function getContainerStorage(appName) {
     // Mount sources that could not be measured at all. Empty is the ordinary case
     // and the only one that may be called a success.
     const unmeasured = [];
-    const containerRootFsSize = serviceHelper.ensureNumber(containerInfo.SizeRootFs) || 0;
+    const containerRootFsSize = Number.isFinite(containerInfo.SizeRootFs) ? containerInfo.SizeRootFs : 0;
     if (containerInfo?.Mounts?.length) {
       // Which filesystem the node shares is one fact about this call rather than
       // a step in the loop, so it is resolved once and remembered - but only

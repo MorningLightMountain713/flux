@@ -135,7 +135,7 @@ async function openInstalledAppPorts() {
     const opened = new Set(apps.map((app) => app.name.toLowerCase()));
     const unreadable = (await getInstalledAppNamesFromDb()).filter((name) => !opened.has(name.toLowerCase()));
     if (unreadable.length) log.warn(`appStartupManager - ports of ${unreadable.length} installed app(s) not opened in the firewall: specification unreadable`);
-    const ports = apps.flatMap((app) => app.ports).map((port) => serviceHelper.ensureNumber(port));
+    const ports = apps.flatMap((app) => app.ports);
     if (!ports.length) return;
     const { failed, locked } = await fluxNetworkHelper.allowAppPorts(ports);
     if (locked) log.warn('appStartupManager - app ports not opened in the firewall: ufw is locked by another ufw command');
