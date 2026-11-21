@@ -363,7 +363,7 @@ module.exports = [
   { method: 'get', path: '/daemon/submitblock/:hexdata?/:jsonparametersobject?', needs: DAEMON, inputs: { hexdata: 'string?', jsonparametersobject: 'object?' }, handler: 'daemonService/daemonServiceMiningRpcs#submitBlock' },
   // Enterprise image cache (owner-scoped; gated to allowed owners on this enterprise node)
   { method: 'get', path: '/apps/imagecache', none: NONE.OWN_ANSWER, handler: 'appManagement/imageCacheController#getImageCacheList' },
-  { method: 'get', path: '/apps/imagecache/item', none: NONE.OWN_ANSWER, handler: 'appManagement/imageCacheController#getImageCacheItem' },
+  { method: 'get', path: '/apps/imagecache/item', none: NONE.OWN_ANSWER, inputs: { identifier: 'string' }, handler: 'appManagement/imageCacheController#getImageCacheItem' },
   { method: 'get', path: '/id/loggedsessions', none: NONE.OWN_ANSWER, handler: 'idService#loggedSessions' },
   { method: 'get', path: '/id/logoutcurrentsession', none: NONE.OWN_ANSWER, handler: 'idService#logoutCurrentSession' },
   { method: 'get', path: '/id/logoutallsessions', none: NONE.OWN_ANSWER, handler: 'idService#logoutAllSessions' },
@@ -608,8 +608,8 @@ module.exports = [
   { method: 'post', path: '/apps/getpublickey', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, body: { name: 'string', owner: 'string' }, handler: 'appMessaging/cryptographicKeys#getPublicKey' },
   { method: 'get', path: '/apps/transportpubkey/:appname', none: NONE.OWN_ANSWER, inputs: { appname: 'string', fluxid: 'string?', fluxId: 'string?' }, handler: 'appMessaging/cryptographicKeys#getTransportPublicKey' },
   { method: 'post', path: '/apps/bloblocator', none: NONE.OWN_ANSWER, body: { appName: 'string', timestamp: 'integer', sealed: 'object', registration: 'object?' }, handler: 'appMessaging/cryptographicKeys#getBlobLocator' },
-  { method: 'post', path: '/apps/imagecache', none: NONE.OWN_ANSWER, handler: 'appManagement/imageCacheController#postImageCache' },
-  { method: 'post', path: '/apps/imagecache/remove', none: NONE.OWN_ANSWER, handler: 'appManagement/imageCacheController#removeImageCache' },
+  { method: 'post', path: '/apps/imagecache', none: NONE.OWN_ANSWER, body: { data: 'string' }, handler: 'appManagement/imageCacheController#postImageCache' },
+  { method: 'post', path: '/apps/imagecache/remove', none: NONE.OWN_ANSWER, inputs: { identifier: 'string?' }, body: { identifier: 'string?' }, handler: 'appManagement/imageCacheController#removeImageCache' },
 
   // POST PROTECTED API - FluxNode owner level
 

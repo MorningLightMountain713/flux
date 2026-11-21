@@ -2,7 +2,6 @@
 
 const config = require('config');
 const messageHelper = require('../messageHelper');
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const { Privilege, authOf, sessionOf } = require('../utils/privileges');
 const enterpriseNetwork = require('../utils/enterpriseNetwork');
@@ -53,13 +52,7 @@ async function postImageCache(req, res) {
     const authz = await authorizeOwner(req);
     if (authz.error) return sendError(res, authz.error.status, authz.error.message);
 
-    const body = serviceHelper.ensureObject(req.body);
-    const encrypted = body ? body.data : null;
-    if (!encrypted || typeof encrypted !== 'string') {
-      return sendError(res, 400, 'Missing encrypted "data" payload');
-    }
-
-    const handle = await imageCacheService.submitEncrypted(authz.fluxId, encrypted);
+    const handle = await imageCacheService.submitEncrypted(authz.fluxId, req.inputs.body.data);
     return await operationsController.accepted(res, handle);
   } catch (err) {
     if (err.kind) return sendError(res, kindToStatus(err.kind), err.message);
@@ -86,9 +79,7 @@ async function getImageCacheItem(req, res) {
     const authz = await authorizeOwner(req);
     if (authz.error) return sendError(res, authz.error.status, authz.error.message);
 
-    const identifier = req.query ? req.query.identifier : null;
-    if (!identifier) return sendError(res, 400, 'Missing identifier (repotag or digest)');
-
+    const { identifier } = req.inputs;
     const item = await imageCacheService.getImageDetail(authz.fluxId, identifier);
     if (!item) return sendError(res, 404, 'No such cached image');
     return res.json(messageHelper.createDataMessage(item));
@@ -103,8 +94,7 @@ async function removeImageCache(req, res) {
     const authz = await authorizeOwner(req);
     if (authz.error) return sendError(res, authz.error.status, authz.error.message);
 
-    const body = serviceHelper.ensureObject(req.body);
-    const identifier = (body && body.identifier) || (req.query && req.query.identifier);
+    const identifier = req.inputs.body.identifier ?? req.inputs.identifier;
     if (!identifier) return sendError(res, 400, 'Missing identifier (repotag or digest)');
 
     const result = await imageCacheService.deleteImage(authz.fluxId, identifier);
