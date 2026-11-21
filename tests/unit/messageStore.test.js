@@ -284,6 +284,55 @@ describe('messageStore tests', () => {
       expect(result.message).to.include('Invalid Flux App message');
     });
 
+    describe('the encrypted form of a spec', () => {
+      const OWNER = `0x${'ab'.repeat(20)}`;
+      const enterpriseMessage = (fields = {}) => ({
+        type: 'fluxappregister',
+        version: 1,
+        appSpecifications: {
+          version: 8, name: 'sealedapp', owner: OWNER, enterprise: 'c2VhbGVk', compose: [], contacts: [], ...fields,
+        },
+        hash: 'hash123',
+        timestamp: Date.now(),
+        signature: 'sig123',
+      });
+      // past the rule, the message reaches the deserializer, which this one refuses
+      const past = () => appEventVerifierStub.deserializeTempMessage.rejects(new Error('reached the deserializer'));
+
+      it('refuses an enterprise spec that carries its compose in plain, before reading it', async () => {
+        const result = await messageStore.storeAppTemporaryMessage(enterpriseMessage({ compose: [{ name: 'web' }] }));
+
+        expect(result).to.be.instanceOf(Error);
+        expect(result.message).to.include('nothing in plain');
+        sinon.assert.notCalled(appEventVerifierStub.deserializeTempMessage);
+      });
+
+      it('refuses an enterprise spec whose name is malformed', async () => {
+        const result = await messageStore.storeAppTemporaryMessage(enterpriseMessage({ name: 'not a name!' }));
+
+        expect(result.message).to.include('Invalid app name or owner');
+        sinon.assert.notCalled(appEventVerifierStub.deserializeTempMessage);
+      });
+
+      it('takes a well formed enterprise spec past the rule', async () => {
+        past();
+
+        const result = await messageStore.storeAppTemporaryMessage(enterpriseMessage());
+
+        expect(result.message).to.include('reached the deserializer');
+      });
+
+      it('holds a paid message only to carrying nothing in plain', async () => {
+        past();
+
+        const malformed = await messageStore.storeAppTemporaryMessage(enterpriseMessage({ name: 'not a name!' }), { paid: true });
+        const plain = await messageStore.storeAppTemporaryMessage(enterpriseMessage({ contacts: ['a@b.c'] }), { paid: true });
+
+        expect(malformed.message, 'a paid message with a malformed name').to.include('reached the deserializer');
+        expect(plain.message, 'a paid message carrying contacts in plain').to.include('nothing in plain');
+      });
+    });
+
     it('should return false if message already exists in permanent storage', async () => {
       const message = {
         type: 'fluxappregister',

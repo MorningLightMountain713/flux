@@ -34,7 +34,7 @@ describe('messageDelivery', () => {
     const result = await delivery.deliverMessage(contents);
 
     expect(result).to.deep.equal({ outcome: 'stored' });
-    sinon.assert.calledOnceWithExactly(stubs.storeAppTemporaryMessage, contents);
+    sinon.assert.calledOnceWithExactly(stubs.storeAppTemporaryMessage, contents, { paid: true });
     sinon.assert.calledOnceWithExactly(stubs.checkAndRequestApp, 'paidhash', 2);
     sinon.assert.calledOnceWithExactly(stubs.announceAppMessage, contents);
   });

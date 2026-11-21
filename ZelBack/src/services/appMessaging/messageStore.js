@@ -7,6 +7,7 @@ const daemonStatus = require('../daemonService/daemonStatus');
 const benchmarkService = require('../benchmarkService');
 const appRecords = require('../appDatabase/appRecords');
 const appEventVerifier = require('./appEventVerifier');
+const { verifyEncryptedSpec, verifyEnterpriseCarriesNoPlainSpec } = require('../utils/enterpriseSpec');
 const registryManager = require('../appDatabase/registryManager');
 const foundingCommittee = require('../appMesh/foundingCommittee');
 const fluxEventBus = require('../utils/fluxEventBus');
@@ -185,6 +186,9 @@ async function admitTemporaryMessage(message, options, daemonHeight) {
  *   arrived (tempMessageHold), used in place of admitting it here
  * @param {function(string): void} [options.onRefusal] - Told why a message that is not
  *   stored was refused by admission, or is queued behind its registration
+ * @param {boolean} [options.paid] - The message is one the chain records a payment for:
+ *   of the rules on an encrypted spec's form it is held only to carrying nothing in plain,
+ *   which every paid message meets, so a node refuses no message the chain holds
  * @returns {Promise<boolean|Error>} Whether message should be rebroadcast or Error if invalid
  */
 async function storeAppTemporaryMessage(message, options = {}) {
@@ -195,6 +199,14 @@ async function storeAppTemporaryMessage(message, options = {}) {
   }
   if (typeof message.appSpecifications !== 'object') {
     return new Error('Invalid Flux App message for storing');
+  }
+  // The encrypted form of a spec is judged as received, before anything decrypts it,
+  // so a node that cannot decrypt applies the same rule.
+  try {
+    if (options.paid) verifyEnterpriseCarriesNoPlainSpec(message.appSpecifications);
+    else verifyEncryptedSpec(message.appSpecifications);
+  } catch (err) {
+    return new Error(`Invalid Flux App message: ${err.message}`);
   }
 
   let appEvent;

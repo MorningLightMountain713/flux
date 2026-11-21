@@ -26,7 +26,7 @@ async function deliverMessage(contents) {
   if (!records.has(hash)) return { outcome: 'unpaid' };
   if (await appsRepository.getPermanentMessage(hash)) return { outcome: 'held' };
 
-  const intake = await messageStore.storeAppTemporaryMessage(contents);
+  const intake = await messageStore.storeAppTemporaryMessage(contents, { paid: true });
   if (intake instanceof Error) return { outcome: 'refused', reason: intake.message };
   if (!await messageVerifier.checkAndRequestApp(hash, 2)) {
     return { outcome: 'refused', reason: 'not stored' };
