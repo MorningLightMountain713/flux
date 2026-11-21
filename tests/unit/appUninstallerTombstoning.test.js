@@ -12,6 +12,7 @@ const shutdownPlan = require('../../ZelBack/src/services/appLifecycle/shutdownPl
 const { asConfig } = require('./fixtures/config');
 const { AsyncLock } = require('../../ZelBack/src/services/utils/asyncLock');
 const { departingApps: realDepartingApps } = require('../../ZelBack/src/services/utils/globalState');
+const { Checkpoint } = require('../../ZelBack/src/services/utils/fluxEventBus');
 const {
   loadSpecLibrary, V9_SUBMISSION, v9Spec, registeredSpec, assertAnswers,
 } = require('./fixtures/fluxSpec');
@@ -254,7 +255,7 @@ describe('appUninstaller tombstoning teardown', () => {
         trySpawningGlobalAppCache: new Map([[globalPinnedSpec.hash, Date.now()]]),
         abortInstall: sinon.stub().returns(false),
       },
-      fluxEventBus: { publish: sinon.stub() },
+      fluxEventBus: { publish: sinon.stub(), checkpoint: sinon.stub().resolves(), Checkpoint },
       reconcilerQueue: { enqueueComponent: sinon.stub() },
     };
 
@@ -270,7 +271,12 @@ describe('appUninstaller tombstoning teardown', () => {
       '../portReconciler': stubs.portReconciler,
       '../nodeConfirmationService': { canSendMessages: () => true },
       '../fluxNetworkHelper': stubs.fluxNetworkHelper,
-      '../fluxCommunicationMessagesSender': stubs.fluxCommunicationMessagesSender,
+      './keptRemovals': {
+        sendRemoval: (appName, replica, ip) => stubs.fluxCommunicationMessagesSender.broadcastMessageToAll({
+          type: 'fluxappremoved', version: 1, appName, ip, ...(replica != null ? { replica } : {}),
+        }),
+        keepRemoval: sinon.stub().resolves(),
+      },
       '../appDatabase/appRecords': stubs.appRecords,
       './instanceResourceObserver': stubs.instanceResourceObserver,
       '../appRuntime/deploymentProvider': stubs.deploymentProvider,
