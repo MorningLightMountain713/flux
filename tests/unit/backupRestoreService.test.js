@@ -3,6 +3,7 @@ const fs = require('fs');
 const sinon = require('sinon');
 const { stubHostedInstances } = require('./fixtures/appRecords');
 const backupRestoreService = require('../../ZelBack/src/services/backupRestoreService');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const IOUtils = require('../../ZelBack/src/services/IOUtils');
 const { appsFolder } = require('../../ZelBack/src/services/utils/appConstants');
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
@@ -50,17 +51,17 @@ describe('backupRestoreService tests', () => {
   // handler left on the wider privilege is the whole hole.
   describe('the node operator is refused every app-scoped endpoint', () => {
     const handlers = [
-      { name: 'getVolumeDataOfComponent', params: { appname: 'myapp', component: 'comp' } },
-      { name: 'getLocalBackupList', params: { appname: 'myapp', path: '/backup' } },
-      { name: 'getRemoteFileSize', params: { appname: 'myapp', fileurl: 'https://example.invalid/a.tar.gz' } },
-      { name: 'removeBackupFile', params: { appname: 'myapp', filepath: '/backup/a.tar.gz' } },
-      { name: 'downloadLocalFile', params: { appname: 'myapp', filepath: '/backup/a.tar.gz' } },
+      { name: 'getVolumeDataOfComponent', inputs: { appname: 'myapp', component: 'comp' } },
+      { name: 'getLocalBackupList', inputs: { appname: 'myapp', path: '/backup' } },
+      { name: 'getRemoteFileSize', inputs: { appname: 'myapp', fileurl: 'https://example.invalid/a.tar.gz' } },
+      { name: 'removeBackupFile', inputs: { appname: 'myapp', filepath: '/backup/a.tar.gz' } },
+      { name: 'downloadLocalFile', inputs: { appname: 'myapp', filepath: '/backup/a.tar.gz' } },
     ];
 
-    handlers.forEach(({ name, params }) => {
+    handlers.forEach(({ name, inputs }) => {
       it(`${name} asks for the privilege that refuses the node operator`, async () => {
         const verifyPrivilege = sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
-        const req = { params, query: {} };
+        const req = { inputs };
         const res = responseRecorder();
 
         await backupRestoreService[name](req, res);
@@ -109,7 +110,7 @@ describe('backupRestoreService tests', () => {
       it(`lists ${what}`, async () => {
         const getPathFileList = sinon.stub(IOUtils, 'getPathFileList').resolves([{ name: 'backup_comp.tar.gz' }]);
         const vPath = `${appsFolder}${dir}/backup/local`;
-        const req = { params: { appname, path: vPath }, query: {} };
+        const req = { inputs: { appname, path: vPath } };
 
         await backupRestoreService.getLocalBackupList(req, responseRecorder());
 
@@ -120,7 +121,7 @@ describe('backupRestoreService tests', () => {
       it(`removes a backup file from ${what}`, async () => {
         const removeFile = sinon.stub(IOUtils, 'removeFile').resolves('removed');
         const filepath = `${appsFolder}${dir}/backup/local/backup_comp.tar.gz`;
-        const req = { params: { appname, filepath }, query: {} };
+        const req = { inputs: { appname, filepath } };
 
         await backupRestoreService.removeBackupFile(req, responseRecorder());
 
@@ -131,7 +132,7 @@ describe('backupRestoreService tests', () => {
     refused.forEach(({ what, dir }) => {
       it(`refuses to list ${what}`, async () => {
         const getPathFileList = sinon.stub(IOUtils, 'getPathFileList').resolves([{ name: 'backup_comp.tar.gz' }]);
-        const req = { params: { appname, path: `${appsFolder}${dir}/backup/local` }, query: {} };
+        const req = { inputs: { appname, path: `${appsFolder}${dir}/backup/local` } };
         const res = responseRecorder();
 
         await backupRestoreService.getLocalBackupList(req, res);
@@ -142,7 +143,7 @@ describe('backupRestoreService tests', () => {
 
       it(`refuses to remove a backup file from ${what}`, async () => {
         const removeFile = sinon.stub(IOUtils, 'removeFile').resolves('removed');
-        const req = { params: { appname, filepath: `${appsFolder}${dir}/backup/local/backup_comp.tar.gz` }, query: {} };
+        const req = { inputs: { appname, filepath: `${appsFolder}${dir}/backup/local/backup_comp.tar.gz` } };
         const res = responseRecorder();
 
         await backupRestoreService.removeBackupFile(req, res);
@@ -152,7 +153,7 @@ describe('backupRestoreService tests', () => {
       });
 
       it(`refuses to download from ${what}`, async () => {
-        const req = { params: { appname, filepath: `${appsFolder}${dir}/backup/local/backup_comp.tar.gz` }, query: {} };
+        const req = { inputs: { appname, filepath: `${appsFolder}${dir}/backup/local/backup_comp.tar.gz` } };
         const res = responseRecorder();
 
         await backupRestoreService.downloadLocalFile(req, res);
@@ -165,7 +166,7 @@ describe('backupRestoreService tests', () => {
     // stubbable from here; the discriminator is that its own volume gets past
     // validation and fails later on the archive that is not there.
     it('lets a download of its own volume past validation', async () => {
-      const req = { params: { appname, filepath: `${appsFolder}fluxmyapp/backup/local/backup_comp.tar.gz` }, query: {} };
+      const req = { inputs: { appname, filepath: `${appsFolder}fluxmyapp/backup/local/backup_comp.tar.gz` } };
       const res = responseRecorder();
 
       await backupRestoreService.downloadLocalFile(req, res);
@@ -176,8 +177,7 @@ describe('backupRestoreService tests', () => {
     it('refuses an app name carrying the component separator', async () => {
       const removeFile = sinon.stub(IOUtils, 'removeFile').resolves('removed');
       const req = {
-        params: { appname: 'mongo_victim', filepath: `${appsFolder}fluxmongo_victim/backup/local/backup_comp.tar.gz` },
-        query: {},
+        inputs: { appname: 'mongo_victim', filepath: `${appsFolder}fluxmongo_victim/backup/local/backup_comp.tar.gz` },
       };
       const res = responseRecorder();
 
@@ -189,8 +189,6 @@ describe('backupRestoreService tests', () => {
 
   });
 
-  // The query-string form read `number` for the app name, so every caller that
-  // passed `?appname=` authorized against the empty string and was refused.
   // A path inside the caller's own volume can still name another tenant's data,
   // if something in it is a symlink: the literal path passes every textual check
   // and only resolution shows where it lands. The boundary resolution is held to
@@ -223,7 +221,7 @@ describe('backupRestoreService tests', () => {
       resolvesOutward(vPath);
       const getPathFileList = sinon.stub(IOUtils, 'getPathFileList').resolves([]);
 
-      await backupRestoreService.getLocalBackupList({ params: { appname, path: vPath }, query: {} }, responseRecorder());
+      await backupRestoreService.getLocalBackupList({ inputs: { appname, path: vPath } }, responseRecorder());
 
       sinon.assert.notCalled(getPathFileList);
     });
@@ -233,7 +231,7 @@ describe('backupRestoreService tests', () => {
       resolvesOutward(filepath);
       const removeFile = sinon.stub(IOUtils, 'removeFile').resolves('removed');
 
-      await backupRestoreService.removeBackupFile({ params: { appname, filepath }, query: {} }, responseRecorder());
+      await backupRestoreService.removeBackupFile({ inputs: { appname, filepath } }, responseRecorder());
 
       sinon.assert.notCalled(removeFile);
     });
@@ -243,7 +241,7 @@ describe('backupRestoreService tests', () => {
       resolvesOutward(filepath);
       const res = responseRecorder();
 
-      await backupRestoreService.downloadLocalFile({ params: { appname, filepath }, query: {} }, res);
+      await backupRestoreService.downloadLocalFile({ inputs: { appname, filepath } }, res);
 
       // sendFile is destructured at require time, so what it did is not
       // observable from here - the refusal itself is, and it names the boundary.
@@ -264,7 +262,7 @@ describe('backupRestoreService tests', () => {
       sinon.stub(fs.promises, 'realpath').callsFake(async (target) => (target === dir ? escapes : target));
       const removeFile = sinon.stub(IOUtils, 'removeFile').resolves('removed');
 
-      await backupRestoreService.removeBackupFile({ params: { appname, filepath }, query: {} }, responseRecorder());
+      await backupRestoreService.removeBackupFile({ inputs: { appname, filepath } }, responseRecorder());
 
       sinon.assert.notCalled(removeFile);
     });
@@ -280,9 +278,9 @@ describe('backupRestoreService tests', () => {
       const removeFile = sinon.stub(IOUtils, 'removeFile').resolves('removed');
       const res = responseRecorder();
 
-      await backupRestoreService.getLocalBackupList({ params: { appname, path: dir }, query: {} }, responseRecorder());
-      await backupRestoreService.removeBackupFile({ params: { appname, filepath }, query: {} }, responseRecorder());
-      await backupRestoreService.downloadLocalFile({ params: { appname, filepath }, query: {} }, res);
+      await backupRestoreService.getLocalBackupList({ inputs: { appname, path: dir } }, responseRecorder());
+      await backupRestoreService.removeBackupFile({ inputs: { appname, filepath } }, responseRecorder());
+      await backupRestoreService.downloadLocalFile({ inputs: { appname, filepath } }, res);
 
       sinon.assert.calledOnce(getPathFileList);
       sinon.assert.calledOnce(removeFile);
@@ -292,18 +290,28 @@ describe('backupRestoreService tests', () => {
     });
   });
 
-  describe('getLocalBackupList accepts its parameters from the query string', () => {
-    it('reads the app name from the query rather than another parameter', async () => {
-      const verifyPrivilege = sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(IOUtils, 'getPathFileList').resolves([{ name: 'backup_comp.tar.gz' }]);
-      const req = {
-        params: {},
-        query: { appname: 'myapp', path: `${appsFolder}fluxmyapp/backup/local`, number: 'false' },
-      };
+  // The routes parse their inputs (lib/routeInputs), from the path or the query: a
+  // required input absent, or one that is not its type, never reaches a handler.
+  describe('each route declares its inputs', () => {
+    const declared = {
+      getVolumeDataOfComponent: {
+        appname: 'string', component: 'string', multiplier: 'string?', decimal: 'integer?', fields: 'string?', replica: 'string?',
+      },
+      getRemoteFileSize: {
+        fileurl: 'string', appname: 'string', multiplier: 'string?', decimal: 'integer?', number: 'boolean?',
+      },
+      getLocalBackupList: {
+        path: 'string', appname: 'string', multiplier: 'string?', decimal: 'integer?', number: 'boolean?',
+      },
+      removeBackupFile: { filepath: 'string', appname: 'string' },
+      downloadLocalFile: { filepath: 'string', appname: 'string' },
+    };
 
-      await backupRestoreService.getLocalBackupList(req, responseRecorder());
-
-      sinon.assert.calledOnceWithExactly(verifyPrivilege, Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: 'myapp' });
+    Object.entries(declared).forEach(([name, inputs]) => {
+      it(`${name} is routed with its inputs typed`, () => {
+        const route = routeTable.find((entry) => entry.handler === `backupRestoreService#${name}`);
+        expect(route.inputs).to.deep.equal(inputs);
+      });
     });
   });
 

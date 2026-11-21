@@ -144,20 +144,9 @@ async function pathValidation(filepath, appname) {
  */
 async function getVolumeDataOfComponent(req, res) {
   try {
-    console.log(req.params);
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    let { component } = req.params;
-    component = component || req.query.component;
-    let { multiplier } = req.params;
-    multiplier = (multiplier !== undefined && multiplier !== null) ? multiplier : (req.query.multiplier || 'MB');
-    let { decimal } = req.params;
-    decimal = (decimal !== undefined && decimal !== null) ? decimal : (req.query.decimal || '0');
-    let { fields } = req.params;
-    fields = (fields !== undefined && fields !== null) ? fields : (req.query.fields || '');
-    if (!appname || !component) {
-      throw new Error('Both the appname and component parameters are required');
-    }
+    const {
+      appname, multiplier = 'MB', decimal = 0, fields = '',
+    } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized === true) {
       // Reports one identity's usage. This took [0] of every matching mount, so
@@ -194,20 +183,9 @@ async function getVolumeDataOfComponent(req, res) {
  */
 async function getLocalBackupList(req, res) {
   try {
-    console.log(req.params);
-    let { path: vPath } = req.params;
-    vPath = vPath || req.query.path;
-    let { multiplier } = req.params;
-    multiplier = (multiplier !== undefined && multiplier !== null) ? multiplier : (req.query.multiplier || 'B');
-    let { decimal } = req.params;
-    decimal = (decimal !== undefined && decimal !== null) ? decimal : (req.query.decimal || '0');
-    let { number } = req.params;
-    number = (number !== undefined && number !== null) ? number : (req.query.number || 'false');
-    let { appname } = req.params;
-    appname = appname ?? req.query.appname ?? '';
-    if (!vPath || !appname) {
-      throw new Error('path and appname parameters are required');
-    }
+    const {
+      path: vPath, appname, multiplier = 'B', decimal = 0, number = false,
+    } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized === true) {
       if (!(await pathValidation(vPath, appname))) {
@@ -245,20 +223,9 @@ async function getLocalBackupList(req, res) {
  */
 async function getRemoteFileSize(req, res) {
   try {
-    console.log(req.params);
-    let { fileurl } = req.params;
-    fileurl = fileurl || req.query.fileurl;
-    let { multiplier } = req.params;
-    multiplier = (multiplier !== undefined && multiplier !== null) ? multiplier : (req.query.multiplier || 'B');
-    let { decimal } = req.params;
-    decimal = (decimal !== undefined && decimal !== null) ? decimal : (req.query.decimal || '0');
-    let { number } = req.params;
-    number = (number !== undefined && number !== null) ? number : (req.query.number || 'false');
-    let { appname } = req.params;
-    appname = (appname !== undefined && appname !== null) ? appname : (req.query.appname || '');
-    if (!fileurl || !appname) {
-      throw new Error('fileurl and appname parameters are mandatory');
-    }
+    const {
+      fileurl, appname, multiplier = 'B', decimal = 0, number = false,
+    } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized === true) {
       const fileSize = await IOUtils.getRemoteFileSize(fileurl, multiplier, decimal, number);
@@ -292,14 +259,7 @@ async function getRemoteFileSize(req, res) {
  */
 async function removeBackupFile(req, res) {
   try {
-    console.log(req.params);
-    let { filepath } = req.params;
-    filepath = filepath || req.query.filepath;
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    if (!filepath || !appname) {
-      throw new Error('filepath and appname parameters are mandatory');
-    }
+    const { filepath, appname } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized === true) {
       if (!(await pathValidation(filepath, appname))) {
@@ -334,14 +294,7 @@ async function removeBackupFile(req, res) {
  */
 async function downloadLocalFile(req, res) {
   try {
-    console.log(req.params);
-    let { filepath } = req.params;
-    filepath = filepath || req.query.filepath;
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    if (!filepath || !appname) {
-      throw new Error('filepath and appname parameters are mandatory');
-    }
+    const { filepath, appname } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized) {
       if (!(await pathValidation(filepath, appname))) {

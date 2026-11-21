@@ -378,11 +378,19 @@ module.exports = [
   { method: 'get', path: '/syncthing/deviceid', none: NONE.PROXY, cache: '30 seconds', handler: 'syncthingService#getDeviceIdApi' },
   // BACKUP & RESTORE
 
-  { method: 'get', path: '/backup/getvolumedataofcomponent/:appname?/:component?/:multiplier?/:decimal?/:fields?', none: NONE.OWN_ANSWER, handler: 'backupRestoreService#getVolumeDataOfComponent' },
-  { method: 'get', path: '/backup/getremotefilesize/:fileurl?/:multiplier?/:decimal?/:number?/:appname?', none: NONE.OWN_ANSWER, handler: 'backupRestoreService#getRemoteFileSize' },
-  { method: 'get', path: '/backup/getlocalbackuplist/:path?/:multiplier?/:decimal?/:number?/:appname?', none: NONE.OWN_ANSWER, handler: 'backupRestoreService#getLocalBackupList' },
-  { method: 'get', path: '/backup/removebackupfile/:filepath?/:appname?', none: NONE.OWN_ANSWER, handler: 'backupRestoreService#removeBackupFile' },
-  { method: 'get', path: '/backup/downloadlocalfile/:filepath?/:appname?', none: NONE.OWN_ANSWER, handler: 'backupRestoreService#downloadLocalFile' },
+  {
+    method: 'get',
+    path: '/backup/getvolumedataofcomponent/:appname?/:component?/:multiplier?/:decimal?/:fields?',
+    none: NONE.OWN_ANSWER,
+    inputs: {
+      appname: 'string', component: 'string', multiplier: 'string?', decimal: 'integer?', fields: 'string?', replica: 'string?',
+    },
+    handler: 'backupRestoreService#getVolumeDataOfComponent',
+  },
+  { method: 'get', path: '/backup/getremotefilesize/:fileurl?/:multiplier?/:decimal?/:number?/:appname?', none: NONE.OWN_ANSWER, inputs: { fileurl: 'string', appname: 'string', multiplier: 'string?', decimal: 'integer?', number: 'boolean?' }, handler: 'backupRestoreService#getRemoteFileSize' },
+  { method: 'get', path: '/backup/getlocalbackuplist/:path?/:multiplier?/:decimal?/:number?/:appname?', none: NONE.OWN_ANSWER, inputs: { path: 'string', appname: 'string', multiplier: 'string?', decimal: 'integer?', number: 'boolean?' }, handler: 'backupRestoreService#getLocalBackupList' },
+  { method: 'get', path: '/backup/removebackupfile/:filepath?/:appname?', none: NONE.OWN_ANSWER, inputs: { filepath: 'string', appname: 'string' }, handler: 'backupRestoreService#removeBackupFile' },
+  { method: 'get', path: '/backup/downloadlocalfile/:filepath?/:appname?', none: NONE.OWN_ANSWER, inputs: { filepath: 'string', appname: 'string' }, handler: 'backupRestoreService#downloadLocalFile' },
   { method: 'post', path: '/apps/appendbackuptask', none: NONE.OWN_ANSWER, handler: 'appLifecycle/appOperations#appendBackupTask' },
   { method: 'post', path: '/apps/appendrestoretask', none: NONE.OWN_ANSWER, handler: 'appLifecycle/appOperations#appendRestoreTask' },
   { method: 'post', path: '/ioutils/fileupload/:type?/:appname?/:component?/:folder?/:filename?', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#uploadAppsFiles' },
