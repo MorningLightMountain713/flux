@@ -3,6 +3,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
+const portClaims = require('../../ZelBack/src/services/appNetwork/portClaims');
 // Real registry singleton - un-stubbed in proxyquire, so the installer and the test share it.
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const { asConfig } = require('./fixtures/config');
@@ -543,6 +544,69 @@ describe('appInstaller tests', () => {
 
     // A waiter on the bus learns what every attempt did: an install says app:installed,
     // and every other outcome says which one it was, by the node's own status value.
+    describe('its claim on the app\'s host ports', () => {
+      afterEach(() => {
+        expect(portClaims.claimedPorts(), 'an install left its ports claimed').to.deep.equal([]);
+        expect(portClaims.waiting(), 'an install is still waiting for a port').to.equal(0);
+      });
+
+      it('holds the app\'s ports until the reconciler has started its containers, and releases them after', async () => {
+        const { installer, deployment, appReconcilerAwaitConvergence } = loadFresh();
+        const ports = deployment.allHostPorts();
+        expect(ports, 'fixture: the app has a host port').to.not.be.empty;
+        let heldAtStart = null;
+        appReconcilerAwaitConvergence.callsFake(async () => {
+          heldAtStart = portClaims.holderOf(ports);
+          return { converged: true, failed: [] };
+        });
+
+        const result = await installer.installApplication(newappRegistered, {});
+
+        expect(result.status).to.equal(installer.InstallStatus.INSTALLED);
+        expect(heldAtStart).to.include({ kind: portClaims.ClaimKind.INSTALL, owner: 'newapp' });
+      });
+
+      it('releases the app\'s ports when the install fails', async () => {
+        const { installer } = loadFresh({ installComponentError: new Error('create failed') });
+
+        const result = await installer.installApplication(newappRegistered, {});
+
+        expect(result.status).to.equal(installer.InstallStatus.FAILED);
+      });
+
+      it('defers an app whose port another installation holds, creating nothing and leaving that claim alone', async () => {
+        const { installer, deployment, installComponent, installedStub } = loadFresh();
+        const other = portClaims.claim(deployment.allHostPorts(), portClaims.ClaimKind.INSTALL, 'otherapp');
+        try {
+          const result = await installer.installApplication(newappRegistered, {});
+
+          expect(result.status).to.equal(installer.InstallStatus.DEFERRED);
+          expect(result.reason).to.include('held by an installation of otherapp');
+          sinon.assert.notCalled(installComponent);
+          sinon.assert.notCalled(installedStub.put);
+          expect(portClaims.holderOf(deployment.allHostPorts())).to.equal(other);
+        } finally {
+          portClaims.release(other);
+        }
+      });
+
+      it('waits for the availability check to stop listening on a port, then installs', async () => {
+        const { installer, deployment, installComponent } = loadFresh();
+        const check = portClaims.claim(deployment.allHostPorts(), portClaims.ClaimKind.CHECK, 'availabilityCheck');
+        let outcome = null;
+        const install = installer.installApplication(newappRegistered, {}).then((result) => { outcome = result; });
+
+        await new Promise((resolve) => { setImmediate(resolve); });
+        expect(outcome, 'answered while the check listened').to.equal(null);
+        sinon.assert.notCalled(installComponent);
+
+        portClaims.release(check);
+        await install;
+        expect(outcome.status).to.equal(installer.InstallStatus.INSTALLED);
+        sinon.assert.called(installComponent);
+      });
+    });
+
     describe('app:installOutcome', () => {
       const outcomesPublished = (publish) => publish.getCalls()
         .filter((call) => call.args[0] === 'app:installOutcome')

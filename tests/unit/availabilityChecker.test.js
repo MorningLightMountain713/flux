@@ -8,6 +8,7 @@ if (!process.env.NODE_CONFIG_DIR) {
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire');
+const portClaims = require('../../ZelBack/src/services/appNetwork/portClaims');
 // eslint-disable-next-line no-unused-vars
 const axios = require('axios');
 const config = require('config');
@@ -37,6 +38,10 @@ const signer = { pubKey: 'pubkey', sign: () => 'signature' };
 // the check with a node that can sign its port test
 const signingAvailabilityChecker = proxyquire('../../ZelBack/src/services/appMonitoring/availabilityChecker', {
   '../utils/nodeSigner': { nodeSigner: async () => signer },
+});
+// the check with a node that cannot sign its port test: it throws once it is listening
+const unsignedAvailabilityChecker = proxyquire('../../ZelBack/src/services/appMonitoring/availabilityChecker', {
+  '../utils/nodeSigner': { nodeSigner: async () => null },
 });
 
 // The spec library is real here, not stubbed — see tests/unit/fixtures/fluxSpec.js
@@ -812,6 +817,76 @@ describe('availabilityChecker tests', () => {
       const pass = async () => signingAvailabilityChecker.waitForNextPass(
         await signingAvailabilityChecker.runAvailabilityCheckOnce(mockDosState, mockPortsNotWorking, mockFailedNodesCache),
       );
+
+      describe('its claim on the port', () => {
+        const PORT = 31_555;
+
+        beforeEach(() => {
+          mockDosState.nextTestingPort = PORT;
+        });
+
+        afterEach(() => {
+          expect(portClaims.claimedPorts(), 'a claim outlived its pass').to.deep.equal([]);
+        });
+
+        it('skips a port an installation holds, listening on nothing and asking no peer', async () => {
+          const installing = portClaims.claim([PORT], portClaims.ClaimKind.INSTALL, 'installingapp');
+          try {
+            await pass();
+
+            sinon.assert.notCalled(fluxHttpTestServer.FluxHttpTestServer.prototype.listen);
+            sinon.assert.notCalled(portTestStub);
+            expect(udpServers).to.have.length(0);
+            expect(portClaims.holderOf([PORT]), 'the installation\'s claim').to.equal(installing);
+          } finally {
+            portClaims.release(installing);
+          }
+        });
+
+        it('holds the port while it listens, and releases it once its servers have closed', async () => {
+          let heldWhileAsking = null;
+          portTestStub.callsFake(async (url, body) => {
+            heldWhileAsking = portClaims.holderOf([PORT]);
+            return reading('ours', 'ours')(url, body);
+          });
+          let heldAtClose;
+          fluxHttpTestServer.FluxHttpTestServer.prototype.close.callsFake((callback) => {
+            heldAtClose = portClaims.holderOf([PORT]);
+            return callback && callback();
+          });
+
+          await pass();
+
+          expect(heldWhileAsking).to.include({ kind: portClaims.ClaimKind.CHECK });
+          expect(heldAtClose, 'released before the server closed').to.include({ kind: portClaims.ClaimKind.CHECK });
+        });
+
+        it('releases the port after a pass whose peer could not be reached', async () => {
+          portTestStub.rejects(new Error('connect ECONNREFUSED'));
+
+          await pass();
+
+          sinon.assert.calledOnce(portTestStub);
+        });
+
+        it('releases the port after a pass that could not listen on it', async () => {
+          fluxHttpTestServer.FluxHttpTestServer.prototype.listen.callsFake(function listen() {
+            this.emit('error', new Error('listen EADDRINUSE'));
+            return this;
+          });
+
+          await pass();
+
+          sinon.assert.notCalled(portTestStub);
+        });
+
+        it('releases the port after a pass that failed part way', async () => {
+          await unsignedAvailabilityChecker.runAvailabilityCheckOnce(mockDosState, mockPortsNotWorking, mockFailedNodesCache);
+
+          sinon.assert.calledOnce(fluxHttpTestServer.FluxHttpTestServer.prototype.listen);
+          sinon.assert.notCalled(portTestStub);
+        });
+      });
 
       it('asks the peer to read the port and probe it over UDP, answering only that peer', async () => {
         await pass();

@@ -14,6 +14,7 @@ const networkStateService = require('../networkStateService');
 const fluxHttpTestServer = require('../utils/fluxHttpTestServer');
 const fluxUdpTestServer = require('../utils/fluxUdpTestServer');
 const portManager = require('../appNetwork/portManager');
+const portClaims = require('../appNetwork/portClaims');
 const registryManager = require('../appDatabase/registryManager');
 const policyStore = require('../policyStore');
 const fluxEventBus = require('../utils/fluxEventBus');
@@ -241,6 +242,8 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
   const portTestToken = crypto.randomBytes(16).toString('hex');
   const testHttpServer = new fluxHttpTestServer.FluxHttpTestServer(portTestToken);
   let udpTestServer = null;
+  // This pass's claim on the port it tests, released once the pass has ended.
+  let portClaim = null;
 
   const setNextPort = () => {
     if (dosState.originalPortFailed && dosState.testingPort > dosState.originalPortFailed) {
@@ -339,6 +342,14 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
 
     if (await portHeldAtThisAddress(dosState.testingPort, localSocketAddress)) {
       log.info(`checkMyAppsAvailability - Skipped checking ${dosState.testingPort} - held by an application at this address`);
+      setNextPort();
+      return timeouts.failure;
+    }
+
+    // A port an installation holds is that installation's until its containers run.
+    portClaim = portClaims.claim([dosState.testingPort], portClaims.ClaimKind.CHECK, 'availabilityCheck');
+    if (!portClaim) {
+      log.info(`checkMyAppsAvailability - Skipped checking ${dosState.testingPort} - held by an installation of ${portClaims.holderOf([dosState.testingPort])?.owner}`);
       setNextPort();
       return timeouts.failure;
     }
@@ -631,6 +642,9 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
     await handleTestShutdown(dosState.testingPort, testHttpServer, { skipUpnp: !isUpnp, udpTestServer, protocols: passProtocols(isUpnp, dosState) });
     log.error(`checkMyAppsAvailability - Error: ${error}`);
     return timeouts.appError;
+  } finally {
+    // Last, once the test servers have stopped listening.
+    portClaims.release(portClaim);
   }
 }
 

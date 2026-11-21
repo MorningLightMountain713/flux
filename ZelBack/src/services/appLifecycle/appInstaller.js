@@ -21,6 +21,7 @@ const hwRequirements = require('../appRequirements/hwRequirements');
 const { checkPlacement, capacityShortfall } = hwRequirements;
 const { isImageBlocked } = require('../appSecurity/imageManager');
 const operationRegistry = require('../utils/operationRegistry');
+const portClaims = require('../appNetwork/portClaims');
 const globalState = require('../utils/globalState');
 const folderStates = require('../appMonitoring/folderStates');
 const capabilities = require('../utils/capabilities');
@@ -92,6 +93,8 @@ async function storeAndBroadcastInstallError(appName, hash, error) {
  *   node does not already hold the app: an announcement landing during the install claims
  *   it, and nothing else takes that claim back before it expires. False for a rebuild,
  *   whose claim the node is keeping.
+ *   portClaim: a slot ({ claim }) this install puts its claim on its host ports in, for
+ *   the caller to release once the install has ended, its containers' start included.
  * @returns {Promise<{status: string, reason: string|null}>} status is an InstallStatus
  *   value: INSTALLED (success), SKIPPED (already installed), DEFERRED (transient - blocklist
  *   unreachable or node busy, retry later), REJECTED (blocked image - won't change on retry),
@@ -201,6 +204,17 @@ async function attemptInstallApplication(registered, options = {}) {
     // The keys and former names of the version installed, from the app's applied history.
     const { componentKeys, formerNames } = await componentKeyMap.namingForVersion(registered);
     deployment = await deploymentProvider.planDeployment(registered, { replica, registrationVersion, componentKeys });
+    // The host ports this install starts containers on are its own until it ends. A
+    // port another install holds is that install's until its containers run.
+    const hostPorts = deployment.allHostPorts();
+    const ports = await portClaims.claimForInstall(hostPorts, appName, portClaims.InstallStep.INSTALL);
+    if (!ports.claim) {
+      const reason = `Port ${ports.heldBy.ports.find((port) => hostPorts.includes(port))} of Flux App ${appName} is held by an installation of ${ports.heldBy.owner}`;
+      log.warn(reason);
+      if (onStatus) onStatus(messageHelper.createWarningMessage(reason));
+      return { status: InstallStatus.DEFERRED, reason };
+    }
+    if (options.portClaim) options.portClaim.claim = ports.claim;
     // Check resources and reserve them atomically: two concurrent installs of
     // different apps must not both pass before either is accounted (the in-flight
     // double-admit race). The reservation is released once the app is durably in
@@ -530,12 +544,15 @@ async function installApplication(registered, options = {}) {
     if (outcome === InstallStatus.INSTALLED) return;
     fluxEventBus.publish('app:installOutcome', { name: registered?.name, outcome });
   };
+  const portClaim = { claim: null };
   let result;
   try {
-    result = await attemptInstallApplication(registered, options);
+    result = await attemptInstallApplication(registered, { ...options, portClaim });
   } catch (error) {
     announce(InstallStatus.FAILED);
     throw error;
+  } finally {
+    portClaims.release(portClaim.claim);
   }
   announce(result.status);
   return result;
