@@ -179,7 +179,7 @@ describe('appVolumeService.createAppVolume (disk selection + in-lock recheck)', 
       ? sinon.stub().rejects(new Error('record write failed')) : sinon.stub().resolves();
     const svc = proxyquire('../../ZelBack/src/services/appLifecycle/appVolumeService', {
       config: asConfig({ lockedSystemResources: { extrahdd: 5 } }),
-      '../serviceHelper': { ensureString: (x) => x, runCommand },
+      '../serviceHelper': { runCommand },
       '../dockerService': { getAppIdentifier: (id) => `flux${id}` },
       '../utils/volumeService': { placementVolumesInGib: sinon.stub().resolves(disks) },
       '../appDatabase/appRecords': { instanceResources: () => ({ setComponent }) },

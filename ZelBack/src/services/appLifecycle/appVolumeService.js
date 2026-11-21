@@ -24,10 +24,7 @@ const appsFolder = `${appsFolderPath}/`;
 function emitStatus(res, status) {
   // the human text goes to the journal; the object shape is the stream's contract
   log.info(typeof status === 'string' ? status : status.status);
-  if (res) {
-    res.write(serviceHelper.ensureString(status));
-    if (res.flush) res.flush();
-  }
+  if (res) messageHelper.writeStatus(res, status);
 }
 
 async function createAppVolume(deployComp, res) {

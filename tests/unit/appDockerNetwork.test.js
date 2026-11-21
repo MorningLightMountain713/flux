@@ -42,7 +42,6 @@ describe('appDockerNetwork tests', () => {
   beforeEach(() => {
     dockerServiceStub = makeDockerServiceStub({ getFreeFluxAppNetworkOctet: sinon.stub().resolves(7) });
     appDockerNetwork = proxyquire('../../ZelBack/src/services/appNetwork/appDockerNetwork', {
-      '../serviceHelper': { ensureString: sinon.stub().returnsArg(0) },
       '../dockerService': dockerServiceStub,
       '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
     });

@@ -8,6 +8,7 @@ const Docker = require('dockerode');
 const path = require('path');
 const serviceHelper = require('./serviceHelper');
 const pgpService = require('./pgpService');
+const messageHelper = require('./messageHelper');
 const deviceHelper = require('./deviceHelper');
 const hostStorageCapability = require('./utils/hostStorageCapability');
 const fluxNetworkHelper = require('./fluxNetworkHelper');
@@ -593,10 +594,7 @@ function dockerPullStream(pullConfig, res, callback) {
         downloading = true;
         fluxEventBus.publish('image:pullDownloading', { repoTag });
       }
-      if (res) {
-        res.write(serviceHelper.ensureString(event));
-        if (res.flush) res.flush();
-      }
+      if (res) messageHelper.writeStatus(res, event);
       // Optional capture hook (the image cache renders per-layer progress from
       // it); a tap failure must never break the pull itself.
       if (typeof progressTap === 'function') {

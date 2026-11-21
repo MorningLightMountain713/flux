@@ -1,7 +1,6 @@
 'use strict';
 
 const dockerService = require('../dockerService');
-const serviceHelper = require('../serviceHelper');
 const log = require('../../lib/log');
 const { getSpecBackend } = require('../utils/specLibs');
 const { appNetworkOwner } = require('../utils/appNetworkOwner');
@@ -91,7 +90,7 @@ async function ensureAppDockerNetwork(appName, { onStatus = null, networkName = 
   if (!fluxNet) {
     throw new Error(`Flux App network of ${appName} failed to initiate. Not possible to create docker application network.`);
   }
-  log.info(serviceHelper.ensureString(fluxNet));
+  log.info(`Docker network ${netName} of ${appName} created`);
 
   if (onStatus) onStatus({ status: `Docker network of ${appName} initiated.` });
   return fluxNet;
