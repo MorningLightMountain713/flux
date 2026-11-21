@@ -8,7 +8,6 @@ const foundingCommittee = require('../appMesh/foundingCommittee');
 const componentKeyMap = require('../appLifecycle/componentKeyMap');
 const log = require('../../lib/log');
 const messageHelper = require('../messageHelper');
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const daemonStatus = require('../daemonService/daemonStatus');
 const { getSpec } = require('../utils/specLibs');
@@ -102,6 +101,18 @@ async function materializeFoundingView(record) {
 }
 
 /**
+ * The height an explorer scan record holds.
+ * @param {{generalScannedHeight: *}} record
+ * @returns {number}
+ * @throws {Error} when the record's height is not a whole number
+ */
+function scannedHeightOf(record) {
+  const height = record.generalScannedHeight;
+  if (!Number.isSafeInteger(height)) throw new Error(`Scanned height ${height} is not a whole number`);
+  return height;
+}
+
+/**
  * The state of this node's app registry: the app sync state, the height its
  * explorer has scanned to (null before the first scan), how many apps it holds,
  * how many app transactions the explorer has recorded, how many of those this
@@ -126,7 +137,7 @@ async function getRegistryStatus(_req, res) {
     ]);
     const status = {
       syncState: globalState.appSyncState,
-      scannedHeight: scanned ? serviceHelper.ensureNumber(scanned.generalScannedHeight) : null,
+      scannedHeight: scanned ? scannedHeightOf(scanned) : null,
       apps,
       transactions: payments.paid,
       missingMessages: payments.missing,
@@ -504,7 +515,7 @@ async function getScannedHeight() {
     { projection: { _id: 0, generalScannedHeight: 1 } },
   );
   if (!result) throw new Error('Scanning not initiated');
-  return serviceHelper.ensureNumber(result.generalScannedHeight);
+  return scannedHeightOf(result);
 }
 
 /**
@@ -618,11 +629,7 @@ async function getAppsInstallingErrorsLocations(req, res) {
  */
 async function getAppInstallingErrorsLocation(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    if (!appname) {
-      throw new Error('No Flux App name specified');
-    }
+    const { appname } = req.inputs;
     const results = await appInstallingErrorsLocation(appname);
     const resultsResponse = messageHelper.createDataMessage(results);
     res.json(resultsResponse);
@@ -835,11 +842,7 @@ async function getAppsLocations(_req, res) {
  */
 async function getAppsLocation(req, res) {
   try {
-    let { appname } = req?.params || {};
-    appname = appname || req?.query?.appname;
-    if (!appname) {
-      throw new Error('No Flux App name specified');
-    }
+    const { appname } = req.inputs;
     const results = await appLocation(appname);
     const resultsResponse = messageHelper.createDataMessage(results);
     res.json(resultsResponse);
@@ -861,11 +864,7 @@ async function getAppsLocation(req, res) {
  */
 async function getAppInstallingLocation(req, res) {
   try {
-    let { appname } = req?.params || {};
-    appname = appname || req?.query?.appname;
-    if (!appname) {
-      throw new Error('No Flux App name specified');
-    }
+    const { appname } = req.inputs;
     const results = await appInstallingLocation(appname);
     const resultsResponse = messageHelper.createDataMessage(results);
     res.json(resultsResponse);
@@ -998,14 +997,7 @@ async function getApplicationSpecificationAPI(req, res) {
       throw new Error('Daemon not yet synced.');
     }
 
-    let { appname, decrypt } = req.params;
-    appname = appname || req.query.appname;
-
-    if (!appname) {
-      throw new Error('No Application Name specified');
-    }
-
-    decrypt = req.query.decrypt || decrypt;
+    const { appname, decrypt = false } = req.inputs;
 
     let viewOpts = {};
     if (decrypt) {
@@ -1122,11 +1114,7 @@ async function appConvertApi(req, res) {
       throw new Error('Daemon not yet synced.');
     }
 
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    if (!appname) {
-      throw new Error('No Application Name specified');
-    }
+    const { appname } = req.inputs;
 
     // The owner alone, as for the decrypt path in getApplicationSpecificationAPI.
     // This upgrades the stored spec and hands it back whole - a decrypted
@@ -1202,12 +1190,7 @@ async function appConvertApi(req, res) {
  */
 async function getApplicationComponentNamesAPI(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-
-    if (!appname) {
-      throw new Error('No Application Name specified');
-    }
+    const { appname } = req.inputs;
 
     const mainAppName = appname.split('_')[1] || appname;
 
@@ -1264,11 +1247,7 @@ async function getApplicationComponentNamesAPI(req, res) {
  */
 async function getApplicationOwnerAPI(req, res) {
   try {
-    let { appname } = req?.params || {};
-    appname = appname || req?.query?.appname;
-    if (!appname) {
-      throw new Error('No Application Name specified');
-    }
+    const { appname } = req.inputs;
     const owner = await appsRepository.getApplicationOwner(appname);
     if (!owner) {
       throw new Error('Application not found');
@@ -1294,9 +1273,7 @@ async function getApplicationOwnerAPI(req, res) {
  */
 async function getGlobalAppsSpecifications(req, res) {
   try {
-    const hash = req.params.hash || req.query.hash || undefined;
-    const owner = req.params.owner || req.query.owner || undefined;
-    const name = req.params.appname || req.query.appname || undefined;
+    const { hash, owner, appname: name } = req.inputs;
     const apps = await appRecords.registry().find({ hash, owner, name });
     const results = apps.map((app) => app.serialize());
     const resultsResponse = messageHelper.createDataMessage(results);

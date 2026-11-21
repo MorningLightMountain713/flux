@@ -238,7 +238,7 @@ module.exports = [
   { method: 'get', path: '/apps/permanentmessages/:hash?/:owner?/:appname?', none: NONE.OWN_ANSWER, cache: '2 minutes', inputs: { hash: 'string?', owner: 'string?', appname: 'string?' }, handler: 'appMessaging/messageVerifier#getAppsPermanentMessages' },
   { method: 'get', path: '/apps/ingressattestations/byapp/:name', none: NONE.OWN_ANSWER, inputs: { name: 'string' }, handler: 'appMessaging/messageVerifier#getIngressAttestationsByApp' },
   { method: 'get', path: '/apps/ingressattestations/:hash?', none: NONE.OWN_ANSWER, inputs: { hash: 'string' }, handler: 'appMessaging/messageVerifier#getIngressAttestations' },
-  { method: 'get', path: '/apps/globalappsspecifications/:hash?/:owner?/:appname?', needs: APP_REGISTRY, cache: '30 seconds', handler: 'appDatabase/registryManager#getGlobalAppsSpecifications' },
+  { method: 'get', path: '/apps/globalappsspecifications/:hash?/:owner?/:appname?', needs: APP_REGISTRY, cache: '30 seconds', inputs: { hash: 'string?', owner: 'string?', appname: 'string?' }, handler: 'appDatabase/registryManager#getGlobalAppsSpecifications' },
   { method: 'get', path: '/apps/latestspecificationversion', none: NONE.OWN_ANSWER, cache: '5 minutes', handler: 'appQuery/appQueryService#getlatestApplicationSpecificationAPI' },
   // Not cached. apicache keys an entry on the URL alone and answers from it
   // before the handler runs, so a privilege-checked route behind one hands the
@@ -246,21 +246,21 @@ module.exports = [
   // route's response is also built for one caller in particular - the payload is
   // encrypted to a session key they supply in a header - so there is nothing in
   // it another caller could use even if it were shared.
-  { method: 'get', path: '/apps/appspecifications/:appname/:decrypt?', needs: APP_REGISTRY, handler: 'appDatabase/registryManager#getApplicationSpecificationAPI' },
+  { method: 'get', path: '/apps/appspecifications/:appname/:decrypt?', needs: APP_REGISTRY, inputs: { appname: 'string', decrypt: 'boolean?' }, handler: 'appDatabase/registryManager#getApplicationSpecificationAPI' },
   // Component names and their election mode, for the flux team. Not cached: the
   // answer depends on who is asking, and a shared cache in front of a
   // privilege-checked route serves one caller's answer to the next.
-  { method: 'get', path: '/apps/appcomponentnames/:appname?', needs: APP_REGISTRY, handler: 'appDatabase/registryManager#getApplicationComponentNamesAPI' },
-  { method: 'get', path: '/apps/appowner/:appname?', needs: APP_REGISTRY, cache: '30 seconds', handler: 'appDatabase/registryManager#getApplicationOwnerAPI' },
+  { method: 'get', path: '/apps/appcomponentnames/:appname?', needs: APP_REGISTRY, inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#getApplicationComponentNamesAPI' },
+  { method: 'get', path: '/apps/appowner/:appname?', needs: APP_REGISTRY, cache: '30 seconds', inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#getApplicationOwnerAPI' },
   { method: 'get', path: '/apps/apporiginalowner/:appname?', needs: APP_REGISTRY, cache: '30 seconds', handler: 'appQuery/appQueryService#getApplicationOriginalOwner' },
   { method: 'get', path: '/apps/messagescount/:appowner?', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/appQueryService#getAppsMessagesCount' },
   { method: 'get', path: '/apps/hashes', none: NONE.PROGRESS, cache: '30 seconds', handler: 'appDatabase/registryManager#getAppHashesAPI' },
   { method: 'get', path: '/apps/registrystatus', guards: ['rejectQueryParameters'], none: NONE.OWN_ANSWER, cache: '10 seconds', handler: 'appDatabase/registryManager#getRegistryStatus' },
-  { method: 'get', path: '/apps/location/:appname?', needs: APP_STATE, cache: '30 seconds', handler: 'appDatabase/registryManager#getAppsLocation' },
+  { method: 'get', path: '/apps/location/:appname?', needs: APP_STATE, cache: '30 seconds', inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#getAppsLocation' },
   { method: 'get', path: '/apps/locations', needs: APP_STATE, cache: '30 seconds', handler: 'appDatabase/registryManager#getAppsLocations' },
-  { method: 'get', path: '/apps/installinglocation/:appname?', needs: APP_STATE, cache: '30 seconds', handler: 'appDatabase/registryManager#getAppInstallingLocation' },
+  { method: 'get', path: '/apps/installinglocation/:appname?', needs: APP_STATE, cache: '30 seconds', inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#getAppInstallingLocation' },
   { method: 'get', path: '/apps/installinglocations', needs: APP_STATE, cache: '30 seconds', handler: 'appQuery/appQueryService#getAppsInstallingLocations' },
-  { method: 'get', path: '/apps/installingerrorslocation/:appname?', needs: APP_STATE, cache: '30 seconds', handler: 'appDatabase/registryManager#getAppInstallingErrorsLocation' },
+  { method: 'get', path: '/apps/installingerrorslocation/:appname?', needs: APP_STATE, cache: '30 seconds', inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#getAppInstallingErrorsLocation' },
   { method: 'get', path: '/apps/installingerrorslocations', needs: APP_STATE, cache: '30 seconds', handler: 'appDatabase/registryManager#getAppsInstallingErrorsLocations' },
   { method: 'post', path: '/apps/calculateprice', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'utils/appSpecHelpers#getAppPriceApi' }, // returns price in flux for both new registration of app and update of app
   { method: 'post', path: '/apps/calculatefiatandfluxprice', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'utils/appSpecHelpers#getAppFiatAndFluxPriceApi' }, // returns price in usd and flux for both new registration of app and update of app
@@ -505,7 +505,7 @@ module.exports = [
   { method: 'get', path: '/explorer/stop', none: NONE.OPERATOR, handler: 'explorerService#stopBlockProcessingApi' },
   { method: 'get', path: '/explorer/rescan/:blockheight?/:rescanapps?', none: NONE.OPERATOR, handler: 'explorerService#rescanExplorerApi' },
   { method: 'get', path: '/apps/updatetolatestspecs/:appname', none: NONE.WITHDRAWN, handler: 'appDatabase/registryManager#updateApplicationSpecificationAPI' },
-  { method: 'get', path: '/apps/appconvert/:appname', needs: APP_REGISTRY, handler: 'appDatabase/registryManager#appConvertApi' },
+  { method: 'get', path: '/apps/appconvert/:appname', needs: APP_REGISTRY, inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#appConvertApi' },
   { method: 'get', path: '/flux/startdiscovery', none: NONE.PROCESS, handler: 'fluxCommunication#startDiscoveryApi' },
   { method: 'get', path: '/flux/eventstream', none: NONE.PROCESS, handler: 'utils/fluxEventBus#sseHandler' },
   { method: 'get', path: '/apps/checkhashes', none: NONE.OPERATOR, handler: 'appMessaging/appHashSyncService#triggerAppHashesCheckAPI' },

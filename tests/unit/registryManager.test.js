@@ -7,6 +7,7 @@ const proxyquire = require('proxyquire');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 // eslint-disable-next-line no-unused-vars
 const messageHelper = require('../../ZelBack/src/services/messageHelper');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
@@ -217,6 +218,17 @@ describe('registryManager tests', () => {
       await registryManager.getRegistryStatus(undefined, undefined);
 
       sinon.assert.notCalled(read);
+    });
+
+    it('reports a scanned height that is not a whole number as an error', async () => {
+      await dbHelper.databaseConnection().db(config.get('database.daemon.database')).collection(scannedHeightCollection)
+        .insertOne({ generalScannedHeight: 1.5 });
+      const res = { json: sinon.fake((param) => param) };
+
+      const result = await registryManager.getRegistryStatus(undefined, res);
+
+      expect(result.status).to.equal('error');
+      expect(result.data.message).to.equal('Scanned height 1.5 is not a whole number');
     });
 
     it('reports a database failure as an error, not as counts', async () => {
@@ -619,17 +631,9 @@ describe('registryManager tests', () => {
       });
     });
 
-    it('should return error if no app name provided', async () => {
-      const req = { params: {}, query: {} };
-      const res = {
-        json: sinon.fake((param) => param),
-      };
-
-      await registryManager.getApplicationSpecificationAPI(req, res);
-
-      const result = res.json.firstCall.args[0];
-      expect(result.status).to.equal('error');
-      expect(result.data.message).to.include('No Application Name specified');
+    it('is routed with appname required and decrypt an optional boolean', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appDatabase/registryManager#getApplicationSpecificationAPI');
+      expect(route.inputs).to.deep.equal({ appname: 'string', decrypt: 'boolean?' });
     });
 
     it('should return error if daemon not synced', async () => {
@@ -638,7 +642,7 @@ describe('registryManager tests', () => {
         height: 0,
       });
 
-      const req = { params: { appname: 'TestApp' }, query: {} };
+      const req = { inputs: { appname: 'TestApp' } };
       const res = {
         json: sinon.fake((param) => param),
       };
@@ -668,8 +672,7 @@ describe('registryManager tests', () => {
       });
 
       const req = {
-        params: { appname: 'EntSpecApp', decrypt: 'true' },
-        query: {},
+        inputs: { appname: 'EntSpecApp', decrypt: true },
         headers: { 'enterprise-key': 'session-key' },
       };
       const res = { json: sinon.fake((param) => param) };
@@ -699,7 +702,7 @@ describe('registryManager tests', () => {
 
     const read = async () => {
       const res = { json: sinon.fake((param) => param) };
-      await registryManager.getApplicationSpecificationAPI({ params: { appname: 'myapp' }, query: {}, headers: {} }, res);
+      await registryManager.getApplicationSpecificationAPI({ inputs: { appname: 'myapp' }, headers: {} }, res);
       return res.json.firstCall.args[0];
     };
 
@@ -771,7 +774,7 @@ describe('registryManager tests', () => {
     it('is refused to anyone the flux-team privilege refuses', async () => {
       const verify = sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
       await registryHolds(await v8Spec(composed));
-      const req = { params: { appname: 'NamesApp' }, query: {} };
+      const req = { inputs: { appname: 'NamesApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await registryManager.getApplicationComponentNamesAPI(req, res);
@@ -783,7 +786,7 @@ describe('registryManager tests', () => {
     it('answers with component names and their election mode', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
       await registryHolds(await v8Spec(composed));
-      const req = { params: { appname: 'NamesApp' }, query: {} };
+      const req = { inputs: { appname: 'NamesApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await registryManager.getApplicationComponentNamesAPI(req, res);
@@ -823,7 +826,7 @@ describe('registryManager tests', () => {
           },
         },
       }));
-      const req = { params: { appname: 'namesapp9' }, query: {} };
+      const req = { inputs: { appname: 'namesapp9' } };
       const res = { json: sinon.fake((param) => param) };
 
       await registryManager.getApplicationComponentNamesAPI(req, res);
@@ -844,7 +847,7 @@ describe('registryManager tests', () => {
     it('answers with the app total, in the units-bearing shape', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
       const stored = await registryHolds(await v8Spec(composed));
-      const req = { params: { appname: 'NamesApp' }, query: {} };
+      const req = { inputs: { appname: 'NamesApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await registryManager.getApplicationComponentNamesAPI(req, res);
@@ -866,7 +869,7 @@ describe('registryManager tests', () => {
     it('carries nothing that could configure or impersonate the app', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
       await registryHolds(await v8Spec(composed));
-      const req = { params: { appname: 'NamesApp' }, query: {} };
+      const req = { inputs: { appname: 'NamesApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await registryManager.getApplicationComponentNamesAPI(req, res);
@@ -905,8 +908,7 @@ describe('registryManager tests', () => {
       let storageSeal;
 
       const buildReq = (headers) => ({
-        params: { appname: 'myapp', decrypt: 'true' },
-        query: {},
+        inputs: { appname: 'myapp', decrypt: true },
         headers,
       });
 
@@ -1059,7 +1061,7 @@ describe('registryManager tests', () => {
       it('should return the registered record, sealed, when no decrypt is requested', async () => {
         const sealed = await sealedV9Spec();
         const registered = await registryHolds(sealed);
-        const req = { params: { appname: 'myapp' }, query: {}, headers: {} };
+        const req = { inputs: { appname: 'myapp' }, headers: {} };
         const res = { json: sinon.fake((param) => param) };
 
         await registryManager.getApplicationSpecificationAPI(req, res);
@@ -1266,7 +1268,7 @@ describe('registryManager tests', () => {
       const getInfo = stubRegistry().byName.resolves(null);
       const res = { json: sinon.fake((param) => param) };
 
-      await registryManager.appConvertApi({ params: { appname: 'convertme' }, query: {}, headers: {} }, res);
+      await registryManager.appConvertApi({ inputs: { appname: 'convertme' }, headers: {} }, res);
 
       const result = res.json.firstCall.args[0];
       expect(result.status).to.equal('error');
@@ -1287,7 +1289,7 @@ describe('registryManager tests', () => {
       const res = { json: sinon.fake((param) => param) };
 
       await registryManager.appConvertApi(
-        { params: { appname: 'component_convertme' }, query: {}, headers: { zelidauth: 'auth' } },
+        { inputs: { appname: 'component_convertme' }, headers: { zelidauth: 'auth' } },
         res,
       );
 
@@ -1531,7 +1533,7 @@ describe('registryManager tests', () => {
       registry.find.resolves([app]);
       const res = { json: sinon.fake((param) => param) };
 
-      await registryManager.getGlobalAppsSpecifications({ params: { appname: 'Listed' }, query: { owner: app.owner } }, res);
+      await registryManager.getGlobalAppsSpecifications({ inputs: { appname: 'Listed', owner: app.owner } }, res);
 
       sinon.assert.calledOnceWithExactly(registry.find, { hash: undefined, owner: app.owner, name: 'Listed' });
       expect(res.json.firstCall.args[0].data).to.deep.equal([app.serialize()]);
@@ -1539,7 +1541,7 @@ describe('registryManager tests', () => {
 
     it('getGlobalAppsSpecifications asks for every record when nothing is given', async () => {
       const registry = stubRegistry();
-      await registryManager.getGlobalAppsSpecifications({ params: {}, query: {} }, { json: sinon.fake((param) => param) });
+      await registryManager.getGlobalAppsSpecifications({ inputs: {} }, { json: sinon.fake((param) => param) });
       sinon.assert.calledOnceWithExactly(registry.find, { hash: undefined, owner: undefined, name: undefined });
     });
 
