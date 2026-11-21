@@ -79,8 +79,7 @@ async function fluxShareGetFolder(req, res) {
       return;
     }
 
-    let { folder } = req.params;
-    folder = folder || req.query.folder || '';
+    const { folder = '' } = req.inputs;
 
     const target = await resolveInShare(folder);
     if (!target) {
@@ -140,11 +139,7 @@ async function fluxShareDownloadFile(req, res) {
       return;
     }
 
-    let { file } = req.params;
-    file = file || req.query.file;
-    if (!file) {
-      throw new Error('No file specified');
-    }
+    const { file } = req.inputs;
 
     const target = await resolveInShare(file);
     if (!target) {

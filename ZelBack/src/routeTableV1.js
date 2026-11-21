@@ -624,8 +624,8 @@ module.exports = [
   // What is left of FluxShare: an operator collects the files a previous
   // release let them put on the node. Read only, and the node's operator only -
   // the token that served a file to whoever held the link is gone with the rest.
-  { method: 'get', path: '/apps/fluxshare/getfolder/:folder?', none: NONE.OWN_ANSWER, handler: 'fluxshareService#fluxShareGetFolder' },
-  { method: 'get', path: '/apps/fluxshare/getfile/:file?', none: NONE.OWN_ANSWER, handler: 'fluxshareService#fluxShareDownloadFile' },
+  { method: 'get', path: '/apps/fluxshare/getfolder/:folder?', none: NONE.OWN_ANSWER, inputs: { folder: 'string?' }, handler: 'fluxshareService#fluxShareGetFolder' },
+  { method: 'get', path: '/apps/fluxshare/getfile/:file?', none: NONE.OWN_ANSWER, inputs: { file: 'string' }, handler: 'fluxshareService#fluxShareDownloadFile' },
 
   // Handing the file operation image to a node that cannot reach the registry.
   // Open to other Flux nodes rather than to an owner: it carries no app data,

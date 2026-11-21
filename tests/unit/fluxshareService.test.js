@@ -9,6 +9,7 @@ const fluxshareService = require('../../ZelBack/src/services/fluxshareService');
 const { appsFolder } = require('../../ZelBack/src/services/utils/appConstants');
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 const { expect } = chai;
 
@@ -23,7 +24,7 @@ const bodyOf = (res) => res.json.firstCall.args[0];
 const enoentError = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
 
 describe('fluxshareService tests', () => {
-  const req = { params: {}, query: {} };
+  const req = { inputs: {} };
 
   afterEach(() => {
     sinon.restore();
@@ -32,15 +33,23 @@ describe('fluxshareService tests', () => {
   // What is left is a way to collect files a previous release allowed onto the
   // node. Everything that put them there, renamed them, deleted them or served
   // them to a stranger is gone, and these assert it stays gone.
+  // The routes parse their inputs (lib/routeInputs): a download without a file
+  // never reaches the handler.
+  it('is routed with the folder optional and the file required', () => {
+    const inputsOf = (handler) => routeTable.find((entry) => entry.handler === `fluxshareService#${handler}`).inputs;
+    expect(inputsOf('fluxShareGetFolder')).to.deep.equal({ folder: 'string?' });
+    expect(inputsOf('fluxShareDownloadFile')).to.deep.equal({ file: 'string' });
+  });
+
   describe('only the node operator reaches it', () => {
     ['fluxShareGetFolder', 'fluxShareDownloadFile'].forEach((handler) => {
       it(`${handler} asks for the node operator, and nothing wider`, async () => {
         const verifyPrivilege = sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
         const res = responseRecorder();
 
-        await fluxshareService[handler]({ params: { file: 'x', folder: '' }, query: {} }, res);
+        await fluxshareService[handler]({ inputs: { file: 'x', folder: '' } }, res);
 
-        sinon.assert.calledOnceWithExactly(verifyPrivilege, Privilege.NODE_OPERATOR, authOf({ params: { file: 'x', folder: '' }, query: {} }));
+        sinon.assert.calledOnceWithExactly(verifyPrivilege, Privilege.NODE_OPERATOR, authOf({ inputs: { file: 'x', folder: '' } }));
         expect(bodyOf(res).status).to.equal('error');
       });
     });
@@ -54,7 +63,7 @@ describe('fluxshareService tests', () => {
       const lstat = sinon.stub(fs.promises, 'lstat');
       const res = responseRecorder();
 
-      await fluxshareService.fluxShareDownloadFile({ params: { file: 'secret.txt', token: 'anything' }, query: {} }, res);
+      await fluxshareService.fluxShareDownloadFile({ inputs: { file: 'secret.txt' }, query: { token: 'anything' } }, res);
 
       expect(bodyOf(res).data.message).to.match(/[Uu]nauthorized/);
       sinon.assert.notCalled(readdir);
@@ -132,7 +141,7 @@ describe('fluxshareService tests', () => {
       sinon.stub(fs.promises, 'readdir').rejects(enoentError());
       const res = responseRecorder();
 
-      await fluxshareService.fluxShareGetFolder({ params: { folder: 'typo' }, query: {} }, res);
+      await fluxshareService.fluxShareGetFolder({ inputs: { folder: 'typo' } }, res);
 
       expect(bodyOf(res).status).to.equal('error');
     });
@@ -143,7 +152,7 @@ describe('fluxshareService tests', () => {
       sinon.stub(fs.promises, 'readdir').rejects(enoentError());
       const res = responseRecorder();
 
-      await fluxshareService.fluxShareGetFolder({ params: {}, query: {} }, res);
+      await fluxshareService.fluxShareGetFolder({ inputs: {} }, res);
 
       expect(bodyOf(res).status).to.equal('success');
       expect(bodyOf(res).data).to.deep.equal([]);
@@ -156,7 +165,7 @@ describe('fluxshareService tests', () => {
       sinon.stub(fs.promises, 'lstat').rejects(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
       const res = responseRecorder();
 
-      await fluxshareService.fluxShareGetFolder({ params: { folder: 'docs' }, query: {} }, res);
+      await fluxshareService.fluxShareGetFolder({ inputs: { folder: 'docs' } }, res);
 
       const body = bodyOf(res);
       expect(body.status).to.equal('error');
@@ -169,7 +178,7 @@ describe('fluxshareService tests', () => {
       const readdir = sinon.stub(fs.promises, 'readdir').resolves([]);
       const res = responseRecorder();
 
-      await fluxshareService.fluxShareGetFolder({ params: { folder: 'link' }, query: {} }, res);
+      await fluxshareService.fluxShareGetFolder({ inputs: { folder: 'link' } }, res);
 
       sinon.assert.notCalled(readdir);
       expect(bodyOf(res).status).to.equal('error');
@@ -184,7 +193,7 @@ describe('fluxshareService tests', () => {
       const open = sinon.stub(fs.promises, 'open').rejects(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
       const res = responseRecorder();
 
-      await fluxshareService.fluxShareDownloadFile({ params: { file: 'link' }, query: {} }, res);
+      await fluxshareService.fluxShareDownloadFile({ inputs: { file: 'link' } }, res);
 
       sinon.assert.notCalled(open);
       expect(bodyOf(res).status).to.equal('error');
