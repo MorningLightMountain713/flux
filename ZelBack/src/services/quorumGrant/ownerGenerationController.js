@@ -1,7 +1,6 @@
 'use strict';
 
 const messageHelper = require('../messageHelper');
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const appRecords = require('../appDatabase/appRecords');
@@ -44,7 +43,7 @@ const ROLE_PATTERN = /^[a-zA-Z0-9-]{1,64}$/;
  */
 async function submit(req, res) {
   try {
-    const body = serviceHelper.ensureObject(req.body) ?? {};
+    const { body } = req.inputs;
     const record = {
       identity: body.identity,
       role: body.role,
@@ -154,12 +153,11 @@ async function submit(req, res) {
  */
 async function current(req, res) {
   try {
-    const identity = req.params.identity ?? req.query.identity;
-    const role = req.params.role ?? req.query.role;
-    if (typeof identity !== 'string' || !IDENTITY_PATTERN.test(identity)) {
+    const { identity, role } = req.inputs;
+    if (!IDENTITY_PATTERN.test(identity)) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed app identity'));
     }
-    if (typeof role !== 'string' || !ROLE_PATTERN.test(role)) {
+    if (!ROLE_PATTERN.test(role)) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed role'));
     }
 

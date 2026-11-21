@@ -332,8 +332,8 @@ module.exports = [
   // exactly the next one, broadcasts it, and stores it here first. The
   // zelidauth session authorizes the submission; the record's inner owner
   // signature is what every node verifies for itself.
-  { method: 'get', path: '/apps/grantgeneration/:identity/:role', none: NONE.OWN_ANSWER, handler: 'quorumGrant/ownerGenerationController#current' },
-  { method: 'post', path: '/apps/grantgeneration', none: NONE.OWN_ANSWER, handler: 'quorumGrant/ownerGenerationController#submit' },
+  { method: 'get', path: '/apps/grantgeneration/:identity/:role', none: NONE.OWN_ANSWER, inputs: { identity: 'string', role: 'string' }, handler: 'quorumGrant/ownerGenerationController#current' },
+  { method: 'post', path: '/apps/grantgeneration', none: NONE.OWN_ANSWER, body: 'object', handler: 'quorumGrant/ownerGenerationController#submit' },
 
   // Holder-to-holder: the witness poll (what is this node doing about a key,
   // can it reach the committee) and the relay (carry an end-to-end signed ask

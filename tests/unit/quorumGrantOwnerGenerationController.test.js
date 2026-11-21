@@ -11,6 +11,7 @@ const messageStore = require('../../ZelBack/src/services/appMessaging/messageSto
 const ownerGenerationRecord = require('../../ZelBack/src/services/quorumGrant/ownerGenerationRecord');
 const appHistory = require('../../ZelBack/src/services/appDecisions/appHistory');
 const ownerGenerationController = require('../../ZelBack/src/services/quorumGrant/ownerGenerationController');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 // The door: session-authorized, owner-signed, and contiguous at exactly
 // stored+1 — with every refusal teaching what the next honest submission
@@ -39,7 +40,7 @@ async function signedRecord(overrides = {}) {
 }
 
 function fakeReq(body) {
-  return { body, params: {}, query: {}, headers: {} };
+  return { inputs: { body }, headers: {} };
 }
 
 function fakeRes() {
@@ -215,7 +216,7 @@ describe('quorumGrant ownerGenerationController', () => {
   describe('the read surface', () => {
     it('answers the standing generation, 0 and no record when the owner never re-rolled', async () => {
       const req = fakeReq({});
-      req.params = { identity: IDENTITY, role: 'founder' };
+      req.inputs = { identity: IDENTITY, role: 'founder' };
       const res = fakeRes();
       await ownerGenerationController.current(req, res);
       expect(res.statusCode).to.equal(200);
@@ -228,7 +229,7 @@ describe('quorumGrant ownerGenerationController', () => {
       messageStore.getGrantGenerationRecord.resolves({ data: { generation: 2 } });
       messageStore.heldGenerationRecords.resolves([{ data: { generation: 1 } }, { data: { generation: 2 } }]);
       const res = fakeRes();
-      await ownerGenerationController.current({ params: { identity: IDENTITY, role: 'master' }, query: {} }, res);
+      await ownerGenerationController.current({ inputs: { identity: IDENTITY, role: 'master' } }, res);
       expect(res.statusCode).to.equal(200);
       expect(res.body.data.records).to.deep.equal([{ generation: 1 }, { generation: 2 }]);
       sinon.assert.calledWith(messageStore.heldGenerationRecords, IDENTITY, 'master');
@@ -240,7 +241,7 @@ describe('quorumGrant ownerGenerationController', () => {
       };
       messageStore.getGrantGenerationRecord.resolves({ data });
       const req = fakeReq({});
-      req.params = { identity: IDENTITY, role: 'founder' };
+      req.inputs = { identity: IDENTITY, role: 'founder' };
       const res = fakeRes();
       await ownerGenerationController.current(req, res);
       expect(res.body.data.generation).to.equal(3);
@@ -251,16 +252,22 @@ describe('quorumGrant ownerGenerationController', () => {
       const cases = [
         { identity: 'my|app', role: 'founder' },
         { identity: IDENTITY, role: 'foun_der' },
-        { identity: undefined, role: 'founder' },
       ];
-      const results = await Promise.all(cases.map(async (params) => {
-        const req = fakeReq({});
-        req.params = params;
+      const results = await Promise.all(cases.map(async (inputs) => {
+        const req = { inputs, headers: {} };
         const res = fakeRes();
         await ownerGenerationController.current(req, res);
         return res.statusCode;
       }));
-      expect(results).to.deep.equal([400, 400, 400]);
+      expect(results).to.deep.equal([400, 400]);
+    });
+
+    // The routes parse their inputs (lib/routeInputs): an absent identity or role,
+    // or a submission whose body is not an object, never reaches the handler.
+    it('is routed with identity and role required, and a submission as an object body', () => {
+      const routeOf = (handler) => routeTable.find((entry) => entry.handler === `quorumGrant/ownerGenerationController#${handler}`);
+      expect(routeOf('current').inputs).to.deep.equal({ identity: 'string', role: 'string' });
+      expect(routeOf('submit').body).to.equal('object');
     });
   });
 });
