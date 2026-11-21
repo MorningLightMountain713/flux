@@ -6,7 +6,9 @@ import {
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { moveNodeAddress } from '../framework/container.js';
-import { clearNodeAddress, setNodeAddress } from '../framework/daemon-control.js';
+import {
+  clearNodeAddress, clearRpcFailures, failRpc, setNodeAddress,
+} from '../framework/daemon-control.js';
 import {
   assertNoEvent, waitFor, waitForAppInstalled, waitForAppRemoved,
 } from '../framework/wait.js';
@@ -21,10 +23,10 @@ import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 //
 // Two moves in a row take the node over its IP-change limit while the chain still
 // lists it at the address it started from, so its peers accept no message from it:
-// the removal is made with the node unable to be heard, and kept. The block ticker
-// bootAndPeer starts mines the node's confirmation at its new address, so the chain
-// lists it where it is and it reconnects to its peers. The kept removal is then
-// told, and a peer drops the app's row. The app was the node's only one, so no
+// the removal is made with the node unable to be heard, and kept. The daemon refuses
+// the node's confirmation until the suite lets it through, which keeps the chain
+// behind both moves. Then the chain lists the node where it is and it reconnects to
+// its peers. The kept removal is then told, and a peer drops the app's row. The app was the node's only one, so no
 // announcement of what it runs would ever take the row back.
 //
 // Node 1 is the subject; three nodes give it the two peers it fetches the
@@ -44,6 +46,8 @@ const INSTALLED_MS = 240000;
 const TOLD_MS = 30000;
 // Long enough for a removal sent while the node cannot be heard to reach a peer.
 const UNHEARD_MS = 30000;
+const CONFIRM = 'createconfirmationtransaction';
+const REFUSED_CONFIRMATIONS = 1000;
 
 describe('a node held for its IP changes tells the network of a removal once it can be heard', function () {
   let env;
@@ -52,6 +56,8 @@ describe('a node held for its IP changes tells the network of a removal once it 
   // Before the second move: the node's connections and its standing change after it.
   let movedAt;
   let peerFrom;
+  // The addresses the subject moves through, the one it ends at last.
+  let addresses = [];
   const appName = `e2eheardremoved${Date.now()}`;
   const client = (i) => env.clients[i];
   const subject = () => client(SUBJECT);
@@ -99,6 +105,7 @@ describe('a node held for its IP changes tells the network of a removal once it 
 
   after(async function () {
     this.timeout(60000);
+    await Promise.all(addresses.map((ip) => clearRpcFailures(ip).catch(() => {})));
     if (listed) await clearNodeAddress(listed).catch(() => {});
     await env?.teardown();
   });
@@ -106,24 +113,26 @@ describe('a node held for its IP changes tells the network of a removal once it 
   it('removes the app at once while it cannot be heard, and tells no peer', async function () {
     this.timeout(2 * DETECTION_MS + 120000);
     const base = subject().ip.replace(/\.\d+$/, '');
+    addresses = [listed, `${base}.240`, `${base}.241`];
+    await Promise.all(addresses.map((ip) => failRpc(ip, CONFIRM, { times: REFUSED_CONFIRMATIONS })));
     const start = subject().getLastEventId();
     peerFrom = peer().getLastEventId();
-    await move(`${base}.240`);
+    await move(addresses[1]);
     const lost = await subject().waitForEvent('messageCapability:changed', (d) => d.capable === false, 60000, { afterId: start });
     movedAt = subject().getLastEventId();
-    await move(`${base}.241`);
+    await move(addresses[2]);
     await waitFor(held, { timeout: 60000, interval: 2000, label: 'out of service for the second IP change' });
-    const removed = await waitForAppRemoved(subject(), appName, 120000, { afterId: start });
+    await waitForAppRemoved(subject(), appName, 120000, { afterId: start });
     // the fixture: removed while the chain still lists the node where it was
-    const heardAgain = subject().getEventBuffer()
-      .find((e) => e.id > lost.id && e.event === 'messageCapability:changed' && e.data?.capable === true);
-    expect(!heardAgain || removed.id < heardAgain.id, 'removed before the node could be heard again').to.equal(true);
+    await assertNoEvent(subject(), 'messageCapability:changed', (d) => d.capable === true, 1, { afterId: lost.id });
     await assertNoEvent(peer(), 'network:appremoved', (d) => d.name === appName, UNHEARD_MS, { afterId: peerFrom });
     expect(await peer().appLocationRows(appName), 'the peer still lists the app').to.have.length(1);
   });
 
   it('tells the network of the removal once the chain lists the node where it is, and the peer drops the row', async function () {
     this.timeout(TOLD_MS + 600000);
+    await Promise.all(addresses.map((ip) => clearRpcFailures(ip)));
+    await setNodeAddress(listed, addresses[2], { scope: 'all' });
     await subject().waitForEvent('messageCapability:changed', (d) => d.capable === true, 300000, { afterId: movedAt });
     await peer().waitForEvent('network:appremoved', (d) => d.name === appName, 240000, { afterId: peerFrom });
     await waitFor(async () => (await peer().appLocationRows(appName)).length === 0, {
