@@ -1,10 +1,8 @@
 'use strict';
 
-const serviceHelper = require('../serviceHelper');
 const messageHelper = require('../messageHelper');
 const daemonServiceUtils = require('./daemonServiceUtils');
 const daemonServiceBlockchainRpcs = require('./daemonServiceBlockchainRpcs');
-const bodyLimit = require('../utils/bodyLimit');
 
 let response = messageHelper.createErrorMessage();
 
@@ -17,28 +15,17 @@ let response = messageHelper.createErrorMessage();
  * @returns {object} Message.
  */
 async function createRawTransaction(req, res) {
-  let { transactions } = req.params;
-  transactions = transactions || req.query.transactions;
-  let { addresses } = req.params;
-  addresses = addresses || req.query.addresses;
-  let { locktime } = req.params;
-  locktime = locktime || req.query.locktime || 0;
+  const {
+    transactions, addresses, locktime = 0, expiryheight,
+  } = req.inputs;
   const blockCount = await daemonServiceBlockchainRpcs.getBlockCount();
   if (blockCount.reason) {
     return res.json(messageHelper.messageOf(blockCount));
   }
-  const defaultExpiryHeight = blockCount.value + 20;
-  let { expiryheight } = req.params;
-  expiryheight = expiryheight || req.query.expiryheight || defaultExpiryHeight;
-
-  locktime = serviceHelper.ensureNumber(locktime);
-  expiryheight = serviceHelper.ensureNumber(expiryheight);
   const rpccall = 'createRawTransaction';
   let rpcparameters = [];
   if (transactions && addresses) {
-    transactions = serviceHelper.ensureObject(transactions);
-    addresses = serviceHelper.ensureObject(addresses);
-    rpcparameters = [transactions, addresses, locktime, expiryheight];
+    rpcparameters = [transactions, addresses, locktime, expiryheight ?? blockCount.value + 20];
   }
   response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
@@ -53,38 +40,21 @@ async function createRawTransaction(req, res) {
  * @returns {object} Message.
  */
 async function createRawTransactionPost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    let { transactions } = processedBody;
-    let { addresses } = processedBody;
-    let { locktime } = processedBody;
-    locktime = locktime || 0;
-    const blockCount = await daemonServiceBlockchainRpcs.getBlockCount();
-    if (blockCount.reason) {
-      return res.json(messageHelper.messageOf(blockCount));
-    }
-    const defaultExpiryHeight = blockCount.value + 20;
-    let { expiryheight } = processedBody;
-    expiryheight = expiryheight || defaultExpiryHeight;
+  const {
+    transactions, addresses, locktime = 0, expiryheight,
+  } = req.inputs.body;
+  const blockCount = await daemonServiceBlockchainRpcs.getBlockCount();
+  if (blockCount.reason) {
+    return res.json(messageHelper.messageOf(blockCount));
+  }
+  const rpccall = 'createRawTransaction';
+  let rpcparameters = [];
+  if (transactions && addresses) {
+    rpcparameters = [transactions, addresses, locktime, expiryheight ?? blockCount.value + 20];
+  }
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    locktime = serviceHelper.ensureNumber(locktime);
-    expiryheight = serviceHelper.ensureNumber(expiryheight);
-    const rpccall = 'createRawTransaction';
-    let rpcparameters = [];
-    if (transactions && addresses) {
-      transactions = serviceHelper.ensureObject(transactions);
-      addresses = serviceHelper.ensureObject(addresses);
-      rpcparameters = [transactions, addresses, locktime, expiryheight];
-    }
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
-
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
@@ -94,8 +64,7 @@ async function createRawTransactionPost(req, res) {
  * @returns {object} Message.
  */
 async function decodeRawTransaction(req, res) {
-  let { hexstring } = req.params;
-  hexstring = hexstring || req.query.hexstring;
+  const { hexstring } = req.inputs;
 
   const rpccall = 'decodeRawTransaction';
   let rpcparameters = [];
@@ -114,24 +83,16 @@ async function decodeRawTransaction(req, res) {
  * @returns {object} Message.
  */
 async function decodeRawTransactionPost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { hexstring } = processedBody;
+  const { hexstring } = req.inputs.body;
 
-    const rpccall = 'decodeRawTransaction';
-    let rpcparameters = [];
-    if (hexstring) {
-      rpcparameters = [hexstring];
-    }
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  const rpccall = 'decodeRawTransaction';
+  let rpcparameters = [];
+  if (hexstring) {
+    rpcparameters = [hexstring];
+  }
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
@@ -141,8 +102,7 @@ async function decodeRawTransactionPost(req, res) {
  * @returns {object} Message.
  */
 async function decodeScript(req, res) {
-  let { hex } = req.params;
-  hex = hex || req.query.hex;
+  const { hex } = req.inputs;
 
   const rpccall = 'decodeScript';
   let rpcparameters = [];
@@ -161,24 +121,16 @@ async function decodeScript(req, res) {
  * @returns {object} Message.
  */
 async function decodeScriptPost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { hex } = processedBody;
+  const { hex } = req.inputs.body;
 
-    const rpccall = 'decodeScript';
-    let rpcparameters = [];
-    if (hex) {
-      rpcparameters = [hex];
-    }
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  const rpccall = 'decodeScript';
+  let rpcparameters = [];
+  if (hex) {
+    rpcparameters = [hex];
+  }
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 
@@ -200,8 +152,7 @@ async function getRawTransaction(txid, verbose = 0) {
  * @param {import('express').Response} res
  */
 async function getRawTransactionAPI(req, res) {
-  const txid = req.params.txid || req.query.txid;
-  const verbose = serviceHelper.ensureNumber(req.params.verbose || req.query.verbose || 0);
+  const { txid, verbose = 0 } = req.inputs;
   res.json(messageHelper.messageOf(await getRawTransaction(txid, verbose)));
 }
 
@@ -212,15 +163,11 @@ async function getRawTransactionAPI(req, res) {
  * @returns {object} Message.
  */
 async function sendRawTransaction(req, res) {
-  let { hexstring } = req.params;
-  hexstring = hexstring || req.query.hexstring;
-  let { allowhighfees } = req.params;
-  allowhighfees = allowhighfees ?? req.query.allowhighfees ?? false;
+  const { hexstring, allowhighfees = false } = req.inputs;
 
   const rpccall = 'sendRawTransaction';
   let rpcparameters = [];
   if (hexstring) {
-    allowhighfees = serviceHelper.ensureBoolean(allowhighfees);
     rpcparameters = [hexstring, allowhighfees];
   }
   response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
@@ -235,27 +182,16 @@ async function sendRawTransaction(req, res) {
  * @returns {object} Message.
  */
 async function sendRawTransactionPost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { hexstring } = processedBody;
-    let { allowhighfees } = processedBody;
-    allowhighfees = allowhighfees ?? false;
+  const { hexstring, allowhighfees = false } = req.inputs.body;
 
-    const rpccall = 'sendRawTransaction';
-    let rpcparameters = [];
-    if (hexstring) {
-      allowhighfees = serviceHelper.ensureBoolean(allowhighfees);
-      rpcparameters = [hexstring, allowhighfees];
-    }
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  const rpccall = 'sendRawTransaction';
+  let rpcparameters = [];
+  if (hexstring) {
+    rpcparameters = [hexstring, allowhighfees];
+  }
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 
