@@ -630,7 +630,7 @@ module.exports = [
   // Handing the file operation image to a node that cannot reach the registry.
   // Open to other Flux nodes rather than to an owner: it carries no app data,
   // and a node needing it has nobody to authenticate as.
-  { method: 'get', path: '/apps/fileoperationimage/:imageid', none: NONE.PEER, handler: 'appSystem/volumeExecutor#serveImageToPeer' },
+  { method: 'get', path: '/apps/fileoperationimage/:imageid', none: NONE.PEER, inputs: { imageid: 'string' }, handler: 'appSystem/volumeExecutor#serveImageToPeer' },
   // Volume Browser
   { method: 'get', path: '/apps/getfolderinfo/:appname?/:component?/:folder?', none: NONE.OWN_ANSWER, handler: 'appQuery/fileQueryService#getAppsFolder' },
   { method: 'get', path: '/apps/createfolder/:appname?/:component?/:folder?', needs: ['bootReconcileDecided'], inputs: { appname: 'string', component: 'string', folder: 'string', replica: 'string?' }, handler: 'appSystem/fileSystemManager#createAppsFolder' },

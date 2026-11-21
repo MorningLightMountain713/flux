@@ -3,6 +3,7 @@ const chaiAsPromised = require('chai-as-promised');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const os = require('node:os');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const nodePath = require('node:path');
 const realFs = require('node:fs/promises');
 const nodeCrypto = require('node:crypto');
@@ -173,7 +174,6 @@ describe('volumeExecutor tests', () => {
     };
 
     serviceHelperStub = {
-      ensureString: sinon.stub().callsFake((v) => (typeof v === 'string' ? v : JSON.stringify(v))),
       runCommand: sinon.stub().resolves({ error: null, stdout: '', stderr: '' }),
       axiosGet: sinon.stub().rejects(new Error('no peer answered')),
       // The caller's deadline never resolves, so a test about what the fetch
@@ -956,7 +956,14 @@ describe('volumeExecutor tests', () => {
       res.headersSent = false;
       return res;
     };
-    const requestFrom = (ip, imageid) => ({ socket: { remoteAddress: ip }, params: { imageid } });
+    const requestFrom = (ip, imageid) => ({ socket: { remoteAddress: ip }, inputs: { imageid } });
+
+    // The route parses its inputs (lib/routeInputs): a request without an image id
+    // never reaches the handler.
+    it('is routed with the image id required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appSystem/volumeExecutor#serveImageToPeer');
+      expect(route.inputs).to.deep.equal({ imageid: 'string' });
+    });
 
     /** A docker export stream, which produces nothing unless it is piped. */
     const archiveStub = () => ({ on: sinon.stub(), pipe: sinon.stub(), destroy: sinon.stub() });

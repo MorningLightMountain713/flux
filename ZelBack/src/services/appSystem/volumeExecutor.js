@@ -779,7 +779,7 @@ async function serveImageToPeer(req, res) {
       return;
     }
 
-    const asked = req.params.imageid;
+    const asked = req.inputs.imageid;
     // Either identifier is a fair way to ask, because a caller names the image
     // by whatever ITS daemon files this image under, and that need not be what
     // ours does. Still only this image: the id is compared, never used to look
