@@ -233,7 +233,7 @@ async function endSessions() {
     params: ['-u', fluxadmUser],
   });
   const units = [sessionUnits];
-  const userId = serviceHelper.ensureString(uid).trim();
+  const userId = uid.trim();
   if (/^\d+$/.test(userId)) units.push(`user-${userId}.slice`);
 
   await serviceHelper.runCommand('systemctl', {
@@ -531,7 +531,7 @@ async function ensureSshdInstance(port) {
     logError: false,
     params: ['is-enabled', socketName],
   });
-  if (serviceHelper.ensureString(enabledState).trim() !== 'enabled') {
+  if (enabledState.trim() !== 'enabled') {
     const { error } = await serviceHelper.runCommand('systemctl', {
       runAsRoot: true,
       params: ['enable', socketName],
@@ -543,7 +543,7 @@ async function ensureSshdInstance(port) {
     logError: false,
     params: ['is-active', socketName],
   });
-  const isActive = serviceHelper.ensureString(activeState).trim() === 'active';
+  const isActive = activeState.trim() === 'active';
 
   if (socketChanged || !isActive) {
     const { error } = await serviceHelper.runCommand('systemctl', {

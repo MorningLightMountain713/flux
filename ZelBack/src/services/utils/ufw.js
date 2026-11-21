@@ -57,8 +57,8 @@ async function runUfw(params) {
   });
   return {
     error,
-    stdout: serviceHelper.ensureString(stdout),
-    stderr: serviceHelper.ensureString(stderr),
+    stdout,
+    stderr,
     locked: error?.code === UFW_LOCK_UNAVAILABLE || Boolean(error?.killed),
   };
 }
@@ -86,7 +86,7 @@ async function runUfwCommands(commands) {
     if (ran.error?.code === UFW_LOCK_UNAVAILABLE || ran.error?.killed) return { failed: [], locked: true };
     let result = null;
     try {
-      result = JSON.parse(serviceHelper.ensureString(ran.stdout));
+      result = JSON.parse(ran.stdout);
     } catch {
       result = null;
     }
@@ -101,7 +101,7 @@ async function runUfwCommands(commands) {
         runAsRoot: true, logError: false, params: [...command], timeout: UFW_LOCK_WAIT_MS,
       });
       if (one.error?.killed) return { failed, locked: true };
-      if (one.error) failed.push({ rule: command.join(' '), error: serviceHelper.ensureString(one.stderr).trim() || one.error.message });
+      if (one.error) failed.push({ rule: command.join(' '), error: one.stderr.trim() || one.error.message });
     }
     return { failed, locked: false };
   });
