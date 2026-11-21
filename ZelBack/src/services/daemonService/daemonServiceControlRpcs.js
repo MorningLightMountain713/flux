@@ -14,8 +14,7 @@ let response = messageHelper.createErrorMessage();
  * @returns {object} Message.
  */
 async function help(req, res) {
-  let { command } = req.params; // we accept both help/command and help?command=getinfo
-  command = command || req.query.command || '';
+  const { command = '' } = req.inputs;
 
   const rpccall = 'help';
   const rpcparameters = [command];

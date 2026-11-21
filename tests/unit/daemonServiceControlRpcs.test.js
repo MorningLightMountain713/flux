@@ -27,14 +27,7 @@ describe('daemonServiceControlRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -45,23 +38,16 @@ describe('daemonServiceControlRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'help', ['']);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          command: 'testcommand',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { command: 'testcommand' } };
       const res = generateResponse();
       const expectedResponse = 'success';
 
       await daemonServiceControlRpcs.help(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'help', [req.params.command]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'help', [req.inputs.command]);
     });
   });
 
