@@ -1740,7 +1740,7 @@ async function reindexExplorer() {
  * @returns {Promise<number>} The height rescanning will resume from.
  */
 async function rescanExplorer(options = {}) {
-  const blockheight = serviceHelper.ensureNumber(options.blockheight);
+  const { blockheight } = options;
 
   if (!Number.isInteger(blockheight)) throw new Error('No blockheight provided');
   if (blockheight < 0) throw new Error('BlockHeight lower than 0');
@@ -1859,8 +1859,8 @@ async function reindexExplorerApi(req, res) {
     res.json(messageHelper.errUnauthorizedMessage());
     return;
   }
-  const reindexapps = req?.params?.reindexapps ?? req?.query?.reindexapps ?? req?.query?.rescanapps;
-  if (serviceHelper.ensureBoolean(reindexapps ?? false)) {
+  const { reindexapps, rescanapps } = req.inputs;
+  if (reindexapps ?? rescanapps) {
     refuseAppsFlag(res);
     return;
   }
@@ -1889,12 +1889,11 @@ async function rescanExplorerApi(req, res) {
   }
 
   try {
-    const { rescanapps } = req?.params || {};
-    if (serviceHelper.ensureBoolean(rescanapps ?? req?.query?.rescanapps ?? false)) {
+    const { blockheight, rescanapps } = req.inputs;
+    if (rescanapps) {
       refuseAppsFlag(res);
       return;
     }
-    const blockheight = req?.params?.blockheight ?? req?.query?.blockheight;
 
     const from = await rescanExplorer({ blockheight });
 

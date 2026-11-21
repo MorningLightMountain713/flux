@@ -12,6 +12,7 @@ const sinon = require('sinon');
 
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const explorerService = require('../../ZelBack/src/services/explorerService');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
@@ -39,7 +40,7 @@ describe('endpoints that reset a store', () => {
   ].forEach(({ name, handler }) => {
     it(`${name} asks for the Flux team and nothing wider, and refuses anyone else`, async () => {
       const res = { json: sinon.stub() };
-      await handler()({ params: {}, headers: { zelidauth: 'operator' } }, res);
+      await handler()({ params: {}, inputs: {}, headers: { zelidauth: 'operator' } }, res);
 
       expect(asked).to.deep.equal([Privilege.FLUX_TEAM]);
       expect(res.json.calledOnce).to.equal(true);
@@ -71,20 +72,25 @@ describe('the explorer reset\'s apps flag', () => {
   };
 
   [
-    { name: 'explorer reindex', handler: () => explorerService.reindexExplorerApi, params: { reindexapps: 'true' } },
-    { name: 'explorer reindex, flag in the query', handler: () => explorerService.reindexExplorerApi, query: { reindexapps: 'true' } },
-    { name: 'explorer reindex, flag in the query by the rescan\'s name', handler: () => explorerService.reindexExplorerApi, query: { rescanapps: 'true' } },
-    { name: 'explorer rescan', handler: () => explorerService.rescanExplorerApi, params: { blockheight: '100', rescanapps: 'true' } },
-  ].forEach(({
-    name, handler, params = {}, query = {},
-  }) => {
+    { name: 'explorer reindex', handler: () => explorerService.reindexExplorerApi, inputs: { reindexapps: true } },
+    { name: 'explorer reindex, flag by the rescan\'s name', handler: () => explorerService.reindexExplorerApi, inputs: { rescanapps: true } },
+    { name: 'explorer rescan', handler: () => explorerService.rescanExplorerApi, inputs: { blockheight: 100, rescanapps: true } },
+  ].forEach(({ name, handler, inputs }) => {
     it(`${name} refuses the apps flag with a 400 saying the registry needs no rebuild, and touches nothing`, async () => {
       const res = response();
-      await handler()({ params, query, headers: { zelidauth: 'team' } }, res);
+      await handler()({ inputs, headers: { zelidauth: 'team' } }, res);
 
       expect(res.status.calledOnceWithExactly(400)).to.equal(true);
       expect(res.json.firstCall.args[0].data.message).to.include('needs no rebuild');
       writes.forEach((write) => sinon.assert.notCalled(write));
     });
+  });
+
+  // The routes parse their inputs (lib/routeInputs): a flag that is not a boolean,
+  // or a rescan without a whole-number height, never reaches the handler.
+  it('is routed with the apps flags as optional booleans and the rescan height required', () => {
+    const inputsOf = (handler) => routeTable.find((entry) => entry.handler === handler).inputs;
+    expect(inputsOf('explorerService#reindexExplorerApi')).to.deep.equal({ reindexapps: 'boolean?', rescanapps: 'boolean?' });
+    expect(inputsOf('explorerService#rescanExplorerApi')).to.deep.equal({ blockheight: 'integer', rescanapps: 'boolean?' });
   });
 });
