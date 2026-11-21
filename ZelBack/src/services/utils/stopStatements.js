@@ -1,6 +1,5 @@
 'use strict';
 
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const fluxCommunicationUtils = require('../fluxCommunicationUtils');
 const { normalizeSocketAddress } = require('./socketAddressUtils');
@@ -53,7 +52,7 @@ function wellFormed(statement) {
  */
 function signatureHolds(statement) {
   return verificationHelper.verifyMessage(
-    `${statement.version}${serviceHelper.ensureString(statement.data)}${statement.timestamp}`,
+    `${statement.version}${JSON.stringify(statement.data)}${statement.timestamp}`,
     statement.pubKey,
     statement.signature,
   ) === true;
@@ -104,7 +103,7 @@ async function verifyStop(statement, {
 function isLie(a, b) {
   if (normalizeSocketAddress(a.data.ip) !== normalizeSocketAddress(b.data.ip)) return false;
   if (a.data.processId !== b.data.processId) return false;
-  const said = (statement) => `${serviceHelper.ensureString(statement.data)}|${statement.timestamp}`;
+  const said = (statement) => `${JSON.stringify(statement.data)}|${statement.timestamp}`;
   return said(a) !== said(b);
 }
 
