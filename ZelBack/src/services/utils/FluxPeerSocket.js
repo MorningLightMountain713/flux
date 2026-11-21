@@ -4,7 +4,6 @@ const config = require('config');
 const { performance } = require('perf_hooks');
 const WebSocket = require('ws');
 const log = require('../../lib/log');
-const serviceHelper = require('../serviceHelper');
 const { version: FLUX_VERSION } = require('../../../../package.json');
 const peerCodec = require('./peerCodec');
 const rateLimit = require('./rateLimit');
@@ -715,8 +714,15 @@ class FluxPeerSocket {
       }
     }
 
-    const msgObj = serviceHelper.ensureObject(rawData);
-    if (linkVerified && typeof msgObj === 'object' && msgObj !== null) arrivedOverAuthenticatedLink.add(msgObj);
+    // A text frame is one JSON object; any other frame is dropped.
+    let msgObj;
+    try {
+      msgObj = JSON.parse(rawData);
+    } catch {
+      return;
+    }
+    if (typeof msgObj !== 'object' || msgObj === null || Array.isArray(msgObj)) return;
+    if (linkVerified) arrivedOverAuthenticatedLink.add(msgObj);
 
     // Handle peer-level protocol messages (not broadcast)
     if (LINK_MESSAGE_TYPES.has(msgObj.type)) {

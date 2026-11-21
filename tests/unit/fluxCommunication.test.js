@@ -1373,12 +1373,10 @@ describe('fluxCommunication tests', () => {
     let logSpy;
     let lruRateLimitStub;
     let daemonStatusStub;
-    let ensureObjectSpy;
 
     beforeEach(() => {
       logSpy = sinon.spy(log, 'info');
       lruRateLimitStub = sinon.stub(rateLimit, 'lruRateLimit').returns(true);
-      ensureObjectSpy = sinon.spy(serviceHelper, 'ensureObject');
       peerManager.reset();
       daemonStatusStub = sinon.stub(daemonStatus, 'daemonSyncState');
       sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').returns('44.192.51.11:16127');
@@ -1549,7 +1547,6 @@ describe('fluxCommunication tests', () => {
       // Wait for the full close cycle: close() → onclose → remove()
       await waitFor(() => logSpy.calledWith('Connection 127.0.0.2:16127 removed from peerManager (outbound, code: 4006)'));
 
-      sinon.assert.calledWithExactly(ensureObjectSpy, message);
       sinon.assert.calledWithExactly(websocketCloseSpy, 4006, 'blocked list');
       sinon.assert.calledWith(logSpy, 'Closing outbound connection, peer is on blockedList');
       sinon.assert.calledWith(logSpy, 'Outgoing connection to 127.0.0.2:16127 closed with code 4006');

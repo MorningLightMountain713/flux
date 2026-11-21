@@ -1,6 +1,5 @@
 'use strict';
 
-const serviceHelper = require('../serviceHelper');
 const { nodeSigner } = require('./nodeSigner');
 const { validPath } = require('./networkPath');
 
@@ -24,7 +23,7 @@ async function getFluxMessageSignature(message, privatekey) {
  * of them a signature check for nothing and tells this node nothing the
  * signer's own warning did not. A caller handed null sends nothing.
  *
- * @param {object|string} dataToBroadcast
+ * @param {object} dataToBroadcast
  * @param {string} [privatekey] - an explicit key, otherwise the daemon config's
  * @returns {Promise<string|null>} the message to put on the wire
  */
@@ -34,7 +33,7 @@ async function serialiseAndSignFluxBroadcast(dataToBroadcast, privatekey) {
 
   const version = 1;
   const timestamp = Date.now();
-  const message = serviceHelper.ensureString(dataToBroadcast);
+  const message = JSON.stringify(dataToBroadcast);
   const signature = signer.sign(version + message + timestamp);
   if (!signature) return null;
 

@@ -1,7 +1,6 @@
 'use strict';
 
 const log = require('../lib/log');
-const serviceHelper = require('./serviceHelper');
 const verificationHelper = require('./verificationHelper');
 const networkStateService = require('./networkStateService');
 const fluxnodeAddressRecord = require('./fluxnodeAddressRecord');
@@ -327,8 +326,8 @@ async function checkBeforeSignature(broadcast, now) {
   } = broadcast;
 
   if (version !== 1 || !payload || !pubKey || !timestamp || !signature) return { refused: { result: VerifyResult.MALFORMED } };
-  const message = serviceHelper.ensureString(payload);
-  if (!message || !payload.type) return { refused: { result: VerifyResult.MALFORMED } };
+  if (!payload.type) return { refused: { result: VerifyResult.MALFORMED } };
+  const message = JSON.stringify(payload);
   // message was broadcasted in the future. Allow 120 sec clock sync
   if (now < timestamp - BROADCAST_CLOCK_SKEW_MS) {
     return { refused: { result: VerifyResult.MALFORMED, reason: 'VerifyBroadcast: Message from future, rejecting' } };
@@ -435,9 +434,7 @@ async function verifyFluxBroadcast(broadcast) {
  * @returns {boolean} False unless current timestamp is within 5 minutes of the data object's timestamp.
  */
 function verifyTimestampInFluxBroadcast(data, currentTimeStamp, maxOld = 300_000) {
-  // eslint-disable-next-line no-param-reassign
-  const dataObj = serviceHelper.ensureObject(data);
-  const { timestamp } = dataObj; // ms
+  const timestamp = data?.timestamp; // ms
 
   // A NUMBER, because the bound below is arithmetic on it. `timestamp + maxOld`
   // CONCATENATES for a string or an array, giving a figure orders of magnitude
