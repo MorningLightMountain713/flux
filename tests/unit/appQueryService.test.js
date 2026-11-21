@@ -6,6 +6,7 @@ const proxyquire = require('proxyquire').noCallThru();
 // Real registry singleton - un-stubbed in proxyquire, so the module under test and the test share it.
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const { asConfig } = require('./fixtures/config');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const {
   loadSpecLibrary, V8_SUBMISSION, v8Spec, v9Spec, sealedV9Spec, registeredSpec, assertAnswers,
 } = require('./fixtures/fluxSpec');
@@ -288,25 +289,13 @@ describe('appQueryService tests', () => {
   describe('installedAppsAPI', () => {
     const res = () => ({ json: sinon.stub() });
 
-    it('answers the app named in the path', async () => {
+    it('answers the app named', async () => {
       const row = await registeredSpec(await v8Spec({ name: 'appone' }), { hash: 'h1', height: 100 });
       installedStub.byName.resolves(installedRecord(row));
       messageHelperStub.createDataMessage.callsFake((data) => ({ status: 'success', data }));
       const response = res();
 
-      await appQueryService.installedAppsAPI({ params: { appname: 'appone' }, query: {} }, response);
-
-      sinon.assert.calledOnceWithExactly(installedStub.byName, 'appone');
-      sinon.assert.calledOnceWithExactly(response.json, { status: 'success', data: [row.serialize()] });
-    });
-
-    it('answers the app named in the query', async () => {
-      const row = await registeredSpec(await v8Spec({ name: 'appone' }), { hash: 'h1', height: 100 });
-      installedStub.byName.resolves(installedRecord(row));
-      messageHelperStub.createDataMessage.callsFake((data) => ({ status: 'success', data }));
-      const response = res();
-
-      await appQueryService.installedAppsAPI({ params: {}, query: { appname: 'appone' } }, response);
+      await appQueryService.installedAppsAPI({ inputs: { appname: 'appone' } }, response);
 
       sinon.assert.calledOnceWithExactly(installedStub.byName, 'appone');
       sinon.assert.calledOnceWithExactly(response.json, { status: 'success', data: [row.serialize()] });
@@ -321,7 +310,7 @@ describe('appQueryService tests', () => {
       messageHelperStub.createDataMessage.callsFake((data) => ({ status: 'success', data }));
       const response = res();
 
-      await appQueryService.installedAppsAPI({ params: {}, query: {} }, response);
+      await appQueryService.installedAppsAPI({ inputs: {} }, response);
 
       sinon.assert.calledOnceWithExactly(response.json, { status: 'success', data: rows.map((row) => row.serialize()) });
     });
@@ -332,7 +321,7 @@ describe('appQueryService tests', () => {
       messageHelperStub.createErrorMessage.returns({ status: 'error', data: { message: 'Database error' } });
       const response = res();
 
-      await appQueryService.installedAppsAPI({ params: {}, query: {} }, response);
+      await appQueryService.installedAppsAPI({ inputs: {} }, response);
 
       sinon.assert.calledOnceWithExactly(response.json, { status: 'error', data: { message: 'Database error' } });
       sinon.assert.calledWith(logStub.error, error);
@@ -806,7 +795,7 @@ describe('appQueryService tests', () => {
       sinon.stub(peerIdentityService, 'answerSealer').returns(async (payload) => payload);
       messageHelperStub.createDataMessage.returnsArg(0);
       const res = { json: sinon.stub().returnsArg(0) };
-      return appQueryService.heldComponentsAnswer({ body: {} }, res);
+      return appQueryService.heldComponentsAnswer({ inputs: { body: {} } }, res);
     };
 
     afterEach(() => primaryWaits.resetForTests());
@@ -932,7 +921,7 @@ describe('appQueryService tests', () => {
       it('serves the holdings to a node on the deterministic list', async () => {
         fluxNetworkHelperStub.verifySignedFluxnodeMessage.resolves(true);
 
-        const result = await holdingsService.promotedFolderHoldings({ body: signed() });
+        const result = await holdingsService.promotedFolderHoldings({ inputs: { body: signed() } });
 
         expect(result.holding).to.deep.equal({ fluxa_a: { bytes: 5_821_604_997, newestModified: 200 } });
       });
@@ -943,7 +932,7 @@ describe('appQueryService tests', () => {
         fluxNetworkHelperStub.verifySignedFluxnodeMessage.resolves(true);
         globalState.seedMarks.set('fluxb_b', { stage: 'deciding', bytes: 10, newestModified: 5 });
 
-        const result = await holdingsService.promotedFolderHoldings({ body: signed() });
+        const result = await holdingsService.promotedFolderHoldings({ inputs: { body: signed() } });
 
         expect(result.seeding).to.deep.equal({ fluxb_b: { stage: 'deciding', bytes: 10, newestModified: 5 } });
       });
@@ -951,7 +940,7 @@ describe('appQueryService tests', () => {
       it('serves the holdings to the flux team', async () => {
         verificationHelperStub.verifyPrivilege.resolves(true);
 
-        const result = await holdingsService.promotedFolderHoldings({ body: {}, headers: { zelidauth: 'x' } });
+        const result = await holdingsService.promotedFolderHoldings({ inputs: { body: {} }, headers: { zelidauth: 'x' } });
 
         expect(result.holding).to.deep.equal({ fluxa_a: { bytes: 5_821_604_997, newestModified: 200 } });
       });
@@ -963,7 +952,7 @@ describe('appQueryService tests', () => {
         ['the signature does not verify', signed()],
       ].forEach(([what, body]) => {
         it(`withholds the holdings when ${what}`, async () => {
-          const result = await holdingsService.promotedFolderHoldings({ body });
+          const result = await holdingsService.promotedFolderHoldings({ inputs: { body } });
 
           expect(result.holding, 'holdings went to a caller that proved nothing').to.equal(undefined);
           expect(result).to.deep.equal({
@@ -981,7 +970,7 @@ describe('appQueryService tests', () => {
         fluxNetworkHelperStub.verifySignedFluxnodeMessage.resolves(true);
 
         const result = await holdingsService.promotedFolderHoldings({
-          body: signed({ timestamp: Date.now() + (365 * 24 * 60 * 60 * 1000) }),
+          inputs: { body: signed({ timestamp: Date.now() + (365 * 24 * 60 * 60 * 1000) }) },
         });
 
         expect(result.holding, 'a body dated in the future served as a credential').to.equal(undefined);
@@ -995,7 +984,7 @@ describe('appQueryService tests', () => {
         fluxNetworkHelperStub.verifySignedFluxnodeMessage.resolves(true);
 
         const result = await holdingsService.promotedFolderHoldings({
-          body: signed({ timestamp: Date.now() + 60_000 }),
+          inputs: { body: signed({ timestamp: Date.now() + 60_000 }) },
         });
 
         expect(result.holding, 'a peer 60s ahead is skew, not a forged expiry').to.deep.equal({
@@ -1012,7 +1001,7 @@ describe('appQueryService tests', () => {
       it('looks nothing up about itself for a caller that did not verify', async () => {
         fluxNetworkHelperStub.verifySignedFluxnodeMessage.resolves(false);
 
-        const result = await holdingsService.promotedFolderHoldings({ body: signed() });
+        const result = await holdingsService.promotedFolderHoldings({ inputs: { body: signed() } });
 
         expect(result.holding).to.equal(undefined);
         sinon.assert.called(fluxNetworkHelperStub.verifySignedFluxnodeMessage);
@@ -1025,7 +1014,7 @@ describe('appQueryService tests', () => {
       it('withholds the holdings when the request is addressed to another node', async () => {
         fluxNetworkHelperStub.verifySignedFluxnodeMessage.resolves(true);
 
-        const result = await holdingsService.promotedFolderHoldings({ body: signed({ target: '10.0.0.8:16127' }) });
+        const result = await holdingsService.promotedFolderHoldings({ inputs: { body: signed({ target: '10.0.0.8:16127' }) } });
 
         expect(result.holding, 'a signature captured in flight worked on another node').to.equal(undefined);
         expect(result).to.deep.equal({
@@ -1037,7 +1026,7 @@ describe('appQueryService tests', () => {
         fluxNetworkHelperStub.verifySignedFluxnodeMessage.resolves(true);
         fluxNetworkHelperStub.getLocalSocketAddress.resolves(null);
 
-        const result = await holdingsService.promotedFolderHoldings({ body: signed() });
+        const result = await holdingsService.promotedFolderHoldings({ inputs: { body: signed() } });
 
         expect(result.holding, 'a node that cannot say who it is accepted a request naming anyone').to.equal(undefined);
       });
@@ -1046,13 +1035,13 @@ describe('appQueryService tests', () => {
         fluxNetworkHelperStub.verifySignedFluxnodeMessage.resolves(true);
         fluxCommunicationUtilsStub.verifyTimestampInFluxBroadcast.returns(false);
 
-        const result = await holdingsService.promotedFolderHoldings({ body: signed() });
+        const result = await holdingsService.promotedFolderHoldings({ inputs: { body: signed() } });
 
         expect(result.holding, 'a captured request stayed usable').to.equal(undefined);
       });
 
       it('does not ask whether a caller with no signature is a node', async () => {
-        await holdingsService.promotedFolderHoldings({ body: { target: '10.0.0.9:16127' } });
+        await holdingsService.promotedFolderHoldings({ inputs: { body: { target: '10.0.0.9:16127' } } });
 
         expect(fluxNetworkHelperStub.verifySignedFluxnodeMessage.called).to.equal(false);
       });
@@ -1067,7 +1056,7 @@ describe('appQueryService tests', () => {
     const body = (over = {}) => ({
       target: '10.0.0.9:16127', timestamp: Date.now(), pubKey: 'PUB', signature: 'SIG', folder: 'fluxweb_a', items: ['x.sav'], from: FROM, ...over,
     });
-    const request = (over = {}, remoteAddress = '::ffff:10.0.0.5') => ({ body: body(over), socket: { remoteAddress } });
+    const request = (over = {}, remoteAddress = '::ffff:10.0.0.5') => ({ inputs: { body: body(over) }, socket: { remoteAddress } });
 
     beforeEach(() => {
       messageHelperStub.createDataMessage.returnsArg(0);
@@ -1197,8 +1186,7 @@ describe('appQueryService tests', () => {
   describe('getApplicationOriginalOwner', () => {
     it('should return app owner from permanent messages', async () => {
       const req = {
-        params: { appname: 'testapp' },
-        query: {},
+        inputs: { appname: 'testapp' },
       };
       const res = {
         json: sinon.stub(),
@@ -1222,21 +1210,9 @@ describe('appQueryService tests', () => {
       expect(res.json.firstCall.args[0]).to.deep.equal({ status: 'success', data: OTHER_OWNER });
     });
 
-    it('should handle missing appname parameter', async () => {
-      const req = {
-        params: {},
-        query: {},
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({ status: 'error', data: { message: 'No Application Name specified' } });
-
-      await appQueryService.getApplicationOriginalOwner(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(messageHelperStub.createErrorMessage.calledOnce).to.be.true;
+    it('is routed with appname required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appQuery/appQueryService#getApplicationOriginalOwner');
+      expect(route.inputs).to.deep.equal({ appname: 'string' });
     });
   });
 

@@ -9,7 +9,6 @@ const appsRuntimeState = require('../appManagement/appsRuntimeState');
 const appRecords = require('../appDatabase/appRecords');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const appHistory = require('../appDecisions/appHistory');
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const { Privilege, authOf } = require('../utils/privileges');
 const {
@@ -73,7 +72,7 @@ async function installedApps(appname = null) {
  */
 async function installedAppsAPI(req, res) {
   try {
-    const appname = req.params.appname || req.query.appname || null;
+    const { appname = null } = req.inputs;
     res.json(messageHelper.createDataMessage(await installedApps(appname)));
   } catch (error) {
     log.error(error);
@@ -471,7 +470,7 @@ async function heldComponentsAnswer(req, res) {
   try {
     const seal = peerIdentityService.answerSealer(
       peerIdentityService.AnswerPurpose.HELD_COMPONENTS,
-      serviceHelper.ensureObject(req?.body) || {},
+      req.inputs.body ?? {},
     );
     const now = Number(process.hrtime.bigint() / 1_000_000n);
     if (!heldForPeers || now - heldForPeers.at >= HELD_FOR_PEERS_TTL_MS) {
@@ -608,7 +607,7 @@ async function folderRecords(req, res) {
       const notReady = messageHelper.createErrorMessage('Network state is not ready', 'ServiceUnavailable', 503);
       return res ? res.status(503).json(notReady) : notReady;
     }
-    const body = serviceHelper.ensureObject(req?.body) || {};
+    const body = req.inputs.body ?? {};
     const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
     if (authorized !== true && !(await callerHoldsFolder(req, body))) {
       const refused = messageHelper.errUnauthorizedMessage();
@@ -732,11 +731,7 @@ async function getlatestApplicationSpecificationAPI(req, res) {
  */
 async function getApplicationOriginalOwner(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    if (!appname) {
-      throw new Error('No Application Name specified');
-    }
+    const { appname } = req.inputs;
     const registration = await appHistory.latestApplied(appname, { type: 'registration' });
     // An app nobody has registered is an ordinary answer, not a fault.
     if (!registration) {
@@ -783,11 +778,7 @@ async function getAppsInstallingLocations(req, res) {
  */
 async function getAppsMessagesCount(req, res) {
   try {
-    let { appowner } = req.params;
-    appowner = appowner || req.query.appowner;
-    if (!appowner) {
-      throw new Error('No Application Owner specified');
-    }
+    const { appowner } = req.inputs;
     const count = await appRecords.messages().confirmedCount({ owner: appowner });
     const countResponse = messageHelper.createDataMessage(count);
     res.json(countResponse);
@@ -900,7 +891,7 @@ async function callerIsFluxnode(body, options = {}) {
 async function promotedFolderHoldings(req, res) {
   try {
     const ids = globalState.promotedFolderIds;
-    const body = serviceHelper.ensureObject(req?.body) || {};
+    const body = req.inputs.body ?? {};
 
     const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
     const entitled = authorized === true || await callerIsFluxnode(body);

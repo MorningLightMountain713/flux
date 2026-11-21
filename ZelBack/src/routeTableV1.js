@@ -206,7 +206,7 @@ module.exports = [
   { method: 'get', path: '/apps/heldcomponents', guards: ['rejectQueryParameters'], none: NONE.OWN_ANSWER, cache: '1 second', handler: 'appQuery/appQueryService#heldComponents' },
   // The same list signed for the caller, over the challenge its body carries.
   // Uncached: each answer is for one call.
-  { method: 'post', path: '/apps/heldcomponents', none: NONE.PEER, handler: 'appQuery/appQueryService#heldComponentsAnswer' },
+  { method: 'post', path: '/apps/heldcomponents', none: NONE.PEER, body: 'object?', handler: 'appQuery/appQueryService#heldComponentsAnswer' },
   // promotedfolders needs no cache: it is served from the set the syncthing monitor
   // already refreshes each pass, so the request touches nothing. Guarded on the
   // same terms as its neighbour - it takes no parameters either, and the two are
@@ -223,14 +223,14 @@ module.exports = [
   // probe expires, which it reads as this node being gone rather than starting. The
   // open answer cannot say "not yet": its `ready` is syncthing's first pass, so a
   // peer would read it as this node holding nothing.
-  { method: 'post', path: '/apps/promotedfolders', needs: ['nodeListPopulated'], handler: 'appQuery/appQueryService#promotedFolderHoldings' },
-  { method: 'post', path: '/apps/folderrecords', none: NONE.PEER, handler: 'appQuery/appQueryService#folderRecords' },
+  { method: 'post', path: '/apps/promotedfolders', needs: ['nodeListPopulated'], body: 'object?', handler: 'appQuery/appQueryService#promotedFolderHoldings' },
+  { method: 'post', path: '/apps/folderrecords', none: NONE.PEER, body: 'object?', handler: 'appQuery/appQueryService#folderRecords' },
   { method: 'get', path: '/apps/listallapps', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/appQueryService#listAllAppsApi' },
   // Answers the flux team, so it takes no cache: apicache keys an entry on the
   // request URL alone and serves it before the handler runs, which would hand
   // one authorised answer to every caller after it.
   { method: 'get', path: '/apps/listappsimages', none: NONE.OWN_ANSWER, handler: 'appManagement/appInspector#listAppsImagesApi' },
-  { method: 'get', path: '/apps/installedapps/:appname?', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/appQueryService#installedAppsAPI' },
+  { method: 'get', path: '/apps/installedapps/:appname?', none: NONE.OWN_ANSWER, cache: '30 seconds', inputs: { appname: 'string?' }, handler: 'appQuery/appQueryService#installedAppsAPI' },
   { method: 'get', path: '/apps/availableapps', needs: APP_REGISTRY, cache: '30 seconds', handler: 'appDatabase/registryManager#availableAppsAPI' },
   { method: 'get', path: '/apps/fluxusage', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/appQueryService#fluxUsageAPI' },
   { method: 'get', path: '/apps/appsresources', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/resourceQueryService#appsResourcesApi' },
@@ -252,8 +252,8 @@ module.exports = [
   // privilege-checked route serves one caller's answer to the next.
   { method: 'get', path: '/apps/appcomponentnames/:appname?', needs: APP_REGISTRY, inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#getApplicationComponentNamesAPI' },
   { method: 'get', path: '/apps/appowner/:appname?', needs: APP_REGISTRY, cache: '30 seconds', inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#getApplicationOwnerAPI' },
-  { method: 'get', path: '/apps/apporiginalowner/:appname?', needs: APP_REGISTRY, cache: '30 seconds', handler: 'appQuery/appQueryService#getApplicationOriginalOwner' },
-  { method: 'get', path: '/apps/messagescount/:appowner?', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/appQueryService#getAppsMessagesCount' },
+  { method: 'get', path: '/apps/apporiginalowner/:appname?', needs: APP_REGISTRY, cache: '30 seconds', inputs: { appname: 'string' }, handler: 'appQuery/appQueryService#getApplicationOriginalOwner' },
+  { method: 'get', path: '/apps/messagescount/:appowner?', none: NONE.OWN_ANSWER, cache: '30 seconds', inputs: { appowner: 'string' }, handler: 'appQuery/appQueryService#getAppsMessagesCount' },
   { method: 'get', path: '/apps/hashes', none: NONE.PROGRESS, cache: '30 seconds', handler: 'appDatabase/registryManager#getAppHashesAPI' },
   { method: 'get', path: '/apps/registrystatus', guards: ['rejectQueryParameters'], none: NONE.OWN_ANSWER, cache: '10 seconds', handler: 'appDatabase/registryManager#getRegistryStatus' },
   { method: 'get', path: '/apps/location/:appname?', needs: APP_STATE, cache: '30 seconds', inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#getAppsLocation' },
