@@ -16,6 +16,7 @@ const ufw = require('../../ZelBack/src/services/utils/ufw');
 const ufwHelper = require('../../ZelBack/src/services/utils/ufwHelper');
 const { upnp: { testMappingLeaseS: TEST_LEASE_S, verifyRetryFirstMs: RETRY_FIRST_MS } } = require('config');
 const upnpRouter = require('../../ZelBack/src/services/upnpRouter');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 const { routerEvents } = upnpRouter;
 
@@ -1850,77 +1851,26 @@ describe('upnpService tests', () => {
       });
     });
 
-    // ensureNumber turns each of these into something the router would be asked to map
-    ['1e5', '0x10', '99999999', '0', '-5', 'abc'].forEach((bad) => {
-      it(`should refuse the port '${bad}' before asking the router`, async () => {
+    it('is routed with port a required whole number', () => {
+      const route = routeTable.find((entry) => entry.handler === 'upnpService#mapPortApi');
+      expect(route.inputs).to.deep.equal({ port: 'integer' });
+    });
+
+    [99_999_999, 0, -5].forEach((bad) => {
+      it(`should refuse the port ${bad} before asking the router`, async () => {
         verifyPrivilegeStub.resolves(true);
         const res = generateResponse();
 
-        await upnpService.mapPortApi({ params: { port: bad } }, res);
+        await upnpService.mapPortApi({ inputs: { port: bad } }, res);
 
         sinon.assert.notCalled(createMappingSpy);
         sinon.assert.calledOnceWithMatch(res.json, { status: 'error' });
       });
     });
 
-    it('should throw error if port is null', async () => {
+    it('should show a proper message for the port given', async () => {
       verifyPrivilegeStub.resolves(true);
-      const req = {
-        params: {
-          port: null,
-        },
-        query: {
-          test: 'test',
-        },
-      };
-      const res = generateResponse();
-
-      await upnpService.mapPortApi(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No Port address specified.',
-        },
-      });
-    });
-
-    it('should throw error if port is undefined', async () => {
-      verifyPrivilegeStub.resolves(true);
-      const req = {
-        params: {
-          test: 'test2',
-        },
-        query: {
-          test: 'test',
-        },
-      };
-      const res = generateResponse();
-
-      await upnpService.mapPortApi(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No Port address specified.',
-        },
-      });
-    });
-
-    it('should show a proper message if port is given in the params', async () => {
-      verifyPrivilegeStub.resolves(true);
-      const req = {
-        params: {
-          port: '1234',
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { port: 1234 } };
       const res = generateResponse();
 
       await upnpService.mapPortApi(req, res);
@@ -1947,40 +1897,6 @@ describe('upnpService tests', () => {
       });
     });
 
-    it('should show a proper message if port is given in the query', async () => {
-      verifyPrivilegeStub.resolves(true);
-      const req = {
-        query: {
-          port: '1234',
-        },
-        params: {
-          test: 'test',
-        },
-      };
-      const res = generateResponse();
-
-      await upnpService.mapPortApi(req, res);
-      sinon.assert.calledWithExactly(createMappingSpy, {
-        public: 1234,
-        private: 1234,
-        ttl: 0,
-        protocol: 'TCP',
-        description: 'Flux_manual_entry',
-        signal: sinon.match.instanceOf(AbortSignal),
-      });
-      sinon.assert.calledWithExactly(createMappingSpy, {
-        public: 1234,
-        private: 1234,
-        ttl: 0,
-        protocol: 'UDP',
-        description: 'Flux_manual_entry',
-        signal: sinon.match.instanceOf(AbortSignal),
-      });
-      sinon.assert.calledOnceWithExactly(res.json, {
-        status: 'success',
-        data: { code: undefined, name: undefined, message: 'Port mapped' },
-      });
-    });
   });
 
   describe('removeMapPortApi tests', () => {
@@ -2012,64 +1928,14 @@ describe('upnpService tests', () => {
       });
     });
 
-    it('should throw error if port is null', async () => {
-      verifyPrivilegeStub.resolves(true);
-      const req = {
-        params: {
-          port: null,
-        },
-        query: {
-          test: 'test',
-        },
-      };
-      const res = generateResponse();
-
-      await upnpService.removeMapPortApi(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No Port address specified.',
-        },
-      });
+    it('is routed with port a required whole number', () => {
+      const route = routeTable.find((entry) => entry.handler === 'upnpService#removeMapPortApi');
+      expect(route.inputs).to.deep.equal({ port: 'integer' });
     });
 
-    it('should throw error if port is undefined', async () => {
+    it('should show a proper message for the port given', async () => {
       verifyPrivilegeStub.resolves(true);
-      const req = {
-        params: {
-          test: 'test2',
-        },
-        query: {
-          test: 'test',
-        },
-      };
-      const res = generateResponse();
-
-      await upnpService.removeMapPortApi(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No Port address specified.',
-        },
-      });
-    });
-
-    it('should show a proper message if port is given in the params', async () => {
-      verifyPrivilegeStub.resolves(true);
-      const req = {
-        params: {
-          port: '1234',
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { port: 1234 } };
       const res = generateResponse();
 
       await upnpService.removeMapPortApi(req, res);
@@ -2090,35 +1956,6 @@ describe('upnpService tests', () => {
       });
     });
 
-    it('should show a proper message if port is given in the query', async () => {
-      verifyPrivilegeStub.resolves(true);
-      const req = {
-        query: {
-          port: '1234',
-        },
-        params: {
-          test: 'test',
-        },
-      };
-      const res = generateResponse();
-
-      await upnpService.removeMapPortApi(req, res);
-
-      sinon.assert.calledWithExactly(removeMappingSpy, {
-        public: 1234,
-        protocol: 'TCP',
-        signal: sinon.match.instanceOf(AbortSignal),
-      });
-      sinon.assert.calledWithExactly(removeMappingSpy, {
-        public: 1234,
-        protocol: 'UDP',
-        signal: sinon.match.instanceOf(AbortSignal),
-      });
-      sinon.assert.calledOnceWithExactly(res.json, {
-        status: 'success',
-        data: { code: undefined, name: undefined, message: 'Port unmapped' },
-      });
-    });
   });
 
   describe('getMapApi tests', () => {

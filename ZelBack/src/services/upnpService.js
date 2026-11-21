@@ -184,9 +184,8 @@ function startMapping(apiport, { attempt = verifyAndMap, learn = learnLeaseRenew
  */
 async function adjustFirewallForUPNP() {
   try {
-    let { routerIP } = userconfig.initial;
-    routerIP = serviceHelper.ensureString(routerIP);
-    if (routerIP) {
+    const { routerIP } = userconfig.initial;
+    if (typeof routerIP === 'string' && routerIP) {
       const firewallActive = await ufw.isFirewallActive();
       if (firewallActive) {
         // standard rules for upnp, then one pair per home node ws port
@@ -426,7 +425,7 @@ async function reconcileFluxadmMapping(apiport) {
       logError: false,
       params: ['is-enabled', fluxadmPort.sshdSocket],
     });
-    await portReconciler.onRouter((client) => matchFluxadmMapping(client, port, serviceHelper.ensureString(unitState).trim() === 'enabled'));
+    await portReconciler.onRouter((client) => matchFluxadmMapping(client, port, unitState.trim() === 'enabled'));
   } catch (error) {
     log.error(`fluxadm access - UPnP mapping for port ${port} failed: ${error.message}`);
   }
@@ -835,15 +834,10 @@ async function mapPortApi(req, res) {
   try {
     const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
     if (authorized) {
-      let { port } = req.params;
-      port = port || req.query.port;
-      if (port === undefined || port === null) {
-        throw new Error('No Port address specified.');
-      }
+      const { port } = req.inputs;
       if (!serviceHelper.validPort(port)) {
         throw new Error(`Port must be a whole number between 1 and ${MAX_PORT}`);
       }
-      port = serviceHelper.ensureNumber(port);
       await portReconciler.onRouter((client) => mapManualEntry(client, port));
       const message = messageHelper.createSuccessMessage('Port mapped');
       res.json(message);
@@ -871,15 +865,10 @@ async function removeMapPortApi(req, res) {
   try {
     const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
     if (authorized) {
-      let { port } = req.params;
-      port = port || req.query.port;
-      if (port === undefined || port === null) {
-        throw new Error('No Port address specified.');
-      }
+      const { port } = req.inputs;
       if (!serviceHelper.validPort(port)) {
         throw new Error(`Port must be a whole number between 1 and ${MAX_PORT}`);
       }
-      port = serviceHelper.ensureNumber(port);
       await portReconciler.onRouter((client) => unmapManualEntry(client, port));
       const message = messageHelper.createSuccessMessage('Port unmapped');
       res.json(message);
