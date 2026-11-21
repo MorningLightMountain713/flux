@@ -69,7 +69,7 @@ async function bootAndPeer(env) {
 async function nanoCpusOf(container, component) {
   const { stdout } = await execInContainer(
     container,
-    `docker inspect --format '{{.HostConfig.NanoCpus}}' flux${component}`,
+    `docker inspect --format '{{.HostConfig.NanoCpus}}' ${component}`,
   );
   return Number(stdout.trim());
 }
@@ -77,7 +77,7 @@ async function nanoCpusOf(container, component) {
 async function containerNamesOn(container, component) {
   const { stdout } = await execInContainer(
     container,
-    `docker ps -a --format '{{.Names}}' --filter name=flux${component}`,
+    `docker ps -a --format '{{.Names}}' --filter name=${component}`,
   );
   return stdout.split('\n').map((name) => name.trim()).filter(Boolean);
 }
@@ -104,7 +104,7 @@ describe('1903 a component always runs under a CPU limit', function suite() {
       const res = await registerApp(env.clients[0].url, nodeKey(1), spec);
 
       expect(res.status, 'a component asking for no cpu was accepted').to.equal('error');
-      expect(res.data?.message ?? '').to.include('must have cpu of at least 0.1');
+      expect(res.data?.message ?? '').to.include('below the minimum of 0.1 cores');
     });
 
     it('is refused when a component asks for cpu that is not a whole number of shares', async function test() {
