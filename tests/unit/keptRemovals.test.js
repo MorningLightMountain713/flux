@@ -6,27 +6,28 @@ const proxyquire = require('proxyquire').noCallThru();
 const { asConfig } = require('./fixtures/config');
 
 const ADDRESS = '10.0.0.1:16127';
+const OWN_KEY = '04own';
 
 describe('keptRemovals', () => {
   let keptRemovals;
-  let ownAddressStub;
+  let holdersStub;
+  let ownKeyStub;
   let findStub;
   let updateOneStub;
   let removeStub;
   let broadcastStub;
   let canSendMessagesStub;
-  let knownAddressStub;
   let hostedKeysStub;
   let logStub;
 
   beforeEach(() => {
-    ownAddressStub = sinon.stub().resolves({ socketAddress: ADDRESS, movedFrom: null });
+    holdersStub = sinon.stub().resolves([]);
+    ownKeyStub = sinon.stub().resolves(OWN_KEY);
     findStub = sinon.stub().resolves([]);
     updateOneStub = sinon.stub().resolves();
     removeStub = sinon.stub().resolves();
     broadcastStub = sinon.stub().resolves();
     canSendMessagesStub = sinon.stub().returns(true);
-    knownAddressStub = sinon.stub().returns(ADDRESS);
     hostedKeysStub = sinon.stub().resolves([]);
     logStub = { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() };
     keptRemovals = proxyquire('../../ZelBack/src/services/appLifecycle/keptRemovals', {
@@ -45,11 +46,9 @@ describe('keptRemovals', () => {
       '../../lib/log': logStub,
       '../nodeConfirmationService': { canSendMessages: canSendMessagesStub },
       '../fluxCommunicationMessagesSender': { broadcastMessageToAll: broadcastStub },
-      '../fluxNetworkHelper': { getKnownLocalSocketAddress: knownAddressStub },
+      '../fluxNetworkHelper': { getFluxNodePublicKey: ownKeyStub },
       '../appDatabase/appRecords': { hostedInstances: () => ({ keys: hostedKeysStub }) },
-      '../appDatabase/ownAddressRepository': { read: ownAddressStub },
-      '../appMessaging/messageStore': { APP_STATE_EVENT_TYPES: { APPRUNNING: 'apprunning' } },
-      '../utils/appConstants': { globalAppStateEvents: 'appstateevents' },
+      '../appDatabase/registryManager': { signedHoldersOf: holdersStub },
     });
   });
 
@@ -57,8 +56,8 @@ describe('keptRemovals', () => {
     sinon.restore();
   });
 
-  // this node's own rows of the app, as the location store answers them
-  const ownRows = (rows) => findStub.callsFake(async (database, collection) => (collection === 'appstateevents' ? rows : []));
+  // the holders of the app by their signed word, this node among them when it announced it
+  const holders = (list) => holdersStub.resolves(list);
   const keeps = () => updateOneStub.getCalls().filter((call) => call.args[1] === 'unannouncedRemovals').map((call) => call.args.slice(2));
 
   describe('sendRemoval', () => {
@@ -75,11 +74,11 @@ describe('keptRemovals', () => {
   describe('keepRemoval', () => {
     it('is kept until this node\'s own row of the app expires', async () => {
       const expireAt = new Date(Date.now() + 600_000);
-      ownRows([{ expireAt }]);
+      holders([{ key: '04other', ip: '10.0.0.7:16127', expireAt: new Date(Date.now() + 900_000) }, { key: OWN_KEY, ip: ADDRESS, expireAt }]);
 
-      await keptRemovals.keepRemoval('App', 's1', ADDRESS);
+      await keptRemovals.keepRemoval('App', 's1');
 
-      sinon.assert.calledOnceWithMatch(findStub, { name: 'globalapps' }, 'appstateevents', { ip: { $in: [ADDRESS] }, type: 'apprunning', appNames: 'app' });
+      sinon.assert.calledOnceWithMatch(holdersStub, 'App', sinon.match.number);
       expect(keeps()).to.deep.equal([[
         { appName: 'App', replica: 's1' },
         { $set: { appName: 'App', replica: 's1' }, $max: { expireAt } },
@@ -87,54 +86,47 @@ describe('keptRemovals', () => {
       ]]);
     });
 
-    it('finds its rows at the address a move took it from, and keeps the latest expiry', async () => {
-      const MOVED_TO = '10.0.0.9:16127';
-      const later = new Date(Date.now() + 900_000);
-      ownAddressStub.resolves({ socketAddress: MOVED_TO, movedFrom: ADDRESS });
-      knownAddressStub.returns(MOVED_TO);
-      ownRows([{ expireAt: new Date(Date.now() + 600_000) }, { expireAt: later }]);
+    it('finds its row at whichever address it announced from', async () => {
+      const expireAt = new Date(Date.now() + 600_000);
+      holders([{ key: OWN_KEY, ip: '10.0.0.200:16127', expireAt }]);
 
-      await keptRemovals.keepRemoval('app', null, MOVED_TO);
+      await keptRemovals.keepRemoval('app', null);
 
-      sinon.assert.calledOnceWithMatch(findStub, sinon.match.any, 'appstateevents', { ip: { $in: [MOVED_TO, ADDRESS] } });
-      expect(keeps().map(([, update]) => update.$max.expireAt)).to.deep.equal([later]);
-    });
-
-    it('reads the rows at the address this node adopted, when it has none now', async () => {
-      knownAddressStub.returns(null);
-      ownRows([{ expireAt: new Date(Date.now() + 600_000) }]);
-
-      await keptRemovals.keepRemoval('app', null, null);
-
-      sinon.assert.calledWithMatch(findStub, sinon.match.any, 'appstateevents', { ip: { $in: [ADDRESS] } });
-      expect(keeps()).to.have.length(1);
+      expect(keeps().map(([, update]) => update.$max.expireAt)).to.deep.equal([expireAt]);
     });
 
     it('is not kept when no unexpired row of the app is left on this node to cancel', async () => {
-      ownRows([{ expireAt: new Date(Date.now() - 1000) }]);
+      holders([{ key: OWN_KEY, ip: ADDRESS, expireAt: new Date(Date.now() - 1000) }]);
 
-      await keptRemovals.keepRemoval('app', null, ADDRESS);
+      await keptRemovals.keepRemoval('app', null);
 
-      // the canary: the rows of the app on this node were read
-      sinon.assert.calledOnce(findStub);
+      // the canary: the app's holders were read
+      sinon.assert.calledOnce(holdersStub);
       expect(keeps()).to.have.length(0);
     });
 
-    it('is not kept when this node knows no address of its own', async () => {
-      knownAddressStub.returns(null);
-      ownAddressStub.resolves(null);
+    it('is not kept when only another node holds the app', async () => {
+      holders([{ key: '04other', ip: ADDRESS, expireAt: new Date(Date.now() + 600_000) }]);
 
-      await keptRemovals.keepRemoval('app', null, null);
+      await keptRemovals.keepRemoval('app', null);
 
-      sinon.assert.notCalled(findStub);
+      expect(keeps()).to.have.length(0);
+    });
+
+    it('is not kept when this node cannot read its own key', async () => {
+      ownKeyStub.resolves(null);
+
+      await keptRemovals.keepRemoval('app', null);
+
+      sinon.assert.notCalled(holdersStub);
       expect(keeps()).to.have.length(0);
     });
 
     it('logs a store it cannot write, and does not throw', async () => {
-      ownRows([{ expireAt: new Date(Date.now() + 600_000) }]);
+      holders([{ key: OWN_KEY, ip: ADDRESS, expireAt: new Date(Date.now() + 600_000) }]);
       updateOneStub.rejects(new Error('db down'));
 
-      await keptRemovals.keepRemoval('app', null, ADDRESS);
+      await keptRemovals.keepRemoval('app', null);
 
       sinon.assert.calledOnce(logStub.error);
     });

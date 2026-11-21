@@ -761,7 +761,7 @@ describe('appUninstaller tests', () => {
       expect(result.status, 'the removal itself stands').to.equal(appUninstaller.UninstallStatus.REMOVED);
       sinon.assert.called(canSendMessagesStub);
       sinon.assert.notCalled(broadcast);
-      sinon.assert.calledOnceWithExactly(keepRemovalStub, 'leaving', null, '7.7.7.7:16127');
+      sinon.assert.calledOnceWithExactly(keepRemovalStub, 'leaving', null);
     });
 
     it('keeps the removal of the replica it names, while this node\'s address is unknown', async () => {
@@ -772,7 +772,7 @@ describe('appUninstaller tests', () => {
       });
 
       sinon.assert.notCalled(broadcast);
-      sinon.assert.calledOnceWithExactly(keepRemovalStub, 'pinned', 's1', null);
+      sinon.assert.calledOnceWithExactly(keepRemovalStub, 'pinned', 's1');
     });
 
     it('keeps nothing for a removal it sends', async () => {

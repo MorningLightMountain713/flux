@@ -991,7 +991,7 @@ async function uninstallApplication(appName, options = {}) {
       // a removal waits for the cycle above. A removal it cannot send now is kept
       // and sent by the announcement cycle once it can.
       if (!ip || !nodeConfirmationService.canSendMessages()) {
-        await keptRemovals.keepRemoval(appName, replica ?? null, ip);
+        await keptRemovals.keepRemoval(appName, replica ?? null);
       } else {
         keptRemovals.sendRemoval(appName, replica ?? null, ip)
           .catch((e) => log.warn(`appremoved broadcast failed: ${e.message}`));
