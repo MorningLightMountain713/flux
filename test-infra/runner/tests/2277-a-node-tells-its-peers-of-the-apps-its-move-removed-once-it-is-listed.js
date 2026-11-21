@@ -65,7 +65,7 @@ describe('a node tells its peers of the apps its move removed once it is listed'
   const staticApp = `e2emovestatic${stamp}`;
   const client = (i) => env.clients[i];
   const socketOf = (ip) => (String(ip).includes(':') ? String(ip) : `${ip}:${API_PORT}`);
-  const watcherRows = async (appName) => (await dbClient(WATCHER + 1).getAppLocations(appName)).map((row) => socketOf(row.ip));
+  const watcherRows = async (appName) => (await client(WATCHER).appLocationRows(appName)).map((row) => socketOf(row.ip));
   const heardRemoval = (afterId) => client(WATCHER).getEventBuffer()
     .find((e) => e.id > afterId && e.event === 'network:appremoved' && e.data?.name === staticApp) ?? null;
   let fromIp;

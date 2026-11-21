@@ -168,7 +168,7 @@ describe('registry and location reads wait for their store after a restart', fun
       // and a node installing one refuses an install by hand. Every node lists each
       // at its full count before anything is installed here.
       const INSTANCES = buildAppSpec({ name: appNames[0] }).instances;
-      await waitFor(async () => (await Promise.all(env.clients.flatMap((c, i) => appNames.map(async (n) => (await dbClient(i + 1).getAppLocations(n)).length >= INSTANCES))))
+      await waitFor(async () => (await Promise.all(env.clients.flatMap((c, i) => appNames.map(async (n) => (await c.appLocationRows(n)).length >= INSTANCES))))
         .every(Boolean), { timeout: 300000, interval: 3000, label: 'every node lists each registered app at its full count' });
       await stopTicker();
       const hashes = [];

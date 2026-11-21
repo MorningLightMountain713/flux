@@ -9,7 +9,6 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { assertNoEvent, waitFor } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
-import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
@@ -72,7 +71,7 @@ describe('a node is heard while it holds the peers its messages travel by', func
       }],
     });
     await installOnNodes(env, app, [SUBJECT]);
-    await waitFor(async () => (await dbClient(LAST_PEER[0] + 1).getAppLocations(appName)).length === 1, {
+    await waitFor(async () => (await env.clients[LAST_PEER[0]].appLocationRows(appName)).length === 1, {
       timeout: 180000, interval: 3000, label: 'a peer holds the app',
     });
     await untilPeers(4, 'fixture: the node holds its four peers');
@@ -112,7 +111,7 @@ describe('a node is heard while it holds the peers its messages travel by', func
     await env.healPartition([SUBJECT], FIRST_CUT);
     await subject().waitForEvent('messageCapability:changed', (d) => d.capable === true, 120000, { afterId: lostAt });
     await waitFor(async () => {
-      const [row] = await dbClient(LAST_PEER[0] + 1).getAppLocations(appName);
+      const [row] = await env.clients[LAST_PEER[0]].appLocationRows(appName);
       return row && new Date(row.broadcastedAt).getTime() >= healedAt;
     }, { timeout: 60000, interval: 1000, label: 'a peer holds the announcement' });
 

@@ -115,7 +115,7 @@ async function fleetRunningTheApp(hookCtx, appName, { fluxapps = {}, copy = {} }
     .every((row) => row?.hash === app.hash), { timeout: 120000, interval: 2000, label: 'every node online holds the app' });
   await installSeededOnNodes(env, app, [LISTED]);
   const listedIp = env.clients[LISTED].ip;
-  await waitFor(async () => (await Promise.all(others.map(async (i) => (await dbClient(i + 1).getAppLocations(appName))
+  await waitFor(async () => (await Promise.all(others.map(async (i) => (await env.clients[i].appLocationRows(appName))
     .some((row) => String(row.ip).split(':')[0] === listedIp)))).every(Boolean), {
     timeout: 120000, interval: 2000, label: 'the other nodes hold the app at the listed node',
   });
