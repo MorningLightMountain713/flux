@@ -7,6 +7,8 @@ const proxyquire = require('proxyquire').noCallThru();
 
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
 const { asConfig } = require('./fixtures/config');
+const { writeStatus } = require('../../ZelBack/src/services/messageHelper');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 // The seam appInspector resolves a container through. Callers name an app, or one
 // of its components as `<component>_<app>`; the container identifier is whatever
@@ -72,6 +74,7 @@ describe('appInspector tests', () => {
     };
 
     messageHelperStub = {
+      writeStatus,
       createDataMessage: sinon.stub(),
       createErrorMessage: sinon.stub(),
       errUnauthorizedMessage: sinon.stub().returns({
@@ -103,10 +106,6 @@ describe('appInspector tests', () => {
       '../dockerService': dockerServiceStub,
       '../messageHelper': messageHelperStub,
       '../../lib/log': logStub,
-      '../serviceHelper': {
-        ensureString: sinon.stub().returnsArg(0),
-        runCommand: sinon.stub().resolves({ error: null, stdout: 'data', stderr: '' }),
-      },
       '../verificationHelper': verificationHelperStub,
       '../utils/appUtilities': appUtilitiesStub,
       '../utils/cpuBurstHelper': cpuBurstHelperStub,
@@ -739,8 +738,7 @@ describe('appInspector tests', () => {
   describe('appInspect', () => {
     it('should inspect app and return data', async () => {
       const req = {
-        params: { appname: 'testapp' },
-        query: {},
+        inputs: { appname: 'testapp' },
       };
       const res = {
         json: sinon.stub(),
@@ -756,51 +754,20 @@ describe('appInspector tests', () => {
       expect(res.json.calledOnce).to.be.true;
     });
 
-    it('should handle missing appname', async () => {
-      const req = {
-        params: {},
-        query: {},
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({ status: 'error' });
-
-      await appInspector.appInspect(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(logStub.error.called).to.be.true;
+    // The route parses its inputs (lib/routeInputs): an absent appname never
+    // reaches the handler.
+    it('is routed with appname required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appManagement/appInspector#appInspect');
+      expect(route.inputs).to.deep.equal({ appname: 'string' });
     });
   });
 
   describe('appTop tests', () => {
-    it('should return error if no params were passed', async () => {
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No Flux App specified',
-        },
-      });
-
-      await appInspector.appTop(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(logStub.error.called).to.be.true;
+    // The route parses its inputs (lib/routeInputs): an absent appname never
+    // reaches the handler.
+    it('is routed with appname required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appManagement/appInspector#appTop');
+      expect(route.inputs).to.deep.equal({ appname: 'string' });
     });
 
     it('should return error if user has no appowner privileges', async () => {
@@ -809,9 +776,6 @@ describe('appInspector tests', () => {
         '../dockerService': dockerServiceStub,
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': {
-          ensureString: sinon.stub().returnsArg(0),
-        },
         '../verificationHelper': {
           verifyPrivilege: sinon.stub().resolves(false),
         },
@@ -821,11 +785,8 @@ describe('appInspector tests', () => {
       });
 
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -852,9 +813,6 @@ describe('appInspector tests', () => {
         '../dockerService': dockerServiceStub,
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': {
-          ensureString: sinon.stub().returnsArg(0),
-        },
         '../verificationHelper': {
           verifyPrivilege: sinon.stub().resolves(false),
         },
@@ -864,11 +822,8 @@ describe('appInspector tests', () => {
       });
 
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -893,11 +848,8 @@ describe('appInspector tests', () => {
 
     it('should top app, underscore in the name', async () => {
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -927,7 +879,6 @@ describe('appInspector tests', () => {
         '../appRuntime/deploymentProvider': deploymentProviderStub({ resolveRequestContainer }),
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': { ensureString: sinon.stub().returnsArg(0) },
         '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(true) },
         '../utils/appUtilities': { getContainerStorage: sinon.stub().returns(0) },
       });
@@ -935,7 +886,7 @@ describe('appInspector tests', () => {
       dockerServiceStub.appDockerTop = sinon.stub().resolves('some data');
       messageHelperStub.createDataMessage.returns({ status: 'success', data: 'some data' });
 
-      const req = { params: { appname: 'test_myappname' }, query: {} };
+      const req = { inputs: { appname: 'test_myappname' } };
       // appTop answers through res on every path in this tree - there is no
       // res-less return - so the assertion reads what it wrote.
       const res = { json: sinon.stub().returnsArg(0) };
@@ -949,11 +900,8 @@ describe('appInspector tests', () => {
 
     it('should top app, no underscore in the name', async () => {
       const req = {
-        params: {
+        inputs: {
           appname: 'myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -975,32 +923,11 @@ describe('appInspector tests', () => {
   });
 
   describe('appLog tests', () => {
-    it('should return error if no app name was passed', async () => {
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No Flux App specified',
-        },
-      });
-
-      await appInspector.appLog(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(logStub.error.called).to.be.true;
+    // The route parses its inputs (lib/routeInputs): an absent appname never
+    // reaches the handler.
+    it('is routed with appname required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appManagement/appInspector#appLog');
+      expect(route.inputs).to.deep.equal({ appname: 'string', lines: 'string?' });
     });
 
     it('should return error if user has no appowner privileges', async () => {
@@ -1009,10 +936,6 @@ describe('appInspector tests', () => {
         '../dockerService': dockerServiceStub,
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': {
-          ensureString: sinon.stub().returnsArg(0),
-          dockerBufferToString: sinon.stub().returnsArg(0),
-        },
         '../verificationHelper': {
           verifyPrivilege: sinon.stub().resolves(false),
         },
@@ -1022,11 +945,8 @@ describe('appInspector tests', () => {
       });
 
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1056,9 +976,6 @@ describe('appInspector tests', () => {
         },
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': {
-          ensureString: sinon.stub().returnsArg(0),
-        },
         '../verificationHelper': {
           verifyPrivilege: sinon.stub().resolves(true),
         },
@@ -1068,12 +985,9 @@ describe('appInspector tests', () => {
       });
 
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
           lines: '10',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1099,9 +1013,6 @@ describe('appInspector tests', () => {
         },
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': {
-          ensureString: sinon.stub().returnsArg(0),
-        },
         '../verificationHelper': {
           verifyPrivilege: sinon.stub().resolves(true),
         },
@@ -1111,12 +1022,9 @@ describe('appInspector tests', () => {
       });
 
       const req = {
-        params: {
+        inputs: {
           appname: 'myappname',
           lines: '10',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1142,9 +1050,6 @@ describe('appInspector tests', () => {
         },
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': {
-          ensureString: sinon.stub().returnsArg(0),
-        },
         '../verificationHelper': {
           verifyPrivilege: sinon.stub().resolves(true),
         },
@@ -1154,11 +1059,8 @@ describe('appInspector tests', () => {
       });
 
       const req = {
-        params: {
+        inputs: {
           appname: 'myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1177,32 +1079,11 @@ describe('appInspector tests', () => {
   });
 
   describe('appStats tests', () => {
-    it('should return error if no app name was passed', async () => {
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No Flux App specified',
-        },
-      });
-
-      await appInspector.appStats(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(logStub.error.called).to.be.true;
+    // The route parses its inputs (lib/routeInputs): an absent appname never
+    // reaches the handler.
+    it('is routed with appname required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appManagement/appInspector#appStats');
+      expect(route.inputs).to.deep.equal({ appname: 'string' });
     });
 
     it('should return error if user has no appowner privileges', async () => {
@@ -1211,9 +1092,6 @@ describe('appInspector tests', () => {
         '../dockerService': dockerServiceStub,
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': {
-          ensureString: sinon.stub().returnsArg(0),
-        },
         '../verificationHelper': {
           verifyPrivilege: sinon.stub().resolves(false),
         },
@@ -1223,11 +1101,8 @@ describe('appInspector tests', () => {
       });
 
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1278,7 +1153,7 @@ describe('appInspector tests', () => {
       }
 
       beforeEach(() => {
-        req = { params: { appname: 'myapp' }, query: {} };
+        req = { inputs: { appname: 'myapp' } };
         res = { json: sinon.stub() };
         messageHelperStub.createDataMessage.returnsArg(0);
         dockerServiceStub.dockerContainerStats = sinon.stub().resolves({
@@ -1613,7 +1488,6 @@ describe('appInspector tests', () => {
         // The handler resolves the container through this seam before reading the
         // monitoring store; unstubbed it reaches the database.
         '../appRuntime/deploymentProvider': deploymentProviderStub(),
-        '../serviceHelper': { ensureString: sinon.stub().returnsArg(0) },
         '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(authorized) },
         '../utils/appUtilities': { getContainerStorage: sinon.stub().returns(0) },
         '../utils/cpuBurstHelper': { isBurstActive: sinon.stub().resolves(false) },
@@ -1625,7 +1499,7 @@ describe('appInspector tests', () => {
     let res;
 
     beforeEach(() => {
-      req = { params: { appname: 'test_myapp' }, query: {} };
+      req = { inputs: { appname: 'test_myapp' } };
       res = { json: sinon.stub() };
       globalStateStub.appsMonitored = { test_myapp: { statsStore: stats } };
     });
@@ -1660,7 +1534,6 @@ describe('appInspector tests', () => {
         '../dockerService': dockerServiceStub,
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': { ensureString: sinon.stub().returnsArg(0) },
         '../verificationHelper': { verifyPrivilege },
         '../utils/appUtilities': { getContainerStorage: sinon.stub().returns(0) },
         '../utils/cpuBurstHelper': { isBurstActive: sinon.stub().resolves(false) },
@@ -1673,32 +1546,11 @@ describe('appInspector tests', () => {
   });
 
   describe('appMonitorAPI tests', () => {
-    it('should return error if no app name was passed', async () => {
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No Flux App specified',
-        },
-      });
-
-      await appInspector.appMonitorAPI(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(logStub.error.called).to.be.true;
+    // The route parses its inputs (lib/routeInputs): an absent appname never
+    // reaches the handler.
+    it('is routed with appname required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appManagement/appInspector#appMonitorAPI');
+      expect(route.inputs).to.deep.equal({ appname: 'string', range: 'integer?' });
     });
 
     it('should return error if user has no appowner privileges', async () => {
@@ -1707,9 +1559,6 @@ describe('appInspector tests', () => {
         '../dockerService': dockerServiceStub,
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': {
-          ensureString: sinon.stub().returnsArg(0),
-        },
         '../verificationHelper': {
           verifyPrivilege: sinon.stub().resolves(false),
         },
@@ -1719,11 +1568,8 @@ describe('appInspector tests', () => {
       });
 
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1746,11 +1592,8 @@ describe('appInspector tests', () => {
 
     it('should return app monitor data, underscore in the name', async () => {
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1773,11 +1616,8 @@ describe('appInspector tests', () => {
 
     it('should return app monitor data, no underscore in the name', async () => {
       const req = {
-        params: {
+        inputs: {
           appname: 'myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1800,11 +1640,8 @@ describe('appInspector tests', () => {
 
     it('should return error if app is not monitored', async () => {
       const req = {
-        params: {
+        inputs: {
           appname: 'test_nonexistent',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1828,32 +1665,11 @@ describe('appInspector tests', () => {
 
 
   describe('appChanges tests', () => {
-    it('should return error if no app name was passed', async () => {
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No Flux App specified',
-        },
-      });
-
-      await appInspector.appChanges(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(logStub.error.called).to.be.true;
+    // The route parses its inputs (lib/routeInputs): an absent appname never
+    // reaches the handler.
+    it('is routed with appname required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appManagement/appInspector#appChanges');
+      expect(route.inputs).to.deep.equal({ appname: 'string' });
     });
 
     it('should return error if user has no appowner privileges', async () => {
@@ -1862,9 +1678,6 @@ describe('appInspector tests', () => {
         '../dockerService': dockerServiceStub,
         '../messageHelper': messageHelperStub,
         '../../lib/log': logStub,
-        '../serviceHelper': {
-          ensureString: sinon.stub().returnsArg(0),
-        },
         '../verificationHelper': {
           verifyPrivilege: sinon.stub().resolves(false),
         },
@@ -1874,11 +1687,8 @@ describe('appInspector tests', () => {
       });
 
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1901,11 +1711,8 @@ describe('appInspector tests', () => {
 
     it('should return app changes, underscore in the name', async () => {
       const req = {
-        params: {
+        inputs: {
           appname: 'test_myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1926,11 +1733,8 @@ describe('appInspector tests', () => {
 
     it('should return app changes, no underscore in the name', async () => {
       const req = {
-        params: {
+        inputs: {
           appname: 'myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -1951,11 +1755,8 @@ describe('appInspector tests', () => {
 
     it('should return error if docker throws', async () => {
       const req = {
-        params: {
+        inputs: {
           appname: 'myappname',
-        },
-        query: {
-          test2: 'test2',
         },
       };
       const res = {
@@ -2632,13 +2433,12 @@ describe('appInspector tests', () => {
           '../dockerService': dockerServiceStub,
           '../messageHelper': messageHelperStub,
           '../../lib/log': logStub,
-          '../serviceHelper': { ensureString: sinon.stub().returnsArg(0) },
           '../verificationHelper': { verifyPrivilege },
           '../utils/appUtilities': { getContainerStorage: sinon.stub().returns(0) },
           '../utils/cpuBurstHelper': { isBurstActive: sinon.stub().resolves(false) },
         });
 
-        const req = { params: { appname: 'myapp' }, query: {} };
+        const req = { inputs: { appname: 'myapp' } };
         const res = {
           json: sinon.stub(),
           setHeader: sinon.stub(),
@@ -2654,9 +2454,16 @@ describe('appInspector tests', () => {
     });
   });
 
-  // Outside the table above: appExec reads its operands from the request body, so
-  // it needs a request that emits them. The privilege is the container terminal's.
+  // Outside the table above: appExec reads its operands from the request body. The
+  // privilege is the container terminal's.
   describe('appExec', () => {
+    // The route parses its body (lib/routeInputs): an absent appname or cmd never
+    // reaches the handler.
+    it('is routed with appname and cmd required and env optional', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appManagement/appInspector#appExec');
+      expect(route.body).to.deep.equal({ appname: 'string', cmd: 'json', env: 'json?' });
+    });
+
     it('asks for the privilege the container terminal asks for', async () => {
       const verifyPrivilege = sinon.stub().resolves(false);
       const inspector = proxyquire('../../ZelBack/src/services/appManagement/appInspector', {
@@ -2670,18 +2477,10 @@ describe('appInspector tests', () => {
         '../utils/cpuBurstHelper': { isBurstActive: sinon.stub().resolves(false) },
       });
 
-      // The handler accumulates the body itself, so deliver it the way http does
-      // and await the 'end' listener's own async work.
-      const handlers = {};
-      const req = {
-        on: (event, cb) => { handlers[event] = cb; },
-        headers: {},
-      };
+      const req = { inputs: { body: { appname: 'mycomponent_myapp', cmd: ['ls'] } }, headers: {} };
       const res = { json: sinon.stub(), setHeader: sinon.stub(), end: sinon.stub() };
 
-      inspector.appExec(req, res);
-      handlers.data(JSON.stringify({ appname: 'mycomponent_myapp', cmd: ['ls'] }));
-      await handlers.end();
+      await inspector.appExec(req, res);
 
       sinon.assert.calledOnceWithExactly(verifyPrivilege, Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: 'myapp' });
     });
@@ -2720,8 +2519,7 @@ describe('appInspector tests', () => {
         '../utils/cpuBurstHelper': { isBurstActive: sinon.stub().resolves(false) },
       });
 
-      const handlers = {};
-      const req = { on: (event, cb) => { handlers[event] = cb; }, headers: {} };
+      const req = { inputs: { body: { appname: 'mycomponent_myapp', cmd: ['ls'] } }, headers: {} };
       const written = [];
       const res = {
         json: sinon.stub(),
@@ -2735,9 +2533,7 @@ describe('appInspector tests', () => {
         },
       };
 
-      inspector.appExec(req, res);
-      handlers.data(JSON.stringify({ appname: 'mycomponent_myapp', cmd: ['ls'] }));
-      await handlers.end();
+      await inspector.appExec(req, res);
 
       expect(written, 'the failure was never reported').to.not.be.empty;
       written.forEach((chunk) => expect(chunk).to.be.a('string'));
@@ -2774,13 +2570,10 @@ describe('appInspector tests', () => {
         },
       });
 
-      const handlers = {};
-      const req = { on: (event, cb) => { handlers[event] = cb; }, headers: {} };
+      const req = { inputs: { body: { appname: 'mycomponent_myapp', cmd: ['ls'] } }, headers: {} };
       const res = { json: sinon.stub(), setHeader: sinon.stub(), end: sinon.stub(), write: sinon.stub() };
 
-      inspector.appExec(req, res);
-      handlers.data(JSON.stringify({ appname: 'mycomponent_myapp', cmd: ['ls'] }));
-      await handlers.end();
+      await inspector.appExec(req, res);
 
       sinon.assert.calledWith(
         messageHelperStub.createErrorMessage,

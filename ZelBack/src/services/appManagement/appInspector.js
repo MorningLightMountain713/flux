@@ -1,7 +1,6 @@
 'use strict';
 
 const config = require('config');
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const messageHelper = require('../messageHelper');
 const dockerService = require('../dockerService');
@@ -13,7 +12,6 @@ const cpuThrottleExemption = require('../utils/cpuThrottleExemption');
 const log = require('../../lib/log');
 const { getContainerStorage } = require('../utils/appUtilities');
 const { Privilege, authOf } = require('../utils/privileges');
-const bodyLimit = require('../utils/bodyLimit');
 
 const dosState = 0;
 const dosMessage = null;
@@ -27,12 +25,7 @@ const dosMessage = null;
  */
 async function appTop(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -74,15 +67,7 @@ async function appTop(req, res) {
  */
 async function appLog(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-
-    let { lines } = req.params;
-    lines = lines || req.query.lines || 'all';
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname, lines = 'all' } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -117,20 +102,14 @@ async function appLog(req, res) {
  */
 async function appLogPolling(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    let { lines } = req.params;
-    lines = lines || req.query.lineCount || 'all';
-    let { since } = req.params;
-    since = since || req.query.since || '';
-    // A query parameter, not a path segment: the route has three optional
-    // segments and a fourth would not match, so a reader sending its position to
-    // a node that predates this would be answered with a 404 rather than logs.
-    const { cursor } = req.query;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    // `lines` is the path segment, `lineCount` its query form. `cursor` is a
+    // query parameter, not a path segment: the route has three optional segments
+    // and a fourth would not match, so a reader sending its position to a node
+    // that predates it would be answered with a 404 rather than logs.
+    const {
+      appname, lineCount, since = '', cursor,
+    } = req.inputs;
+    const lines = req.inputs.lines ?? lineCount ?? 'all';
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -212,12 +191,7 @@ async function appLogPolling(req, res) {
  */
 async function appInspect(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -252,12 +226,7 @@ async function appInspect(req, res) {
  */
 async function appStats(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -520,12 +489,7 @@ function appMonitor(appname, range = null) {
  */
 async function appMonitorAPI(req, res) {
   try {
-    const appname = req.params.appname || req.query.appname;
-    const range = req.params.range || req.query.range || null;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname, range = null } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -741,83 +705,62 @@ function ensureAppMonitoring(appName) {
  * @returns {Promise<void>}
  */
 async function appExec(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    try {
-      const processedBody = serviceHelper.ensureObject(body);
-
-      if (!processedBody.appname) {
-        throw new Error('No Flux App specified');
-      }
-
-      if (!processedBody.cmd) {
-        throw new Error('No command specified');
-      }
-
-      const mainAppName = deploymentProvider.appNameFromRequest(processedBody.appname);
-
-      // The container terminal's privilege: it reaches this component with more -
-      // an interactive session on a caller-named user - so a narrower gate here
-      // refuses nothing.
-      const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: mainAppName });
-      if (authorized === true) {
-        let cmd = processedBody.cmd || [];
-        let env = processedBody.env || [];
-
-        cmd = serviceHelper.ensureObject(cmd);
-        env = serviceHelper.ensureObject(env);
-
-        const containers = await dockerService.dockerListContainers(true);
-        const identifier = await deploymentProvider.resolveRequestContainer(processedBody.appname);
-        const myContainer = containers.find((container) => (container.Names[0] === dockerService.getAppDockerNameIdentifier(identifier) || container.Id === processedBody.appname));
-
-        // An owner may ask any node about their app, and most nodes do not run
-        // it. That is an ordinary answer, not a crash: without this the find
-        // returns undefined and the caller is told it cannot read Id.
-        if (!myContainer) {
-          throw new Error(`Application ${processedBody.appname} is not installed on this node`);
-        }
-
-        const dockerContainer = dockerService.getDockerContainerHandle(myContainer.Id);
-
-        res.setHeader('Content-Type', 'application/json');
-
-        dockerService.dockerContainerExec(dockerContainer, cmd, env, res, (error) => {
-          if (error) {
-            log.error(error);
-            const errorResponse = messageHelper.createErrorMessage(
-              error.message || error,
-              error.name,
-              error.code,
-            );
-            // createErrorMessage returns an OBJECT and res.write takes only a
-            // string or a buffer, so the path that exists to report the failure
-            // threw while reporting it - from inside the same callback, which is
-            // an exit rather than a 500.
-            res.write(serviceHelper.ensureString(errorResponse));
-            res.end();
-          } else {
-            res.end();
-          }
-        });
-      } else {
-        const errMessage = messageHelper.errUnauthorizedMessage();
-        res.json(errMessage);
-      }
-    } catch (error) {
-      log.error(error);
-      const errorResponse = messageHelper.createErrorMessage(
-        error.message || error,
-        error.name,
-        error.code,
-      );
-      res.json(errorResponse);
+  try {
+    const { appname, cmd, env = [] } = req.inputs.body;
+    if (!Array.isArray(cmd) || !cmd.every((arg) => typeof arg === 'string')) {
+      throw new Error('cmd must be a list of arguments');
     }
-  });
+    if (!Array.isArray(env) || !env.every((entry) => typeof entry === 'string')) {
+      throw new Error('env must be a list of NAME=value entries');
+    }
+
+    const mainAppName = deploymentProvider.appNameFromRequest(appname);
+
+    // The container terminal's privilege: it reaches this component with more -
+    // an interactive session on a caller-named user - so a narrower gate here
+    // refuses nothing.
+    const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: mainAppName });
+    if (authorized === true) {
+      const containers = await dockerService.dockerListContainers(true);
+      const identifier = await deploymentProvider.resolveRequestContainer(appname);
+      const myContainer = containers.find((container) => (container.Names[0] === dockerService.getAppDockerNameIdentifier(identifier) || container.Id === appname));
+
+      // An owner may ask any node about their app, and most nodes do not run
+      // it. That is an ordinary answer, not a crash: without this the find
+      // returns undefined and the caller is told it cannot read Id.
+      if (!myContainer) {
+        throw new Error(`Application ${appname} is not installed on this node`);
+      }
+
+      const dockerContainer = dockerService.getDockerContainerHandle(myContainer.Id);
+
+      res.setHeader('Content-Type', 'application/json');
+
+      dockerService.dockerContainerExec(dockerContainer, cmd, env, res, (error) => {
+        if (error) {
+          log.error(error);
+          const errorResponse = messageHelper.createErrorMessage(
+            error.message || error,
+            error.name,
+            error.code,
+          );
+          messageHelper.writeStatus(res, errorResponse);
+        }
+        res.end();
+      });
+    } else {
+      const errMessage = messageHelper.errUnauthorizedMessage();
+      res.json(errMessage);
+    }
+  } catch (error) {
+    log.error(error);
+    const errorResponse = messageHelper.createErrorMessage(
+      error.message || error,
+      error.name,
+      error.code,
+    );
+    res.json(errorResponse);
+  }
 }
 
 /**
@@ -828,12 +771,7 @@ async function appExec(req, res) {
  */
 async function appChanges(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
