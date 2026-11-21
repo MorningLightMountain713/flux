@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const qs = require('qs');
 const log = require('../lib/log');
 const { callerAddress } = require('./utils/apiSocket');
-const serviceHelper = require('./serviceHelper');
+const { readStructured } = require('../lib/routeInputs');
 const messageHelper = require('./messageHelper');
 const { resolveClientIp } = require('./utils/ingressCapture');
 const cacheManager = require('./utils/cacheManager').default;
@@ -170,14 +170,19 @@ function receivePaymentCallback(req, res) {
   }
 
   let body = '';
+  let refused = false;
 
   req.on('data', (data) => {
+    if (refused) return;
     body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body, MAX_BODY_SIZE);
+    refused = bodyLimit.refuseIfTooLarge(req, res, body, MAX_BODY_SIZE);
   });
 
   req.on('end', () => {
-    answerCallback(req, res, serviceHelper.ensureObject(body));
+    if (refused) return;
+    // JSON or a form; a body that is neither carries no field.
+    const payload = readStructured(body);
+    answerCallback(req, res, payload !== null && typeof payload === 'object' ? payload : {});
   });
 }
 
