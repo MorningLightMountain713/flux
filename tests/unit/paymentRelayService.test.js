@@ -3,6 +3,7 @@ const sinon = require('sinon');
 const { PassThrough } = require('stream');
 const qs = require('qs');
 
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const paymentRelayService = require('../../ZelBack/src/services/paymentRelayService');
 const cacheManager = require('../../ZelBack/src/services/utils/cacheManager').default;
 const config = require('config');
@@ -26,9 +27,9 @@ const generateResponse = () => {
 };
 
 /** A request that emits `body` once a listener is attached. */
-const generateRequest = (body, query = {}) => {
+const generateRequest = (body, inputs = {}) => {
   const req = new PassThrough();
-  req.query = query;
+  req.inputs = inputs;
   setTimeout(() => {
     if (body !== undefined) req.emit('data', body);
     req.emit('end');
@@ -37,13 +38,13 @@ const generateRequest = (body, query = {}) => {
 };
 
 /** Runs a handler that answers from a stream event, and resolves on res.json. */
-const callWithBody = (body, query) => new Promise((resolve) => {
+const callWithBody = (body, inputs) => new Promise((resolve) => {
   const res = generateResponse();
   res.json = sinon.fake((param) => {
     resolve({ res, body: param });
     return param;
   });
-  paymentRelayService.receivePaymentCallback(generateRequest(body, query), res);
+  paymentRelayService.receivePaymentCallback(generateRequest(body, inputs), res);
 });
 
 // Each helper call comes from a distinct peer, so issuing ids for setup never
@@ -178,6 +179,13 @@ describe('paymentRelayService tests', () => {
   });
 
   describe('receivePaymentCallback', () => {
+    // The route parses its inputs (lib/routeInputs): a payment id in the path or
+    // query that is not text never reaches the handler.
+    it('is routed with the payment id optional text', () => {
+      const route = routeTable.find((entry) => entry.handler === 'paymentRelayService#receivePaymentCallback');
+      expect(route.inputs).to.deep.equal({ paymentid: 'string?' });
+    });
+
     it('leaves the transaction id against the id the browser is waiting on', async () => {
       const paymentId = issueId();
 
@@ -213,7 +221,7 @@ describe('paymentRelayService tests', () => {
       const paymentId = issueId();
       const res = generateResponse();
       const req = new PassThrough();
-      req.query = { paymentid: paymentId };
+      req.inputs = { paymentid: paymentId };
       req.body = { txid: 'parsed-by-express' };
       req.push(null);
       req.resume();
@@ -263,7 +271,7 @@ describe('paymentRelayService tests', () => {
       const paymentId = issueId();
       const res = generateResponse();
       const req = new PassThrough();
-      req.query = { paymentid: paymentId };
+      req.inputs = { paymentid: paymentId };
 
       paymentRelayService.receivePaymentCallback(req, res);
       req.emit('data', 'a'.repeat(9000));
@@ -283,7 +291,7 @@ describe('paymentRelayService tests', () => {
       const paymentId = issueId();
       const res = generateResponse();
       const req = new PassThrough();
-      req.query = { paymentid: paymentId };
+      req.inputs = { paymentid: paymentId };
       req.destroy = sinon.fake();
 
       paymentRelayService.receivePaymentCallback(req, res);

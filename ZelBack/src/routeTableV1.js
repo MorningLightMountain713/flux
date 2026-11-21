@@ -577,7 +577,7 @@ module.exports = [
 
   // The rendezvous a wallet posts to, addressed by the sites that open it.
   { method: 'get', path: '/payment/paymentrequest', none: NONE.OWN_ANSWER, handler: 'paymentRelayService#paymentRequest' },
-  { method: 'post', path: '/payment/verifypayment', none: NONE.OWN_ANSWER, handler: 'paymentRelayService#receivePaymentCallback' },
+  { method: 'post', path: '/payment/verifypayment', none: NONE.OWN_ANSWER, inputs: { paymentid: 'string?' }, handler: 'paymentRelayService#receivePaymentCallback' },
   { method: 'post', path: '/daemon/createrawtransaction', needs: DAEMON, body: { transactions: 'json?', addresses: 'object?', locktime: 'integer?', expiryheight: 'integer?' }, handler: 'daemonService/daemonServiceTransactionRpcs#createRawTransactionPost' },
   { method: 'post', path: '/daemon/decoderawtransaction', needs: DAEMON, body: { hexstring: 'string?' }, handler: 'daemonService/daemonServiceTransactionRpcs#decodeRawTransactionPost' },
   { method: 'post', path: '/daemon/decodescript', needs: DAEMON, body: { hex: 'string?' }, handler: 'daemonService/daemonServiceTransactionRpcs#decodeScriptPost' },

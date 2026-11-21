@@ -107,7 +107,7 @@ function paymentRequest(req, res) {
 function answerCallback(req, res, payload) {
   try {
     const txid = payload.transaction_id || payload.txid;
-    const paymentId = req.query.paymentid || payload.paymentid;
+    const paymentId = req.inputs.paymentid || payload.paymentid;
 
     if (!paymentId) {
       throw new Error('No payment ID is specified');
