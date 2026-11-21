@@ -4,7 +4,6 @@
 process.env.NODE_CONFIG_DIR = `${process.cwd()}/tests/unit/globalconfig`;
 
 const { expect } = require('chai');
-const { EventEmitter } = require('events');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
@@ -35,6 +34,7 @@ const legacyPricingRegime = require('../../ZelBack/src/services/pricing/legacyPr
 const priceOracleState = require('../../ZelBack/src/services/pricing/priceOracleState');
 const appSpecHelpers = require('../../ZelBack/src/services/utils/appSpecHelpers');
 const moduleLoader = require('../../ZelBack/src/lib/moduleLoader');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 // The spec library is real here — see tests/unit/fixtures/fluxSpec.js for why.
 // Every spec, component, placement and registration below is a real class
@@ -603,10 +603,7 @@ describe('appSpecHelpers tests', () => {
     });
 
     const quote = (spec) => new Promise((resolve) => {
-      const req = new EventEmitter();
-      appSpecHelpers.getAppFiatAndFluxPriceApi(req, { json: resolve });
-      req.emit('data', JSON.stringify(spec));
-      req.emit('end');
+      appSpecHelpers.getAppFiatAndFluxPriceApi({ inputs: { body: spec } }, { json: resolve });
     });
 
     // PriceMessage rates so the engine prices the spec to a non-zero FLUX figure.
@@ -1063,6 +1060,14 @@ describe('appSpecHelpers tests', () => {
 
     it('should export getAppPriceApi', () => {
       expect(appSpecHelpers.getAppPriceApi).to.be.a('function');
+    });
+
+    // The routes parse their body (lib/routeInputs): an absent body, or one that is
+    // not an object, never reaches the handlers.
+    it('routes both price quotes with an object body', () => {
+      const bodyOf = (handler) => routeTable.find((entry) => entry.handler === `utils/appSpecHelpers#${handler}`).body;
+      expect(bodyOf('getAppPriceApi')).to.equal('object');
+      expect(bodyOf('getAppFiatAndFluxPriceApi')).to.equal('object');
     });
 
     it('should export getAppFluxOnChainPrice', () => {
