@@ -147,7 +147,7 @@ describe('updateAppGlobaly and the app an update is judged against', () => {
     sinon.stub(admissionQuorum, 'requireQuorum').throws(new admissionQuorum.AdmissionUnavailableError('no quorum'));
     const res = { json: sinon.stub(), status: sinon.stub() };
 
-    await appOperations.updateAppGlobalyApi({ headers: {}, body: params() }, res);
+    await appOperations.updateAppGlobalyApi({ headers: {}, inputs: { body: params() } }, res);
 
     sinon.assert.calledOnceWithExactly(res.status, 503);
     expect(res.json.firstCall.args[0].status).to.equal('error');

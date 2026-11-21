@@ -391,8 +391,8 @@ module.exports = [
   { method: 'get', path: '/backup/getlocalbackuplist/:path?/:multiplier?/:decimal?/:number?/:appname?', none: NONE.OWN_ANSWER, inputs: { path: 'string', appname: 'string', multiplier: 'string?', decimal: 'integer?', number: 'boolean?' }, handler: 'backupRestoreService#getLocalBackupList' },
   { method: 'get', path: '/backup/removebackupfile/:filepath?/:appname?', none: NONE.OWN_ANSWER, inputs: { filepath: 'string', appname: 'string' }, handler: 'backupRestoreService#removeBackupFile' },
   { method: 'get', path: '/backup/downloadlocalfile/:filepath?/:appname?', none: NONE.OWN_ANSWER, inputs: { filepath: 'string', appname: 'string' }, handler: 'backupRestoreService#downloadLocalFile' },
-  { method: 'post', path: '/apps/appendbackuptask', none: NONE.OWN_ANSWER, handler: 'appLifecycle/appOperations#appendBackupTask' },
-  { method: 'post', path: '/apps/appendrestoretask', none: NONE.OWN_ANSWER, handler: 'appLifecycle/appOperations#appendRestoreTask' },
+  { method: 'post', path: '/apps/appendbackuptask', none: NONE.OWN_ANSWER, body: { appname: 'string', backup: 'json', force: 'boolean?' }, handler: 'appLifecycle/appOperations#appendBackupTask' },
+  { method: 'post', path: '/apps/appendrestoretask', none: NONE.OWN_ANSWER, body: { appname: 'string', restore: 'json', type: 'string', force: 'boolean?' }, handler: 'appLifecycle/appOperations#appendRestoreTask' },
   { method: 'post', path: '/ioutils/fileupload/:type?/:appname?/:component?/:folder?/:filename?', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#uploadAppsFiles' },
 
   // GET PROTECTED API - Fluxnode Owner
@@ -536,8 +536,15 @@ module.exports = [
   { method: 'get', path: '/apps/testappinstall/:appname?', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, handler: 'appLifecycle/appInstaller#testInstallApplicationAPI' },
   { method: 'get', path: '/apps/createfluxnetwork', none: NONE.OWN_ANSWER, handler: 'appManagement/appController#createFluxNetworkAPI' },
   { method: 'get', path: '/apps/reindexglobalappslocation', none: NONE.OPERATOR, handler: 'appDatabase/registryManager#reindexGlobalAppsLocationAPI' },
-  { method: 'get', path: '/apps/redeploy/:appname?/:force?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided', 'policyVerified', 'policyCurrent'], handler: 'appLifecycle/appOperations#redeployApplicationAPI' },
-  { method: 'get', path: '/apps/redeploycomponent/:appname?/:component?/:force?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided', 'policyVerified', 'policyCurrent'], handler: 'appLifecycle/appOperations#redeployComponentAPI' },
+  { method: 'get', path: '/apps/redeploy/:appname?/:force?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided', 'policyVerified', 'policyCurrent'], inputs: { appname: 'string', force: 'boolean?', global: 'boolean?' }, handler: 'appLifecycle/appOperations#redeployApplicationAPI' },
+  {
+    method: 'get',
+    path: '/apps/redeploycomponent/:appname?/:component?/:force?',
+    guards: ['alwaysRespond'],
+    needs: ['bootReconcileDecided', 'policyVerified', 'policyCurrent'],
+    inputs: { appname: 'string', component: 'string', force: 'boolean?' },
+    handler: 'appLifecycle/appOperations#redeployComponentAPI',
+  },
   // alwaysRespond, like the other retired routes: the body is byte-identical on
   // every call, so express fingerprints it with a strong ETag and any caller that
   // revalidates gets an empty 304 from the second call on. Explaining why the
@@ -585,8 +592,8 @@ module.exports = [
   { method: 'post', path: '/daemon/submitblock', needs: DAEMON, body: { hexdata: 'string?', jsonparametersobject: 'object?' }, handler: 'daemonService/daemonServiceMiningRpcs#submitBlockPost' },
   { method: 'post', path: '/apps/checkdockerexistance', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, handler: 'appSecurity/imageManager#checkDockerAccessibility' },
   { method: 'post', path: '/apps/appregister', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'appRequirements/appSubmission#registerAppGlobalyApi' },
-  { method: 'post', path: '/apps/appupdate', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'appLifecycle/appOperations#updateAppGlobalyApi' },
-  { method: 'get', path: '/apps/contentblob/:appName/:locator', none: NONE.OWN_ANSWER, handler: 'appLifecycle/appOperations#contentBlobServeApi' },
+  { method: 'post', path: '/apps/appupdate', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appLifecycle/appOperations#updateAppGlobalyApi' },
+  { method: 'get', path: '/apps/contentblob/:appName/:locator', none: NONE.OWN_ANSWER, inputs: { appName: 'string', locator: 'string' }, handler: 'appLifecycle/appOperations#contentBlobServeApi' },
   { method: 'post', path: '/apps/contentupdate', needs: APP_REGISTRY, handler: 'appLifecycle/contentSlotService#submitContentUpdateApi' },
   { method: 'get', path: '/apps/contentmanifest/:appname', none: NONE.OWN_ANSWER, handler: 'appLifecycle/contentSlotService#getContentManifestApi' },
   { method: 'get', path: '/apps/contentmanifests/:appname', none: NONE.OWN_ANSWER, handler: 'appLifecycle/contentSlotService#getContentManifestsApi' },

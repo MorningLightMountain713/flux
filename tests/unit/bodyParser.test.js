@@ -28,7 +28,6 @@ describe('bodyParser middleware', () => {
 
   it('exposes the appregister/appupdate submission routes as migrated', () => {
     expect(MIGRATED_ROUTES.has('/apps/appregister')).to.equal(true);
-    expect(MIGRATED_ROUTES.has('/apps/appupdate')).to.equal(true);
     expect(MIGRATED_ROUTES.has('/apps/verifyappregistrationspecifications')).to.equal(true);
     expect(MIGRATED_ROUTES.has('/apps/verifyappupdatespecifications')).to.equal(true);
   });

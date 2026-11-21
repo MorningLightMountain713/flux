@@ -490,18 +490,7 @@ async function redeployApplication(appName, options = {}) {
  */
 async function redeployComponentAPI(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    let { component } = req.params;
-    component = component || req.query.component;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
-
-    if (!component) {
-      throw new Error('No component specified');
-    }
+    const { appname, component, force = false } = req.inputs;
 
     // Validate that appname does not contain underscore (it should be the app name, not component_app format)
     if (appname.includes('_')) {
@@ -514,10 +503,6 @@ async function redeployComponentAPI(req, res) {
       res.json(skipResponse);
       return;
     }
-
-    let { force } = req.params;
-    force = force || req.query.force || false;
-    force = serviceHelper.ensureBoolean(force);
 
     // Authorization check - must be app owner or above
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
@@ -546,7 +531,7 @@ async function redeployComponentAPI(req, res) {
     // Once the stream has started the status line is already spent, so the
     // error goes into it as one more message rather than as a fresh body.
     if (res.headersSent) {
-      res.write(serviceHelper.ensureString(errorResponse));
+      messageHelper.writeStatus(res, errorResponse);
     } else {
       res.json(errorResponse);
     }
@@ -565,12 +550,7 @@ async function redeployComponentAPI(req, res) {
  */
 async function redeployApplicationAPI(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname, force = false, global: isGlobal = false } = req.inputs;
 
     if (appname.includes('_')) {
       throw new Error('Component cannot be redeployed manually');
@@ -584,19 +564,12 @@ async function redeployApplicationAPI(req, res) {
       return;
     }
 
-    let { force } = req.params;
-    force = force || req.query.force || false;
-    force = serviceHelper.ensureBoolean(force);
-
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (!authorized) {
       const errMessage = messageHelper.errUnauthorizedMessage();
       res.json(errMessage);
       return;
     }
-
-    let isGlobal = req.params.global || req.query.global || false;
-    isGlobal = serviceHelper.ensureBoolean(isGlobal);
 
     if (isGlobal) {
       globalCommand.executeAppGlobalCommand(appname, 'redeploy', req.headers.zelidauth, force);
@@ -619,7 +592,7 @@ async function redeployApplicationAPI(req, res) {
       error.code,
     );
     if (res.headersSent) {
-      res.write(serviceHelper.ensureString(errorResponse));
+      messageHelper.writeStatus(res, errorResponse);
     } else {
       res.json(errorResponse);
     }
@@ -640,9 +613,7 @@ async function redeployApplicationAPI(req, res) {
  */
 function lineReporter(res) {
   return (message) => {
-    if (res.writableEnded) return;
-    res.write(`${serviceHelper.ensureString(message)}\n`);
-    if (res.flush) res.flush();
+    if (!res.writableEnded) messageHelper.writeStatus(res, `${message}\n`);
   };
 }
 
@@ -659,9 +630,7 @@ function lineReporter(res) {
 function messageReporter(res) {
   return (message) => {
     if (res.writableEnded) return;
-    const chunk = typeof message === 'string' ? messageHelper.createSuccessMessage(message) : message;
-    res.write(serviceHelper.ensureString(chunk));
-    if (res.flush) res.flush();
+    messageHelper.writeStatus(res, typeof message === 'string' ? messageHelper.createSuccessMessage(message) : message);
   };
 }
 
@@ -883,23 +852,12 @@ function refuseHeldApp(appName) {
 }
 
 async function appendBackupTask(req, res) {
-  let appname;
-  let backup;
-  let force = false;
+  // `force` archives an incomplete copy anyway. Deliberately explicit rather than
+  // a default: the refusal it overrides exists because the archive it prevents
+  // looks fine now and loses data when it is restored months later.
+  const { appname, backup, force = false } = req.inputs.body;
   try {
-    const processedBody = serviceHelper.ensureObject(req.body);
-    // eslint-disable-next-line prefer-destructuring
-    appname = processedBody.appname;
-    // eslint-disable-next-line prefer-destructuring
-    backup = processedBody.backup;
-    // Archive an incomplete copy anyway. Deliberately explicit rather than a
-    // default: the refusal below exists because the archive it prevents looks
-    // fine now and loses data when it is restored months later.
-    force = processedBody.force === true || processedBody.force === 'true';
     log.info(`Backup task requested for app ${appname}`);
-    if (!appname || !backup) {
-      throw new Error('appname and backup parameters are mandatory');
-    }
     if (!Array.isArray(backup)) {
       throw new Error('backup must be a list of components');
     }
@@ -1155,24 +1113,12 @@ async function runBackupTask(appname, backup, force, report) {
  * @throws {object} - JSON error response if an error occurs.
  */
 async function appendRestoreTask(req, res) {
-  let appname;
-  let restore;
-  let type;
-  let force = false;
+  // `force` restores onto a copy the election does not name as the writer anyway.
+  const {
+    appname, restore, type, force = false,
+  } = req.inputs.body;
   try {
-    const processedBody = serviceHelper.ensureObject(req.body);
-    // eslint-disable-next-line prefer-destructuring
-    appname = processedBody.appname;
-    // eslint-disable-next-line prefer-destructuring
-    restore = processedBody.restore;
-    // eslint-disable-next-line prefer-destructuring
-    type = processedBody.type;
-    // Restore onto a copy the election does not name as the writer anyway.
-    force = processedBody.force === true || processedBody.force === 'true';
     log.info(`Restore task requested for app ${appname} (${type})`);
-    if (!appname || !restore || !type) {
-      throw new Error('appname, restore and type parameters are mandatory');
-    }
     if (!Array.isArray(restore)) {
       throw new Error('restore must be a list of components');
     }
@@ -1585,6 +1531,28 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
  */
 
 /**
+ * A submission field that carries an object: the object, or its JSON text.
+ * @param {*} value
+ * @param {string} name the field, for the refusal
+ * @returns {object}
+ * @throws {Error} When it is neither.
+ */
+function objectFieldOf(value, name) {
+  let parsed = value;
+  if (typeof value === 'string') {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      throw new Error(`${name} is not JSON`);
+    }
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${name} is not an object`);
+  }
+  return parsed;
+}
+
+/**
  * Validate an app update and admit it to the network by its write quorum
  * (admissionQuorum.admit): it resolves once peers on the quorum's distinct IPs
  * hold it, and this node with them. A message the network already holds is
@@ -1616,10 +1584,13 @@ async function updateAppGlobaly(params) {
     throw new Error('Invalid version of message');
   }
 
-  const cleanTimestamp = serviceHelper.ensureNumber(timestamp);
-  const cleanSignature = serviceHelper.ensureString(signature);
-  const cleanMessageType = serviceHelper.ensureString(messageType);
-  const cleanTypeVersion = serviceHelper.ensureNumber(typeVersion);
+  const cleanTimestamp = typeof timestamp === 'string' && /^\d+$/.test(timestamp) ? Number(timestamp) : timestamp;
+  if (!Number.isSafeInteger(cleanTimestamp)) {
+    throw new Error('Message timestamp is not a whole number of milliseconds');
+  }
+  if (typeof signature !== 'string') {
+    throw new Error('Message signature is not text');
+  }
 
   assertSubmittableTimestamp(cleanTimestamp);
 
@@ -1629,12 +1600,12 @@ async function updateAppGlobaly(params) {
   }
   const daemonHeight = syncStatus.height;
 
-  const appSpecObj = serviceHelper.ensureObject(appSpecification);
+  const appSpecObj = objectFieldOf(appSpecification, 'appSpecification');
   const cleanContentHash = params.contentHash;
   const cleanExtend = params.extend;
 
   const { spec, broadcastBlob } = await resolveSubmission(appSpecObj, {
-    contentHash: cleanContentHash, timestamp: cleanTimestamp, type: cleanMessageType, daemonHeight,
+    contentHash: cleanContentHash, timestamp: cleanTimestamp, type: messageType, daemonHeight,
   });
 
   for (const { componentName, secrets } of spec.getComponentSecrets()) {
@@ -1668,13 +1639,13 @@ async function updateAppGlobaly(params) {
   await placementFeasibility.checkPlacementFeasibility(spec, 'updateAppGlobaly', priorCleartext);
 
   const appEvent = await appEventVerifier.deserializeTempMessage({
-    type: cleanMessageType,
-    version: cleanTypeVersion,
+    type: messageType,
+    version: typeVersion,
     appSpecifications: broadcastBlob,
     contentHash: cleanContentHash,
     timestamp: cleanTimestamp,
     extend: cleanExtend,
-    signature: cleanSignature,
+    signature: signature,
   });
   await appEventVerifier.authorize({
     appEvent, previousState: appInfo, daemonHeight, verifyHash: false,
@@ -1686,13 +1657,13 @@ async function updateAppGlobaly(params) {
   UpdatePolicy.assertCompatible(previousSpec, spec);
 
   const messageHASH = await appEventVerifier.computeOutboundHash({
-    type: cleanMessageType,
-    envelopeVersion: cleanTypeVersion,
+    type: messageType,
+    envelopeVersion: typeVersion,
     specBlob: broadcastBlob,
     contentHash: cleanContentHash,
     timestamp: cleanTimestamp,
     extend: cleanExtend,
-    signature: cleanSignature,
+    signature: signature,
   });
 
   // A message the network already holds is answered with its hash, before the
@@ -1757,14 +1728,14 @@ async function updateAppGlobaly(params) {
 
   const tag = await unpaidAdmission.tagSubmission(params.client, daemonHeight);
   const temporaryAppMessage = unpaidAdmission.admittedMessage({
-    type: cleanMessageType,
-    version: cleanTypeVersion,
+    type: messageType,
+    version: typeVersion,
     appSpecifications: broadcastBlob,
     hash: messageHASH,
     contentHash: cleanContentHash,
     timestamp: cleanTimestamp,
     extend: cleanExtend,
-    signature: cleanSignature,
+    signature: signature,
     arcaneAttestation,
     ...(carriedManifest && { contentManifest: carriedManifest }),
     ...tag,
@@ -1838,7 +1809,7 @@ async function handleMultipartAppUpdate(req, res) {
     if (content && !globalState.isArcane()) {
       throw new Error('Content uploads require an arcane node');
     }
-    const processedBody = serviceHelper.ensureObject(spec);
+    const processedBody = objectFieldOf(spec, 'spec');
     const contentCtx = content ? { content, ownerSigs } : null;
     await submitAppUpdate(req, res, processedBody, contentCtx);
   } catch (error) {
@@ -1859,8 +1830,7 @@ async function updateAppGlobalyApi(req, res) {
     return handleMultipartAppUpdate(req, res);
   }
   try {
-    const processedBody = serviceHelper.ensureObject(req.body);
-    await submitAppUpdate(req, res, processedBody, null);
+    await submitAppUpdate(req, res, req.inputs.body, null);
   } catch (error) {
     log.warn(error);
     const errorResponse = messageHelper.createErrorMessage(
@@ -1901,7 +1871,7 @@ async function contentBlobServeApi(req, res) {
     }
     activeContentServes += 1;
     try {
-      const { appName, locator } = req.params;
+      const { appName, locator } = req.inputs;
       const installed = await appRecords.hostedInstances().byName(appName);
       if (!installed) {
         res.status(404).end();

@@ -7,6 +7,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const fsPromises = require('node:fs/promises');
 const appOperations = require('../../ZelBack/src/services/appLifecycle/appOperations');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const appUninstaller = require('../../ZelBack/src/services/appLifecycle/appUninstaller');
 const appReconciler = require('../../ZelBack/src/services/appMonitoring/appReconciler');
 const componentProvisioner = require('../../ZelBack/src/services/appLifecycle/componentProvisioner');
@@ -132,6 +133,18 @@ describe('appOperations tests', () => {
       const error = await appOperations.updateAppGlobaly(params('fluxappupdate')).catch((e) => e);
       expect(error && error.message).to.not.equal('Invalid type of message');
     });
+
+    it('refuses a timestamp that is not a whole number, and a signature that is not text', async () => {
+      const notANumber = await appOperations.updateAppGlobaly({ ...params('fluxappupdate'), timestamp: 'soon' }).catch((e) => e);
+      expect(notANumber.message).to.equal('Message timestamp is not a whole number of milliseconds');
+      const notText = await appOperations.updateAppGlobaly({ ...params('fluxappupdate'), signature: { s: 1 } }).catch((e) => e);
+      expect(notText.message).to.equal('Message signature is not text');
+    });
+
+    it('is routed with its body parsed as an object', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appLifecycle/appOperations#updateAppGlobalyApi');
+      expect(route.body).to.equal('object');
+    });
   });
 
   describe('contentBlobServeApi tests', () => {
@@ -147,7 +160,7 @@ describe('appOperations tests', () => {
     it('rejects with 503 when the node is not arcane', async () => {
       sinon.stub(globalState, 'isArcane').returns(false);
       const res = makeRes();
-      await appOperations.contentBlobServeApi({ params: { appName: 'myapp', locator: 'loc' } }, res);
+      await appOperations.contentBlobServeApi({ inputs: { appName: 'myapp', locator: 'loc' } }, res);
       sinon.assert.calledWith(res.status, 503);
     });
 
@@ -162,7 +175,7 @@ describe('appOperations tests', () => {
       const serveBlob = sinon.stub(contentBlobService, 'serveBlob').resolves(framed);
       const res = makeRes();
 
-      await appOperations.contentBlobServeApi({ params: { appName: 'myapp', locator: 'loc-1' } }, res);
+      await appOperations.contentBlobServeApi({ inputs: { appName: 'myapp', locator: 'loc-1' } }, res);
 
       const [reqArg] = serveBlob.firstCall.args;
       expect(reqArg).to.deep.equal({ appName: 'myapp', identity: installed.identity, locator: 'loc-1' });
@@ -174,7 +187,7 @@ describe('appOperations tests', () => {
       stubHostedInstances().byName.resolves(installedRecord(null));
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(null);
       const res = makeRes();
-      await appOperations.contentBlobServeApi({ params: { appName: 'ghost', locator: 'loc' } }, res);
+      await appOperations.contentBlobServeApi({ inputs: { appName: 'ghost', locator: 'loc' } }, res);
       sinon.assert.calledWith(res.status, 404);
     });
 
@@ -184,7 +197,7 @@ describe('appOperations tests', () => {
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(await oneComponentDeployment('myapp', 'web'));
       sinon.stub(contentBlobService, 'serveBlob').resolves(null);
       const res = makeRes();
-      await appOperations.contentBlobServeApi({ params: { appName: 'myapp', locator: 'nope' } }, res);
+      await appOperations.contentBlobServeApi({ inputs: { appName: 'myapp', locator: 'nope' } }, res);
       sinon.assert.calledWith(res.status, 404);
     });
   });
@@ -195,8 +208,7 @@ describe('appOperations tests', () => {
 
     beforeEach(() => {
       req = {
-        params: {},
-        query: {},
+        inputs: {},
         headers: {},
       };
       res = {
@@ -215,31 +227,21 @@ describe('appOperations tests', () => {
       res.status = sinon.stub().returns(res);
     });
 
-    it('should return error if appname is not provided', async () => {
-      req.params.component = 'frontend';
-
-      await appOperations.redeployComponentAPI(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      const response = res.json.firstCall.args[0];
-      expect(response.status).to.equal('error');
-      expect(response.data.message).to.include('No Flux App specified');
+    // The route parses its inputs (lib/routeInputs): an absent appname or
+    // component, or a force that is not a boolean, never reaches the handler.
+    it('is routed with appname and component required and force an optional boolean', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appLifecycle/appOperations#redeployComponentAPI');
+      expect(route.inputs).to.deep.equal({ appname: 'string', component: 'string', force: 'boolean?' });
     });
 
-    it('should return error if component is not provided', async () => {
-      req.params.appname = 'myapp';
-
-      await appOperations.redeployComponentAPI(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      const response = res.json.firstCall.args[0];
-      expect(response.status).to.equal('error');
-      expect(response.data.message).to.include('No component specified');
+    it('is routed beside redeploy, which takes appname, force and global', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appLifecycle/appOperations#redeployApplicationAPI');
+      expect(route.inputs).to.deep.equal({ appname: 'string', force: 'boolean?', global: 'boolean?' });
     });
 
     it('should return error if appname contains underscore', async () => {
-      req.params.appname = 'frontend_myapp';
-      req.params.component = 'frontend';
+      req.inputs.appname = 'frontend_myapp';
+      req.inputs.component = 'frontend';
 
       await appOperations.redeployComponentAPI(req, res);
 
@@ -250,8 +252,8 @@ describe('appOperations tests', () => {
     });
 
     it('should skip redeploy if the app holds an operation lease', async () => {
-      req.params.appname = 'myapp';
-      req.params.component = 'frontend';
+      req.inputs.appname = 'myapp';
+      req.inputs.component = 'frontend';
 
       // A restore (or any operation) holding the app lease must skip the redeploy.
       operationRegistry.acquire('myapp', 'restore', 'test', 'restore myapp');
@@ -267,8 +269,8 @@ describe('appOperations tests', () => {
     });
 
     it('should return unauthorized error if not authorized', async () => {
-      req.params.appname = 'myapp';
-      req.params.component = 'frontend';
+      req.inputs.appname = 'myapp';
+      req.inputs.component = 'frontend';
 
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
 
@@ -281,10 +283,10 @@ describe('appOperations tests', () => {
       ).to.be.true;
     });
 
-    it('should handle force parameter from query string', async () => {
-      req.params.appname = 'myapp';
-      req.params.component = 'frontend';
-      req.query.force = 'true';
+    it('rebuilds when force is set', async () => {
+      req.inputs.appname = 'myapp';
+      req.inputs.component = 'frontend';
+      req.inputs.force = true;
 
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
       sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves('192.168.1.5:16137');
@@ -305,8 +307,8 @@ describe('appOperations tests', () => {
     // The caller holds the connection open and reads progress off it, so the
     // stream declares what it carries and something always closes it.
     it('streams the redeploy and closes the response', async () => {
-      req.params.appname = 'myapp';
-      req.params.component = 'frontend';
+      req.inputs.appname = 'myapp';
+      req.inputs.component = 'frontend';
 
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
       sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves('192.168.1.5:16137');
@@ -322,8 +324,8 @@ describe('appOperations tests', () => {
     // Every chunk on the stream is an envelope, so a reader that splits the
     // stream on `}{` reads how the redeploy ended off the last one.
     it('streams every progress line as a success envelope, and the last one says it finished', async () => {
-      req.params.appname = 'myapp';
-      req.params.component = 'frontend';
+      req.inputs.appname = 'myapp';
+      req.inputs.component = 'frontend';
       const deployment = await oneComponentDeployment('myapp', 'frontend', { image: 'myrepo/app:v1' });
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
@@ -349,8 +351,8 @@ describe('appOperations tests', () => {
     // a body rather than a chunk. Returning without writing left the caller on
     // an open connection until server.requestTimeout.
     it('answers a refusal as a body, not as a chunk', async () => {
-      req.params.appname = 'myapp';
-      req.params.component = 'frontend';
+      req.inputs.appname = 'myapp';
+      req.inputs.component = 'frontend';
       operationRegistry.acquire('myapp', 'install', 'test');
 
       await appOperations.redeployComponentAPI(req, res);
@@ -2774,9 +2776,20 @@ describe('appOperations tests', () => {
   });
 
   describe('appendBackupTask validation', () => {
+    // The routes parse their bodies (lib/routeInputs): an absent appname, list or
+    // type, or a force that is not a boolean, never reaches the handler.
+    it('is routed with its body fields typed, as is appendRestoreTask', () => {
+      const backup = routeTable.find((entry) => entry.handler === 'appLifecycle/appOperations#appendBackupTask');
+      expect(backup.body).to.deep.equal({ appname: 'string', backup: 'json', force: 'boolean?' });
+      const restore = routeTable.find((entry) => entry.handler === 'appLifecycle/appOperations#appendRestoreTask');
+      expect(restore.body).to.deep.equal({
+        appname: 'string', restore: 'json', type: 'string', force: 'boolean?',
+      });
+    });
+
     it('refuses a backup that is not a list of components, in those words', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      const req = { body: { appname: 'myapp', backup: 'web' }, headers: {} };
+      const req = { inputs: { body: { appname: 'myapp', backup: 'web' } }, headers: {} };
       const res = { json: sinon.stub(), status: sinon.stub().returnsThis(), setHeader: sinon.stub() };
 
       await appOperations.appendBackupTask(req, res);
@@ -2795,7 +2808,7 @@ describe('appOperations tests', () => {
       const res = {
         json: sinon.stub(), status: sinon.stub().returnsThis(), setHeader: sinon.stub(), write: sinon.stub(), end: sinon.stub(),
       };
-      await handler({ body, headers: {} }, res);
+      await handler({ inputs: { body }, headers: {} }, res);
       return res.json.firstCall?.args[0];
     };
 
