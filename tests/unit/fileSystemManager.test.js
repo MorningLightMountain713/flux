@@ -7,6 +7,8 @@ const proxyquire = require('proxyquire').noCallThru();
 // a broken handle shape through.
 const jobRegistry = require('../../ZelBack/src/services/utils/jobRegistry');
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
+const { writeStatus } = require('../../ZelBack/src/services/messageHelper');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 // The 202 handler builds an absolute status URL, which asks fluxNetworkHelper
 // for this node's socket address - and that asks the BENCHMARK DAEMON over RPC.
 // Reached through operationsController rather than directly, so proxyquire on
@@ -104,22 +106,13 @@ describe('fileSystemManager tests', () => {
     };
     executorStub = { run: sinon.stub().resolves(), assertCapacity: sinon.stub() };
     serviceHelperStub = {
-      ensureString: sinon.stub().callsFake((v) => JSON.stringify(v)),
-      // Mirrors the real one: an object passes through, anything falsy
-      // becomes {}. A stub returning undefined would make every body read
-      // throw, and the throw is caught, so the tests would pass having
-      // exercised nothing.
-      ensureObject: sinon.stub().callsFake((v) => {
-        if (typeof v === 'object' && v !== null) return v;
-        if (!v) return {};
-        try { return JSON.parse(v); } catch (e) { return {}; }
-      }),
       // Never resolves, so an operation's own deadline never wins a race the
       // test did not mean to run. The one test about the deadline resolves it.
       delay: sinon.stub().returns(new Promise(() => {})),
     };
 
     messageHelperStub = {
+      writeStatus,
       createSuccessMessage: sinon.stub().callsFake((message) => ({ status: 'success', data: { message } })),
       // Carries name and code as the real one does. A stub that keeps only the
       // message hides every contract a caller branches on - EEXIST among them.
@@ -136,9 +129,9 @@ describe('fileSystemManager tests', () => {
       setHeader: sinon.stub(),
       status: sinon.stub().callsFake((code) => { res.statusCode = code; return res; }),
     };
-    // The four long operations POST a JSON body; the three older endpoints
-    // still take their operands as path params.
-    req = { params: { appname: 'myapp', component: 'comp' }, query: {}, body: {} };
+    // As the routes parse them (lib/routeInputs): the four long operations POST
+    // a body, the three older endpoints take their operands as inputs.
+    req = { inputs: { appname: 'myapp', component: 'comp', body: {} } };
 
     sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves('127.0.0.1:16127');
     fileSystemManager = proxyquire('../../ZelBack/src/services/appSystem/fileSystemManager', {
@@ -176,7 +169,7 @@ describe('fileSystemManager tests', () => {
 
   describe('createAppsFolder', () => {
     it('publishes a new directory under the name the caller asked for', async () => {
-      req.params.folder = 'uploads/2026';
+      req.inputs.folder = 'uploads/2026';
       await fileSystemManager.createAppsFolder(req, res);
 
       // No command at all: the folder is staging, and publishing it is the whole
@@ -191,7 +184,7 @@ describe('fileSystemManager tests', () => {
       // The whole reason this is a publish rather than a mkdir. Without it the
       // rename would exchange the caller's folder for an empty one, and with a
       // look taken beforehand it would answer for a moment that has passed.
-      req.params.folder = 'uploads';
+      req.inputs.folder = 'uploads';
       await fileSystemManager.createAppsFolder(req, res);
 
       expect(runOptions().noReplace).to.equal(true);
@@ -208,8 +201,8 @@ describe('fileSystemManager tests', () => {
     it('keeps the new name beside the old one', async () => {
       // The destination is built from the SOURCE's directory, so a caller
       // cannot relocate through this endpoint.
-      req.params.oldpath = 'uploads/2026/photo.jpg';
-      req.params.newname = 'holiday.jpg';
+      req.inputs.oldpath = 'uploads/2026/photo.jpg';
+      req.inputs.newname = 'holiday.jpg';
       await fileSystemManager.renameAppsObject(req, res);
 
       const [source, destination] = sessionStub.pair.firstCall.args;
@@ -218,8 +211,8 @@ describe('fileSystemManager tests', () => {
     });
 
     it('still refuses a separator in the new name', async () => {
-      req.params.oldpath = 'a.txt';
-      req.params.newname = '../escape.txt';
+      req.inputs.oldpath = 'a.txt';
+      req.inputs.newname = '../escape.txt';
       await fileSystemManager.renameAppsObject(req, res);
 
       expect(executorStub.run.called).to.equal(false);
@@ -227,8 +220,8 @@ describe('fileSystemManager tests', () => {
     });
 
     it('publishes rather than running a command', async () => {
-      req.params.oldpath = 'a.txt';
-      req.params.newname = 'b.txt';
+      req.inputs.oldpath = 'a.txt';
+      req.inputs.newname = 'b.txt';
       await fileSystemManager.renameAppsObject(req, res);
 
       expect(argv()).to.deep.equal([]);
@@ -240,10 +233,12 @@ describe('fileSystemManager tests', () => {
       // was displaced. That removal is unbounded, and this endpoint answers
       // inline, so there is no flag that turns it on here - moveAppsObject is
       // the general form and runs as a job.
-      req.params.oldpath = 'a.txt';
-      req.params.newname = 'b.txt';
-      req.query.overwrite = 'true';
-      req.body = { overwrite: true };
+      const route = routeTable.find((entry) => entry.handler === 'appSystem/fileSystemManager#renameAppsObject');
+      expect(route.inputs).to.not.have.property('overwrite');
+      expect(route.body).to.equal(undefined);
+
+      req.inputs.oldpath = 'a.txt';
+      req.inputs.newname = 'b.txt';
       await fileSystemManager.renameAppsObject(req, res);
 
       expect(runOptions().noReplace).to.equal(true);
@@ -252,7 +247,7 @@ describe('fileSystemManager tests', () => {
 
   describe('removeAppsObject', () => {
     it('removes the object', async () => {
-      req.params.object = 'uploads/old.txt';
+      req.inputs.object = 'uploads/old.txt';
       await fileSystemManager.removeAppsObject(req, res);
 
       expect(argv()).to.deep.equal(['rm', '-rf', '/work/uploads/old.txt']);
@@ -264,7 +259,7 @@ describe('fileSystemManager tests', () => {
       // than "does not exist". Existence is NOT required: resolve here is asked
       // WITHOUT mustExist, so a stub that would refuse a missing path never
       // fires, and the idempotent rm runs.
-      req.params.object = 'uploads/gone.txt';
+      req.inputs.object = 'uploads/gone.txt';
       sessionStub.resolve = sinon.stub().callsFake(async (p, opts) => {
         if (opts && opts.mustExist) throw new Error('Source does not exist');
         return volumePath(p);
@@ -281,7 +276,7 @@ describe('fileSystemManager tests', () => {
       // Two dashboards call this and neither polls. A delete of an ordinary
       // folder is sub-second, so what they have always received is what they
       // keep receiving.
-      req.params.object = 'uploads/old.txt';
+      req.inputs.object = 'uploads/old.txt';
 
       await fileSystemManager.removeAppsObject(req, res);
 
@@ -295,7 +290,7 @@ describe('fileSystemManager tests', () => {
       // refuses, the job comes back empty, and the answer falls through to a
       // hardcoded Succeeded - so the dashboard reports a delete that worked
       // while the object is still sitting there.
-      req.params.object = 'uploads/old.txt';
+      req.inputs.object = 'uploads/old.txt';
       executorStub.run.rejects(new Error('File operation failed with exit code 2'));
 
       await fileSystemManager.removeAppsObject(req, res);
@@ -312,7 +307,7 @@ describe('fileSystemManager tests', () => {
     it('hands over a job when the remove outlives its deadline', async () => {
       // rm -rf scales with the tree, and a request held open for an unbounded
       // one is killed by whatever proxy is in the way.
-      req.params.object = 'uploads/enormous';
+      req.inputs.object = 'uploads/enormous';
       executorStub.run = sinon.stub().returns(new Promise(() => {}));
       serviceHelperStub.delay.resolves();
 
@@ -325,8 +320,8 @@ describe('fileSystemManager tests', () => {
 
   describe('moveAppsObject', () => {
     beforeEach(() => {
-      req.body.source = 'uploads/photo.jpg';
-      req.body.destination = 'archive/photo.jpg';
+      req.inputs.body.source = 'uploads/photo.jpg';
+      req.inputs.body.destination = 'archive/photo.jpg';
     });
 
     it('publishes the source at the destination, with no command and no copy', async () => {
@@ -354,7 +349,7 @@ describe('fileSystemManager tests', () => {
 
       // A real JSON boolean, not the string a path segment could only ever be.
       executorStub.run.resetHistory();
-      req.body.overwrite = true;
+      req.inputs.body.overwrite = true;
       await fileSystemManager.moveAppsObject(req, res);
       expect(runOptions().noReplace).to.equal(false);
     });
@@ -362,8 +357,8 @@ describe('fileSystemManager tests', () => {
 
   describe('copyAppsObject', () => {
     beforeEach(() => {
-      req.body.source = 'uploads';
-      req.body.destination = 'backup';
+      req.inputs.body.source = 'uploads';
+      req.inputs.body.destination = 'backup';
     });
 
     it('copies into staging and publishes the result', async () => {
@@ -410,18 +405,18 @@ describe('fileSystemManager tests', () => {
 
   describe('compressAppsObject', () => {
     beforeEach(() => {
-      req.body.source = 'uploads';
+      req.inputs.body.source = 'uploads';
     });
 
     it('writes a zip when the destination says .zip', async () => {
-      req.body.destination = 'backup.zip';
+      req.inputs.body.destination = 'backup.zip';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(argv()).to.deep.equal(['zip', '-r', '-q', '-y', '-MM', '/work/.flux-op-abc/backup.zip', '--', '.']);
     });
 
     it('writes a tarball when the destination says .tar.gz', async () => {
-      req.body.destination = 'backup.tar.gz';
+      req.inputs.body.destination = 'backup.tar.gz';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(argv()).to.deep.equal(['tar', '-czf', '/work/.flux-op-abc/backup.tar.gz', '--', '.']);
@@ -433,7 +428,7 @@ describe('fileSystemManager tests', () => {
       // may delete - survived a SIGKILL forever, replicated mid-write, and sat
       // in the owner's listing. Inside the minted directory, the temp, a
       // partial archive and the entry are one reclaim.
-      req.body.destination = 'backup.zip';
+      req.inputs.body.destination = 'backup.zip';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(runOptions().publish.staging.containerPath).to.equal('/work/.flux-op-abc/backup.zip');
@@ -444,7 +439,7 @@ describe('fileSystemManager tests', () => {
       // its leading slash, so the archive carried a `work/` directory named
       // after an internal mount point, and extracting it did not give back what
       // was compressed.
-      req.body.destination = 'backup.zip';
+      req.inputs.body.destination = 'backup.zip';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(runOptions().workingDir.containerPath).to.equal('/work/uploads');
@@ -455,8 +450,8 @@ describe('fileSystemManager tests', () => {
       // tar -C cannot be pointed at a non-directory, so this shape failed
       // outright for .tar.gz while the same request with .zip succeeded.
       sessionStub.isDirectory.resolves(false);
-      req.body.source = 'uploads/notes.txt';
-      req.body.destination = 'backup.tar.gz';
+      req.inputs.body.source = 'uploads/notes.txt';
+      req.inputs.body.destination = 'backup.tar.gz';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(runOptions().workingDir.containerPath).to.equal('/work/uploads');
@@ -465,8 +460,8 @@ describe('fileSystemManager tests', () => {
 
     it('archives a single file at the volume root from the root', async () => {
       sessionStub.isDirectory.resolves(false);
-      req.body.source = 'notes.txt';
-      req.body.destination = 'backup.zip';
+      req.inputs.body.source = 'notes.txt';
+      req.inputs.body.destination = 'backup.zip';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(runOptions().workingDir.containerPath).to.equal('/work');
@@ -476,7 +471,7 @@ describe('fileSystemManager tests', () => {
     it('bounds the archive by the byte ceiling, without measuring the source', async () => {
       // Walking the source would be work in the FluxOS process, ahead of any
       // capacity slot, in proportion to a tree the app shapes.
-      req.body.destination = 'backup.zip';
+      req.inputs.body.destination = 'backup.zip';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(runOptions().maxBytes).to.be.closeTo(1e9 / 1.05, 1);
@@ -487,7 +482,7 @@ describe('fileSystemManager tests', () => {
 
     it('refuses on a full volume rather than running with a ceiling of nothing', async () => {
       sessionStub.requireCapacity.throws(new Error('No free space on the application volume'));
-      req.body.destination = 'backup.zip';
+      req.inputs.body.destination = 'backup.zip';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(executorStub.run.called).to.equal(false);
@@ -496,8 +491,8 @@ describe('fileSystemManager tests', () => {
 
     it('names a single file called `-` to zip as ./-', async () => {
       sessionStub.isDirectory.resolves(false);
-      req.body.source = 'uploads/-';
-      req.body.destination = 'backup.zip';
+      req.inputs.body.source = 'uploads/-';
+      req.inputs.body.destination = 'backup.zip';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(argv()).to.deep.equal(['zip', '-r', '-q', '-y', '-MM', '/work/.flux-op-abc/backup.zip', '--', './-']);
@@ -509,8 +504,8 @@ describe('fileSystemManager tests', () => {
       // Both archivers read one as a flag and refuse the request, so the
       // operand goes after `--`.
       sessionStub.isDirectory.resolves(false);
-      req.body.source = '-dashfile.txt';
-      req.body.destination = 'backup.tar.gz';
+      req.inputs.body.source = '-dashfile.txt';
+      req.inputs.body.destination = 'backup.tar.gz';
       await fileSystemManager.compressAppsObject(req, res);
 
       const args = argv();
@@ -522,8 +517,8 @@ describe('fileSystemManager tests', () => {
       // zip skips an operand it cannot find, warns, and exits 0 - so a listed
       // entry the application removed after it was resolved would be missing
       // from an archive reported as a success.
-      req.body.source = ['uploads/a.txt', 'uploads/b.txt'];
-      req.body.destination = 'backup.zip';
+      req.inputs.body.source = ['uploads/a.txt', 'uploads/b.txt'];
+      req.inputs.body.destination = 'backup.zip';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(argv()).to.include('-MM');
@@ -534,14 +529,14 @@ describe('fileSystemManager tests', () => {
       // Without -y, zip follows the link and copies the target's CONTENTS into
       // the archive - which tar and cp -a never do, and which turns a link the
       // extract side would refuse into ordinary content it accepts.
-      req.body.destination = 'backup.zip';
+      req.inputs.body.destination = 'backup.zip';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(argv()).to.include('-y');
     });
 
     it('refuses an extension it cannot produce', async () => {
-      req.body.destination = 'backup.rar';
+      req.inputs.body.destination = 'backup.rar';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(executorStub.run.called).to.equal(false);
@@ -549,7 +544,7 @@ describe('fileSystemManager tests', () => {
     });
 
     it('accepts an extension in capitals', async () => {
-      req.body.destination = 'BACKUP.ZIP';
+      req.inputs.body.destination = 'BACKUP.ZIP';
       await fileSystemManager.compressAppsObject(req, res);
 
       expect(argv()[0]).to.equal('zip');
@@ -557,11 +552,11 @@ describe('fileSystemManager tests', () => {
 
     describe('a list of sources', () => {
       beforeEach(() => {
-        req.body.destination = 'data/selection.zip';
+        req.inputs.body.destination = 'data/selection.zip';
       });
 
       it('archives each entry by name, from the folder they share', async () => {
-        req.body.source = ['data/saves', 'data/notes.txt'];
+        req.inputs.body.source = ['data/saves', 'data/notes.txt'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(runOptions().workingDir.containerPath).to.equal('/work/data');
@@ -569,8 +564,8 @@ describe('fileSystemManager tests', () => {
       });
 
       it('hands tar the same operands', async () => {
-        req.body.source = ['data/saves', 'data/notes.txt'];
-        req.body.destination = 'data/selection.tar.gz';
+        req.inputs.body.source = ['data/saves', 'data/notes.txt'];
+        req.inputs.body.destination = 'data/selection.tar.gz';
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(argv()).to.deep.equal(['tar', '-czf', '/work/.flux-op-abc/selection.tar.gz', '--', 'saves', 'notes.txt']);
@@ -580,7 +575,7 @@ describe('fileSystemManager tests', () => {
         // isDirectory answers true here, which a single `source` would turn into
         // `.` run from inside the directory. A list names entries, so the
         // directory itself is the operand.
-        req.body.source = ['data/saves'];
+        req.inputs.body.source = ['data/saves'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(runOptions().workingDir.containerPath).to.equal('/work/data');
@@ -588,8 +583,8 @@ describe('fileSystemManager tests', () => {
       });
 
       it('runs from the volume root for entries at the root', async () => {
-        req.body.source = ['saves', 'notes.txt'];
-        req.body.destination = 'selection.zip';
+        req.inputs.body.source = ['saves', 'notes.txt'];
+        req.inputs.body.destination = 'selection.zip';
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(runOptions().workingDir.containerPath).to.equal('/work');
@@ -597,7 +592,7 @@ describe('fileSystemManager tests', () => {
       });
 
       it('pairs every entry with the destination, so each gets the pair guards', async () => {
-        req.body.source = ['data/saves', 'data/notes.txt'];
+        req.inputs.body.source = ['data/saves', 'data/notes.txt'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(sessionStub.pairAll.args).to.deep.equal([
@@ -607,7 +602,7 @@ describe('fileSystemManager tests', () => {
 
       it('refuses when any entry fails its pair guard', async () => {
         sessionStub.pairAll.rejects(new Error('data/notes.txt does not exist'));
-        req.body.source = ['data/saves', 'data/notes.txt'];
+        req.inputs.body.source = ['data/saves', 'data/notes.txt'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(executorStub.run.called).to.equal(false);
@@ -615,7 +610,7 @@ describe('fileSystemManager tests', () => {
       });
 
       it('measures none of the entries, and checks capacity once', async () => {
-        req.body.source = ['data/saves', 'data/notes.txt'];
+        req.inputs.body.source = ['data/saves', 'data/notes.txt'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(executorStub.run.calledOnce).to.equal(true);
@@ -625,23 +620,23 @@ describe('fileSystemManager tests', () => {
       });
 
       it('hands names beginning with a dash over after `--`', async () => {
-        req.body.source = ['data/-a.txt', 'data/-b.txt'];
+        req.inputs.body.source = ['data/-a.txt', 'data/-b.txt'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(argv().slice(-3)).to.deep.equal(['--', '-a.txt', '-b.txt']);
       });
 
       it('carries overwrite to the publish', async () => {
-        req.body.source = ['data/saves', 'data/notes.txt'];
-        req.body.overwrite = true;
+        req.inputs.body.source = ['data/saves', 'data/notes.txt'];
+        req.inputs.body.overwrite = true;
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(runOptions().noReplace).to.equal(false);
       });
 
       it('archives entries from different folders by their paths from the volume root', async () => {
-        req.body.source = ['mods/config.ini', 'readme.txt', 'saves', 'logs/server.log'];
-        req.body.destination = 'selection.tar.gz';
+        req.inputs.body.source = ['mods/config.ini', 'readme.txt', 'saves', 'logs/server.log'];
+        req.inputs.body.destination = 'selection.tar.gz';
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(runOptions().workingDir.containerPath).to.equal('/work');
@@ -649,7 +644,7 @@ describe('fileSystemManager tests', () => {
       });
 
       it('runs from the deepest folder holding every entry', async () => {
-        req.body.source = ['data/logs/a.txt', 'data/saves/world/b.dat', 'data/notes.txt'];
+        req.inputs.body.source = ['data/logs/a.txt', 'data/saves/world/b.dat', 'data/notes.txt'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(runOptions().workingDir.containerPath).to.equal('/work/data');
@@ -659,7 +654,7 @@ describe('fileSystemManager tests', () => {
       it('does not read a sibling that shares a prefix as a folder holding the others', async () => {
         // `data/log` is not inside `data/lo`, so the working directory has to
         // climb to `data` rather than stop at a string prefix.
-        req.body.source = ['data/lo/a.txt', 'data/log/b.txt'];
+        req.inputs.body.source = ['data/lo/a.txt', 'data/log/b.txt'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(runOptions().workingDir.containerPath).to.equal('/work/data');
@@ -667,7 +662,7 @@ describe('fileSystemManager tests', () => {
       });
 
       it('refuses an entry inside another listed entry', async () => {
-        req.body.source = ['saves', 'readme.txt', 'saves/world/level.dat'];
+        req.inputs.body.source = ['saves', 'readme.txt', 'saves/world/level.dat'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(executorStub.run.called).to.equal(false);
@@ -675,22 +670,22 @@ describe('fileSystemManager tests', () => {
       });
 
       it('names an entry called `-` to zip as ./- so it is not read as standard input', async () => {
-        req.body.source = ['data/-', 'data/notes.txt'];
+        req.inputs.body.source = ['data/-', 'data/notes.txt'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(argv().slice(-3)).to.deep.equal(['--', './-', 'notes.txt']);
       });
 
       it('hands tar an entry called `-` unchanged, since tar reads it as a name', async () => {
-        req.body.source = ['data/-', 'data/notes.txt'];
-        req.body.destination = 'data/selection.tar.gz';
+        req.inputs.body.source = ['data/-', 'data/notes.txt'];
+        req.inputs.body.destination = 'data/selection.tar.gz';
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(argv().slice(-3)).to.deep.equal(['--', '-', 'notes.txt']);
       });
 
       it('accepts a list of MAX_ARCHIVE_SOURCES entries', async () => {
-        req.body.source = Array.from({ length: 1000 }, (_, i) => `data/f${i}`);
+        req.inputs.body.source = Array.from({ length: 1000 }, (_, i) => `data/f${i}`);
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(sessionStub.pairAll.firstCall.args[0]).to.have.length(1000);
@@ -698,7 +693,7 @@ describe('fileSystemManager tests', () => {
       });
 
       it('refuses a list longer than MAX_ARCHIVE_SOURCES before resolving any of it', async () => {
-        req.body.source = Array.from({ length: 1001 }, (_, i) => `data/f${i}`);
+        req.inputs.body.source = Array.from({ length: 1001 }, (_, i) => `data/f${i}`);
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(sessionStub.pairAll.called).to.equal(false);
@@ -707,7 +702,7 @@ describe('fileSystemManager tests', () => {
       });
 
       it('refuses an entry listed twice', async () => {
-        req.body.source = ['data/saves', 'data/notes.txt', 'data/saves'];
+        req.inputs.body.source = ['data/saves', 'data/notes.txt', 'data/saves'];
         await fileSystemManager.compressAppsObject(req, res);
 
         expect(executorStub.run.called).to.equal(false);
@@ -716,7 +711,7 @@ describe('fileSystemManager tests', () => {
 
       for (const [label, source] of [['an empty list', []], ['an entry that is not a path', ['data/saves', 7]], ['an empty entry', ['data/saves', '']]]) {
         it(`refuses ${label}`, async () => {
-          req.body.source = source;
+          req.inputs.body.source = source;
           await fileSystemManager.compressAppsObject(req, res);
 
           expect(executorStub.run.called).to.equal(false);
@@ -729,11 +724,11 @@ describe('fileSystemManager tests', () => {
 
   describe('extractAppsObject', () => {
     beforeEach(() => {
-      req.body.destination = 'restored';
+      req.inputs.body.destination = 'restored';
     });
 
     it('unpacks a zip', async () => {
-      req.body.source = 'backup.zip';
+      req.inputs.body.source = 'backup.zip';
       await fileSystemManager.extractAppsObject(req, res);
 
       expect(argv()).to.deep.equal(['unzip', '-q', '/work/backup.zip', '-d', '/work/.flux-op-abc']);
@@ -745,7 +740,7 @@ describe('fileSystemManager tests', () => {
       // is indistinguishable from asking for no ceiling at all, which is what
       // both the executor and the image take it for.
       sessionStub.requireCapacity.throws(new Error('No free space on the application volume'));
-      req.body.source = 'backup.zip';
+      req.inputs.body.source = 'backup.zip';
       await fileSystemManager.extractAppsObject(req, res);
 
       expect(executorStub.run.called).to.equal(false);
@@ -756,7 +751,7 @@ describe('fileSystemManager tests', () => {
       // Archive content is attacker-supplied: honouring its uids can make the
       // result unreadable to the app, and honouring its modes would let it
       // plant a setuid binary.
-      req.body.source = 'backup.tar.gz';
+      req.inputs.body.source = 'backup.tar.gz';
       await fileSystemManager.extractAppsObject(req, res);
 
       expect(argv()).to.include('--no-same-owner');
@@ -767,7 +762,7 @@ describe('fileSystemManager tests', () => {
       // An archive's declared uncompressed size is written by whoever built it,
       // so a bomb understates itself. The ceiling is applied to what actually
       // lands, and it is what the volume can hold.
-      req.body.source = 'backup.zip';
+      req.inputs.body.source = 'backup.zip';
       await fileSystemManager.extractAppsObject(req, res);
 
       expect(runOptions().maxBytes).to.be.closeTo(1e9 / 1.05, 1);
@@ -775,21 +770,21 @@ describe('fileSystemManager tests', () => {
     });
 
     it('refuses a result holding anything that is not ordinary data', async () => {
-      req.body.source = 'backup.zip';
+      req.inputs.body.source = 'backup.zip';
       await fileSystemManager.extractAppsObject(req, res);
 
       expect(runOptions().dataOnly).to.equal(true);
     });
 
     it('creates the staging directory, which tar -C and unzip -d both need', async () => {
-      req.body.source = 'backup.zip';
+      req.inputs.body.source = 'backup.zip';
       await fileSystemManager.extractAppsObject(req, res);
 
       expect(runOptions().mkdirStaging).to.equal(true);
     });
 
     it('refuses an extension it cannot read, rather than sniffing the content', async () => {
-      req.body.source = 'payload.bin';
+      req.inputs.body.source = 'payload.bin';
       await fileSystemManager.extractAppsObject(req, res);
 
       expect(executorStub.run.called).to.equal(false);
@@ -799,7 +794,7 @@ describe('fileSystemManager tests', () => {
     it('accepts an uploaded archive whose extension is in capitals', async () => {
       // Plenty of software writes BACKUP.ZIP. Refusing it with a message
       // listing the extension it plainly has reads as a broken endpoint.
-      req.body.source = 'BACKUP.ZIP';
+      req.inputs.body.source = 'BACKUP.ZIP';
       await fileSystemManager.extractAppsObject(req, res);
 
       expect(argv()[0]).to.equal('unzip');
@@ -825,7 +820,7 @@ describe('fileSystemManager tests', () => {
       executorStub.run.callsFake(async () => {
         jobRegistry.requestCancel(runningJobId());
       });
-      req.body = { source: 'photos', destination: 'copied' };
+      req.inputs.body = { source: 'photos', destination: 'copied' };
       await fileSystemManager.copyAppsObject(req, res);
       await settle();
 
@@ -839,7 +834,7 @@ describe('fileSystemManager tests', () => {
         jobRegistry.requestCancel(runningJobId());
         throw new Error('File operation failed with exit code 143');
       });
-      req.body = { source: 'photos', destination: 'copied' };
+      req.inputs.body = { source: 'photos', destination: 'copied' };
       await fileSystemManager.copyAppsObject(req, res);
       await settle();
 
@@ -848,7 +843,7 @@ describe('fileSystemManager tests', () => {
 
     it('is Failed when the work failed on its own', async () => {
       executorStub.run.rejects(new Error('File operation failed with exit code 2'));
-      req.body = { source: 'photos', destination: 'copied' };
+      req.inputs.body = { source: 'photos', destination: 'copied' };
       await fileSystemManager.copyAppsObject(req, res);
       await settle();
 
@@ -858,7 +853,7 @@ describe('fileSystemManager tests', () => {
 
   describe('operand transport', () => {
     it('reads the operands from a JSON body', async () => {
-      req.body = { appname: 'myapp', component: 'comp', source: 'a', destination: 'b' };
+      req.inputs.body = { appname: 'myapp', component: 'comp', source: 'a', destination: 'b' };
       await fileSystemManager.copyAppsObject(req, res);
 
       const [source, destination] = sessionStub.pair.firstCall.args;
@@ -866,18 +861,30 @@ describe('fileSystemManager tests', () => {
       expect(destination).to.equal('b');
     });
 
-    it('treats a non-boolean overwrite as false', async () => {
-      // Overwrite has to be asked for. An unparseable value must not be read as
-      // consent to destroy something.
-      req.body = { source: 'a', destination: 'b', overwrite: 'yes please' };
-      await fileSystemManager.copyAppsObject(req, res);
-
-      expect(runOptions().noReplace).to.equal(true);
+    // The routes parse their bodies (lib/routeInputs): an absent operand, or an
+    // overwrite that is not a boolean, never reaches move, copy or extract.
+    it('declares the operands of move, copy and extract, overwrite an optional boolean', () => {
+      ['moveAppsObject', 'copyAppsObject', 'extractAppsObject'].forEach((handler) => {
+        const route = routeTable.find((entry) => entry.handler === `appSystem/fileSystemManager#${handler}`);
+        expect(route.body).to.deep.equal({
+          appname: 'string', component: 'string', replica: 'string?', source: 'string', destination: 'string', overwrite: 'boolean?',
+        });
+      });
     });
 
-    it('accepts the string a form-encoded caller sends', async () => {
-      req.body = { source: 'a', destination: 'b', overwrite: 'true' };
-      await fileSystemManager.copyAppsObject(req, res);
+    // compressobject's source is a path or a list, so its route takes the body
+    // as an object and the handler reads overwrite itself.
+    it('refuses a compress overwrite that is not a boolean, rather than reading it either way', async () => {
+      req.inputs.body = { source: 'a', destination: 'b.zip', overwrite: 'yes please' };
+      await fileSystemManager.compressAppsObject(req, res);
+
+      expect(executorStub.run.called).to.equal(false);
+      expect(res.json.firstCall.args[0].data.message).to.match(/^overwrite /);
+    });
+
+    it('accepts the string a form-encoded caller sends as a compress overwrite', async () => {
+      req.inputs.body = { source: 'a', destination: 'b.zip', overwrite: 'true' };
+      await fileSystemManager.compressAppsObject(req, res);
 
       expect(runOptions().noReplace).to.equal(false);
     });
@@ -890,8 +897,8 @@ describe('fileSystemManager tests', () => {
       unauthorized.code = 401;
       volumeSessionStub.openVolume.rejects(unauthorized);
 
-      req.body.source = 'a';
-      req.body.destination = 'b';
+      req.inputs.body.source = 'a';
+      req.inputs.body.destination = 'b';
       await fileSystemManager.copyAppsObject(req, res);
 
       expect(executorStub.run.called).to.equal(false);
@@ -903,8 +910,8 @@ describe('fileSystemManager tests', () => {
       // reported except the job the caller is polling.
       executorStub.run.rejects(new Error('File operation failed with exit code 2'));
 
-      req.body.source = 'a';
-      req.body.destination = 'b';
+      req.inputs.body.source = 'a';
+      req.inputs.body.destination = 'b';
       await fileSystemManager.copyAppsObject(req, res);
       await settle();
 
@@ -922,8 +929,8 @@ describe('fileSystemManager tests', () => {
       busy.retryAfterMs = 5000;
       executorStub.assertCapacity.throws(busy);
 
-      req.body.source = 'a';
-      req.body.destination = 'b';
+      req.inputs.body.source = 'a';
+      req.inputs.body.destination = 'b';
       await fileSystemManager.copyAppsObject(req, res);
       await settle();
 
@@ -936,8 +943,8 @@ describe('fileSystemManager tests', () => {
     });
 
     it('answers 202 with a job to poll', async () => {
-      req.body.source = 'a';
-      req.body.destination = 'b';
+      req.inputs.body.source = 'a';
+      req.inputs.body.destination = 'b';
       await fileSystemManager.copyAppsObject(req, res);
 
       expect(res.statusCode).to.equal(202);
@@ -961,16 +968,16 @@ describe('fileSystemManager tests', () => {
     // confirm.
     it('falls back to a relative status path when this node cannot resolve its own address', async () => {
       fluxNetworkHelper.getLocalSocketAddress.rejects(new Error('benchmark unreachable'));
-      req.body.source = 'a';
-      req.body.destination = 'b';
+      req.inputs.body.source = 'a';
+      req.inputs.body.destination = 'b';
       await fileSystemManager.copyAppsObject(req, res);
 
       expect(acceptedBody().statusUrl).to.equal(`/apps/operations/${acceptedBody().jobId}`);
     });
 
     it('marks the job Succeeded once the work finishes', async () => {
-      req.body.source = 'a';
-      req.body.destination = 'b';
+      req.inputs.body.source = 'a';
+      req.inputs.body.destination = 'b';
       await fileSystemManager.copyAppsObject(req, res);
       await settle();
 
@@ -978,8 +985,8 @@ describe('fileSystemManager tests', () => {
     });
 
     it('answers 202 for a move too, so paste is one shape whichever it was', async () => {
-      req.body.source = 'a';
-      req.body.destination = 'b';
+      req.inputs.body.source = 'a';
+      req.inputs.body.destination = 'b';
       await fileSystemManager.moveAppsObject(req, res);
 
       expect(res.statusCode).to.equal(202);
@@ -990,13 +997,13 @@ describe('fileSystemManager tests', () => {
   describe('a copy that follows another node', () => {
     // [handler, set-up, paths written (followed to where they point), entries taken away]
     const cases = [
-      ['createAppsFolder', () => { req.params.folder = 'backup/local'; }, ['backup/local'], []],
-      ['renameAppsObject', () => { req.params.oldpath = 'backup/a.tar.gz'; req.params.newname = 'b.tar.gz'; }, ['backup/b.tar.gz'], ['backup/a.tar.gz']],
-      ['removeAppsObject', () => { req.params.object = 'backup/local/a.tar.gz'; }, [], ['backup/local/a.tar.gz']],
-      ['moveAppsObject', () => { req.body = { source: 'backup/a', destination: 'backup/b' }; }, ['backup/b'], ['backup/a']],
-      ['copyAppsObject', () => { req.body = { source: 'appdata/world', destination: 'backup/world' }; }, ['backup/world'], []],
-      ['compressAppsObject', () => { req.body = { source: ['appdata/world', 'appdata/config'], destination: 'backup/local/a.tar.gz' }; }, ['backup/local/a.tar.gz'], []],
-      ['extractAppsObject', () => { req.body = { source: 'backup/a.tar.gz', destination: 'backup/out' }; }, ['backup/out'], []],
+      ['createAppsFolder', () => { req.inputs.folder = 'backup/local'; }, ['backup/local'], []],
+      ['renameAppsObject', () => { req.inputs.oldpath = 'backup/a.tar.gz'; req.inputs.newname = 'b.tar.gz'; }, ['backup/b.tar.gz'], ['backup/a.tar.gz']],
+      ['removeAppsObject', () => { req.inputs.object = 'backup/local/a.tar.gz'; }, [], ['backup/local/a.tar.gz']],
+      ['moveAppsObject', () => { req.inputs.body = { source: 'backup/a', destination: 'backup/b' }; }, ['backup/b'], ['backup/a']],
+      ['copyAppsObject', () => { req.inputs.body = { source: 'appdata/world', destination: 'backup/world' }; }, ['backup/world'], []],
+      ['compressAppsObject', () => { req.inputs.body = { source: ['appdata/world', 'appdata/config'], destination: 'backup/local/a.tar.gz' }; }, ['backup/local/a.tar.gz'], []],
+      ['extractAppsObject', () => { req.inputs.body = { source: 'backup/a.tar.gz', destination: 'backup/out' }; }, ['backup/out'], []],
     ];
     const asked = (stub) => stub.getCalls().flatMap((call) => call.args.map((p) => p.relative));
 
@@ -1087,7 +1094,11 @@ describe('fileSystemManager tests', () => {
       it(`${handler} refuses it`, async () => {
         linkOutOfVolume();
         const subject = subjectWithRealChecks();
-        const target = { params: { appname: 'myapp', component: 'comp', folder: 'parent/missing', file: 'parent/missing' }, query: {} };
+        const target = {
+          inputs: {
+            appname: 'myapp', component: 'comp', folder: 'parent/missing', file: 'parent/missing',
+          },
+        };
 
         await subject[handler](target, res);
 
@@ -1159,7 +1170,7 @@ describe('fileSystemManager tests', () => {
       });
       const res = validatingRes();
       const finished = new Promise((resolve) => { res.on('finish', resolve); res.on('close', resolve); });
-      const target = { params: {}, query: { appname: 'myapp', component: 'comp', folder: '文書' } };
+      const target = { inputs: { appname: 'myapp', component: 'comp', folder: '文書' } };
 
       await subject.downloadAppsFolder(target, res);
       await finished;
@@ -1183,7 +1194,7 @@ describe('fileSystemManager tests', () => {
       const res = {
         attachment: sinon.stub(), destroy: sinon.stub(), on: sinon.stub(), json: sinon.stub(), write: sinon.stub(), end: sinon.stub(),
       };
-      const target = { params: {}, query: { appname: 'myapp', component: 'comp', folder: 'notadir' } };
+      const target = { inputs: { appname: 'myapp', component: 'comp', folder: 'notadir' } };
 
       await subject.downloadAppsFolder(target, res);
       // The listener is what keeps the emit below from reaching the process.
@@ -1216,7 +1227,7 @@ describe('fileSystemManager tests', () => {
         '../utils/pathSecurity': { sanitizePath: () => MOUNT, verifyRealPathOfExistingPath: sinon.stub().callsFake(async (target) => target) },
       });
 
-      await subject.downloadAppsFolder({ params: {}, query: { appname: 'myapp', component: 'comp', folder: '.' } }, validatingRes());
+      await subject.downloadAppsFolder({ inputs: { appname: 'myapp', component: 'comp', folder: '.' } }, validatingRes());
 
       const filter = zip.calls[0].data;
       expect(filter, 'a root download passed no filter').to.be.a('function');
@@ -1235,7 +1246,7 @@ describe('fileSystemManager tests', () => {
         '../utils/pathSecurity': { sanitizePath: () => `${MOUNT}/photos`, verifyRealPathOfExistingPath: sinon.stub().callsFake(async (target) => target) },
       });
 
-      await subject.downloadAppsFolder({ params: {}, query: { appname: 'myapp', component: 'comp', folder: 'photos' } }, validatingRes());
+      await subject.downloadAppsFolder({ inputs: { appname: 'myapp', component: 'comp', folder: 'photos' } }, validatingRes());
 
       expect(zip.calls[0].data, 'a subfolder download must not filter').to.equal(undefined);
     });

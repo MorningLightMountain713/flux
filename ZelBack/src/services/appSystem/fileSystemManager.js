@@ -70,6 +70,7 @@ const jobRegistry = require('../utils/jobRegistry');
 const operationsController = require('../appManagement/operationsController');
 const { Privilege, authOf } = require('../utils/privileges');
 const archiver = require('archiver');
+const { PARSERS } = require('../../lib/routeInputs');
 
 /**
  * Reclaim an upload's operation slot if the request stops sending bytes at the
@@ -145,14 +146,6 @@ function respondSuccess(res, message) {
   res.json(messageHelper.createSuccessMessage(message));
 }
 
-/** A required parameter, from the path, the query string or a JSON body. */
-function requiredParam(req, name) {
-  const body = serviceHelper.ensureObject(req.body) || {};
-  const value = req.params[name] || req.query[name] || body[name];
-  if (!value) throw new Error(`${name} parameter is mandatory`);
-  return value;
-}
-
 /**
  * WHICH SHAPE AN OPERATION ANSWERS IN
  *
@@ -188,7 +181,7 @@ function requiredParam(req, name) {
 async function createAppsFolder(req, res) {
   try {
     const volume = await openVolume(req);
-    const folder = requiredParam(req, 'folder');
+    const { folder } = req.inputs;
     const target = await volume.resolve(folder);
     await volume.refuseReadOnlyWrite(target);
 
@@ -226,10 +219,7 @@ async function createAppsFolder(req, res) {
 async function renameAppsObject(req, res) {
   try {
     const volume = await openVolume(req);
-    const oldpath = req.params.oldpath || req.query.oldpath;
-    if (!oldpath) throw new Error('No file nor folder to rename specified');
-    const newname = req.params.newname || req.query.newname;
-    if (!newname) throw new Error('No new name specified');
+    const { oldpath, newname } = req.inputs;
     if (newname.includes('/')) throw new Error('New name is invalid');
 
     // The new name lands beside the old one, so the destination is built from
@@ -281,7 +271,7 @@ const REMOVE_INLINE_DEADLINE_MS = 10_000;
 async function removeAppsObject(req, res) {
   try {
     const volume = await openVolume(req);
-    const object = requiredParam(req, 'object');
+    const { object } = req.inputs;
     // No mustExist: a delete is idempotent. rm -rf exits 0 on a path that is
     // already gone, so removing something twice - a client retrying after a
     // timeout, above all - answers success rather than "does not exist", which
@@ -312,19 +302,9 @@ async function removeAppsObject(req, res) {
  */
 async function downloadAppsFolder(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname || '';
+    const { appname, folder } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized) {
-      let { folder } = req.params;
-      folder = folder || req.query.folder;
-      let { component } = req.params;
-      component = component || req.query.component;
-      if (!folder || !component) {
-        const errorResponse = messageHelper.createErrorMessage('folder and component parameters are mandatory');
-        res.json(errorResponse);
-        return;
-      }
       // Which volume this addresses, by identity: a co-located node mounts one
       // per replica, and mounts[0] read whichever the mount table listed first.
       const { mount } = await resolveVolumeTarget(req);
@@ -384,7 +364,7 @@ async function downloadAppsFolder(req, res) {
       error.code,
     );
     try {
-      res.write(serviceHelper.ensureString(errorResponse));
+      messageHelper.writeStatus(res, errorResponse);
       res.end();
     } catch (e) {
       log.error(e);
@@ -400,19 +380,9 @@ async function downloadAppsFolder(req, res) {
  */
 async function downloadAppsFile(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname || '';
+    const { appname, file } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized) {
-      let { file } = req.params;
-      file = file || req.query.file;
-      let { component } = req.params;
-      component = component || req.query.component;
-      if (!file || !component) {
-        const errorResponse = messageHelper.createErrorMessage('file and component parameters are mandatory');
-        res.json(errorResponse);
-        return;
-      }
       // Which volume this addresses, by identity: a co-located node mounts one
       // per replica, and mounts[0] read whichever the mount table listed first.
       const { mount } = await resolveVolumeTarget(req);
@@ -438,7 +408,7 @@ async function downloadAppsFile(req, res) {
       error.code,
     );
     try {
-      res.write(serviceHelper.ensureString(errorResponse));
+      messageHelper.writeStatus(res, errorResponse);
       res.end();
     } catch (e) {
       log.error(e);
@@ -457,28 +427,30 @@ async function downloadAppsFile(req, res) {
  * `overwrite` is opt-in. A client calls without it, and turns the resulting
  * 'Destination already exists' into a confirmation before retrying with it.
  */
-async function resolveOperands(req, volume) {
-  const source = requiredParam(req, 'source');
-  const destination = requiredParam(req, 'destination');
+async function resolveOperands(volume, { source, destination, overwrite = false }) {
   const pair = await volume.pair(source, destination);
 
   // Carried to the publish rather than settled here. What "the destination is
   // taken" means is decided by the rename that acts on it, in one step, on the
   // volume of an application that is writing to it the whole time - a look taken
   // now answers for a moment that has passed by the time the container runs.
-  return { ...pair, noReplace: !overwriteRequested(req) };
+  return { ...pair, noReplace: !overwrite };
 }
 
 /**
- * Whether the caller asked for an occupied destination to be replaced.
- *
- * A real boolean from a JSON body, or the string a form-encoded caller sends.
- * Anything else is false: overwrite has to be asked for, so an unparseable value
- * must not be read as consent to destroy something.
+ * compressobject's `overwrite`, read from its body here because the route
+ * declares that body as a whole object (`source` is a path or a list). Absent is
+ * false; a value that is not a boolean is refused rather than read either way.
+ * @param {*} value
+ * @returns {boolean}
  */
-function overwriteRequested(req) {
-  const raw = serviceHelper.ensureObject(req.body)?.overwrite ?? req.query.overwrite;
-  return raw === true || raw === 'true';
+function overwriteOf(value) {
+  if (value === undefined || value === null || value === '') return false;
+  try {
+    return PARSERS.boolean(value);
+  } catch (error) {
+    throw new Error(`overwrite ${error.message}`);
+  }
 }
 
 /**
@@ -525,16 +497,20 @@ const MAX_ARCHIVE_SOURCES = 1000;
  * The list's length is capped at MAX_ARCHIVE_SOURCES, and its total size by the
  * JSON body limit, which keeps the argv far inside the kernel's.
  *
- * @param {object} req
  * @param {VolumeSession} volume
+ * @param {object} body compressobject's body: source, destination, overwrite
  * @returns {Promise<{destination: VolumePath, noReplace: boolean,
  *   workingDir: VolumePath, operands: string[]}>}
  */
-async function resolveArchiveOperands(req, volume) {
-  const requested = requiredParam(req, 'source');
+async function resolveArchiveOperands(volume, body) {
+  const { source: requested, destination: destinationPath } = body;
+  if (typeof destinationPath !== 'string' || !destinationPath) {
+    throw new Error('destination parameter is mandatory');
+  }
+  const overwrite = overwriteOf(body.overwrite);
 
-  if (!Array.isArray(requested)) {
-    const { source, destination, noReplace } = await resolveOperands(req, volume);
+  if (typeof requested === 'string' && requested) {
+    const { source, destination, noReplace } = await resolveOperands(volume, { source: requested, destination: destinationPath, overwrite });
     const sourceIsDirectory = await volume.isDirectory(source);
     return {
       destination,
@@ -544,13 +520,12 @@ async function resolveArchiveOperands(req, volume) {
     };
   }
 
-  if (!requested.length || !requested.every((entry) => typeof entry === 'string' && entry)) {
+  if (!Array.isArray(requested) || !requested.length || !requested.every((entry) => typeof entry === 'string' && entry)) {
     throw new Error('source must be a path or a non-empty list of paths');
   }
   if (requested.length > MAX_ARCHIVE_SOURCES) {
     throw new Error(`source lists at most ${MAX_ARCHIVE_SOURCES} entries - archive the folder holding them instead`);
   }
-  const destinationPath = requiredParam(req, 'destination');
 
   // Each entry is paired with the destination, so every guard a single source
   // gets - it exists, the archive is not written over it or inside it - holds
@@ -582,7 +557,7 @@ async function resolveArchiveOperands(req, volume) {
 
   return {
     destination: pairs[0].destination,
-    noReplace: !overwriteRequested(req),
+    noReplace: !overwrite,
     workingDir,
     operands: sources.map((source) => source.relative.slice(prefixLength)),
   };
@@ -736,7 +711,7 @@ function archiveFormat(name) {
 async function moveAppsObject(req, res) {
   try {
     const volume = await openVolume(req);
-    const { source, destination, noReplace } = await resolveOperands(req, volume);
+    const { source, destination, noReplace } = await resolveOperands(volume, req.inputs.body);
     await volume.refuseLinkAtRoot({ source, destination });
     await volume.refuseReadOnlyRemoval(source);
     await volume.refuseReadOnlyWrite(destination);
@@ -760,7 +735,7 @@ async function moveAppsObject(req, res) {
 async function copyAppsObject(req, res) {
   try {
     const volume = await openVolume(req);
-    const { source, destination, noReplace } = await resolveOperands(req, volume);
+    const { source, destination, noReplace } = await resolveOperands(volume, req.inputs.body);
     await volume.refuseLinkAtRoot({ source, destination });
     await volume.refuseReadOnlyWrite(destination);
 
@@ -814,7 +789,7 @@ async function compressAppsObject(req, res) {
     const volume = await openVolume(req);
     const {
       destination, noReplace, workingDir, operands,
-    } = await resolveArchiveOperands(req, volume);
+    } = await resolveArchiveOperands(volume, req.inputs.body);
     // Only the archive is written; its sources are read.
     await volume.refuseReadOnlyWrite(destination);
 
@@ -899,7 +874,7 @@ async function compressAppsObject(req, res) {
 async function extractAppsObject(req, res) {
   try {
     const volume = await openVolume(req);
-    const { source, destination, noReplace } = await resolveOperands(req, volume);
+    const { source, destination, noReplace } = await resolveOperands(volume, req.inputs.body);
     await volume.refuseReadOnlyWrite(destination);
 
     // Refused by extension rather than by sniffing the content: a caller who
@@ -969,9 +944,9 @@ async function extractAppsObject(req, res) {
  * where the file browser is pointed, which may be the volume root.
  */
 function uploadFolder(req) {
-  const type = req.params.type || req.query.type || '';
+  const { type, folder = '' } = req.inputs;
   if (type === 'backup') return 'backup/upload';
-  return req.params.folder || req.query.folder || '';
+  return folder;
 }
 
 /**
@@ -1016,7 +991,7 @@ async function uploadAppsFiles(req, res) {
     // throw from inside a promise chain is a rejection nothing handles.
     try {
       if (res.headersSent) {
-        res.write(serviceHelper.ensureString(envelope));
+        messageHelper.writeStatus(res, envelope);
         res.end();
         return;
       }
@@ -1101,8 +1076,7 @@ async function uploadAppsFiles(req, res) {
         status: 'Uploading...',
       });
 
-      res.write(serviceHelper.ensureString(name));
-      if (res.flush) res.flush();
+      messageHelper.writeStatus(res, name);
     } catch (error) {
       failure = error;
       incoming.resume();
@@ -1134,7 +1108,7 @@ async function uploadAppsFiles(req, res) {
   // than from the file object because formidable does not put the field name on
   // one - fileBegin is the only place it is available, and it fires immediately
   // before the write stream is asked for.
-  const requestedFilename = req.params.filename || req.query.filename || '';
+  const requestedFilename = req.inputs.filename ?? '';
   const uploadNames = new WeakMap();
 
   // Reached from three directions - the body ended, the parser gave up, or the
@@ -1180,8 +1154,7 @@ async function uploadAppsFiles(req, res) {
     .on('progress', (bytesReceived, bytesExpected) => {
       bytesReceivedTotal = bytesReceived;
       try {
-        res.write(serviceHelper.ensureString([bytesReceived, bytesExpected]));
-        if (res.flush) res.flush();
+        messageHelper.writeStatus(res, [bytesReceived, bytesExpected]);
       } catch (error) {
         log.error(error);
       }

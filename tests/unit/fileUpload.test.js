@@ -3,6 +3,7 @@ const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const { Readable, PassThrough, Writable } = require('node:stream');
 const pathSecurity = require('../../ZelBack/src/services/utils/pathSecurity');
+const { writeStatus } = require('../../ZelBack/src/services/messageHelper');
 const os = require('node:os');
 const nodePath = require('node:path');
 const realFs = require('node:fs/promises');
@@ -52,9 +53,12 @@ describe('fileSystemManager upload tests', () => {
       'content-type': `multipart/form-data; boundary=${boundary}`,
       'content-length': String(body.length),
     };
-    req.params = {
+    // The handler reads its parsed inputs; openVolume reads the volume's address
+    // from the request as sent.
+    req.inputs = {
       appname: 'myapp', component: 'comp', folder, type: 'volume', filename,
     };
+    req.params = { ...req.inputs };
     req.query = {};
     req.body = {};
     return req;
@@ -70,15 +74,13 @@ describe('fileSystemManager upload tests', () => {
   const loadManager = (volumeOperations) => proxyquire('../../ZelBack/src/services/appSystem/fileSystemManager', {
     config: asConfig({ fluxapps: { volumeOperations } }),
     '../messageHelper': {
+      writeStatus,
       createSuccessMessage: sinon.stub().callsFake((message) => ({ status: 'success', data: { message } })),
       createErrorMessage: sinon.stub().callsFake((message) => ({ status: 'error', data: { message } })),
       errUnauthorizedMessage: sinon.stub().returns({ status: 'error', data: { message: 'Unauthorized' } }),
     },
     '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(true) },
-    '../serviceHelper': {
-      ensureString: sinon.stub().callsFake((v) => (typeof v === 'string' ? v : JSON.stringify(v))),
-      ensureObject: sinon.stub().callsFake((v) => (typeof v === 'object' && v !== null ? v : {})),
-    },
+    '../serviceHelper': {},
     '../IOUtils': { getVolumeInfo: sinon.stub() },
     '../../lib/log': { error: sinon.stub(), info: sinon.stub(), warn: sinon.stub() },
     // The REAL one. Rejecting a filename that would leave its folder is the
@@ -314,15 +316,13 @@ describe('fileSystemManager upload tests', () => {
       return proxyquire('../../ZelBack/src/services/appSystem/fileSystemManager', {
         config: asConfig({ fluxapps: { volumeOperations: { minUploadBitsPerSecond: 64 * 1000, stallTimeoutMs: 10 * 60 * 1000 } } }),
         '../messageHelper': {
+          writeStatus,
           createSuccessMessage: sinon.stub().callsFake((message) => ({ status: 'success', data: { message } })),
           createErrorMessage: sinon.stub().callsFake((message, name, code) => ({ status: 'error', data: { message, name, code } })),
           errUnauthorizedMessage: sinon.stub(),
         },
         '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(true) },
-        '../serviceHelper': {
-          ensureString: sinon.stub().callsFake((v) => (typeof v === 'string' ? v : JSON.stringify(v))),
-          ensureObject: sinon.stub().callsFake((v) => (typeof v === 'object' && v !== null ? v : {})),
-        },
+        '../serviceHelper': {},
         '../IOUtils': { getVolumeInfo: sinon.stub() },
         '../../lib/log': { error: sinon.stub(), info: sinon.stub(), warn: sinon.stub() },
         '../utils/pathSecurity': pathSecurity,
@@ -379,7 +379,8 @@ describe('fileSystemManager upload tests', () => {
       'content-type': 'multipart/form-data; boundary=----fluxuploadtest',
       'content-length': '9999',
     };
-    req.params = { appname: 'myapp', component: 'comp', folder: 'photos' };
+    req.inputs = { appname: 'myapp', component: 'comp', folder: 'photos' };
+    req.params = { ...req.inputs };
     req.query = {};
     req.body = {};
 
@@ -438,7 +439,8 @@ describe('fileSystemManager upload tests', () => {
         'content-type': 'multipart/form-data; boundary=----fluxuploadtest',
         'content-length': '9999',
       };
-      req.params = { appname: 'myapp', component: 'comp', folder: 'photos' };
+      req.inputs = { appname: 'myapp', component: 'comp', folder: 'photos' };
+      req.params = { ...req.inputs };
       req.query = {};
       req.body = {};
 
@@ -462,15 +464,13 @@ describe('fileSystemManager upload tests', () => {
     fileSystemManager = proxyquire('../../ZelBack/src/services/appSystem/fileSystemManager', {
       config: asConfig({ fluxapps: { volumeOperations: { minUploadBitsPerSecond: 64 * 1000, stallTimeoutMs: 10 * 60 * 1000 } } }),
       '../messageHelper': {
+        writeStatus,
         createErrorMessage: sinon.stub().callsFake((message, name, code) => ({ status: 'error', data: { message, name, code } })),
         createSuccessMessage: sinon.stub(),
         errUnauthorizedMessage: sinon.stub(),
       },
       '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(false) },
-      '../serviceHelper': {
-        ensureString: sinon.stub().callsFake((v) => JSON.stringify(v)),
-        ensureObject: sinon.stub().callsFake((v) => (typeof v === 'object' && v !== null ? v : {})),
-      },
+      '../serviceHelper': {},
       '../IOUtils': { getVolumeInfo: sinon.stub() },
       '../../lib/log': { error: sinon.stub(), info: sinon.stub(), warn: sinon.stub() },
       '../utils/pathSecurity': pathSecurity,
@@ -555,7 +555,8 @@ describe('fileSystemManager upload tests', () => {
         'content-type': 'multipart/form-data; boundary=----fluxuploadtest',
         'content-length': '99999999',
       };
-      req.params = { appname: 'myapp', component: 'comp', folder: 'photos' };
+      req.inputs = { appname: 'myapp', component: 'comp', folder: 'photos' };
+      req.params = { ...req.inputs };
       req.query = {};
       req.body = {};
 

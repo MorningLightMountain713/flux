@@ -393,7 +393,15 @@ module.exports = [
   { method: 'get', path: '/backup/downloadlocalfile/:filepath?/:appname?', none: NONE.OWN_ANSWER, inputs: { filepath: 'string', appname: 'string' }, handler: 'backupRestoreService#downloadLocalFile' },
   { method: 'post', path: '/apps/appendbackuptask', none: NONE.OWN_ANSWER, body: { appname: 'string', backup: 'json', force: 'boolean?' }, handler: 'appLifecycle/appOperations#appendBackupTask' },
   { method: 'post', path: '/apps/appendrestoretask', none: NONE.OWN_ANSWER, body: { appname: 'string', restore: 'json', type: 'string', force: 'boolean?' }, handler: 'appLifecycle/appOperations#appendRestoreTask' },
-  { method: 'post', path: '/ioutils/fileupload/:type?/:appname?/:component?/:folder?/:filename?', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#uploadAppsFiles' },
+  {
+    method: 'post',
+    path: '/ioutils/fileupload/:type?/:appname?/:component?/:folder?/:filename?',
+    needs: ['bootReconcileDecided'],
+    inputs: {
+      type: 'string?', appname: 'string', component: 'string', folder: 'string?', filename: 'string?', replica: 'string?',
+    },
+    handler: 'appSystem/fileSystemManager#uploadAppsFiles',
+  },
 
   // GET PROTECTED API - Fluxnode Owner
   { method: 'get', path: '/daemon/stop', needs: DAEMON, handler: 'fluxService#stopDaemon' },
@@ -625,9 +633,9 @@ module.exports = [
   { method: 'get', path: '/apps/fileoperationimage/:imageid', none: NONE.PEER, handler: 'appSystem/volumeExecutor#serveImageToPeer' },
   // Volume Browser
   { method: 'get', path: '/apps/getfolderinfo/:appname?/:component?/:folder?', none: NONE.OWN_ANSWER, handler: 'appQuery/fileQueryService#getAppsFolder' },
-  { method: 'get', path: '/apps/createfolder/:appname?/:component?/:folder?', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#createAppsFolder' },
-  { method: 'get', path: '/apps/renameobject/:appname?/:component?/:oldpath?/:newname?', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#renameAppsObject' },
-  { method: 'get', path: '/apps/removeobject/:appname?/:component?/:object?', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#removeAppsObject' },
+  { method: 'get', path: '/apps/createfolder/:appname?/:component?/:folder?', needs: ['bootReconcileDecided'], inputs: { appname: 'string', component: 'string', folder: 'string', replica: 'string?' }, handler: 'appSystem/fileSystemManager#createAppsFolder' },
+  { method: 'get', path: '/apps/renameobject/:appname?/:component?/:oldpath?/:newname?', needs: ['bootReconcileDecided'], inputs: { appname: 'string', component: 'string', oldpath: 'string', newname: 'string', replica: 'string?' }, handler: 'appSystem/fileSystemManager#renameAppsObject' },
+  { method: 'get', path: '/apps/removeobject/:appname?/:component?/:object?', needs: ['bootReconcileDecided'], inputs: { appname: 'string', component: 'string', object: 'string', replica: 'string?' }, handler: 'appSystem/fileSystemManager#removeAppsObject' },
   // Every endpoint that answers 202 points here: one status resource, one
   // status enum, one error shape, so a client polls the same way whatever it
   // started.
@@ -658,12 +666,12 @@ module.exports = [
   // included, even though its visible part is a rename: paste is one gesture in
   // a file browser, and cut-paste returning a result while copy-paste returns a
   // job would put two response shapes inside one user action.
-  { method: 'post', path: '/apps/moveobject', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#moveAppsObject' },
-  { method: 'post', path: '/apps/copyobject', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#copyAppsObject' },
-  { method: 'post', path: '/apps/compressobject', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#compressAppsObject' },
-  { method: 'post', path: '/apps/extractobject', needs: ['bootReconcileDecided'], handler: 'appSystem/fileSystemManager#extractAppsObject' },
-  { method: 'get', path: '/apps/downloadfile/:appname?/:component?/:file?', none: NONE.OWN_ANSWER, handler: 'appSystem/fileSystemManager#downloadAppsFile' },
-  { method: 'get', path: '/apps/downloadfolder/:appname?/:component?/:folder?', none: NONE.OWN_ANSWER, handler: 'appSystem/fileSystemManager#downloadAppsFolder' },
+  { method: 'post', path: '/apps/moveobject', needs: ['bootReconcileDecided'], body: { appname: 'string', component: 'string', replica: 'string?', source: 'string', destination: 'string', overwrite: 'boolean?' }, handler: 'appSystem/fileSystemManager#moveAppsObject' },
+  { method: 'post', path: '/apps/copyobject', needs: ['bootReconcileDecided'], body: { appname: 'string', component: 'string', replica: 'string?', source: 'string', destination: 'string', overwrite: 'boolean?' }, handler: 'appSystem/fileSystemManager#copyAppsObject' },
+  { method: 'post', path: '/apps/compressobject', needs: ['bootReconcileDecided'], body: 'object', handler: 'appSystem/fileSystemManager#compressAppsObject' },
+  { method: 'post', path: '/apps/extractobject', needs: ['bootReconcileDecided'], body: { appname: 'string', component: 'string', replica: 'string?', source: 'string', destination: 'string', overwrite: 'boolean?' }, handler: 'appSystem/fileSystemManager#extractAppsObject' },
+  { method: 'get', path: '/apps/downloadfile/:appname?/:component?/:file?', none: NONE.OWN_ANSWER, inputs: { appname: 'string', component: 'string', file: 'string', replica: 'string?' }, handler: 'appSystem/fileSystemManager#downloadAppsFile' },
+  { method: 'get', path: '/apps/downloadfolder/:appname?/:component?/:folder?', none: NONE.OWN_ANSWER, inputs: { appname: 'string', component: 'string', folder: 'string', replica: 'string?' }, handler: 'appSystem/fileSystemManager#downloadAppsFolder' },
   { method: 'get', path: '/explorer/issynced', none: NONE.PROGRESS, cache: '30 seconds', handler: 'explorerService#isExplorerSynced' },
 
   // Cadence, read rather than streamed - see the rule at the top of
