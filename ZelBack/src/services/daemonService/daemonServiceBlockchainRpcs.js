@@ -1,11 +1,9 @@
 'use strict';
 
-const serviceHelper = require('../serviceHelper');
 const messageHelper = require('../messageHelper');
 const daemonServiceUtils = require('./daemonServiceUtils');
 const verificationHelper = require('../verificationHelper');
 const { Privilege, authOf } = require('../utils/privileges');
-const bodyLimit = require('../utils/bodyLimit');
 
 let response = messageHelper.createErrorMessage();
 
@@ -30,9 +28,9 @@ async function getBestBlockHash(req, res) {
  * @returns {Promise<object>} Message.
  */
 async function getBlock(options = {}) {
-  const hashheight = serviceHelper.ensureString(options.hashheight);
-  // CORRECT DAEMON verbosity is number, error says its not boolean
-  const verbosity = serviceHelper.ensureNumber(options.verbosity ?? 2);
+  // The daemon takes a height as text, and the verbosity as a number, never a boolean.
+  const hashheight = typeof options.hashheight === 'number' ? String(options.hashheight) : options.hashheight;
+  const verbosity = options.verbosity ?? 2;
 
   const rpccall = 'getBlock';
   const rpcparameters = [hashheight, verbosity];
@@ -60,8 +58,7 @@ async function lookupBlockTime(height) {
  * @returns {object} Message.
  */
 async function getBlockApi(req, res) {
-  const hashheight = req.params.hashheight ?? req.query.hashheight;
-  const verbosity = req.params.verbosity ?? req.query.verbosity;
+  const { hashheight, verbosity } = req.inputs;
 
   response = await getBlock({ hashheight, verbosity });
 
@@ -109,13 +106,11 @@ async function getBlockCountAPI(req, res) {
  * @returns {object} Message.
  */
 async function getBlockHash(req, res) {
-  let { index } = req.params;
-  index = index || req.query?.index; // no default value, show help
+  const { index } = req.inputs; // no default value, show help
 
   const rpccall = 'getBlockHash';
   const rpcparameters = [];
-  if (index) {
-    index = serviceHelper.ensureNumber(index);
+  if (index !== undefined) {
     rpcparameters.push(index);
   }
 
@@ -131,8 +126,7 @@ async function getBlockHash(req, res) {
  * @returns {object} Message.
  */
 async function getBlockDeltas(req, res) {
-  let { hash } = req.params;
-  hash = hash || req.query.hash;
+  const { hash } = req.inputs;
 
   const rpccall = 'getblockdeltas';
   const rpcparameters = [];
@@ -152,30 +146,24 @@ async function getBlockDeltas(req, res) {
  * @returns {object} Message.
  */
 async function getBlockHashes(req, res) {
-  let {
+  const {
     high, low, noOrphans, logicalTimes,
-  } = req.params;
-  high = high || req.query.high;
-  low = low || req.query.low;
-  noOrphans = noOrphans ?? req.query.noOrphans;
-  logicalTimes = logicalTimes ?? req.query.logicalTimes;
+  } = req.inputs;
 
   const rpccall = 'getblockhashes';
   const rpcparameters = [];
-  if (high) {
-    high = serviceHelper.ensureNumber(high);
+  if (high !== undefined) {
     rpcparameters.push(high);
   }
-  if (low) {
-    low = serviceHelper.ensureNumber(low);
+  if (low !== undefined) {
     rpcparameters.push(low);
   }
   const options = {};
-  if (noOrphans !== undefined && noOrphans !== null) {
-    options.noOrphans = serviceHelper.ensureBoolean(noOrphans);
+  if (noOrphans !== undefined) {
+    options.noOrphans = noOrphans;
   }
-  if (logicalTimes !== undefined && logicalTimes !== null) {
-    options.logicalTimes = serviceHelper.ensureBoolean(logicalTimes);
+  if (logicalTimes !== undefined) {
+    options.logicalTimes = logicalTimes;
   }
   if (options.noOrphans !== undefined || options.logicalTimes !== undefined) {
     rpcparameters.push(options);
@@ -192,25 +180,17 @@ async function getBlockHashes(req, res) {
  * @param {import('express').Response} res
  */
 async function getBlockHashesPost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { high, low, options } = processedBody;
+  const { high, low, options } = req.inputs.body;
 
-    const rpccall = 'getblockhashes';
-    const rpcparameters = [high, low];
+  const rpccall = 'getblockhashes';
+  const rpcparameters = [high, low];
 
-    if (options) {
-      rpcparameters.push(options);
-    }
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  if (options) {
+    rpcparameters.push(options);
+  }
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
@@ -220,14 +200,11 @@ async function getBlockHashesPost(req, res) {
  * @returns {object} Message.
  */
 async function getBlockHeader(req, res) {
-  let { hash, verbose } = req.params;
-  hash = hash || req.query?.hash;
-  verbose = verbose ?? req.query?.verbose ?? true;
+  const { hash, verbose = true } = req.inputs;
 
   const rpccall = 'getBlockHeader';
   const rpcparameters = [];
   if (hash) {
-    verbose = serviceHelper.ensureBoolean(verbose);
     rpcparameters.push(hash);
     rpcparameters.push(verbose);
   }
@@ -253,9 +230,8 @@ async function getChainTips(minheight = null) {
  * @param {import('express').Response} res
  */
 async function getChainTipsAPI(req, res) {
-  const minheight = req.params.minheight || req.query.minheight;
-  const given = minheight !== undefined && minheight !== null;
-  res.json(messageHelper.messageOf(await getChainTips(given ? serviceHelper.ensureNumber(minheight) : null)));
+  const { minheight = null } = req.inputs;
+  res.json(messageHelper.messageOf(await getChainTips(minheight)));
 }
 
 /**
@@ -293,10 +269,7 @@ async function getMempoolInfo(req, res) {
  * @returns {object} Message.
  */
 async function getRawMemPool(req, res) {
-  let { verbose } = req.params;
-  verbose = verbose ?? req.query.verbose ?? false;
-
-  verbose = serviceHelper.ensureBoolean(verbose);
+  const { verbose = false } = req.inputs;
 
   const rpccall = 'getRawMemPool';
   const rpcparameters = [verbose];
@@ -313,16 +286,11 @@ async function getRawMemPool(req, res) {
  * @returns {object} Message.
  */
 async function getTxOut(req, res) {
-  let { txid, n, includemempool } = req.params;
-  txid = txid || req.query.txid;
-  n = n || req.query.n;
-  includemempool = includemempool ?? req.query.includemempool ?? true;
+  const { txid, n, includemempool = true } = req.inputs;
 
   const rpccall = 'getTxOut';
   const rpcparameters = [];
-  if (txid && n) {
-    includemempool = serviceHelper.ensureBoolean(includemempool);
-    n = serviceHelper.ensureNumber(n);
+  if (txid && n !== undefined) {
     rpcparameters.push(txid);
     rpcparameters.push(n);
     rpcparameters.push(includemempool);
@@ -340,9 +308,7 @@ async function getTxOut(req, res) {
  * @returns {object} Message.
  */
 async function getTxOutProof(req, res) {
-  let { txids, blockhash } = req.params;
-  txids = txids || req.query.txids;
-  blockhash = blockhash || req.query.blockhash;
+  const { txids, blockhash } = req.inputs;
   const txidsarray = txids ? txids.split(',') : undefined;
 
   const rpccall = 'getTxOutProof';
@@ -380,16 +346,12 @@ async function getTxOutSetInfo(req, res) {
  * @returns {object} Message.
  */
 async function verifyChain(req, res) {
-  let { checklevel, numblocks } = req.params;
-  checklevel = checklevel || req.query.checklevel || 3;
-  numblocks = numblocks || req.query.numblocks || 288;
+  const { checklevel = 3, numblocks = 288 } = req.inputs;
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
   if (authorized !== true) {
     response = messageHelper.errUnauthorizedMessage();
     return res.json(response);
   }
-  checklevel = serviceHelper.ensureNumber(checklevel);
-  numblocks = serviceHelper.ensureNumber(numblocks);
   const rpccall = 'verifyChain';
   const rpcparameters = [checklevel, numblocks];
 
@@ -405,8 +367,7 @@ async function verifyChain(req, res) {
  * @returns {object} Message.
  */
 async function verifyTxOutProof(req, res) {
-  let { proof } = req.params;
-  proof = proof || req.query.proof;
+  const { proof } = req.inputs;
 
   const rpccall = 'verifyTxOutProof';
   const rpcparameters = [];
@@ -426,16 +387,10 @@ async function verifyTxOutProof(req, res) {
  * @returns {object} Message.
  */
 async function getSpentInfo(req, res) {
-  let { txid, index } = req.params;
-  txid = txid || req.query.txid;
-  index = index || req.query.index;
+  const { txid, index } = req.inputs;
 
   const rpccall = 'getspentinfo';
-  const options = {
-    txid: serviceHelper.ensureString(txid),
-    index: serviceHelper.ensureNumber(index),
-  };
-  const rpcparameters = [options];
+  const rpcparameters = [{ txid, index }];
 
   response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
@@ -449,26 +404,14 @@ async function getSpentInfo(req, res) {
  * @returns {object} Message.
  */
 async function getSpentInfoPost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { txid, index } = processedBody;
-    const options = {
-      txid: serviceHelper.ensureString(txid),
-      index: serviceHelper.ensureNumber(index),
-    };
+  const { txid, index } = req.inputs.body;
 
-    const rpccall = 'getspentinfo';
-    const rpcparameters = [options];
+  const rpccall = 'getspentinfo';
+  const rpcparameters = [{ txid, index }];
 
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 module.exports = {

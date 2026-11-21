@@ -1,12 +1,11 @@
 'use strict';
 
 const sinon = require('sinon');
-const { PassThrough } = require('stream');
 const { expect } = require('chai');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const daemonServiceBlockchainRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceBlockchainRpcs');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 const generateResponse = () => {
   const res = { test: 'testing' };
@@ -73,10 +72,10 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', [undefined, 2]);
     });
 
-    it('should coerce the verbosity it was given', async () => {
+    it('should pass the verbosity it was given', async () => {
       daemonServiceUtilsStub.returns('success');
 
-      const result = await daemonServiceBlockchainRpcs.getBlock({ hashheight: 'testing', verbosity: '1' });
+      const result = await daemonServiceBlockchainRpcs.getBlock({ hashheight: 'testing', verbosity: 1 });
 
       expect(result).to.equal('success');
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', ['testing', 1]);
@@ -139,34 +138,16 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.restore();
     });
 
-    it('should trigger rpc, no parameters, no response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      const expectedResponse = 'success';
-
-      const result = await daemonServiceBlockchainRpcs.getBlockApi(req);
-
-      expect(result).to.equal(expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', [undefined, 2]);
+    // The route parses its inputs (lib/routeInputs): an absent hashheight, or a
+    // verbosity that is not a whole number, never reaches the handler.
+    it('is routed with hashheight required and verbosity an optional integer', () => {
+      const route = routeTable.find((entry) => entry.handler === 'daemonService/daemonServiceBlockchainRpcs#getBlockApi');
+      expect(route.inputs).to.deep.equal({ hashheight: 'string', verbosity: 'integer?' });
     });
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { hashheight: 'testing' } };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -174,94 +155,38 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
       expect(result).to.equal(`Response: ${expectedResponse}`);
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', [undefined, 2]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', ['testing', 2]);
     });
 
-    it('should trigger rpc, data passed in params, no response passed', async () => {
+    it('should trigger rpc, inputs given, no response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          hashheight: 'testing',
-          verbosity: '1',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { hashheight: 'testing', verbosity: 1 } };
       const expectedResponse = 'success';
 
       const result = await daemonServiceBlockchainRpcs.getBlockApi(req);
 
       expect(result).to.equal(expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', [req.params.hashheight, +req.params.verbosity]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', [req.inputs.hashheight, req.inputs.verbosity]);
     });
 
-    it('should trigger rpc, data passed in params, no verbosity provided, no response passed', async () => {
+    it('should trigger rpc, inputs given, no verbosity provided, no response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          hashheight: 'testing',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { hashheight: 'testing' } };
       const expectedResponse = 'success';
 
       const result = await daemonServiceBlockchainRpcs.getBlockApi(req);
 
       expect(result).to.equal(expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', [req.params.hashheight, 2]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', [req.inputs.hashheight, 2]);
     });
 
-    it('should trigger rpc, data passed in query, no response passed', async () => {
+    it('should not default a verbosity of 0', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          hashheight: 'testing',
-          verbosity: '1',
-        },
-      };
-      const expectedResponse = 'success';
-
-      const result = await daemonServiceBlockchainRpcs.getBlockApi(req);
-
-      expect(result).to.equal(expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', [req.query.hashheight, +req.query.verbosity]);
-    });
-
-    it('should not default a verbosity of 0 asked for in the route', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const blockHash = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
-      const req = { params: { hashheight: blockHash, verbosity: '0' }, query: {} };
-
-      await daemonServiceBlockchainRpcs.getBlockApi(req);
-
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', [blockHash, 0]);
-    });
-
-    it('should not default a verbosity of 0 asked for in the query', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = { params: {}, query: { hashheight: '1998', verbosity: '0' } };
+      const req = { inputs: { hashheight: '1998', verbosity: 0 } };
 
       await daemonServiceBlockchainRpcs.getBlockApi(req);
 
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', ['1998', 0]);
-    });
-
-    it('should prefer the route parameters over the query', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: { hashheight: 'fromparams', verbosity: '1' },
-        query: { hashheight: 'fromquery', verbosity: '2' },
-      };
-
-      await daemonServiceBlockchainRpcs.getBlockApi(req);
-
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlock', ['fromparams', 1]);
     });
   });
 
@@ -293,7 +218,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       daemonServiceUtilsStub.resolves({ status: 'success', data: 7 });
       const res = { json: sinon.stub() };
 
-      await daemonServiceBlockchainRpcs.getBlockchainInfoAPI({ params: {}, query: {} }, res);
+      await daemonServiceBlockchainRpcs.getBlockchainInfoAPI({}, res);
 
       sinon.assert.calledOnceWithExactly(res.json, { status: 'success', data: 7 });
     });
@@ -327,7 +252,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       daemonServiceUtilsStub.resolves({ status: 'success', data: 7 });
       const res = { json: sinon.stub() };
 
-      await daemonServiceBlockchainRpcs.getBlockCountAPI({ params: {}, query: {} }, res);
+      await daemonServiceBlockchainRpcs.getBlockCountAPI({}, res);
 
       sinon.assert.calledOnceWithExactly(res.json, { status: 'success', data: 7 });
     });
@@ -346,14 +271,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -364,42 +282,16 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHash', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          index: '1234',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { index: 1234 } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getBlockHash(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHash', [+req.params.index]);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          index: '12345',
-        },
-      };
-      const expectedResponse = 'success';
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getBlockHash(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHash', [+req.query.index]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHash', [req.inputs.index]);
     });
   });
 
@@ -416,14 +308,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -434,42 +319,16 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockdeltas', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          hash: '1234',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { hash: '1234' } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getBlockDeltas(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockdeltas', [req.params.hash]);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          hash: '12345',
-        },
-      };
-      const expectedResponse = 'success';
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getBlockDeltas(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockdeltas', [req.query.hash]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockdeltas', [req.inputs.hash]);
     });
   });
 
@@ -486,14 +345,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -504,132 +356,64 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          high: '99',
-          low: '1',
-          noOrphans: 'true',
-          logicalTimes: 'false',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { high: 99, low: 1, noOrphans: true, logicalTimes: false } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getBlockHashes(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [+req.params.high, +req.params.low, { noOrphans: true, logicalTimes: false }]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [req.inputs.high, req.inputs.low, { noOrphans: true, logicalTimes: false }]);
     });
 
-    it('should trigger rpc, data passed in params, no logicalTimes param, response passed', async () => {
+    it('should trigger rpc, inputs given, no logicalTimes param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          high: '99',
-          low: '1',
-          noOrphans: false,
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { high: 99, low: 1, noOrphans: false } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getBlockHashes(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [+req.params.high, +req.params.low, { noOrphans: false }]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [req.inputs.high, req.inputs.low, { noOrphans: false }]);
     });
 
-    it('should trigger rpc, data passed in params, no noOrphans param, response passed', async () => {
+    it('should trigger rpc, inputs given, no noOrphans param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          high: '99',
-          low: '1',
-          logicalTimes: false,
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { high: 99, low: 1, logicalTimes: false } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getBlockHashes(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [+req.params.high, +req.params.low, { logicalTimes: false }]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [req.inputs.high, req.inputs.low, { logicalTimes: false }]);
     });
 
-    it('should trigger rpc, data passed in params, no low param, response passed', async () => {
+    it('should trigger rpc, inputs given, no low param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          high: '99',
-          noOrphans: 'true',
-          logicalTimes: 'false',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { high: 99, noOrphans: true, logicalTimes: false } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getBlockHashes(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [+req.params.high, { noOrphans: true, logicalTimes: false }]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [req.inputs.high, { noOrphans: true, logicalTimes: false }]);
     });
 
-    it('should trigger rpc, data passed in params, no high param, response passed', async () => {
+    it('should trigger rpc, inputs given, no high param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          low: '1',
-          noOrphans: 'true',
-          logicalTimes: 'false',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { low: 1, noOrphans: true, logicalTimes: false } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getBlockHashes(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [+req.params.low, { noOrphans: true, logicalTimes: false }]);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          high: '99',
-          low: '1',
-          noOrphans: 'true',
-          logicalTimes: 'false',
-        },
-      };
-      const expectedResponse = 'success';
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getBlockHashes(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [+req.query.high, +req.query.low, { noOrphans: true, logicalTimes: false }]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [req.inputs.low, { noOrphans: true, logicalTimes: false }]);
     });
   });
 
@@ -645,55 +429,26 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.restore();
     });
 
-    it('should call getblockhashes if no params are given', async () => {
-      const params = {
-      };
-      const expectedCallParams = [undefined, undefined];
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
-      const res = generateResponse();
-
-      await daemonServiceBlockchainRpcs.getBlockHashesPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
-
-      sinon.assert.calledOnceWithExactly(res.json, execCallResult);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', expectedCallParams);
+    it('is routed with high and low required integers and options an optional object', () => {
+      const route = routeTable.find((entry) => entry.handler === 'daemonService/daemonServiceBlockchainRpcs#getBlockHashesPost');
+      expect(route.body).to.deep.equal({ high: 'integer', low: 'integer', options: 'object?' });
     });
 
     it('should call getblockhashes with all params', async () => {
-      const params = {
-        high: '99',
-        low: '1',
-        options: { noOrphans: true, logicalTimes: false },
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { high: 99, low: 1, options: { noOrphans: true, logicalTimes: false } };
       const res = generateResponse();
 
-      await daemonServiceBlockchainRpcs.getBlockHashesPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceBlockchainRpcs.getBlockHashesPost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [params.high, params.low, params.options]);
     });
 
     it('should call with no options', async () => {
-      const params = {
-        high: '99',
-        low: '1',
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { high: 99, low: 1 };
       const res = generateResponse();
 
-      await daemonServiceBlockchainRpcs.getBlockHashesPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceBlockchainRpcs.getBlockHashesPost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getblockhashes', [params.high, params.low]);
@@ -713,14 +468,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -731,36 +479,21 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHeader', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          hash: '180457923ACDF99',
-          verbose: false,
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { hash: '180457923ACDF99', verbose: false } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getBlockHeader(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHeader', [req.params.hash, req.params.verbose]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHeader', [req.inputs.hash, req.inputs.verbose]);
     });
 
-    it('should trigger rpc, data passed in params, no hash param, response passed', async () => {
+    it('should trigger rpc, inputs given, no hash param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          verbose: true,
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { verbose: true } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
@@ -770,43 +503,16 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHeader', []);
     });
 
-    it('should trigger rpc, data passed in params, no verbose param, response passed', async () => {
+    it('should trigger rpc, inputs given, no verbose param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          hash: '180457923ACDF99',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { hash: '180457923ACDF99' } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getBlockHeader(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHeader', [req.params.hash, true]);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          hash: '180457923ACDF99',
-          verbose: true,
-        },
-      };
-      const expectedResponse = 'success';
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getBlockHeader(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHeader', [req.query.hash, req.query.verbose]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getBlockHeader', [req.inputs.hash, true]);
     });
   });
 
@@ -838,7 +544,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       daemonServiceUtilsStub.resolves({ status: 'success', data: 7 });
       const res = { json: sinon.stub() };
 
-      await daemonServiceBlockchainRpcs.getChainTipsAPI({ params: {}, query: {} }, res);
+      await daemonServiceBlockchainRpcs.getChainTipsAPI({ inputs: {} }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, { status: 'success', data: 7 });
     });
@@ -854,7 +560,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
     it('takes the height its route is asked from', async () => {
       daemonServiceUtilsStub.resolves({ status: 'success', data: [] });
 
-      await daemonServiceBlockchainRpcs.getChainTipsAPI({ params: {}, query: { minheight: '55555' } }, { json: sinon.stub() });
+      await daemonServiceBlockchainRpcs.getChainTipsAPI({ inputs: { minheight: 55_555 } }, { json: sinon.stub() });
 
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getChainTips', [55_555]);
     });
@@ -945,14 +651,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
     it('should trigger rpc,no params, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -963,42 +662,16 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getRawMemPool', [false]);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          verbose: true,
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { verbose: true } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getRawMemPool(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getRawMemPool', [req.params.verbose]);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          verbose: true,
-        },
-      };
-      const expectedResponse = 'success';
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getRawMemPool(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getRawMemPool', [req.query.verbose]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getRawMemPool', [req.inputs.verbose]);
     });
   });
 
@@ -1015,14 +688,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
     it('should trigger rpc, no params, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -1033,58 +699,33 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOut', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          txid: '123490856ACFE',
-          n: 3,
-          includemempool: false,
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { txid: '123490856ACFE', n: 3, includemempool: false } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getTxOut(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOut', [req.params.txid, req.params.n, req.params.includemempool]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOut', [req.inputs.txid, req.inputs.n, req.inputs.includemempool]);
     });
 
-    it('should trigger rpc, data passed in params, no includemempool param, response passed', async () => {
+    it('should trigger rpc, inputs given, no includemempool param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          txid: '123490856ACFE',
-          n: 3,
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { txid: '123490856ACFE', n: 3 } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getTxOut(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOut', [req.params.txid, req.params.n, true]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOut', [req.inputs.txid, req.inputs.n, true]);
     });
 
-    it('should trigger rpc, data passed in params, no n parameter, response passed', async () => {
+    it('should trigger rpc, inputs given, no n parameter, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          txid: '123490856ACFE',
-          includemempool: false,
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { txid: '123490856ACFE', includemempool: false } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
@@ -1094,17 +735,9 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOut', []);
     });
 
-    it('should trigger rpc, data passed in params, no txid, response passed', async () => {
+    it('should trigger rpc, inputs given, no txid, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          n: 3,
-          includemempool: false,
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { n: 3, includemempool: false } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
@@ -1112,27 +745,6 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOut', []);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          txid: '123490856ACFE',
-          n: 3,
-          includemempool: false,
-        },
-      };
-      const expectedResponse = 'success';
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getTxOut(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOut', [req.query.txid, req.query.n, req.query.includemempool]);
     });
   });
 
@@ -1149,14 +761,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
     it('should trigger rpc, no params, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -1167,55 +772,33 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOutProof', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          txids: '123490856ACFE, AA3490856ACFE, BB3490856ACFE',
-          blockhash: '809123477801234178902343',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { txids: '123490856ACFE, AA3490856ACFE, BB3490856ACFE', blockhash: '809123477801234178902343' } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getTxOutProof(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOutProof', [req.params.txids.split(','), req.params.blockhash]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOutProof', [req.inputs.txids.split(','), req.inputs.blockhash]);
     });
 
-    it('should trigger rpc, data passed in params, no blockhash param, response passed', async () => {
+    it('should trigger rpc, inputs given, no blockhash param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          txids: '123490856ACFE, AA3490856ACFE, BB3490856ACFE',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { txids: '123490856ACFE, AA3490856ACFE, BB3490856ACFE' } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.getTxOutProof(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOutProof', [req.params.txids.split(',')]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOutProof', [req.inputs.txids.split(',')]);
     });
 
-    it('should trigger rpc, data passed in params, no txids parameter, response passed', async () => {
+    it('should trigger rpc, inputs given, no txids parameter, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          blockhash: '809123477801234178902343',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { blockhash: '809123477801234178902343' } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
@@ -1223,26 +806,6 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOutProof', []);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          txids: '123490856ACFE, AA3490856ACFE, BB3490856ACFE',
-          blockhash: '809123477801234178902343',
-        },
-      };
-      const expectedResponse = 'success';
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getTxOutProof(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getTxOutProof', [req.query.txids.split(','), req.query.blockhash]);
     });
   });
 
@@ -1297,12 +860,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
     it('should throw error if user is unauthorized, response passed', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = {
-        params: {
-          checklevel: '1',
-          numblocks: '233',
-        },
-      };
+      const req = { inputs: { checklevel: 1, numblocks: 233 } };
       const expectedResponse = {
         data: {
           code: 401,
@@ -1322,76 +880,33 @@ describe('daemonServiceBlockchainRpcs tests', () => {
     it('should trigger rpc with dns parameter when no numblocks is passed, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          checklevel: '1',
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { checklevel: 1 } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.verifyChain(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyChain', [+req.params.checklevel, 288]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyChain', [req.inputs.checklevel, 288]);
     });
 
     it('should trigger rpc without parameters if no checklevel is passed, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          numblocks: '233',
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { numblocks: 233 } };
       const expectedResponse = 'success';
 
       const res = generateResponse();
       await daemonServiceBlockchainRpcs.verifyChain(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyChain', [3, +req.params.numblocks]);
-    });
-
-    it('should trigger rpc, all parameters passed in query, response passed', async () => {
-      verifyPrivilegeStub.returns(true);
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          checklevel: '1',
-          numblocks: '233',
-        },
-      };
-      const expectedResponse = 'success';
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.verifyChain(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyChain', [+req.query.checklevel, +req.query.numblocks]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyChain', [3, req.inputs.numblocks]);
     });
 
     it('should trigger rpc, even without params', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test1: 'node1',
-          test2: 'myCommand',
-        },
-        query: {
-          test: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const expectedResponse = 'success';
 
       const res = generateResponse();
@@ -1401,15 +916,10 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyChain', [3, 288]);
     });
 
-    it('should trigger rpc, all parameters passed in params, response passed', async () => {
+    it('should trigger rpc, all inputs given, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          checklevel: '1',
-          numblocks: '233',
-        },
-      };
+      const req = { inputs: { checklevel: 1, numblocks: 233 } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -1417,7 +927,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
       expect(result).to.equal(`Response: ${expectedResponse}`);
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyChain', [+req.params.checklevel, +req.params.numblocks]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyChain', [req.inputs.checklevel, req.inputs.numblocks]);
     });
   });
 
@@ -1434,14 +944,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
     it('should trigger rpc, no params, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -1452,16 +955,9 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyTxOutProof', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          proof: '123089123781237890ACFDE',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { proof: '123089123781237890ACFDE' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -1469,26 +965,7 @@ describe('daemonServiceBlockchainRpcs tests', () => {
 
       expect(result).to.equal(`Response: ${expectedResponse}`);
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyTxOutProof', [req.params.proof]);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          proof: '123089123781237890ACFDE',
-        },
-      };
-      const expectedResponse = 'success';
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.verifyTxOutProof(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyTxOutProof', [req.query.proof]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyTxOutProof', [req.inputs.proof]);
     });
   });
 
@@ -1503,78 +980,14 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.restore();
     });
 
-    it('should trigger rpc, no params, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      const res = generateResponse();
-      const expectedResponse = 'success';
-      const expectedParameters = [{ txid: undefined, index: NaN }];
-
-      const result = await daemonServiceBlockchainRpcs.getSpentInfo(req, res);
-
-      expect(result).to.equal(`Response: ${expectedResponse}`);
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getspentinfo', expectedParameters);
+    it('is routed with txid and index required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'daemonService/daemonServiceBlockchainRpcs#getSpentInfo');
+      expect(route.inputs).to.deep.equal({ txid: 'string', index: 'integer' });
     });
 
-    it('should trigger rpc, data passed in params, no txid, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          index: '3',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      const expectedResponse = 'success';
-      const expectedParameters = [{ txid: undefined, index: 3 }];
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getSpentInfo(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getspentinfo', expectedParameters);
-    });
-
-    it('should trigger rpc, data passed in params, no index, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          txid: '123089123781237890ACFDE',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      const expectedResponse = 'success';
-      const expectedParameters = [{ txid: '123089123781237890ACFDE', index: NaN }];
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getSpentInfo(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getspentinfo', expectedParameters);
-    });
-
-    it('should trigger rpc, data passed in params, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          txid: '123089123781237890ACFDE',
-          index: '3',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { txid: '123089123781237890ACFDE', index: 3 } };
       const expectedResponse = 'success';
       const res = generateResponse();
       const expectedParameters = [{ txid: '123089123781237890ACFDE', index: 3 }];
@@ -1582,27 +995,6 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       const result = await daemonServiceBlockchainRpcs.getSpentInfo(req, res);
 
       expect(result).to.equal(`Response: ${expectedResponse}`);
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getspentinfo', expectedParameters);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          txid: '123089123781237890ACFDE',
-          index: '3',
-        },
-      };
-      const expectedResponse = 'success';
-      const expectedParameters = [{ txid: '123089123781237890ACFDE', index: 3 }];
-
-      const res = generateResponse();
-      await daemonServiceBlockchainRpcs.getSpentInfo(req, res);
-
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getspentinfo', expectedParameters);
     });
@@ -1620,73 +1012,19 @@ describe('daemonServiceBlockchainRpcs tests', () => {
       sinon.restore();
     });
 
-    it('should call getspentinfo if no params are given', async () => {
-      const params = {
-      };
-      const expectedCallParams = [{ txid: undefined, index: NaN }];
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
-      const res = generateResponse();
-
-      await daemonServiceBlockchainRpcs.getSpentInfoPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
-
-      sinon.assert.calledOnceWithExactly(res.json, execCallResult);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getspentinfo', expectedCallParams);
+    it('is routed with txid and index required in its body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'daemonService/daemonServiceBlockchainRpcs#getSpentInfoPost');
+      expect(route.body).to.deep.equal({ txid: 'string', index: 'integer' });
     });
 
     it('should call getspentinfo with all params', async () => {
-      const params = {
-        txid: '123089123781237890ACFDE',
-        index: '3',
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { txid: '123089123781237890ACFDE', index: 3 };
       const res = generateResponse();
 
-      await daemonServiceBlockchainRpcs.getSpentInfoPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceBlockchainRpcs.getSpentInfoPost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getspentinfo', [{ txid: '123089123781237890ACFDE', index: 3 }]);
-    });
-
-    it('should call getspentinfo with no index', async () => {
-      const params = {
-        txid: '123089123781237890ACFDE',
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
-      const res = generateResponse();
-
-      await daemonServiceBlockchainRpcs.getSpentInfoPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
-
-      sinon.assert.calledOnceWithExactly(res.json, execCallResult);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getspentinfo', [{ txid: '123089123781237890ACFDE', index: NaN }]);
-    });
-
-    it('should call rpc with no txid', async () => {
-      const params = {
-        index: '3',
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
-      const res = generateResponse();
-
-      await daemonServiceBlockchainRpcs.getSpentInfoPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
-
-      sinon.assert.calledOnceWithExactly(res.json, execCallResult);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getspentinfo', [{ txid: undefined, index: 3 }]);
     });
   });
 });
