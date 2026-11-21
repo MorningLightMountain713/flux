@@ -12,6 +12,7 @@ const nodeConfirmationService = require('../nodeConfirmationService');
 const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const appRecords = require('../appDatabase/appRecords');
+const ownAddressRepository = require('../appDatabase/ownAddressRepository');
 const messageStore = require('../appMessaging/messageStore');
 const { globalAppStateEvents } = require('../utils/appConstants');
 
@@ -39,6 +40,19 @@ async function sendRemoval(appName, replica, ip) {
 }
 
 /**
+ * The addresses this node's own location rows can stand at: its address now, the
+ * one it adopted, and the one a move took it from. A move leaves the rows the node
+ * announced before it at the address it left.
+ * @param {string|null} ip This node's socket address, when it knows it now.
+ * @returns {Promise<string[]>}
+ */
+async function ownAddresses(ip) {
+  const record = await ownAddressRepository.read();
+  const candidates = [ip, fluxNetworkHelper.getKnownLocalSocketAddress(), record?.socketAddress, record?.movedFrom];
+  return [...new Set(candidates.filter(Boolean))];
+}
+
+/**
  * Keeps a removal this node cannot announce now, until this node's own location
  * row of the app expires. With no unexpired row there is nothing for the
  * announcement to cancel, and nothing is kept. Never throws.
@@ -49,16 +63,16 @@ async function sendRemoval(appName, replica, ip) {
  */
 async function keepRemoval(appName, replica, ip) {
   try {
-    const address = ip || fluxNetworkHelper.getKnownLocalSocketAddress();
-    const row = address
-      ? await dbHelper.findOneInDatabase(
+    const addresses = await ownAddresses(ip);
+    const rows = addresses.length
+      ? await dbHelper.findInDatabase(
         dbHelper.databaseConnection().db(config.get('database.appsglobal.database')),
         globalAppStateEvents,
-        { ip: address, type: messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, appNames: appName.toLowerCase() },
+        { ip: { $in: addresses }, type: messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, appNames: appName.toLowerCase() },
         { projection: { _id: 0, expireAt: 1 } },
       )
-      : null;
-    const expireAt = row?.expireAt ?? null;
+      : [];
+    const expireAt = rows.reduce((latest, row) => (row.expireAt && (!latest || row.expireAt > latest) ? row.expireAt : latest), null);
     if (!expireAt || expireAt <= new Date()) {
       log.warn(`${appName} removed without announcing it - peers do not accept this node's messages, and no location row of it on this node is left for an announcement to cancel`);
       return;
