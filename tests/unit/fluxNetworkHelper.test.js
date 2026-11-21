@@ -14,6 +14,7 @@ const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/dae
 const daemonServiceNetworkRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceNetworkRpcs');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
@@ -105,26 +106,17 @@ describe('fluxNetworkHelper tests', () => {
         callback();
       });
 
-      await fluxNetworkHelper.checkFluxAvailability({ params: { ip: '127.0.0.1', port: '16127' }, query: { nonce } }, generateResponse());
+      await fluxNetworkHelper.checkFluxAvailability({ inputs: { ip: '127.0.0.1', port: 16_127, nonce } }, generateResponse());
       sinon.assert.calledWithExactly(stub, `http://127.0.0.1:16127/flux/version?availabilityNonce=${nonce}`, axiosConfig);
 
       stub.resetHistory();
-      await fluxNetworkHelper.checkFluxAvailability({ params: { ip: '127.0.0.1', port: '16127' }, query: { nonce: 'x&a=1' } }, generateResponse());
+      await fluxNetworkHelper.checkFluxAvailability({ inputs: { ip: '127.0.0.1', port: 16_127, nonce: 'x&a=1' } }, generateResponse());
       sinon.assert.calledWithExactly(stub, 'http://127.0.0.1:16127/flux/version', axiosConfig);
     });
 
-    it('Should return success message if proper parameters are passed in params', async () => {
+    it('Should return success message if proper parameters are passed', async () => {
       const mockResponse = generateResponse();
-      const req = {
-        params: {
-          test1: 'test1',
-          ip: '127.0.0.1',
-          port: '16127',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { ip: '127.0.0.1', port: 16_127 } };
       stub = sinon.stub(serviceHelper, 'axiosGet').resolves(fluxAvailabilitySuccessResponse);
       sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(true);
       sinon.stub(net.Socket.prototype, 'connect').callsFake((_port, _ip, callback) => {
@@ -149,55 +141,9 @@ describe('fluxNetworkHelper tests', () => {
       expect(checkFluxAvailabilityResult).to.eql(expectedMessage);
     });
 
-    it('Should return success message if proper parameters are passed in query', async () => {
-      const mockResponse = generateResponse();
-      const req = {
-        params: {
-          test1: 'test1',
-        },
-        query: {
-          test2: 'test2',
-          ip: '127.0.0.1',
-          port: '16127',
-        },
-      };
-      stub = sinon.stub(serviceHelper, 'axiosGet').resolves(fluxAvailabilitySuccessResponse);
-      sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(true);
-      sinon.stub(net.Socket.prototype, 'connect').callsFake((port, ip, callback) => {
-        callback();
-      });
-      const expectedAddress = 'http://127.0.0.1:16127/flux/version';
-      const expectedAddressHome = 'http://127.0.0.1:16126/health';
-      const expectedMessage = {
-        status: 'success',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Asking Flux is available',
-        },
-      };
-      sinon.stub(fluxNetworkHelper, 'isPortOpen').resolves(true);
-
-      const checkFluxAvailabilityResult = await fluxNetworkHelper.checkFluxAvailability(req, mockResponse);
-
-      sinon.assert.calledWithExactly(stub, expectedAddress, axiosConfig);
-      sinon.assert.calledWithExactly(stub, expectedAddressHome, axiosConfig);
-      sinon.assert.calledOnceWithExactly(mockResponse.json, expectedMessage);
-      expect(checkFluxAvailabilityResult).to.eql(expectedMessage);
-    });
-
     it('Should return error message if flux is not available', async () => {
       const mockResponse = generateResponse();
-      const req = {
-        params: {
-          test1: 'test1',
-        },
-        query: {
-          test2: 'test2',
-          ip: '127.0.0.1',
-          port: '16127',
-        },
-      };
+      const req = { inputs: { ip: '127.0.0.1', port: 16_127 } };
       stub = sinon.stub(serviceHelper, 'axiosGet').resolves(fluxAvailabilityErrorResponse);
       sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(true);
       const expectedAddress = 'http://127.0.0.1:16127/flux/version';
@@ -217,31 +163,11 @@ describe('fluxNetworkHelper tests', () => {
       expect(checkFluxAvailabilityResult).to.eql(expectedMessage);
     });
 
-    it('Should return error message if no ip is provided', async () => {
-      const mockResponse = generateResponse();
-      const req = {
-        params: {
-          test1: 'test1',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-      stub = sinon.stub(serviceHelper, 'axiosGet').resolves(fluxAvailabilitySuccessResponse);
-      const expectedMessage = {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'No ip specified.',
-        },
-      };
-
-      const checkFluxAvailabilityResult = await fluxNetworkHelper.checkFluxAvailability(req, mockResponse);
-
-      sinon.assert.calledOnceWithExactly(mockResponse.json, expectedMessage);
-      expect(checkFluxAvailabilityResult).to.eql(expectedMessage);
+    it('is routed with ip required and port an optional whole number', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxNetworkHelper#checkFluxAvailability');
+      expect(route.inputs).to.deep.equal({ ip: 'string', port: 'integer?', nonce: 'string?' });
     });
+
   });
 
   describe('getLocalSocketAddress tests', () => {
@@ -419,7 +345,7 @@ describe('fluxNetworkHelper tests', () => {
       sinon.stub(fluxCommunicationUtils, 'socketAddressInFluxList').resolves(false);
       const res = { json: sinon.fake((param) => param) };
 
-      const answer = await fluxNetworkHelper.checkFluxAvailability({ params: { ip: '127.0.0.1', port: '16127' }, query: {} }, res);
+      const answer = await fluxNetworkHelper.checkFluxAvailability({ inputs: { ip: '127.0.0.1', port: 16_127 } }, res);
 
       expect(answer.status).to.equal('error');
       expect(answer.data.message).to.equal(fluxNetworkHelper.NOT_LISTED_MESSAGE);
@@ -1508,7 +1434,7 @@ describe('fluxNetworkHelper tests', () => {
 
   describe('allowPortApi tests', () => {
     let verifyPrivilegeStub;
-    const port = '5555';
+    const port = 5555;
     const generateResponse = () => {
       const res = { test: 'testing' };
       res.status = sinon.stub().returns(res);
@@ -1525,19 +1451,15 @@ describe('fluxNetworkHelper tests', () => {
       sinon.restore();
     });
 
-    it('should return a success message if the port number is properly passed in the params', async () => {
+    it('should return a success message if the port number is properly passed', async () => {
       verifyPrivilegeStub.returns(true);
       const res = generateResponse();
-      const req = {
-        params: {
-          port,
-        },
-      };
+      const req = { inputs: { port } };
       const expectedResult = {
         status: 'success',
         data: {
-          code: '5555',
-          name: '5555',
+          code: 5555,
+          name: 5555,
           message: 'Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n',
         },
       };
@@ -1548,40 +1470,15 @@ describe('fluxNetworkHelper tests', () => {
       sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
     });
 
-    it('should return a success message if the port number is properly passed in query', async () => {
-      verifyPrivilegeStub.returns(true);
-      const res = generateResponse();
-      const req = {
-        params: {
-          testing: 'testing',
-        },
-        query: {
-          port,
-        },
-      };
-      const expectedResult = {
-        status: 'success',
-        data: {
-          code: '5555',
-          name: '5555',
-          message: 'Rules updated\nRules updated (v6)\nRules updated\nRules updated (v6)\n',
-        },
-      };
-
-      const result = await fluxNetworkHelper.allowPortApi(req, res);
-
-      expect(result).to.eql(expectedResult);
-      sinon.assert.calledOnceWithExactly(verifyPrivilegeStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+    it('is routed with port a required whole number', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxNetworkHelper#allowPortApi');
+      expect(route.inputs).to.deep.equal({ port: 'integer' });
     });
 
     it('should return an unauthorized message if privilege is not right', async () => {
       verifyPrivilegeStub.returns(false);
       const res = generateResponse();
-      const req = {
-        params: {
-          port,
-        },
-      };
+      const req = { inputs: { port } };
       const expectedResult = {
         status: 'error',
         data: {
@@ -1605,16 +1502,12 @@ describe('fluxNetworkHelper tests', () => {
       verifyPrivilegeStub = sinon.stub(verificationHelper, 'verifyPrivilege');
       verifyPrivilegeStub.returns(true);
       const res = generateResponse();
-      const req = {
-        params: {
-          port,
-        },
-      };
+      const req = { inputs: { port } };
       const expectedResult = {
         status: 'error',
         data: {
-          code: '5555',
-          name: '5555',
+          code: 5555,
+          name: 5555,
           message: errorMessage,
         },
       };

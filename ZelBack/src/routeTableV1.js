@@ -150,9 +150,9 @@ module.exports = [
   { method: 'get', path: '/flux/connectedpeersinfo', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxCommunication#connectedPeersInfoAPI' },
   { method: 'get', path: '/flux/incomingconnections', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxNetworkHelper#getIncomingConnections' },
   { method: 'get', path: '/flux/incomingconnectionsinfo', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxNetworkHelper#getIncomingConnectionsInfoAPI' },
-  { method: 'get', path: '/flux/checkfluxavailability/:ip?/:port?', none: NONE.PROCESS, handler: 'fluxNetworkHelper#checkFluxAvailability' },
-  { method: 'post', path: '/flux/checkappavailability', none: NONE.PROCESS, handler: 'fluxNetworkHelper#checkAppAvailability' },
-  { method: 'post', path: '/flux/keepupnpportsopen', none: NONE.PROCESS, handler: 'fluxNetworkHelper#keepUPNPPortsOpen' },
+  { method: 'get', path: '/flux/checkfluxavailability/:ip?/:port?', none: NONE.PROCESS, inputs: { ip: 'string', port: 'integer?', nonce: 'string?' }, handler: 'fluxNetworkHelper#checkFluxAvailability' },
+  { method: 'post', path: '/flux/checkappavailability', none: NONE.PROCESS, body: 'object?', handler: 'fluxNetworkHelper#checkAppAvailability' },
+  { method: 'post', path: '/flux/keepupnpportsopen', none: NONE.PROCESS, body: 'object?', handler: 'fluxNetworkHelper#keepUPNPPortsOpen' },
   // POST because the ask carries a signature, which makes it a body and not a
   // URL. No cache() follows from that: apicache keys on the URL alone, so it
   // would answer every different ask alike and answer it before the handler ran
@@ -484,7 +484,7 @@ module.exports = [
   { method: 'get', path: '/flux/removepeer/:ip?', none: NONE.PROCESS, inputs: { ip: 'string' }, handler: 'fluxCommunication#removePeer' },
   { method: 'get', path: '/flux/addoutgoingpeer/:ip?', none: NONE.PROCESS, inputs: { ip: 'string' }, handler: 'fluxCommunication#addOutgoingPeer' },
   { method: 'get', path: '/flux/removeincomingpeer/:ip?', none: NONE.PROCESS, inputs: { ip: 'string' }, handler: 'fluxCommunication#removeIncomingPeer' },
-  { method: 'get', path: '/flux/allowport/:port?', none: NONE.PROCESS, handler: 'fluxNetworkHelper#allowPortApi' },
+  { method: 'get', path: '/flux/allowport/:port?', none: NONE.PROCESS, inputs: { port: 'integer' }, handler: 'fluxNetworkHelper#allowPortApi' },
   { method: 'get', path: '/flux/checkcommunication', none: NONE.PROCESS, handler: 'fluxNetworkHelper#isCommunicationEstablishedAPI' },
   { method: 'get', path: '/flux/uptime', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxNetworkHelper#fluxUptimeAPI' },
   { method: 'get', path: '/flux/systemuptime', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxNetworkHelper#fluxSystemUptime' },

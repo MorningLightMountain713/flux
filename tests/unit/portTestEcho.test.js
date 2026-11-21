@@ -1,5 +1,4 @@
 const http = require('node:http');
-const { EventEmitter } = require('node:events');
 const { expect } = require('chai');
 const config = require('config');
 const sinon = require('sinon');
@@ -228,20 +227,13 @@ describe('checkAppAvailability probes the address that asked', () => {
     server = null;
   });
 
-  const ask = (body, remoteAddress) => {
-    const req = new EventEmitter();
-    req.socket = { remoteAddress };
-    req.headers = {};
+  const ask = async (body, remoteAddress) => {
+    const req = { inputs: { body }, socket: { remoteAddress }, headers: {} };
+    const res = { json: sinon.fake((payload) => payload) };
 
-    let answer;
-    const answered = new Promise((resolve) => { answer = resolve; });
-    const res = { json: (payload) => answer(payload) };
+    await fluxNetworkHelper.checkAppAvailability(req, res);
 
-    fluxNetworkHelper.checkAppAvailability(req, res);
-    req.emit('data', JSON.stringify(body));
-    req.emit('end');
-
-    return answered;
+    return res.json.firstCall.args[0];
   };
 
   it('ignores an address in the body and tests the one that connected', async () => {
@@ -499,7 +491,7 @@ describe('keepUPNPPortsOpen pokes the address that asked', () => {
   afterEach(() => sandbox.restore());
 
   const ask = async (body, remoteAddress) => {
-    const req = { body, socket: { remoteAddress }, headers: {} };
+    const req = { inputs: { body }, socket: { remoteAddress }, headers: {} };
     const res = { status: sinon.stub().returnsThis(), end: sinon.stub() };
     await fluxNetworkHelper.keepUPNPPortsOpen(req, res);
     return res;

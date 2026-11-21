@@ -35,7 +35,6 @@ const { UDP_PROBE_MAGIC, UDP_PROBE_BYTES } = require('./utils/fluxUdpTestServer'
 const {
   normalizeSocketAddress, socketAddressesMatch, parseSocketAddress, extractIp, MAX_PORT,
 } = require('./utils/socketAddressUtils');
-const bodyLimit = require('./utils/bodyLimit');
 const globalState = require('./utils/globalState');
 
 
@@ -534,16 +533,9 @@ async function isFluxAvailable(ip, port = config.get('server.apiport')) {
  * @returns {object} Message.
  */
 async function checkFluxAvailability(req, res) {
-  let { ip } = req.params;
-  ip = ip || req.query.ip;
-  let { port } = req.params;
-  port = port || req.query.port;
-  if (ip === undefined || ip === null) {
-    const errMessage = messageHelper.createErrorMessage('No ip specified.');
-    return res.json(errMessage);
-  }
+  const { ip, port, nonce } = req.inputs;
 
-  const availability = await fluxAvailability(ip, port, { nonce: req.query.nonce });
+  const availability = await fluxAvailability(ip, port, { nonce });
 
   let message;
 
@@ -653,151 +645,144 @@ function addressToProbe(req, namedAddress, mayName) {
 }
 
 async function checkAppAvailability(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    try {
-      // The other way in. This endpoint's caller is a Fluxnode proving itself by
-      // signature; this is for a PERSON driving it by hand instead, and the only
-      // thing a person gets out of it is naming the address to probe below -
-      // asking whether the ports are open on the machine they happen to be
-      // sitting at answers nothing anyone wants. Skipping the signature and
-      // choosing the address are therefore one question, and it is asked once.
-      //
-      // Not the node operator. NODE_OPERATOR_OR_FLUX_TEAM reads node-local and is
-      // not: it is thousands of separate credentials, one per node, holding what
-      // is a Flux team diagnostic. An operator wanting to dial out of their own
-      // box has a shell on it, and their node still reaches this endpoint the way
-      // every node does - by signing.
-      const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
+  try {
+    // The other way in. This endpoint's caller is a Fluxnode proving itself by
+    // signature; this is for a PERSON driving it by hand instead, and the only
+    // thing a person gets out of it is naming the address to probe below -
+    // asking whether the ports are open on the machine they happen to be
+    // sitting at answers nothing anyone wants. Skipping the signature and
+    // choosing the address are therefore one question, and it is asked once.
+    //
+    // Not the node operator. NODE_OPERATOR_OR_FLUX_TEAM reads node-local and is
+    // not: it is thousands of separate credentials, one per node, holding what
+    // is a Flux team diagnostic. An operator wanting to dial out of their own
+    // box has a shell on it, and their node still reaches this endpoint the way
+    // every node does - by signing.
+    const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
 
-      const processedBody = serviceHelper.ensureObject(body);
+    const processedBody = req.inputs.body ?? {};
 
-      const { ports } = processedBody;
+    const { ports } = processedBody;
 
-      const ipPort = processedBody.port;
+    const ipPort = processedBody.port;
 
-      // pubkey of the message has to be on the list
-      const verified = await verifySignedFluxnodeMessage(processedBody);
-      if (!verified && authorized !== true) {
-        throw new Error('Unable to verify request authenticity');
+    // pubkey of the message has to be on the list
+    const verified = await verifySignedFluxnodeMessage(processedBody);
+    if (!verified && authorized !== true) {
+      throw new Error('Unable to verify request authenticity');
+    }
+
+    // The address to probe is NOT an input - see addressToProbe. Here the
+    // stakes are highest: the echo below hands back the first bytes of what
+    // answered, so a body-supplied address turns every Flux node into a fetch
+    // primitive aimed at anything a signed peer likes. The range guard does
+    // not help: portMin is 1 and portMax is 65535, and bannedPorts names this
+    // node's own services rather than a database's.
+    //
+    // Flux team may still name one, which is the whole of what the privilege
+    // above is for: see it.
+    const ip = addressToProbe(req, processedBody.ip, authorized);
+
+    if (!ip) {
+      throw new Error('Unable to determine which address to test');
+    }
+
+    if (!Array.isArray(ports)) {
+      throw new Error('No ports to test');
+    }
+
+    // A valid application cannot hold more ports than the specification allows
+    // it: maxComponents (10) x ports per component (5) = 50, both in
+    // appValidator. Bounded at all because each port below costs up to a full
+    // connect timeout and they are tested in sequence.
+    if (ports.length > MAX_TESTABLE_PORTS) {
+      throw new Error(`Too many ports to test. Maximum of ${MAX_TESTABLE_PORTS} allowed.`);
+    }
+
+    const minPort = config.get('fluxapps.portMin');
+    const maxPort = config.get('fluxapps.portMax');
+
+    // A requester that wants proof asks for it. One that does not - an older
+    // node - gets exactly the check it always got.
+    const echo = processedBody.echo === true;
+    // Every port read and answered for, a port that did not answer reading
+    // null, rather than the test ending at the first port that failed. Only
+    // with echo: the answers are what it returns.
+    const everyPort = echo && processedBody.everyPort === true;
+    // The protocols to test each port over. TCP alone when the caller names
+    // none; with both, UDP is probed once TCP has passed.
+    const protocols = processedBody.protocols ?? ['tcp'];
+    if (!Array.isArray(protocols) || !protocols.length || !protocols.every((protocol) => protocol === 'tcp' || protocol === 'udp')) {
+      throw new Error('Protocols to test must be tcp, udp or both');
+    }
+    const tcp = protocols.includes('tcp');
+    const udp = protocols.includes('udp');
+    const answered = {};
+
+    const testable = ports.filter((port) => {
+      const iBP = isPortBanned(+port);
+      const portNum = +port;
+      // A fractional port passes the range test and makes the socket calls
+      // throw; only whole ports are probed.
+      const withinRange = Number.isInteger(portNum) && portNum >= minPort && portNum <= maxPort;
+      if (!withinRange || iBP) {
+        log.error(`Flux App port ${port} is outside allowed range. minPort: ${minPort}, maxPort: ${maxPort}, isBanned: ${iBP}`);
       }
+      return withinRange && !iBP;
+    });
 
-      // The address to probe is NOT an input - see addressToProbe. Here the
-      // stakes are highest: the echo below hands back the first bytes of what
-      // answered, so a body-supplied address turns every Flux node into a fetch
-      // primitive aimed at anything a signed peer likes. The range guard does
-      // not help: portMin is 1 and portMax is 65535, and bannedPorts names this
-      // node's own services rather than a database's.
-      //
-      // Flux team may still name one, which is the whole of what the privilege
-      // above is for: see it.
-      const ip = addressToProbe(req, processedBody.ip, authorized);
-
-      if (!ip) {
-        throw new Error('Unable to determine which address to test');
-      }
-
-      if (!Array.isArray(ports)) {
-        throw new Error('No ports to test');
-      }
-
-      // A valid application cannot hold more ports than the specification allows
-      // it: maxComponents (10) x ports per component (5) = 50, both in
-      // appValidator. Bounded at all because each port below costs up to a full
-      // connect timeout and they are tested in sequence.
-      if (ports.length > MAX_TESTABLE_PORTS) {
-        throw new Error(`Too many ports to test. Maximum of ${MAX_TESTABLE_PORTS} allowed.`);
-      }
-
-      const minPort = config.get('fluxapps.portMin');
-      const maxPort = config.get('fluxapps.portMax');
-
-      // A requester that wants proof asks for it. One that does not - an older
-      // node - gets exactly the check it always got.
-      const echo = processedBody.echo === true;
-      // Every port read and answered for, a port that did not answer reading
-      // null, rather than the test ending at the first port that failed. Only
-      // with echo: the answers are what it returns.
-      const everyPort = echo && processedBody.everyPort === true;
-      // The protocols to test each port over. TCP alone when the caller names
-      // none; with both, UDP is probed once TCP has passed.
-      const protocols = processedBody.protocols ?? ['tcp'];
-      if (!Array.isArray(protocols) || !protocols.length || !protocols.every((protocol) => protocol === 'tcp' || protocol === 'udp')) {
-        throw new Error('Protocols to test must be tcp, udp or both');
-      }
-      const tcp = protocols.includes('tcp');
-      const udp = protocols.includes('udp');
-      const answered = {};
-
-      const testable = ports.filter((port) => {
-        const iBP = isPortBanned(+port);
-        const portNum = +port;
-        // A fractional port passes the range test and makes the socket calls
-        // throw; only whole ports are probed.
-        const withinRange = Number.isInteger(portNum) && portNum >= minPort && portNum <= maxPort;
-        if (!withinRange || iBP) {
-          log.error(`Flux App port ${port} is outside allowed range. minPort: ${minPort}, maxPort: ${maxPort}, isBanned: ${iBP}`);
-        }
-        return withinRange && !iBP;
+    if (tcp && everyPort) {
+      await forEachLimited(testable, PORT_PROBE_CONCURRENCY, async (port) => {
+        answered[port] = await portAnswered(ip, port);
       });
-
-      if (tcp && everyPort) {
-        await forEachLimited(testable, PORT_PROBE_CONCURRENCY, async (port) => {
-          answered[port] = await portAnswered(ip, port);
-        });
-      } else if (tcp) {
-        // eslint-disable-next-line no-restricted-syntax
-        for (const port of testable) {
-          if (echo) {
-            // Read rather than merely reached. The requester compares.
-            // eslint-disable-next-line no-await-in-loop
-            const answer = await portAnswered(ip, port);
-            if (answer === null) {
-              throw new Error(`Flux Applications on ${ip}:${ipPort} are not available. Failed port: ${port}`);
-            }
-            answered[port] = answer;
-          } else {
-            // eslint-disable-next-line no-await-in-loop
-            const isOpen = await isPortOpen(ip, port);
-            if (!isOpen) {
-              throw new Error(`Flux Applications on ${ip}:${ipPort} are not available. Failed port: ${port}`);
-            }
+    } else if (tcp) {
+      // eslint-disable-next-line no-restricted-syntax
+      for (const port of testable) {
+        if (echo) {
+          // Read rather than merely reached. The requester compares.
+          // eslint-disable-next-line no-await-in-loop
+          const answer = await portAnswered(ip, port);
+          if (answer === null) {
+            throw new Error(`Flux Applications on ${ip}:${ipPort} are not available. Failed port: ${port}`);
+          }
+          answered[port] = answer;
+        } else {
+          // eslint-disable-next-line no-await-in-loop
+          const isOpen = await isPortOpen(ip, port);
+          if (!isOpen) {
+            throw new Error(`Flux Applications on ${ip}:${ipPort} are not available. Failed port: ${port}`);
           }
         }
       }
-
-      // A port this node could not send to is left out: that says nothing about
-      // the port, and the requester reads an absent port as no proof.
-      const udpAnswered = {};
-      if (udp) {
-        await forEachLimited(testable, PORT_PROBE_CONCURRENCY, async (port) => {
-          const reply = await portAnsweredUdp(ip, +port);
-          if (reply !== undefined) udpAnswered[port] = reply;
-        });
-      }
-      const successResponse = messageHelper.createSuccessMessage(`Flux Applications on ${ip}:${ipPort} are available.`);
-      // `answered` present at all is how the requester knows this peer READ the
-      // ports rather than merely reaching them. Absent means no proof is
-      // available from this peer, which is not the same as the ports being bad.
-      // Added as a field rather than through createSuccessMessage, whose second
-      // and third parameters are name and code.
-      if (echo && tcp) successResponse.data.answered = answered;
-      // Present at all says this peer probed UDP, as `answered` does for TCP.
-      if (udp) successResponse.data.udpAnswered = udpAnswered;
-      res.json(successResponse);
-    } catch (error) {
-      const errorResponse = messageHelper.createErrorMessage(
-        error.message || error,
-        error.name,
-        error.code,
-      );
-      res.json(errorResponse);
     }
-  });
+
+    // A port this node could not send to is left out: that says nothing about
+    // the port, and the requester reads an absent port as no proof.
+    const udpAnswered = {};
+    if (udp) {
+      await forEachLimited(testable, PORT_PROBE_CONCURRENCY, async (port) => {
+        const reply = await portAnsweredUdp(ip, +port);
+        if (reply !== undefined) udpAnswered[port] = reply;
+      });
+    }
+    const successResponse = messageHelper.createSuccessMessage(`Flux Applications on ${ip}:${ipPort} are available.`);
+    // `answered` present at all is how the requester knows this peer READ the
+    // ports rather than merely reaching them. Absent means no proof is
+    // available from this peer, which is not the same as the ports being bad.
+    // Added as a field rather than through createSuccessMessage, whose second
+    // and third parameters are name and code.
+    if (echo && tcp) successResponse.data.answered = answered;
+    // Present at all says this peer probed UDP, as `answered` does for TCP.
+    if (udp) successResponse.data.udpAnswered = udpAnswered;
+    res.json(successResponse);
+  } catch (error) {
+    const errorResponse = messageHelper.createErrorMessage(
+      error.message || error,
+      error.name,
+      error.code,
+    );
+    res.json(errorResponse);
+  }
 }
 
 /**
@@ -865,8 +850,7 @@ async function keepUPNPPortsOpen(req, res) {
   try {
     const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
 
-    const { body } = req;
-    const processedBody = serviceHelper.ensureObject(body);
+    const processedBody = req.inputs.body ?? {};
 
     const { apiPort, ports, timestamp } = processedBody;
 
@@ -1975,12 +1959,7 @@ async function deleteAppPortRules(ports) {
  * @returns {object} Message.
  */
 async function allowPortApi(req, res) {
-  let { port } = req.params;
-  port = port || req.query.port;
-  if (port === undefined || port === null) {
-    const errMessage = messageHelper.createErrorMessage('No Port address specified.');
-    return res.json(errMessage);
-  }
+  const { port } = req.inputs;
   if (!serviceHelper.validPort(port)) {
     return res.json(messageHelper.createErrorMessage(`Port must be a whole number between 1 and ${MAX_PORT}`));
   }
@@ -2096,7 +2075,7 @@ async function nodeFirewallRules() {
   rules.push(['prepend', 'limit', 'to', 'any', 'app', 'OpenSSH']);
 
   const { stdout: routes } = await serviceHelper.runCommand('ip', { logError: false, params: ['route'] });
-  const routerIP = serviceHelper.ensureString(routes).split('\n')[0].trim().split(/\s+/)[2] || '';
+  const routerIP = routes.split('\n')[0].trim().split(/\s+/)[2] || '';
   if (serviceHelper.validIpv4Address(routerIP)
     && (routerIP.startsWith('192.168.') || routerIP.startsWith('10.') || routerIP.startsWith('172.16.')
       || routerIP.startsWith('100.64.') || routerIP.startsWith('198.18.') || routerIP.startsWith('169.254.'))) {
@@ -2144,12 +2123,12 @@ async function adjustFirewall() {
     let result = null;
     if (!error) {
       try {
-        result = JSON.parse(serviceHelper.ensureString(stdout));
+        result = JSON.parse(stdout);
       } catch {
-        log.warn(`Firewall applier answered unreadably: ${serviceHelper.ensureString(stdout).trim()}`);
+        log.warn(`Firewall applier answered unreadably: ${stdout.trim()}`);
       }
     } else {
-      log.warn(`Firewall applier failed: ${serviceHelper.ensureString(stderr).trim() || error.message}`);
+      log.warn(`Firewall applier failed: ${stderr.trim() || error.message}`);
     }
 
     const outboundRemoved = result?.removed ?? 0;
@@ -2301,7 +2280,7 @@ async function applyContainerEgressRules(bridges) {
   const { stdout: current, error: readError } = await serviceHelper.runCommand('iptables', {
     runAsRoot: true, logError: false, params: ['-S', 'DOCKER-USER'],
   });
-  const currentRules = serviceHelper.ensureString(current).split('\n').map((line) => line.trim()).filter((line) => line.startsWith('-A '));
+  const currentRules = current.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('-A '));
   const inPlace = !readError && currentRules.length === desired.length && currentRules.every((rule, i) => rule === desired[i]);
 
   if (!inPlace) {
