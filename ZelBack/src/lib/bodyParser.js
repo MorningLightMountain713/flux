@@ -2,6 +2,8 @@
 
 const express = require('express');
 const serviceHelper = require('../services/serviceHelper');
+const routeTable = require('../routeTableV1');
+const { declaresBody } = require('./routeInputs');
 
 /**
  * API body-parsing middleware, gated by an allowlist of migrated routes.
@@ -65,6 +67,14 @@ const MIGRATED_ROUTES = new Set([
   '/apps/mesh/unrefuse',
 ]);
 
+// Routes that declare a body (lib/routeInputs): their raw text is captured and the
+// route's input stage parses it. A body route's path is one express matches
+// literally, as req.path is compared with it.
+const DECLARED_BODY_ROUTES = new Set(routeTable.filter(declaresBody).map((route) => {
+  if (route.path.includes(':')) throw new Error(`route ${route.method.toUpperCase()} ${route.path} declares a body on a path with parameters`);
+  return route.path;
+}));
+
 // App specs can carry a large transport-encrypted base64 payload, and the
 // legacy raw-stream path imposed no size limit — so the migrated parser uses a
 // generous cap rather than express's 100kb default.
@@ -100,6 +110,10 @@ function bodyParser(req, res, next) {
     next();
     return;
   }
+  if (DECLARED_BODY_ROUTES.has(req.path)) {
+    migratedRaw(req, res, next);
+    return;
+  }
   if (!MIGRATED_ROUTES.has(req.path)) {
     legacyJson(req, res, next);
     return;
@@ -113,4 +127,4 @@ function bodyParser(req, res, next) {
   });
 }
 
-module.exports = { bodyParser, MIGRATED_ROUTES };
+module.exports = { bodyParser, MIGRATED_ROUTES, DECLARED_BODY_ROUTES };

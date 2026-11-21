@@ -14,7 +14,8 @@ const liveHandlers = require('./fixtures/routeHandlers/live');
 
 const FIXTURES = path.join(__dirname, 'fixtures/routeHandlers');
 const refuse = (res, { message }) => res.status(503).json({ status: 'error', data: { message } });
-const surface = { refuse, baseDir: FIXTURES };
+const reject = (res, message) => res.status(400).json({ status: 'error', data: { message } });
+const surface = { refuse, reject, baseDir: FIXTURES };
 
 function appWith(table) {
   const app = express();
@@ -74,6 +75,33 @@ describe('routeBuilder', () => {
     expect(chain.map((fn) => fn.name)).to.deep.equal([
       'alwaysRespond', 'rejectQueryParameters', 'capabilityGateMiddleware', 'cache', '',
     ]);
+  });
+
+  it('registers the inputs after the capability gate and before the cache', () => {
+    const chain = chainFor({
+      method: 'get', path: '/x/:name', needs: ['daemonReachable'], inputs: { name: 'string' }, cache: '30 seconds', handler: 'counted#answer',
+    }, surface);
+
+    expect(chain.map((fn) => fn.name)).to.deep.equal(['capabilityGateMiddleware', 'routeInputs', 'cache', '']);
+  });
+
+  it('hands the handler its inputs parsed, and refuses one that is not its type with the surface\'s answer', async () => {
+    const app = appWith([{
+      method: 'get', path: '/x/:name', none: 'test', inputs: { name: 'string', force: 'boolean?' }, handler: 'live#inputs',
+    }]);
+
+    const ok = await request(app).get('/x/app1?force=1');
+    const bad = await request(app).get('/x/app1?force=perhaps');
+
+    expect(ok.body).to.deep.equal({ inputs: { name: 'app1', force: true } });
+    expect(bad.status).to.equal(400);
+    expect(bad.body.data.message).to.equal('force is not true, false, 1 or 0');
+  });
+
+  it('refuses to register a route with inputs on a surface that cannot refuse one', () => {
+    expect(() => chainFor({
+      method: 'get', path: '/x/:name', inputs: { name: 'string' }, handler: 'counted#answer',
+    }, { refuse, baseDir: FIXTURES })).to.throw('declares inputs on a surface that cannot refuse one');
   });
 
   it('registers no gate for a route that reads no capability', () => {

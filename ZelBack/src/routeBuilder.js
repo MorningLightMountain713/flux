@@ -10,6 +10,7 @@ const {
 } = require('./services/utils/routeGuards');
 const { alwaysRespond, isLocal, requireHttps } = require('./middlewares');
 const { refuseBannedCaller } = require('./services/appSecurity/clientBans');
+const { inputStage } = require('./lib/routeInputs');
 
 /**
  * Registers a route table on an express app or router.
@@ -106,20 +107,27 @@ function handlerFor(ref, baseDir = SERVICES_DIR) {
 }
 
 /**
- * The middleware chain a route registers, in order.
+ * The middleware chain a route registers, in order: its guards, the capability
+ * gate, its inputs (lib/routeInputs), its cache, its handler.
  * @param {object} route a route table entry
- * @param {{refuse: Function, baseDir?: string, guards?: object}} surface the
- *   surface's refusal, where its handler modules live, and the guards it adds to
- *   the shared ones
+ * @param {{refuse: Function, reject?: Function, baseDir?: string, guards?: object}} surface
+ *   the surface's refusal of a route that is down, its refusal of a request whose
+ *   input is not its type, where its handler modules live, and the guards it adds
+ *   to the shared ones
  * @returns {Function[]}
  */
-function chainFor(route, { refuse, baseDir, guards = {} }) {
+function chainFor(route, {
+  refuse, reject, baseDir, guards = {},
+}) {
   const chain = (route.guards || []).map((name) => {
     const guard = guards[name] || GUARDS[name];
     if (!guard) throw new Error(`route ${route.method.toUpperCase()} ${route.path} names unknown guard ${name}`);
     return guard;
   });
   if (route.needs) chain.push(capabilityGate(route.needs, refuse));
+  const inputs = inputStage(route, reject);
+  if (inputs && !reject) throw new Error(`route ${route.method.toUpperCase()} ${route.path} declares inputs on a surface that cannot refuse one`);
+  if (inputs) chain.push(inputs);
   if (route.cache) chain.push(cache(route.cache));
   chain.push(asyncRoute(handlerFor(route.handler, baseDir)));
   return chain;
