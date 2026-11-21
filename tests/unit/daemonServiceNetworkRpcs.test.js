@@ -29,12 +29,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
 
     it('should throw error if user is unauthorized, response passed', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = {
-        params: {
-          node: 'node1',
-          command: 'myCommand',
-        },
-      };
+      const req = { inputs: { node: 'node1', command: 'myCommand' } };
       const expectedResponse = {
         data: {
           code: 401,
@@ -51,43 +46,10 @@ describe('daemonServiceNetworkRpcs tests', () => {
       sinon.assert.notCalled(daemonServiceUtilsStub);
     });
 
-    it('should trigger rpc, all parameters passed in query, response passed', async () => {
-      verifyPrivilegeStub.returns(true);
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          node: 'node1',
-          command: 'myCommand',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceNetworkRpcs.addNode(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(
-        daemonServiceUtilsStub,
-        'addNode',
-        [req.query.node, req.query.command],
-      );
-    });
-
     it('should trigger rpc, even without params', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test1: 'node1',
-          test2: 'myCommand',
-        },
-        query: {
-          test: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -101,15 +63,10 @@ describe('daemonServiceNetworkRpcs tests', () => {
       );
     });
 
-    it('should trigger rpc, all parameters passed in params,  response passed', async () => {
+    it('should trigger rpc, all inputs given,  response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          node: 'node1',
-          command: 'myCommand',
-        },
-      };
+      const req = { inputs: { node: 'node1', command: 'myCommand' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -120,7 +77,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(
         daemonServiceUtilsStub,
         'addNode',
-        [req.params.node, req.params.command],
+        [req.inputs.node, req.inputs.command],
       );
     });
   });
@@ -196,12 +153,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
 
     it('should throw error if user is unauthorized, response passed', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = {
-        params: {
-          node: 'node1',
-          command: 'myCommand',
-        },
-      };
+      const req = { inputs: { node: 'node1' } };
       const expectedResponse = {
         data: {
           code: 401,
@@ -218,42 +170,10 @@ describe('daemonServiceNetworkRpcs tests', () => {
       sinon.assert.notCalled(daemonServiceUtilsStub);
     });
 
-    it('should trigger rpc, all parameters passed in query, response passed', async () => {
-      verifyPrivilegeStub.returns(true);
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          node: 'node1',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceNetworkRpcs.disconnectNode(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(
-        daemonServiceUtilsStub,
-        'disconnectNode',
-        [req.query.node],
-      );
-    });
-
     it('should trigger rpc, even without params', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test1: 'node1',
-          test2: 'myCommand',
-        },
-        query: {
-          test: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -263,14 +183,10 @@ describe('daemonServiceNetworkRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'disconnectNode', []);
     });
 
-    it('should trigger rpc, all parameters passed in params,  response passed', async () => {
+    it('should trigger rpc, all inputs given,  response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          node: 'node1',
-        },
-      };
+      const req = { inputs: { node: 'node1' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -278,7 +194,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
 
       expect(result).to.equal(`Response: ${expectedResponse}`);
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'disconnectNode', [req.params.node]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'disconnectNode', [req.inputs.node]);
     });
   });
 
@@ -297,12 +213,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
 
     it('should throw error if user is unauthorized, response passed', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = {
-        params: {
-          node: 'node1',
-          dns: true,
-        },
-      };
+      const req = { inputs: { dns: true, node: 'node1' } };
       const expectedResponse = {
         data: {
           code: 401,
@@ -322,14 +233,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
     it('should trigger rpc with dns parameter when no node is passed, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          dns: true,
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { dns: true } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -343,17 +247,21 @@ describe('daemonServiceNetworkRpcs tests', () => {
       );
     });
 
+    it('should pass a dns of false with the node', async () => {
+      verifyPrivilegeStub.returns(true);
+      daemonServiceUtilsStub.returns('success');
+      const req = { inputs: { dns: false, node: 'node1' } };
+      const res = generateResponse();
+
+      await daemonServiceNetworkRpcs.getAddedNodeInfo(req, res);
+
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getAddedNodeInfo', [false, 'node1']);
+    });
+
     it('should trigger rpc without parameters if no dns passed, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          node: 'testnode',
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { node: 'testnode' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -367,43 +275,10 @@ describe('daemonServiceNetworkRpcs tests', () => {
       );
     });
 
-    it('should trigger rpc, all parameters passed in query, response passed', async () => {
-      verifyPrivilegeStub.returns(true);
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          node: 'node1',
-          dns: true,
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceNetworkRpcs.getAddedNodeInfo(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(
-        daemonServiceUtilsStub,
-        'getAddedNodeInfo',
-        [req.query.dns, req.query.node],
-      );
-    });
-
     it('should trigger rpc, even without params', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test1: 'node1',
-          test2: 'myCommand',
-        },
-        query: {
-          test: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -413,15 +288,10 @@ describe('daemonServiceNetworkRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getAddedNodeInfo', []);
     });
 
-    it('should trigger rpc, all parameters passed in params,  response passed', async () => {
+    it('should trigger rpc, all inputs given,  response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          node: 'node1',
-          dns: true,
-        },
-      };
+      const req = { inputs: { dns: true, node: 'node1' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -429,7 +299,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
 
       expect(result).to.equal(`Response: ${expectedResponse}`);
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getAddedNodeInfo', [req.params.dns, req.params.node]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'getAddedNodeInfo', [req.inputs.dns, req.inputs.node]);
     });
   });
 
@@ -727,15 +597,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
 
     it('should throw error if user is unauthorized, response passed', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = {
-        params: {
-          ip: '192.154.12.33',
-          command: 'ban',
-          bantime: 1000,
-          absolute: true,
-
-        },
-      };
+      const req = { inputs: { ip: '192.154.12.33', command: 'ban', bantime: 1000, absolute: true } };
       const expectedResponse = {
         data: {
           code: 401,
@@ -752,82 +614,49 @@ describe('daemonServiceNetworkRpcs tests', () => {
       sinon.assert.notCalled(daemonServiceUtilsStub);
     });
 
-    it('should trigger rpc, all parameters passed in params, response passed', async () => {
+    it('should trigger rpc, all inputs given, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          ip: '192.154.12.33',
-          command: 'ban',
-          bantime: 1000,
-          absolute: true,
-        },
-        query: {
-        },
-      };
+      const req = { inputs: { ip: '192.154.12.33', command: 'ban', bantime: 1000, absolute: true } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
       await daemonServiceNetworkRpcs.setBan(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', [req.params.ip, req.params.command, req.params.bantime, req.params.absolute]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', [req.inputs.ip, req.inputs.command, req.inputs.bantime, req.inputs.absolute]);
     });
 
     it('should trigger rpc when no absolute param is passed, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          ip: '192.154.12.33',
-          command: 'ban',
-          bantime: 1000,
-        },
-        query: {
-        },
-      };
+      const req = { inputs: { ip: '192.154.12.33', command: 'ban', bantime: 1000 } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
       await daemonServiceNetworkRpcs.setBan(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', [req.params.ip, req.params.command, req.params.bantime]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', [req.inputs.ip, req.inputs.command, req.inputs.bantime]);
     });
 
     it('should trigger rpc if no bantime is passed, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          ip: '192.154.12.33',
-          command: 'ban',
-          absolute: true,
-        },
-        query: {
-        },
-      };
+      const req = { inputs: { ip: '192.154.12.33', command: 'ban', absolute: true } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
       await daemonServiceNetworkRpcs.setBan(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', [req.params.ip, req.params.command]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', [req.inputs.ip, req.inputs.command]);
     });
 
     it('should trigger rpc without parameters if no command is passed, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          ip: '192.154.12.33',
-          absolute: true,
-          bantime: 1000,
-        },
-        query: {
-        },
-      };
+      const req = { inputs: { ip: '192.154.12.33', bantime: 1000, absolute: true } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -840,15 +669,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
     it('should trigger rpc without parameters if no ip is passed, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          command: 'ban',
-          absolute: true,
-          bantime: 1000,
-        },
-        query: {
-        },
-      };
+      const req = { inputs: { command: 'ban', bantime: 1000, absolute: true } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -856,40 +677,12 @@ describe('daemonServiceNetworkRpcs tests', () => {
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', []);
-    });
-
-    it('should trigger rpc, all parameters passed in query, response passed', async () => {
-      verifyPrivilegeStub.returns(true);
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          ip: '192.154.12.33',
-          command: 'ban',
-          bantime: 1000,
-          absolute: true,
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceNetworkRpcs.setBan(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', [req.query.ip, req.query.command, req.query.bantime, req.query.absolute]);
     });
 
     it('should trigger rpc, even without params', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-        },
-        query: {
-        },
-      };
+      const req = { inputs: {} };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -899,17 +692,10 @@ describe('daemonServiceNetworkRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', []);
     });
 
-    it('should trigger rpc, all parameters passed in params,  response passed', async () => {
+    it('should trigger rpc, all inputs given,  response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          ip: '192.154.12.33',
-          command: 'ban',
-          bantime: 1000,
-          absolute: true,
-        },
-      };
+      const req = { inputs: { ip: '192.154.12.33', command: 'ban', bantime: 1000, absolute: true } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -917,7 +703,7 @@ describe('daemonServiceNetworkRpcs tests', () => {
 
       expect(result).to.equal(`Response: ${expectedResponse}`);
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', [req.params.ip, req.params.command, req.params.bantime, req.params.absolute]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'setBan', [req.inputs.ip, req.inputs.command, req.inputs.bantime, req.inputs.absolute]);
     });
   });
 });

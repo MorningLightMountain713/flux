@@ -1,6 +1,5 @@
 'use strict';
 
-const serviceHelper = require('../serviceHelper');
 const messageHelper = require('../messageHelper');
 const daemonServiceUtils = require('./daemonServiceUtils');
 const verificationHelper = require('../verificationHelper');
@@ -15,9 +14,7 @@ let response = messageHelper.createErrorMessage();
  * @returns {object} Message.
  */
 async function addNode(req, res) {
-  let { node, command } = req.params;
-  node = node || req.query.node;
-  command = command || req.query.command;
+  const { node, command } = req.inputs;
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
   if (authorized !== true) {
     response = messageHelper.errUnauthorizedMessage();
@@ -59,8 +56,7 @@ async function clearBanned(req, res) {
  * @returns {object} Message.
  */
 async function disconnectNode(req, res) {
-  let { node } = req.params;
-  node = node || req.query.node;
+  const { node } = req.inputs;
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
   if (authorized === true) {
     const rpccall = 'disconnectNode';
@@ -84,15 +80,12 @@ async function disconnectNode(req, res) {
  * @returns {object} Message.
  */
 async function getAddedNodeInfo(req, res) {
-  let { dns, node } = req.params;
-  dns = dns ?? req.query.dns;
-  node = node || req.query.node;
+  const { dns, node } = req.inputs;
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
   if (authorized === true) {
     const rpccall = 'getAddedNodeInfo';
     const rpcparameters = [];
-    if (dns) {
-      dns = serviceHelper.ensureBoolean(dns);
+    if (dns !== undefined) {
       rpcparameters.push(dns);
       if (node) {
         rpcparameters.push(node);
@@ -216,13 +209,9 @@ async function ping(req, res) {
  * @returns {object} Message.
  */
 async function setBan(req, res) {
-  let {
+  const {
     ip, command, bantime, absolute,
-  } = req.params;
-  ip = ip || req.query.ip;
-  command = command || req.query.command;
-  bantime = bantime || req.query.bantime;
-  absolute = absolute ?? req.query.absolute;
+  } = req.inputs;
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
   if (authorized === true) {
     const rpccall = 'setBan';
@@ -230,11 +219,9 @@ async function setBan(req, res) {
     if (ip && command) {
       rpcparameters.push(ip);
       rpcparameters.push(command);
-      if (bantime) {
-        bantime = serviceHelper.ensureNumber(bantime);
+      if (bantime !== undefined) {
         rpcparameters.push(bantime);
-        if (absolute) {
-          absolute = serviceHelper.ensureBoolean(absolute);
+        if (absolute !== undefined) {
           rpcparameters.push(absolute);
         }
       }
