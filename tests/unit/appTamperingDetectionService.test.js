@@ -4,6 +4,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const { asConfig } = require('./fixtures/config');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const fs = require('fs');
 
 describe('appTamperingDetectionService tests', () => {
@@ -600,7 +601,7 @@ describe('appTamperingDetectionService tests', () => {
       findResults = [
         { _id: 'x', appName: 'a', eventType: 'y' },
       ];
-      const req = { params: {}, query: {} };
+      const req = { inputs: {} };
       const res = makeRes();
 
       await service.getEvents(req, res);
@@ -613,7 +614,7 @@ describe('appTamperingDetectionService tests', () => {
     });
 
     it('caps results at the default limit when none is requested', async () => {
-      const req = { params: {}, query: {} };
+      const req = { inputs: {} };
       const res = makeRes();
 
       await service.getEvents(req, res);
@@ -622,7 +623,7 @@ describe('appTamperingDetectionService tests', () => {
     });
 
     it('honours an explicit limit', async () => {
-      const req = { params: {}, query: { limit: '50' } };
+      const req = { inputs: { limit: 50 } };
       const res = makeRes();
 
       await service.getEvents(req, res);
@@ -631,7 +632,7 @@ describe('appTamperingDetectionService tests', () => {
     });
 
     it('clamps the limit to the maximum', async () => {
-      const req = { params: {}, query: { limit: '999999' } };
+      const req = { inputs: { limit: 999_999 } };
       const res = makeRes();
 
       await service.getEvents(req, res);
@@ -640,7 +641,7 @@ describe('appTamperingDetectionService tests', () => {
     });
 
     it('clamps a non-positive limit up to 1', async () => {
-      const req = { params: {}, query: { limit: '-5' } };
+      const req = { inputs: { limit: -5 } };
       const res = makeRes();
 
       await service.getEvents(req, res);
@@ -648,17 +649,16 @@ describe('appTamperingDetectionService tests', () => {
       expect(lastFindArgs.options.limit).to.equal(1);
     });
 
-    it('falls back to the default limit on a non-numeric limit', async () => {
-      const req = { params: {}, query: { limit: 'lots' } };
-      const res = makeRes();
-
-      await service.getEvents(req, res);
-
-      expect(lastFindArgs.options.limit).to.equal(500);
+    // The route parses its inputs (lib/routeInputs): a limit that is not a whole
+    // number, or an appname that is not text (?appname[$gt]=, a Mongo operator
+    // object), never reaches the handler or the filter.
+    it('is routed with appname optional text and limit an optional whole number', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appTamperingDetectionService#getEvents');
+      expect(route.inputs).to.deep.equal({ appname: 'string?', limit: 'integer?' });
     });
 
-    it('filters by appname from params', async () => {
-      const req = { params: { appname: 'myapp' }, query: {} };
+    it('filters by appname', async () => {
+      const req = { inputs: { appname: 'myapp' } };
       const res = makeRes();
 
       await service.getEvents(req, res);
@@ -666,30 +666,9 @@ describe('appTamperingDetectionService tests', () => {
       expect(lastFindArgs.query).to.deep.equal({ appName: 'myapp' });
     });
 
-    it('filters by appname from query string when params missing', async () => {
-      const req = { params: {}, query: { appname: 'otherapp' } };
-      const res = makeRes();
-
-      await service.getEvents(req, res);
-
-      expect(lastFindArgs.query).to.deep.equal({ appName: 'otherapp' });
-    });
-
-    it('coerces an object appname query param to a string (NoSQL operator guard)', async () => {
-      // Express extended parser turns ?appname[$gt]= into an object; it must
-      // not reach the mongo filter as a field-level operator.
-      const req = { params: {}, query: { appname: { $gt: '' } } };
-      const res = makeRes();
-
-      await service.getEvents(req, res);
-
-      expect(lastFindArgs.query.appName).to.be.a('string');
-      expect(lastFindArgs.query.appName).to.equal('[object Object]');
-    });
-
     it('returns an error message when the query throws', async () => {
       tamperingRepositoryStub.listIncidents = sinon.stub().rejects(new Error('db down'));
-      const req = { params: {}, query: {} };
+      const req = { inputs: {} };
       const res = makeRes();
 
       await service.getEvents(req, res);
@@ -702,7 +681,7 @@ describe('appTamperingDetectionService tests', () => {
       // reachable with no database. Answering success/[] would tell an operator the
       // node is clean when it simply cannot look.
       tamperingRepositoryStub.listIncidents = sinon.stub().resolves(null);
-      const req = { params: {}, query: {} };
+      const req = { inputs: {} };
       const res = makeRes();
 
       await service.getEvents(req, res);

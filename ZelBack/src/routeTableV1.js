@@ -351,7 +351,7 @@ module.exports = [
   { method: 'get', path: '/apps/deploymentinformation', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/deploymentInfoService#deploymentInformation' },
   { method: 'get', path: '/apps/enterprisenodes', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'enterpriseNodesService#getEnterpriseNodesAPI' },
   { method: 'get', path: '/apps/getappspecsusdprice', none: NONE.OWN_ANSWER, cache: '30 minutes', handler: 'appQuery/deploymentInfoService#getAppSpecsUSDPrice' },
-  { method: 'get', path: '/apps/tamperingevents/:appname?', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appTamperingDetectionService#getEvents' },
+  { method: 'get', path: '/apps/tamperingevents/:appname?', none: NONE.OWN_ANSWER, cache: '30 seconds', inputs: { appname: 'string?', limit: 'integer?' }, handler: 'appTamperingDetectionService#getEvents' },
   { method: 'get', path: '/explorer/utxo/:address?', needs: EXPLORER, cache: '30 seconds', inputs: { address: 'string' }, handler: 'chainReadApi#getAddressUtxos' },
   { method: 'get', path: '/explorer/transactions/:address?', needs: EXPLORER, cache: '30 seconds', inputs: { address: 'string' }, handler: 'chainReadApi#getAddressTransactions' },
   { method: 'get', path: '/explorer/balance/:address?', needs: EXPLORER, cache: '30 seconds', inputs: { address: 'string' }, handler: 'chainReadApi#getAddressBalance' },

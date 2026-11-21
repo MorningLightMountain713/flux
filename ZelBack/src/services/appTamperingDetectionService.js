@@ -360,13 +360,8 @@ async function recordEvent(appName, eventType, details) {
  */
 async function getEvents(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    // The route is public: coerce to a string so a bracket-notation query
-    // (?appname[$gt]=) can't smuggle a Mongo operator object into the filter.
-    if (appname !== undefined && appname !== null) appname = String(appname);
-    const requestedLimit = Number.parseInt(req.query.limit, 10);
-    const limit = Number.isNaN(requestedLimit)
+    const { appname, limit: requestedLimit } = req.inputs;
+    const limit = requestedLimit === undefined
       ? EVENTS_DEFAULT_LIMIT
       : Math.min(Math.max(requestedLimit, 1), EVENTS_MAX_LIMIT);
     const results = await appTamperingRepository.listIncidents(appname || null, limit);
