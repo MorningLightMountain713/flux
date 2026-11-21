@@ -4,6 +4,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const { installedRecord } = require('./fixtures/appRecords');
 const proxyquire = require('proxyquire').noCallThru();
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const telemetrySinkCache = require('../../ZelBack/src/services/telemetrySinkCache');
 const appTamperingDetectionService = require('../../ZelBack/src/services/appTamperingDetectionService');
 // Real registry singleton - un-stubbed in proxyquire, so the uninstaller and the test share it.
@@ -284,30 +285,15 @@ describe('appUninstaller tests', () => {
   };
 
   describe('removeAppLocallyApi', () => {
-    it('refuses a missing appname by name, rather than dereferencing it', async () => {
-      const req = {
-        params: {},
-        query: {},
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({ status: 'error' });
-
-      await appUninstaller.removeAppLocallyApi(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(logStub.error.called).to.be.true;
-      expect(messageHelperStub.createErrorMessage.firstCall.args[0]).to.equal('No Flux App specified');
-      expect(messageHelperStub.createErrorMessage.firstCall.args[1]).to.not.equal('TypeError');
+    // The route parses its inputs (lib/routeInputs): an absent appname, or a force
+    // or global that is not a boolean, never reaches the handler.
+    it('is routed with appname required and force and global optional booleans', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appLifecycle/appUninstaller#removeAppLocallyApi');
+      expect(route.inputs).to.deep.equal({ appname: 'string', force: 'boolean?', global: 'boolean?' });
     });
 
-    it('rejects a component name without dereferencing an absent appname first', async () => {
-      const req = {
-        params: { appname: 'component_app' },
-        query: {},
-      };
+    it('rejects a component name before asking who is calling', async () => {
+      const req = { inputs: { appname: 'component_app' } };
       const res = {
         json: sinon.stub(),
       };
@@ -321,10 +307,7 @@ describe('appUninstaller tests', () => {
     });
 
     it('should reject unauthorized users', async () => {
-      const req = {
-        params: { appname: 'testapp' },
-        query: {},
-      };
+      const req = { inputs: { appname: 'testapp' }, headers: {} };
       const res = {
         json: sinon.stub(),
       };
@@ -336,42 +319,6 @@ describe('appUninstaller tests', () => {
 
       expect(res.json.calledOnce).to.be.true;
       expect(verificationHelperStub.verifyPrivilege.called).to.be.true;
-    });
-
-    it('should handle missing appname parameter', async () => {
-      const req = {
-        params: {},
-        query: {},
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({ status: 'error' });
-
-      await appUninstaller.removeAppLocallyApi(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(logStub.error.called).to.be.true;
-      expect(messageHelperStub.createErrorMessage.firstCall.args[0]).to.equal('No Flux App specified');
-      expect(messageHelperStub.createErrorMessage.firstCall.args[1]).to.not.equal('TypeError');
-    });
-
-    it('rejects a component name without dereferencing an absent appname first', async () => {
-      const req = {
-        params: { appname: 'component_app' },
-        query: {},
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({ status: 'error' });
-
-      await appUninstaller.removeAppLocallyApi(req, res);
-
-      expect(messageHelperStub.createErrorMessage.firstCall.args[0]).to.equal('Components cannot be removed manually');
-      expect(verificationHelperStub.verifyPrivilege.called).to.be.false;
     });
   });
 

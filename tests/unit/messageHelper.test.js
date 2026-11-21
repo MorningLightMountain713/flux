@@ -1,6 +1,7 @@
 'use strict';
 
 const chai = require('chai');
+const sinon = require('sinon');
 
 const { expect } = chai;
 
@@ -159,4 +160,24 @@ describe('messageHelper tests', () => {
     });
   });
 
+
+  describe('writeStatus', () => {
+    it('writes an object as its JSON and text as it is, flushing each', () => {
+      const res = { write: sinon.stub(), flush: sinon.stub() };
+
+      messageHelper.writeStatus(res, { status: 'success', data: 1 });
+      messageHelper.writeStatus(res, 'Removal step done');
+
+      expect(res.write.args.map(([chunk]) => chunk)).to.deep.equal(['{"status":"success","data":1}', 'Removal step done']);
+      sinon.assert.calledTwice(res.flush);
+    });
+
+    it('writes to a reply that does not flush', () => {
+      const res = { write: sinon.stub() };
+
+      messageHelper.writeStatus(res, { status: 'success' });
+
+      sinon.assert.calledOnce(res.write);
+    });
+  });
 });

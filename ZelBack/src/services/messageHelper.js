@@ -150,6 +150,19 @@ function messageOf(answer) {
     : createDataMessage(answer.value);
 }
 
+/**
+ * Writes one status of a streamed reply and flushes it: an object as its JSON,
+ * text as it is. A client reads the reply as these statuses written one after
+ * another.
+ * @param {import('express').Response} res
+ * @param {object|string} message
+ * @returns {void}
+ */
+function writeStatus(res, message) {
+  res.write(typeof message === 'string' ? message : JSON.stringify(message));
+  if (res.flush) res.flush();
+}
+
 module.exports = {
   answerOf,
   createDataMessage,
@@ -158,4 +171,5 @@ module.exports = {
   createWarningMessage,
   errUnauthorizedMessage,
   messageOf,
+  writeStatus,
 };
