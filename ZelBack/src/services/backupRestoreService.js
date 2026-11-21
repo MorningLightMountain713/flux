@@ -184,7 +184,7 @@ async function getVolumeDataOfComponent(req, res) {
 async function getLocalBackupList(req, res) {
   try {
     const {
-      path: vPath, appname, multiplier = 'B', decimal = 0, number = false,
+      path: vPath, appname, multiplier = 'B', decimal = 0, number = true,
     } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized === true) {
@@ -224,7 +224,7 @@ async function getLocalBackupList(req, res) {
 async function getRemoteFileSize(req, res) {
   try {
     const {
-      fileurl, appname, multiplier = 'B', decimal = 0, number = false,
+      fileurl, appname, multiplier = 'B', decimal = 0, number = true,
     } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized === true) {
