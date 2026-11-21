@@ -371,7 +371,7 @@ module.exports = [
   { method: 'get', path: '/zelid/logoutcurrentsession', none: NONE.OWN_ANSWER, handler: 'idService#logoutCurrentSession' }, // DEPRECATED
   { method: 'get', path: '/zelid/logoutallsessions', none: NONE.OWN_ANSWER, handler: 'idService#logoutAllSessions' }, // DEPRECATED
   { method: 'get', path: '/benchmark/getstatus', none: NONE.PROXY, cache: '30 seconds', handler: 'benchmarkService#getStatusAPI' },
-  { method: 'get', path: '/benchmark/help/:command?', none: NONE.PROXY, cache: '1 hour', handler: 'benchmarkService#help' },
+  { method: 'get', path: '/benchmark/help/:command?', none: NONE.PROXY, cache: '1 hour', inputs: { command: 'string?' }, handler: 'benchmarkService#help' },
   { method: 'get', path: '/benchmark/getbenchmarks', none: NONE.PROXY, cache: '30 seconds', handler: 'benchmarkService#getBenchmarksAPI' },
   { method: 'get', path: '/benchmark/getstoredbenchmark', none: NONE.PROXY, cache: '1 hour', handler: 'benchmarkService#getStoredBenchmark' },
   { method: 'get', path: '/benchmark/getinfo', none: NONE.PROXY, cache: '30 seconds', handler: 'benchmarkService#getInfoAPI' },
@@ -435,8 +435,8 @@ module.exports = [
   { method: 'get', path: '/flux/adjustrouterip/:routerip?', none: NONE.OPERATOR, handler: 'fluxService#adjustRouterIP' }, // note this essentially rebuilds flux use with caution!
   { method: 'get', path: '/flux/adjustapiport/:apiport?', none: NONE.OPERATOR, handler: 'fluxService#adjustAPIPort' }, // note this essentially rebuilds flux use with caution!
   { method: 'get', path: '/flux/reindexdaemon', none: NONE.OPERATOR, handler: 'fluxService#reindexDaemon' },
-  { method: 'get', path: '/benchmark/signfluxnodetransaction/:hexstring?', none: NONE.PROXY, handler: 'benchmarkService#signFluxTransaction' },
-  { method: 'get', path: '/benchmark/signzelnodetransaction/:hexstring?', none: NONE.PROXY, handler: 'benchmarkService#signFluxTransaction' }, // DEPRECATED
+  { method: 'get', path: '/benchmark/signfluxnodetransaction/:hexstring?', none: NONE.PROXY, inputs: { hexstring: 'string?' }, handler: 'benchmarkService#signFluxTransaction' },
+  { method: 'get', path: '/benchmark/signzelnodetransaction/:hexstring?', none: NONE.PROXY, inputs: { hexstring: 'string?' }, handler: 'benchmarkService#signFluxTransaction' }, // DEPRECATED
   { method: 'get', path: '/benchmark/stop', none: NONE.PROXY, handler: 'fluxService#stopBenchmark' },
 
   // GET PROTECTED API - FluxTeam
@@ -613,8 +613,8 @@ module.exports = [
 
   // POST PROTECTED API - FluxNode owner level
 
-  { method: 'post', path: '/benchmark/signfluxnodetransaction', none: NONE.PROXY, handler: 'benchmarkService#signFluxTransactionPost' },
-  { method: 'post', path: '/benchmark/signzelnodetransaction', none: NONE.PROXY, handler: 'benchmarkService#signFluxTransactionPost' }, // DEPRECATED
+  { method: 'post', path: '/benchmark/signfluxnodetransaction', none: NONE.PROXY, body: { hexstring: 'string?' }, handler: 'benchmarkService#signFluxTransactionPost' },
+  { method: 'post', path: '/benchmark/signzelnodetransaction', none: NONE.PROXY, body: { hexstring: 'string?' }, handler: 'benchmarkService#signFluxTransactionPost' }, // DEPRECATED
 
   // POST PROTECTED API - FluxTeam
   { method: 'post', path: '/flux/broadcastmessage', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageFromUserPost' },

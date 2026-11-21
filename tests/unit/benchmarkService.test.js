@@ -3,7 +3,6 @@
 const chai = require('chai');
 const sinon = require('sinon');
 
-const { PassThrough } = require('stream');
 
 const fluxRpc = require('../../ZelBack/src/services/utils/fluxRpc');
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
@@ -12,6 +11,7 @@ const fs = require('node:fs/promises');
 const { expect } = chai;
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 describe('benchmarkService tests', () => {
   describe('executeCall tests', () => {
@@ -284,7 +284,7 @@ describe('benchmarkService tests', () => {
             signature: 'IH9d68fk/dYQtuMlNN7ioc52MJ6ryRT0IYss6h/KCwVWGcbVNFoI8Jh6hIklRq+w2itV/6vs/xzCWp4TUdSWDBc=',
           },
         },
-        params: {
+        inputs: {
           hexstring: '0x0123ABCDF',
         },
       };
@@ -301,7 +301,7 @@ describe('benchmarkService tests', () => {
 
       sinon.assert.calledOnceWithExactly(mockResponse.json, expectedSuccessMessage);
       sinon.assert.calledOnceWithExactly(verificationHelperStub, Privilege.NODE_OPERATOR, authOf(req));
-      sinon.assert.calledOnceWithExactly(benchmarkStub, 'signzelnodetransaction', { params: [req.params.hexstring] });
+      sinon.assert.calledOnceWithExactly(benchmarkStub, 'signzelnodetransaction', { params: [req.inputs.hexstring] });
     });
 
     it('should return a sucessful response if called with parameters by an authorized party', async () => {
@@ -314,7 +314,7 @@ describe('benchmarkService tests', () => {
             signature: 'IH9d68fk/dYQtuMlNx7ioc52MJ6ryRT0IYss6h/KCwVWGcbVNFoI8Jh6hIklRq+w2itV/6vs/xzCWp4TUdSWDBc=',
           },
         },
-        params: {
+        inputs: {
           hexstring: '0x0123ABCDF',
         },
       };
@@ -332,7 +332,7 @@ describe('benchmarkService tests', () => {
       sinon.assert.calledOnce(benchmarkStub);
       sinon.assert.calledOnceWithExactly(mockResponse.json, expectedSuccessMessage);
       sinon.assert.calledOnceWithExactly(verificationHelperStub, Privilege.NODE_OPERATOR, authOf(req));
-      sinon.assert.calledOnceWithExactly(benchmarkStub, 'signzelnodetransaction', { params: [req.params.hexstring] });
+      sinon.assert.calledOnceWithExactly(benchmarkStub, 'signzelnodetransaction', { params: [req.inputs.hexstring] });
     });
 
     it('should return an access denied response if called without parameters by an unauthorized party', async () => {
@@ -345,7 +345,7 @@ describe('benchmarkService tests', () => {
             signature: 'IH9d68fk/dYQtuMlNN7ioc52MJ6ryRT0IYss6h/KCwVWGcbVNFoI8Jh6hIklRq+w2itV/6vs/xzCWp4TUdSWDBc=',
           },
         },
-        params: {
+        inputs: {
           hexstring: '0x0123ABCDF',
         },
       };
@@ -373,50 +373,43 @@ describe('benchmarkService tests', () => {
     });
   });
 
-  describe.skip('signFluxTransactionPost tests', () => {
-    // TODO: These tests are going to be altered when we're switching all requests from streams to body.parse.
-    // As they are right now - it's almost impossible to test without actually starting the deamon or without using hacky workarounds
+  describe('signFluxTransactionPost tests', () => {
+    let benchmarkStub;
 
     beforeEach(async () => {
       sinon.stub(fs, 'stat').resolves(true);
-      sinon.stub(fluxRpc.FluxRpc.prototype, 'run').resolves('called');
+      benchmarkStub = sinon.stub(fluxRpc.FluxRpc.prototype, 'run').resolves('called');
     });
 
     afterEach(() => {
       sinon.restore();
     });
 
-    it('should sign flux transaction if called properly', async () => {
+    it('is routed with an optional hexstring in its body', () => {
+      const routes = routeTable.filter((entry) => entry.handler === 'benchmarkService#signFluxTransactionPost');
+      expect(routes.map((route) => route.body)).to.deep.equal([{ hexstring: 'string?' }, { hexstring: 'string?' }]);
+    });
+
+    it('should sign the posted transaction for an authorized party', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
+      const req = { headers: {}, inputs: { body: { hexstring: '0x0123ABCDF' } } };
+      const res = { json: sinon.stub() };
 
-      const req = {
-        headers: {
-          zelidauth: {
-            zelid: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
-            loginPhrase: '16125160820394ddsh5skgwv0ipodku92y0jbwvpyj17bh68lzrjlxq9',
-            signature: 'IH9d68fk/dYQtuMlNN7ioc52MJ6ryRT0IYss6h/KCwVWGcbVNFoI8Jh6hIklRq+w2itV/6vs/xzCWp4TUdSWDBc=',
-          },
-        },
-        params: {
-          hexstring: '0x0123ABCDF',
-        },
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
-      const generateResponse = () => {
-        const res = { test: 'testing' };
-        res.status = sinon.stub().returns(res);
-        res.json = sinon.stub().returns(res);
-        return res;
-      };
-      const mockResponse = generateResponse();
-      const expectedSuccessMessage = { status: 'success', data: 'called' };
+      await benchmarkService.signFluxTransactionPost(req, res);
 
-      await benchmarkService.signFluxTransactionPost(mockStream, mockResponse);
+      sinon.assert.calledOnceWithExactly(res.json, { status: 'success', data: 'called' });
+      sinon.assert.calledOnceWithExactly(benchmarkStub, 'signzelnodetransaction', { params: ['0x0123ABCDF'] });
+    });
 
-      sinon.assert.calledOnce(mockResponse.json);
-      sinon.assert.calledOnceWithExactly(mockResponse.json, expectedSuccessMessage);
+    it('should refuse an unauthorized party without asking the benchmark', async () => {
+      sinon.stub(verificationHelper, 'verifyPrivilege').returns(false);
+      const req = { headers: {}, inputs: { body: { hexstring: '0x0123ABCDF' } } };
+      const res = { json: sinon.stub() };
+
+      await benchmarkService.signFluxTransactionPost(req, res);
+
+      sinon.assert.calledOnceWithMatch(res.json, { status: 'error', data: { code: 401 } });
+      sinon.assert.notCalled(benchmarkStub);
     });
   });
 
@@ -434,7 +427,7 @@ describe('benchmarkService tests', () => {
 
     it('should return a sucessful response if called with response', async () => {
       const req = {
-        params: {
+        inputs: {
           command: 'testing',
         },
       };
@@ -451,43 +444,11 @@ describe('benchmarkService tests', () => {
 
       sinon.assert.calledOnce(benchmarkStub);
       sinon.assert.calledOnceWithExactly(mockResponse.json, expectedSuccessMessage);
-      sinon.assert.calledOnceWithExactly(benchmarkStub, 'help', { params: [req.params.command] });
+      sinon.assert.calledOnceWithExactly(benchmarkStub, 'help', { params: [req.inputs.command] });
     });
 
-    it('should return a sucessful response if called with paramaters in query', async () => {
-      const req = {
-        params: {
-          test: 'something',
-        },
-        query: {
-          command: 'test',
-        },
-      };
-      const generateResponse = () => {
-        const res = { test: 'testing' };
-        res.status = sinon.stub().returns(res);
-        res.json = sinon.stub().returns(res);
-        return res;
-      };
-      const mockResponse = generateResponse();
-      const expectedSuccessMessage = { status: 'success', data: 'called' };
-
-      await benchmarkService.help(req, mockResponse);
-
-      sinon.assert.calledOnce(benchmarkStub);
-      sinon.assert.calledOnceWithExactly(mockResponse.json, expectedSuccessMessage);
-      sinon.assert.calledOnceWithExactly(benchmarkStub, 'help', { params: [req.query.command] });
-    });
-
-    it('should return a sucessful response if called without parameters in query or params', async () => {
-      const req = {
-        params: {
-          test: 'something',
-        },
-        query: {
-          test2: 'test3',
-        },
-      };
+    it('should return a sucessful response if called without a command', async () => {
+      const req = { inputs: {} };
       const generateResponse = () => {
         const res = { test: 'testing' };
         res.status = sinon.stub().returns(res);

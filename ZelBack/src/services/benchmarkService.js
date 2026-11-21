@@ -6,7 +6,6 @@ const fs = require('node:fs/promises');
 const config = require('config');
 const log = require('../lib/log');
 
-const serviceHelper = require('./serviceHelper');
 const messageHelper = require('./messageHelper');
 const verificationHelper = require('./verificationHelper');
 const generalService = require('./generalService');
@@ -16,7 +15,6 @@ const dbHelper = require('./dbHelper');
 const { Privilege, authOf } = require('./utils/privileges');
 const { isValidAppNameAndOwner } = require('./utils/appIdentity');
 const linkCrypto = require('./utils/linkCrypto');
-const bodyLimit = require('./utils/bodyLimit');
 
 const { benchmark: benchmarkCollection } = config.get('database.local.collections');
 const validTiers = ['CUMULUS', 'NIMBUS', 'STRATUS'];
@@ -251,8 +249,7 @@ async function restartNodeBenchmarks(req, res) {
  */
 async function signFluxTransaction(req, res) {
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
-  let { hexstring } = req.params;
-  hexstring = hexstring || req.query.hexstring;
+  const { hexstring } = req.inputs;
 
   let response;
 
@@ -272,35 +269,28 @@ async function signFluxTransaction(req, res) {
 }
 
 /**
- * To ensure that a request is an object and sign Flux transaction. Only accessible by admins.
+ * To sign Flux transaction from a posted body. Only accessible by admins.
  * @param {import('express').Request} req
  * @param {import('express').Response} res
+ * @returns {object} Message.
  */
 async function signFluxTransactionPost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { hexstring } = processedBody;
-    const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
+  const { hexstring } = req.inputs.body;
+  const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
 
-    let response;
+  let response;
 
-    if (authorized === true) {
-      const rpccall = 'signzelnodetransaction';
-      const rpcparameters = [];
-      if (hexstring) {
-        rpcparameters.push(hexstring);
-      }
-      response = await executeCall(rpccall, rpcparameters);
-    } else {
-      response = messageHelper.errUnauthorizedMessage();
+  if (authorized === true) {
+    const rpccall = 'signzelnodetransaction';
+    const rpcparameters = [];
+    if (hexstring) {
+      rpcparameters.push(hexstring);
     }
-    return res.json(response);
-  });
+    response = await executeCall(rpccall, rpcparameters);
+  } else {
+    response = messageHelper.errUnauthorizedMessage();
+  }
+  return res.json(response);
 }
 
 /**
@@ -474,8 +464,7 @@ async function transportDecap(params) {
  * @returns {object} Message.
  */
 async function help(req, res) {
-  let { command } = req.params;
-  command = command || req.query.command || '';
+  const { command = '' } = req.inputs;
 
   const rpccall = 'help';
   const rpcparameters = [command];
