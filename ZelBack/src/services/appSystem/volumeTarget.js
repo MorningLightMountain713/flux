@@ -30,17 +30,14 @@ const volumeService = require('../utils/volumeService');
  */
 
 /**
- * @param {import('express').Request} req - express request
+ * @param {{appname: string, component?: string, replica?: string|null}} target the
+ *   app, component and replica a route names
  * @param {{requireComponent?: boolean}} [opts]
  * @returns {Promise<{appname: string, component: string, replica: string|null,
  *   mount: string, volume: object}>} `volume` is the resolved row, so a caller
  *   reporting usage does not repeat the lookup to get its byte counts.
  */
-async function resolveVolumeTarget(req, { requireComponent = true } = {}) {
-  const appname = req.params.appname || req.query.appname || '';
-  const component = req.params.component || req.query.component || '';
-  const replica = req.params.replica || req.query.replica || null;
-
+async function resolveVolumeTarget({ appname, component = '', replica = null }, { requireComponent = true } = {}) {
   if (!appname) throw new Error('appname parameter is mandatory');
   if (requireComponent && !component) throw new Error('component parameter is mandatory');
 

@@ -56,7 +56,7 @@ describe('readers of an app volume do not follow links', () => {
 
     const res = { json: sinon.stub() };
     await fileQueryService.getAppsFolder(
-      { params: { appname: 'app', component: 'comp' }, query: {} },
+      { inputs: { appname: 'app', component: 'comp' } },
       res,
     );
 

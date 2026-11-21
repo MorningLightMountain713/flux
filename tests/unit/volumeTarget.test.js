@@ -12,8 +12,9 @@ const { expect } = chai;
 describe('volumeTarget: which volume a request addresses', () => {
   let listStub;
 
+  // The names a route hands it: the second set as the query's, read where the first lacks one.
   function req(params = {}, query = {}) {
-    return { params, query };
+    return { ...query, ...params };
   }
 
   const loose = { replica: null, mount: '/mnt/appdata/fluxweb_myapp' };
@@ -29,16 +30,9 @@ describe('volumeTarget: which volume a request addresses', () => {
   });
 
   describe('parameters', () => {
-    it('reads appname and component from params', async () => {
+    it('resolves the app and component it is given', async () => {
       listStub.resolves([loose]);
       const target = await resolveVolumeTarget(req({ appname: 'myapp', component: 'web' }));
-      expect(target.mount).to.equal(loose.mount);
-      sinon.assert.calledOnceWithExactly(listStub, 'myapp', 'web');
-    });
-
-    it('falls back to the query string for both', async () => {
-      listStub.resolves([loose]);
-      const target = await resolveVolumeTarget(req({}, { appname: 'myapp', component: 'web' }));
       expect(target.mount).to.equal(loose.mount);
       sinon.assert.calledOnceWithExactly(listStub, 'myapp', 'web');
     });

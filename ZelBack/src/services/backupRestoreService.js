@@ -153,7 +153,7 @@ async function getVolumeDataOfComponent(req, res) {
       // a co-located app had an arbitrary replica's numbers reported as the
       // app's — and the `=== null` guard never fired, since a missing volume
       // resolved to `false` and the route answered with undefined data.
-      const { volume } = await resolveVolumeTarget(req);
+      const { volume } = await resolveVolumeTarget(req.inputs);
       const [dfInfoData] = IOUtils.formatVolumeInfo([volume], { multiplier, decimal, fields });
       const response = messageHelper.createDataMessage(dfInfoData);
       return res ? res.json(response) : response;

@@ -18,14 +18,11 @@ const { resolveVolumeTarget } = require('../appSystem/volumeTarget');
  */
 async function getAppsFolder(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname || '';
+    const { appname, folder = '' } = req.inputs;
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (authorized) {
-      let { folder } = req.params;
-      folder = folder || req.query.folder || '';
       // Browse at appid level to show appdata and all other mount points.
-      const { mount } = await resolveVolumeTarget(req);
+      const { mount } = await resolveVolumeTarget(req.inputs);
       // Sanitize folder path to prevent directory traversal attacks
       const filepath = sanitizePath(folder, mount);
       // Verify resolved path stays within the allowed base directory

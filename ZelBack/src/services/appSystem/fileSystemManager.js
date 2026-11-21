@@ -307,7 +307,7 @@ async function downloadAppsFolder(req, res) {
     if (authorized) {
       // Which volume this addresses, by identity: a co-located node mounts one
       // per replica, and mounts[0] read whichever the mount table listed first.
-      const { mount } = await resolveVolumeTarget(req);
+      const { mount } = await resolveVolumeTarget(req.inputs);
       // Sanitize folder path to prevent directory traversal attacks
       const folderpath = sanitizePath(folder, mount);
       // Verify real path after symlink resolution to prevent symlink escape attacks
@@ -385,7 +385,7 @@ async function downloadAppsFile(req, res) {
     if (authorized) {
       // Which volume this addresses, by identity: a co-located node mounts one
       // per replica, and mounts[0] read whichever the mount table listed first.
-      const { mount } = await resolveVolumeTarget(req);
+      const { mount } = await resolveVolumeTarget(req.inputs);
       // Sanitize file path to prevent directory traversal attacks
       const filepath = sanitizePath(file, mount);
       // Verify real path after symlink resolution to prevent symlink escape attacks

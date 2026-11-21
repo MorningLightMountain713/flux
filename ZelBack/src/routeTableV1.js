@@ -636,7 +636,7 @@ module.exports = [
   // and a node needing it has nobody to authenticate as.
   { method: 'get', path: '/apps/fileoperationimage/:imageid', none: NONE.PEER, inputs: { imageid: 'string' }, handler: 'appSystem/volumeExecutor#serveImageToPeer' },
   // Volume Browser
-  { method: 'get', path: '/apps/getfolderinfo/:appname?/:component?/:folder?', none: NONE.OWN_ANSWER, handler: 'appQuery/fileQueryService#getAppsFolder' },
+  { method: 'get', path: '/apps/getfolderinfo/:appname?/:component?/:folder?', none: NONE.OWN_ANSWER, inputs: { appname: 'string', component: 'string', folder: 'string?', replica: 'string?' }, handler: 'appQuery/fileQueryService#getAppsFolder' },
   { method: 'get', path: '/apps/createfolder/:appname?/:component?/:folder?', needs: ['bootReconcileDecided'], inputs: { appname: 'string', component: 'string', folder: 'string', replica: 'string?' }, handler: 'appSystem/fileSystemManager#createAppsFolder' },
   { method: 'get', path: '/apps/renameobject/:appname?/:component?/:oldpath?/:newname?', needs: ['bootReconcileDecided'], inputs: { appname: 'string', component: 'string', oldpath: 'string', newname: 'string', replica: 'string?' }, handler: 'appSystem/fileSystemManager#renameAppsObject' },
   { method: 'get', path: '/apps/removeobject/:appname?/:component?/:object?', needs: ['bootReconcileDecided'], inputs: { appname: 'string', component: 'string', object: 'string', replica: 'string?' }, handler: 'appSystem/fileSystemManager#removeAppsObject' },

@@ -2,6 +2,7 @@
 
 const { expect } = require('chai');
 const sinon = require('sinon');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const fs = require('fs').promises;
 const fileQueryService = require('../../ZelBack/src/services/appQuery/fileQueryService');
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
@@ -39,7 +40,7 @@ describe('fileQueryService tests', () => {
         sinon.stub(fs, 'lstat').resolves({
           isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false, size: 1, birthtime: new Date(), mtime: new Date(),
         });
-        await fileQueryService.getAppsFolder({ params: { appname: 'TestApp', component: 'Component1' }, query: { folder } }, res);
+        await fileQueryService.getAppsFolder({ inputs: { folder, appname: 'TestApp', component: 'Component1' } }, res);
         return res.json.firstCall.args[0];
       };
 
@@ -65,7 +66,7 @@ describe('fileQueryService tests', () => {
     });
 
     it('refuses a folder whose existing parent is a link out of the volume', async () => {
-      const req = { params: { appname: 'TestApp', component: 'Component1', folder: 'parent/missing' }, query: {} };
+      const req = { inputs: { appname: 'TestApp', component: 'Component1', folder: 'parent/missing' } };
       const res = { json: sinon.stub() };
 
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
@@ -86,8 +87,7 @@ describe('fileQueryService tests', () => {
 
     it('should return folder contents when authorized', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -149,7 +149,7 @@ describe('fileQueryService tests', () => {
       // endpoint, so offering them invites an operation that is only refused.
       const mount = '/mnt/appvolumes/TestApp_Component1';
       const id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
-      const req = { params: { appname: 'TestApp', component: 'Component1' }, query: {} };
+      const req = { inputs: { appname: 'TestApp', component: 'Component1' } };
       const res = { json: sinon.stub() };
 
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
@@ -181,8 +181,7 @@ describe('fileQueryService tests', () => {
     it('hides them at the root only, not inside the application\'s own data', async () => {
       const mount = '/mnt/appvolumes/TestApp_Component1';
       const req = {
-        params: { appname: 'TestApp', component: 'Component1', folder: 'appdata' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1', folder: 'appdata' },
       };
       const res = { json: sinon.stub() };
 
@@ -208,8 +207,7 @@ describe('fileQueryService tests', () => {
 
     it('should reject unauthorized request', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -224,46 +222,18 @@ describe('fileQueryService tests', () => {
       expect(res.json.firstCall.args[0].data.code).to.equal(401);
     });
 
-    it('should throw error if appname not specified', async () => {
-      const req = {
-        params: { component: 'Component1' },
-        query: {},
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(messageHelper, 'createErrorMessage').returns({ status: 'error' });
-
-      await fileQueryService.getAppsFolder(req, res);
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
-    });
-
-    it('should throw error if component not specified', async () => {
-      const req = {
-        params: { appname: 'TestApp' },
-        query: {},
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(messageHelper, 'createErrorMessage').returns({ status: 'error' });
-
-      await fileQueryService.getAppsFolder(req, res);
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
+    // The route parses its inputs (lib/routeInputs): an absent appname or
+    // component never reaches the handler.
+    it('is routed with appname and component required, folder and replica optional', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appQuery/fileQueryService#getAppsFolder');
+      expect(route.inputs).to.deep.equal({
+        appname: 'string', component: 'string', folder: 'string?', replica: 'string?',
+      });
     });
 
     it('should throw error if volume not found', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -281,8 +251,7 @@ describe('fileQueryService tests', () => {
 
     it('should use query parameters if params not provided', async () => {
       const req = {
-        params: {},
-        query: { appname: 'TestApp', component: 'Component1', folder: 'subfolder' },
+        inputs: { appname: 'TestApp', component: 'Component1', folder: 'subfolder' },
       };
       const res = {
         json: sinon.stub(),
@@ -305,8 +274,7 @@ describe('fileQueryService tests', () => {
 
     it('should handle subfolder path correctly', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1', folder: 'data/logs' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1', folder: 'data/logs' },
       };
       const res = {
         json: sinon.stub(),
@@ -326,8 +294,7 @@ describe('fileQueryService tests', () => {
 
     it('should include file details', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -366,8 +333,7 @@ describe('fileQueryService tests', () => {
 
     it('should handle symbolic links', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -402,8 +368,7 @@ describe('fileQueryService tests', () => {
 
     it('should calculate folder size for directories', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -434,8 +399,7 @@ describe('fileQueryService tests', () => {
 
     it('should handle empty folders', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -458,8 +422,7 @@ describe('fileQueryService tests', () => {
 
     it('should handle filesystem errors', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -480,8 +443,7 @@ describe('fileQueryService tests', () => {
 
     it('should handle lstat errors', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -503,8 +465,7 @@ describe('fileQueryService tests', () => {
 
     it('should handle mixed files and folders', async () => {
       const req = {
-        params: { appname: 'TestApp', component: 'Component1' },
-        query: {},
+        inputs: { appname: 'TestApp', component: 'Component1' },
       };
       const res = {
         json: sinon.stub(),
@@ -564,7 +525,7 @@ describe('fileQueryService tests', () => {
     // node operator - so the string this asks for is the whole of the policy.
     // A listing of a customer's app volume is theirs, not their host's.
     it('gates the listing on the privilege that refuses the node operator', async () => {
-      const req = { params: { appname: 'TestApp', component: 'Component1' }, query: {} };
+      const req = { inputs: { appname: 'TestApp', component: 'Component1' } };
       const res = { json: sinon.stub() };
 
       const verifyPrivilege = sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
