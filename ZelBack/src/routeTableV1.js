@@ -58,7 +58,7 @@ module.exports = [
   { method: 'get', path: '/daemon/getblockchaininfo', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockchainInfoAPI' },
   { method: 'get', path: '/daemon/getblockcount', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockCountAPI' },
   { method: 'get', path: '/daemon/getblockdeltas/:hash?', needs: DAEMON, cache: '30 seconds', inputs: { hash: 'string?' }, handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockDeltas' },
-  { method: 'get', path: '/daemon/getblockhashes/:high?/:low?/:noOrphans?/:logicalTimes?', needs: DAEMON, cache: '30 seconds', inputs: { high: 'integer?', low: 'integer?', noOrphans: 'boolean?', logicalTimes: 'boolean?' }, handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockHashes' },
+  { method: 'get', path: '/daemon/getblockhashes/:high?/:low?/:noorphans?/:logicaltimes?', needs: DAEMON, cache: '30 seconds', inputs: { high: 'integer?', low: 'integer?', noOrphans: 'boolean?', logicalTimes: 'boolean?' }, handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockHashes' },
   { method: 'get', path: '/daemon/getblockhash/:index?', needs: DAEMON, cache: '30 seconds', inputs: { index: 'integer?' }, handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockHash' },
   { method: 'get', path: '/daemon/getblockheader/:hash?/:verbose?', needs: DAEMON, cache: '30 seconds', inputs: { hash: 'string?', verbose: 'boolean?' }, handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockHeader' },
   { method: 'get', path: '/daemon/getdifficulty', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getDifficulty' },
