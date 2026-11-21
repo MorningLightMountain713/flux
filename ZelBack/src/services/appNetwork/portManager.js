@@ -166,18 +166,20 @@ async function restoreFluxPortsSupport() {
   try {
     const isUPNP = upnpService.isUPNP();
 
-    const apiPort = publicPorts.getApiPort();
-    const homePort = +apiPort - 1;
-    const apiPortSSL = +apiPort + 1;
-    const syncthingPort = +apiPort + 2;
+    const configuredPort = publicPorts.getApiPort();
+    const apiPort = Number(configuredPort);
+    if (!Number.isSafeInteger(apiPort)) throw new Error(`API port ${configuredPort} is not a whole number`);
+    const homePort = apiPort - 1;
+    const apiPortSSL = apiPort + 1;
+    const syncthingPort = apiPort + 2;
 
     const firewallActive = await fluxNetworkHelper.isFirewallActive();
     if (firewallActive) {
       // setup UFW if active
-      await fluxNetworkHelper.allowPort(serviceHelper.ensureNumber(apiPort));
-      await fluxNetworkHelper.allowPort(serviceHelper.ensureNumber(homePort));
-      await fluxNetworkHelper.allowPort(serviceHelper.ensureNumber(apiPortSSL));
-      await fluxNetworkHelper.allowPort(serviceHelper.ensureNumber(syncthingPort));
+      await fluxNetworkHelper.allowPort(apiPort);
+      await fluxNetworkHelper.allowPort(homePort);
+      await fluxNetworkHelper.allowPort(apiPortSSL);
+      await fluxNetworkHelper.allowPort(syncthingPort);
     }
 
     // UPNP
@@ -378,10 +380,14 @@ async function declareInstalledAppsPorts() {
     for (const application of installedApps) {
       // eslint-disable-next-line no-restricted-syntax
       for (const port of application.ports) {
-        const entry = { port: serviceHelper.ensureNumber(port), description: `${APP_DESCRIPTION_PREFIX}${application.name}` };
-        // eslint-disable-next-line no-await-in-loop
-        await portReconciler.declare(entry.port, entry.description);
-        declared.push(entry);
+        if (Number.isSafeInteger(port)) {
+          const entry = { port, description: `${APP_DESCRIPTION_PREFIX}${application.name}` };
+          // eslint-disable-next-line no-await-in-loop
+          await portReconciler.declare(entry.port, entry.description);
+          declared.push(entry);
+        } else {
+          log.warn(`declareInstalledAppsPorts - ${application.name} holds port ${port}, which is not a whole number`);
+        }
       }
     }
     mapDeclaredPorts(declared);
@@ -484,16 +490,7 @@ async function portsInUse() {
  */
 async function portsInUseApi(req, res) {
   try {
-    // req.body, not the raw stream. express.json() is global (fluxServer.js), so
-    // for a JSON content type the body is already consumed by the time a handler
-    // runs and a stream read waits for an 'end' that has been and gone - the
-    // request then hangs until the caller times out, which is what it did.
-    //
-    // The older handlers on this path read the stream because the product posts
-    // JSON.stringify(...) as a STRING, which axios does not label as JSON, so
-    // the parser skips it and leaves the stream untouched. Both work; only one
-    // of them works for both kinds of caller.
-    const processedBody = serviceHelper.ensureObject(req.body);
+    const processedBody = req.inputs.body ?? {};
 
     // A signed ask is good for its window and no longer, and the window is
     // checked before the signature is: an ask outside it costs nothing to
@@ -1173,10 +1170,10 @@ async function checkInstallingAppPortAvailable(portsToTest = [], appName = '', {
         // install that was fine and records a cause that never happened.
         const failure = resMyAppAvailability.data.data && resMyAppAvailability.data.data.message;
         const failedPort = typeof failure === 'string' && failure.includes('Failed port: ')
-          ? serviceHelper.ensureNumber(failure.split('Failed port: ')[1])
+          ? Number(failure.split('Failed port: ')[1])
           : null;
 
-        if (!(failedPort > 0)) {
+        if (!Number.isSafeInteger(failedPort) || failedPort <= 0) {
           log.warn(`checkInstallingAppPortAvailable - ${askingIP} would not answer the question (${failure || 'no reason given'}); asking another peer`);
           return { kind: 'silent', ip: askingIP };
         }

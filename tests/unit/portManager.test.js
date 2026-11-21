@@ -171,7 +171,6 @@ function buildProxyquireMap(stubs, overrides = {}) {
       ...(overrides.fluxEventBus || {}),
     },
     '../serviceHelper': {
-      ensureNumber: (v) => Number(v),
       delay: sinon.stub().resolves(),
       ...(overrides.serviceHelper || {}),
     },

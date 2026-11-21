@@ -162,7 +162,7 @@ module.exports = [
   //
   // What this endpoint is for, who may call it and why it is signed is on
   // portsInUseApi, with the code that enforces it.
-  { method: 'post', path: '/flux/portsinuse', none: NONE.PEER, handler: 'appNetwork/portManager#portsInUseApi' },
+  { method: 'post', path: '/flux/portsinuse', none: NONE.PEER, body: 'object?', handler: 'appNetwork/portManager#portsInUseApi' },
   // Which node this is, signed over the caller's challenge. POST because the
   // challenge is a body, and uncached because every answer is to one challenge.
   { method: 'post', path: '/flux/identity', none: NONE.PEER, handler: 'peerIdentityService#identityAnswerAPI' },
