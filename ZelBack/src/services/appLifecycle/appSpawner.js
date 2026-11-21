@@ -178,6 +178,33 @@ function initialize() {
   });
 }
 
+// Whether this process has withdrawn the installing claims its address held from
+// before it started.
+let earlierClaimsWithdrawn = false;
+
+/**
+ * Withdraws every installing claim this node's address holds that no install in
+ * this process holds: an install does not outlive the process that ran it, and its
+ * claim would otherwise stand until it expires, keeping this node from the app and
+ * counted by its peers as an instance. Done once per process, once peers accept
+ * this node's messages; until then each pass asks again.
+ * @returns {Promise<void>}
+ */
+async function withdrawEarlierClaims() {
+  if (earlierClaimsWithdrawn || !nodeConfirmationService.canSendMessages()) return;
+  const ip = await fluxNetworkHelper.getLocalSocketAddress();
+  if (!ip) return;
+  const earlier = (await registryManager.appInstallingLocation())
+    .filter((row) => row.ip === ip && !globalState.installingApps.has(row.name));
+  // eslint-disable-next-line no-restricted-syntax
+  for (const row of earlier) {
+    log.info(`trySpawningGlobalApplication - withdrawing the installing claim on ${row.name} this node held before it started`);
+    // eslint-disable-next-line no-await-in-loop
+    await broadcastInstallingCleared(row.name, ip, row.replica ?? null);
+  }
+  earlierClaimsWithdrawn = true;
+}
+
 async function spawnLoop() {
   spawnLoopRunning = true;
   // Start each loop incarnation with a clean latch so a wake latched while paused never
@@ -191,6 +218,8 @@ async function spawnLoop() {
     await ensureProvidersRegistered();
     while (!globalState.spawnerPaused) {
       await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SPAWNER_BEFORE_PASS);
+      await withdrawEarlierClaims()
+        .catch((error) => log.error(`trySpawningGlobalApplication - earlier installing claims not withdrawn: ${error.message}`));
       const delayMs = await trySpawningGlobalApplication();
       // A wake that fired while we were mid-cycle (idleWakeResolve null) latched wakePending
       // instead of being dropped; honor it now by skipping this idle delay so a sibling

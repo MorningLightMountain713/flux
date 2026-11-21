@@ -273,6 +273,7 @@ describe('appSpawner tests', () => {
       },
       '../nodeConfirmationService': {
         isConfirmed: sinon.stub().returns(true),
+        canSendMessages: opts.canSendMessages ?? sinon.stub().returns(true),
         // A real txid, because a real Placement's targetOutpoints entries are
         // schema-checked as `txid:vout` — 'aaa:0' cannot be registered.
         ownCollateral: opts.collateralStub ?? sinon.stub().resolves({ txhash: MY_TXHASH, txindex: 0 }),
@@ -1333,6 +1334,68 @@ describe('appSpawner tests', () => {
         check();
       });
     }
+
+    describe('the installing claims this node held before it started', () => {
+      const pausingAfter = (passes) => {
+        delayStub.resetBehavior();
+        let iterations = 0;
+        delayStub.callsFake(() => {
+          iterations += 1;
+          if (iterations >= passes) globalStateStub.spawnerPaused = true;
+          return Promise.resolve();
+        });
+      };
+      const withdrawals = () => messageStoreStub.storeAppInstallingMessage.getCalls()
+        .map((call) => call.args[0]).filter((message) => message.withdrawn === true);
+
+      afterEach(() => {
+        globalStateStub.installingApps.clear();
+      });
+
+      it('withdraws each one no install here holds, once, before the first pass', async () => {
+        const broadcastAllStub = sinon.stub().resolves();
+        buildModule({ broadcastAllStub });
+        registryManagerStub.appInstallingLocation.resolves([
+          { name: 'gone', ip: MY_ADDR, replica: null },
+          { name: 'seat', ip: MY_ADDR, replica: 's1' },
+          { name: 'elsewhere', ip: '10.9.9.9:16127', replica: null },
+          { name: 'live', ip: MY_ADDR, replica: null },
+        ]);
+        globalStateStub.installingApps.set('live', new AbortController());
+        pausingAfter(3);
+
+        appSpawner.initialize();
+        capabilitiesStub.set('spawnerReady', true);
+        await waitForLoopExits(1);
+
+        expect(withdrawals().map(({ name, ip, replica }) => [name, ip, replica ?? null]))
+          .to.deep.equal([['gone', MY_ADDR, null], ['seat', MY_ADDR, 's1']]);
+        sinon.assert.calledWithMatch(broadcastAllStub, { type: 'fluxappinstalling', name: 'gone', withdrawn: true });
+        sinon.assert.calledOnce(registryManagerStub.appInstallingLocation);
+        expect(messageStoreStub.storeAppInstallingMessage.calledBefore(aliveStub), 'withdrawn before the first pass').to.be.true;
+      });
+
+      it('asks again each pass until peers accept this node\'s messages', async () => {
+        const canSendMessages = sinon.stub().returns(false);
+        buildModule({ canSendMessages });
+        registryManagerStub.appInstallingLocation.resolves([{ name: 'gone', ip: MY_ADDR, replica: null }]);
+        let passes = 0;
+        delayStub.resetBehavior();
+        delayStub.callsFake(() => {
+          passes += 1;
+          if (passes === 2) canSendMessages.returns(true);
+          if (passes >= 4) globalStateStub.spawnerPaused = true;
+          return Promise.resolve();
+        });
+
+        appSpawner.initialize();
+        capabilitiesStub.set('spawnerReady', true);
+        await waitForLoopExits(1);
+
+        expect(withdrawals().map(({ name }) => name)).to.deep.equal(['gone']);
+        expect(canSendMessages.callCount, 'asked on every pass until it could send').to.be.gte(3);
+      });
+    });
 
     it('should call trySpawningGlobalApplication repeatedly until paused', async () => {
       buildModule();
