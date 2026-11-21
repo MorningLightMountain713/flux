@@ -2097,8 +2097,7 @@ function keepConnectionsAlive() {
  */
 async function removePeer(req, res) {
   try {
-    let { ip } = req.params;
-    ip = ip || req.query.ip;
+    const { ip } = req.inputs;
 
     const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
 
@@ -2141,8 +2140,7 @@ async function removePeer(req, res) {
  */
 async function removeIncomingPeer(req, res) {
   try {
-    let { ip } = req.params;
-    ip = ip || req.query.ip;
+    const { ip } = req.inputs;
 
     const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
 
@@ -2504,8 +2502,7 @@ async function openEphemeralConnection(connection) {
  */
 async function addPeer(req, res) {
   try {
-    let { ip } = req.params;
-    ip = ip || req.query.ip;
+    const { ip } = req.inputs;
 
     const authorized = await verificationHelper.verifyPrivilege(
       Privilege.NODE_OPERATOR_OR_FLUX_TEAM,
@@ -2566,12 +2563,7 @@ async function addOutgoingPeer(req, res) {
       const errMessage = messageHelper.createErrorMessage('Node is not confirmed.');
       return res.json(errMessage);
     }
-    let { ip } = req.params;
-    ip = ip || req.query.ip;
-    if (ip === undefined || ip === null) {
-      const errMessage = messageHelper.createErrorMessage('No IP address specified.');
-      return res.json(errMessage);
-    }
+    const { ip } = req.inputs;
     const peerIp = extractIp(ip);
     const peerPort = extractPort(ip);
 
@@ -2866,7 +2858,7 @@ function peerToDetailedInfo(peer) {
  * @param {import('express').Response} res
  */
 function getPeers(req, res) {
-  const { filter } = req.params;
+  const { filter } = req.inputs;
 
   if (filter === 'outbound') {
     const peers = [...peerManager.outboundValues()].map(peerToDetailedInfo);
@@ -2929,13 +2921,13 @@ async function getPeerHistory(req, res) {
   if (authorized !== true) {
     return res.json(messageHelper.errUnauthorizedMessage());
   }
-  const { ip, code, event, limit, since } = req.query;
+  const { ip, code, event, limit, since } = req.inputs;
   const filters = {};
-  if (since) filters.since = Number(since);
+  if (since) filters.since = since;
   if (ip) filters.ip = ip;
-  if (code) filters.code = Number(code);
+  if (code) filters.code = code;
   if (event) filters.event = event;
-  if (limit) filters.limit = Number(limit);
+  if (limit) filters.limit = limit;
   const events = peerManager.getFilteredHistory(filters);
   return res.json(messageHelper.createDataMessage(events));
 }

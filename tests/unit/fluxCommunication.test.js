@@ -11,6 +11,7 @@ const log = require('../../ZelBack/src/lib/log');
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
 const { FluxTTLCache, default: cacheManager } = require('../../ZelBack/src/services/utils/cacheManager');
 const fluxCommunication = require('../../ZelBack/src/services/fluxCommunication');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const fluxCommunicationMessagesSender = require('../../ZelBack/src/services/fluxCommunicationMessagesSender');
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
@@ -106,7 +107,7 @@ describe('fluxCommunication tests', () => {
     const listed = { ip: '127.0.0.1:16127', pubkey: '02ownkey' };
     const ask = (ip) => {
       const res = { json: sinon.fake((body) => body) };
-      return fluxCommunication.addOutgoingPeer({ params: { ip }, query: {}, ip: '127.0.0.1' }, res).then(() => res.json.firstCall.args[0]);
+      return fluxCommunication.addOutgoingPeer({ inputs: { ip }, ip: '127.0.0.1' }, res).then(() => res.json.firstCall.args[0]);
     };
 
     beforeEach(() => {
@@ -876,7 +877,7 @@ describe('fluxCommunication tests', () => {
       sinon.restore();
     });
 
-    it('should close the connection with ip given in params if it exists', async () => {
+    it('should close the connection with the ip given if it exists', async () => {
       verificationHelperStub = sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
       const expectedResult = {
         status: 'success',
@@ -887,7 +888,7 @@ describe('fluxCommunication tests', () => {
         },
       };
       const req = {
-        params: {
+        inputs: {
           ip: '127.0.3.1',
           port: 16_127,
         },
@@ -906,39 +907,6 @@ describe('fluxCommunication tests', () => {
       sinon.assert.calledOnceWithExactly(verificationHelperStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
     }).timeout(5000);
 
-    it('should close the connection with ip given in query if it exists', async () => {
-      verificationHelperStub = sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      const expectedResult = {
-        status: 'success',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Outgoing connection to 127.0.3.1:16127 closed',
-        },
-      };
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          ip: '127.0.3.1',
-          port: 16_127,
-        },
-      };
-
-      const generateResponse = () => ({
-        status: sinon.stub(),
-        json: sinon.stub(),
-      });
-
-      const res = generateResponse();
-
-      await fluxCommunication.removePeer(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResult);
-      sinon.assert.calledOnceWithExactly(verificationHelperStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
-    });
-
     it('should issue a warning if a connection does not exist', async () => {
       // Clear peers so none exist
       peerManager.reset();
@@ -952,7 +920,7 @@ describe('fluxCommunication tests', () => {
         },
       };
       const req = {
-        params: {
+        inputs: {
           ip: '127.0.3.1',
           port: 16_127,
         },
@@ -971,36 +939,9 @@ describe('fluxCommunication tests', () => {
       sinon.assert.calledOnceWithExactly(verificationHelperStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
     });
 
-    it('should issue an error message if ip is not provided', async () => {
-      verificationHelperStub = sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      const expectedResult = {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Unparsable `ip` parameter',
-        },
-      };
-      const req = {
-        params: {
-          test: 'test1',
-        },
-        query: {
-          test2: 'test3',
-        },
-      };
-
-      const generateResponse = () => ({
-        status: sinon.stub(),
-        json: sinon.stub(),
-      });
-
-      const res = generateResponse();
-
-      await fluxCommunication.removePeer(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResult);
-      sinon.assert.calledOnceWithExactly(verificationHelperStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+    it('is routed with ip required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxCommunication#removePeer');
+      expect(route.inputs).to.deep.equal({ ip: 'string' });
     });
 
     it('should issue an error message if user is unauthorized', async () => {
@@ -1014,7 +955,7 @@ describe('fluxCommunication tests', () => {
         },
       };
       const req = {
-        params: {
+        inputs: {
           ip: '127.0.3.1',
           port: 16_127,
         },
@@ -1060,7 +1001,7 @@ describe('fluxCommunication tests', () => {
       sinon.restore();
     });
 
-    it('should close the connection with ip given in params if it exists', async () => {
+    it('should close the connection with the ip given if it exists', async () => {
       verificationHelperStub = sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
       const expectedResult = {
         status: 'success',
@@ -1071,40 +1012,7 @@ describe('fluxCommunication tests', () => {
         },
       };
       const req = {
-        params: {
-          ip: '127.0.3.1',
-          port: 16_127,
-        },
-      };
-
-      const generateResponse = () => ({
-        status: sinon.stub(),
-        json: sinon.stub(),
-      });
-
-      const res = generateResponse();
-
-      await fluxCommunication.removeIncomingPeer(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResult);
-      sinon.assert.calledOnceWithExactly(verificationHelperStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
-    }).timeout(5000);
-
-    it('should close the connection with ip given in query if it exists', async () => {
-      verificationHelperStub = sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      const expectedResult = {
-        status: 'success',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Incoming connection to 127.0.3.1:16127 closed',
-        },
-      };
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
+        inputs: {
           ip: '127.0.3.1',
           port: 16_127,
         },
@@ -1134,7 +1042,7 @@ describe('fluxCommunication tests', () => {
         },
       };
       const req = {
-        params: {
+        inputs: {
           ip: '127.0.4.1',
           port: 16_127,
         },
@@ -1153,36 +1061,9 @@ describe('fluxCommunication tests', () => {
       sinon.assert.calledOnceWithExactly(verificationHelperStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
     });
 
-    it('should issue an error message if ip is not provided', async () => {
-      verificationHelperStub = sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      const expectedResult = {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Unparsable `ip` parameter',
-        },
-      };
-      const req = {
-        params: {
-          test: 'test1',
-        },
-        query: {
-          test2: 'test3',
-        },
-      };
-
-      const generateResponse = () => ({
-        status: sinon.stub(),
-        json: sinon.stub(),
-      });
-
-      const res = generateResponse();
-
-      await fluxCommunication.removeIncomingPeer(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResult);
-      sinon.assert.calledOnceWithExactly(verificationHelperStub, Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
+    it('is routed with ip required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxCommunication#removeIncomingPeer');
+      expect(route.inputs).to.deep.equal({ ip: 'string' });
     });
 
     it('should issue an error message if user is unauthorized', async () => {
@@ -1196,7 +1077,7 @@ describe('fluxCommunication tests', () => {
         },
       };
       const req = {
-        params: {
+        inputs: {
           ip: '127.0.3.1',
         },
       };
@@ -1849,60 +1730,9 @@ describe('fluxCommunication tests', () => {
       sinon.restore();
     });
 
-    it('should return an error message if ip is undefined', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
-
-      const res = generateResponse();
-
-      const expectedResult = {
-        status: 'error',
-        data: {
-          code: undefined,
-          message: 'Unparsable `ip` parameter',
-          name: undefined,
-        },
-      };
-
-      await fluxCommunication.addPeer(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResult);
-    });
-
-    it('should return an error message if ip is null', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-
-      const req = {
-        params: {
-          ip: null,
-        },
-        query: {
-          ip: null,
-        },
-      };
-
-      const res = generateResponse();
-
-      const expectedResult = {
-        status: 'error',
-        data: {
-          code: undefined,
-          message: 'Unparsable `ip` parameter',
-          name: undefined,
-        },
-      };
-
-      await fluxCommunication.addPeer(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResult);
+    it('is routed with ip required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxCommunication#addPeer');
+      expect(route.inputs).to.deep.equal({ ip: 'string' });
     });
 
     it('should return error message if peer is already added', async () => {
@@ -1912,7 +1742,7 @@ describe('fluxCommunication tests', () => {
       const port = '16127';
 
       const req = {
-        params: {
+        inputs: {
           ip,
           port,
         },
@@ -1945,7 +1775,7 @@ describe('fluxCommunication tests', () => {
       const ip = '123.4.1.1';
       const port = '16127';
       const req = {
-        params: {
+        inputs: {
           ip,
           port,
         },
@@ -1973,7 +1803,7 @@ describe('fluxCommunication tests', () => {
       const ip = '123.4.1.1';
       const port = '16127';
       const req = {
-        params: {
+        inputs: {
           ip,
           port,
         },
@@ -3681,7 +3511,7 @@ describe('hash request/response rides the arrival socket', () => {
       sinon.stub(fluxCommunicationUtils, 'deterministicFluxList').resolves([{ ip: '10.0.0.5:16127' }]);
       const mayDialBack = sinon.stub(nodeDownService, 'mayDialBack').resolves({ allowed: false, reason: 'stood_down', subject: 'x:0' });
       const req = {
-        params: { ip: '10.0.0.5:16127' }, ip: '10.0.0.5', headers: {}, connection: {}, socket: {},
+        inputs: { ip: '10.0.0.5:16127' }, ip: '10.0.0.5', headers: {}, connection: {}, socket: {},
       };
       const res = { json: sinon.stub() };
       await fluxCommunication.addOutgoingPeer(req, res);
