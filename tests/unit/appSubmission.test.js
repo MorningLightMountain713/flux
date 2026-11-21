@@ -12,6 +12,7 @@ const {
 } = require('./fixtures/fluxSpec');
 const { FluxPeerManager, PEER_SOURCE } = require('../../ZelBack/src/services/utils/FluxPeerManager');
 const { asConfig } = require('./fixtures/config');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const { fluxapps: shippedFluxapps } = require('../../ZelBack/config/default');
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 const admissionQuorum = require('../../ZelBack/src/services/appMessaging/admissionQuorum');
@@ -809,7 +810,7 @@ describe('appSubmission tests', () => {
       stubs.specLibs.validateSubmissionSpec.resolves(spec);
       const res = { json: sinon.stub() };
 
-      await appSubmission.verifyAppRegistrationParameters({ body: { version: 9 } }, res);
+      await appSubmission.verifyAppRegistrationParameters({ inputs: { body: { version: 9 } } }, res);
 
       sinon.assert.calledOnce(stubs.placementFeasibility.checkPlacementFeasibility);
       expect(stubs.placementFeasibility.checkPlacementFeasibility.firstCall.args[1])
@@ -831,7 +832,7 @@ describe('appSubmission tests', () => {
         .rejects(new Error('App x requests 5 instances but names only 2 node(s)'));
       const res = { json: sinon.stub() };
 
-      await appSubmission.verifyAppRegistrationParameters({ body: { version: 9 } }, res);
+      await appSubmission.verifyAppRegistrationParameters({ inputs: { body: { version: 9 } } }, res);
 
       const answered = res.json.firstCall.args[0];
       expect(answered.status).to.equal('error');
@@ -1346,7 +1347,7 @@ describe('appSubmission tests', () => {
         '../appMessaging/admissionQuorum': { ...admissionQuorum, requireQuorum: sinon.stub().returns(true) },
       });
       const res = { json: sinon.stub() };
-      await appSubmission.registerAppGlobalyApi({ headers: {}, body }, res);
+      await appSubmission.registerAppGlobalyApi({ headers: {}, inputs: { body } }, res);
       sinon.assert.calledOnce(res.json);
       return res.json.firstCall.args[0].data.message;
     }
@@ -1382,6 +1383,22 @@ describe('appSubmission tests', () => {
       expect(await registerEmptyBody(body('zelappregister'))).to.equal('Invalid type of message');
       expect(await registerEmptyBody(body('fluxappupdate'))).to.equal('Invalid type of message');
       expect(await registerEmptyBody(body('fluxappregister'))).to.not.equal('Invalid type of message');
+    });
+
+    it('refuses a timestamp that is not a whole number', async () => {
+      holdInboundPeers(MIN_OUTGOING + MIN_INCOMING);
+
+      expect(await registerEmptyBody({
+        appSpecification: {}, timestamp: '1700000000000', signature: 's', type: 'fluxappregister', version: 1,
+      })).to.equal('timestamp is not a whole number');
+    });
+  });
+
+  describe('the submission routes', () => {
+    it('declare an object body', () => {
+      const handlers = ['verifyAppRegistrationParameters', 'verifyAppUpdateApi', 'registerAppGlobalyApi'];
+      const bodies = handlers.map((name) => routeTable.find((entry) => entry.handler === `appRequirements/appSubmission#${name}`).body);
+      expect(bodies).to.deep.equal(['object', 'object', 'object']);
     });
   });
 });

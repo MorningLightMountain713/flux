@@ -54,9 +54,6 @@ const { declaresBody } = require('./routeInputs');
 
 // Routes whose handlers read req.body (migrated off the raw-stream listener).
 const MIGRATED_ROUTES = new Set([
-  '/apps/appregister',
-  '/apps/verifyappregistrationspecifications',
-  '/apps/verifyappupdatespecifications',
   '/apps/mesh/renewcertificate',
   '/apps/mesh/rotationbegin',
   '/apps/mesh/rotationadopt',

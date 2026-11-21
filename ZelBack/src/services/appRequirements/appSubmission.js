@@ -3,7 +3,6 @@
 const fs = require('node:fs');
 const { formidable } = require('formidable');
 const config = require('config');
-const serviceHelper = require('../serviceHelper');
 const messageHelper = require('../messageHelper');
 const log = require('../../lib/log');
 const daemonStatus = require('../daemonService/daemonStatus');
@@ -412,14 +411,45 @@ async function validateAppRegistration(appSpecification, meta = {}) {
   return broadcastBlob;
 }
 
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * A JSON object read from text.
+ * @param {string} text
+ * @param {string} what names the text in the error
+ * @returns {object}
+ * @throws {Error} when the text is not a JSON object
+ */
+function jsonObjectOf(text, what) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error(`${what} is not JSON`);
+  }
+  if (!isPlainObject(value)) throw new Error(`${what} is not a JSON object`);
+  return value;
+}
+
+/**
+ * The specification a preflight body carries. A transport-encrypted preflight
+ * nests the spec under appSpecification and carries the signed-envelope
+ * metadata alongside; a cleartext preflight is just the spec object.
+ * @param {object} body
+ * @returns {object}
+ * @throws {Error} when the nested specification is not an object
+ */
+function preflightSpecificationOf(body) {
+  const appSpecification = body.appSpecification || body;
+  if (!isPlainObject(appSpecification)) throw new Error('appSpecification is not an object');
+  return appSpecification;
+}
+
 async function verifyAppRegistrationParameters(req, res) {
   try {
-    const processedBody = serviceHelper.ensureObject(req.body);
-    // A transport-encrypted preflight nests the spec under appSpecification
-    // and carries the signed-envelope metadata alongside; a cleartext
-    // preflight is just the spec object.
-    const appSpecification = serviceHelper.ensureObject(processedBody.appSpecification || processedBody);
-    const { contentHash, timestamp, type } = processedBody;
+    const { body } = req.inputs;
+    const appSpecification = preflightSpecificationOf(body);
+    const { contentHash, timestamp, type } = body;
     const broadcastBlob = await validateAppRegistration(appSpecification, { contentHash, timestamp, type });
     res.json(messageHelper.createDataMessage(broadcastBlob));
   } catch (error) {
@@ -479,9 +509,9 @@ async function validateAppUpdate(appSpecification, meta = {}) {
 
 async function verifyAppUpdateApi(req, res) {
   try {
-    const processedBody = serviceHelper.ensureObject(req.body);
-    const appSpecification = serviceHelper.ensureObject(processedBody.appSpecification || processedBody);
-    const { contentHash, timestamp, type } = processedBody;
+    const { body } = req.inputs;
+    const appSpecification = preflightSpecificationOf(body);
+    const { contentHash, timestamp, type } = body;
     const appSpecFormatted = await validateAppUpdate(appSpecification, { contentHash, timestamp, type });
     const respondPrice = messageHelper.createDataMessage(appSpecFormatted);
     res.json(respondPrice);
@@ -523,10 +553,11 @@ function holdsEnoughPeersToSubmit() {
  * @returns {Promise<string>} the message's hash
  */
 async function registerAppGlobaly(params) {
-  let { appSpecification, timestamp, signature } = params;
-  const { contentHash, extend, contentCtx } = params;
-  let messageType = params.type;
-  let typeVersion = params.version;
+  const {
+    appSpecification, timestamp, signature, contentHash, extend, contentCtx,
+  } = params;
+  const messageType = params.type;
+  const typeVersion = params.version;
 
   if (!appSpecification || !timestamp || !signature || !messageType || !typeVersion) {
     throw new Error('Incomplete message received. Check if appSpecification, type, version, timestamp and signature are provided.');
@@ -541,11 +572,15 @@ async function registerAppGlobaly(params) {
     throw new Error('Invalid version of message');
   }
 
-  appSpecification = serviceHelper.ensureObject(appSpecification);
-  timestamp = serviceHelper.ensureNumber(timestamp);
-  signature = serviceHelper.ensureString(signature);
-  messageType = serviceHelper.ensureString(messageType);
-  typeVersion = serviceHelper.ensureNumber(typeVersion);
+  if (!isPlainObject(appSpecification)) {
+    throw new Error('appSpecification is not an object');
+  }
+  if (!Number.isSafeInteger(timestamp)) {
+    throw new Error('timestamp is not a whole number');
+  }
+  if (typeof signature !== 'string') {
+    throw new Error('signature is not text');
+  }
 
   assertSubmittableTimestamp(timestamp);
 
@@ -703,14 +738,15 @@ async function parseMultipartSubmission(req) {
   const first = (value) => (Array.isArray(value) ? value[0] : value);
 
   const spec = first(fields.spec);
-  const ownerSigsObj = serviceHelper.ensureObject(first(fields.ownerSigs) || '{}');
+  const ownerSigsText = first(fields.ownerSigs);
+  const ownerSigsObj = ownerSigsText ? jsonObjectOf(ownerSigsText, 'ownerSigs') : {};
   const ownerSigs = new Map(Object.entries(ownerSigsObj));
 
   let content = null;
   const contentFile = files.content ? first(files.content) : null;
   if (contentFile) {
     const raw = await fs.promises.readFile(contentFile.filepath);
-    content = serviceHelper.ensureObject(raw.toString('utf8'));
+    content = jsonObjectOf(raw.toString('utf8'), 'content');
     await fs.promises.unlink(contentFile.filepath).catch(() => {});
   }
   return { spec, content, ownerSigs };
@@ -761,7 +797,7 @@ async function uploadSealedContent(spec, content, ownerSigs, {
   const opened = await transportHelper.openContentEnvelope(content, {
     appName: spec.name, owner: spec.owner, ref, timestamp,
   });
-  const payload = serviceHelper.ensureObject(opened.toString('utf8'));
+  const payload = jsonObjectOf(opened.toString('utf8'), 'sealed content');
   // Refused before anything reaches FluxDrive: a manifest without the owner's
   // FluxDrive signature over it, and an update that changes the content-ref files
   // without the owner's keep list.
@@ -853,7 +889,7 @@ async function handleMultipartAppRegister(req, res) {
     if (content && !globalState.isArcane()) {
       throw new Error('Content uploads require an arcane node');
     }
-    const processedBody = serviceHelper.ensureObject(spec);
+    const processedBody = jsonObjectOf(spec, 'spec');
     const contentCtx = content ? { content, ownerSigs } : null;
     await submitAppRegistration(req, res, processedBody, contentCtx);
   } catch (error) {
@@ -874,8 +910,7 @@ async function registerAppGlobalyApi(req, res) {
     return handleMultipartAppRegister(req, res);
   }
   try {
-    const processedBody = serviceHelper.ensureObject(req.body);
-    await submitAppRegistration(req, res, processedBody, null);
+    await submitAppRegistration(req, res, req.inputs.body, null);
   } catch (error) {
     log.warn(error);
     const errorResponse = messageHelper.createErrorMessage(

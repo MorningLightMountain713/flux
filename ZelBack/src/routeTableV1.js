@@ -265,8 +265,8 @@ module.exports = [
   { method: 'post', path: '/apps/calculateprice', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'utils/appSpecHelpers#getAppPriceApi' }, // returns price in flux for both new registration of app and update of app
   { method: 'post', path: '/apps/calculatefiatandfluxprice', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'utils/appSpecHelpers#getAppFiatAndFluxPriceApi' }, // returns price in usd and flux for both new registration of app and update of app
   { method: 'get', path: '/apps/whitelistedrepositories', none: NONE.PROCESS, cache: '30 seconds', handler: 'generalService#whitelistedRepositories' }, // deprecated: whitelist retired, always returns []
-  { method: 'post', path: '/apps/verifyappregistrationspecifications', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'appRequirements/appSubmission#verifyAppRegistrationParameters' }, // returns formatted app specifications
-  { method: 'post', path: '/apps/verifyappupdatespecifications', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'appRequirements/appSubmission#verifyAppUpdateApi' }, // returns formatted app specifications
+  { method: 'post', path: '/apps/verifyappregistrationspecifications', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appRequirements/appSubmission#verifyAppRegistrationParameters' }, // returns formatted app specifications
+  { method: 'post', path: '/apps/verifyappupdatespecifications', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appRequirements/appSubmission#verifyAppUpdateApi' }, // returns formatted app specifications
   // Per-component image facts (sizes, architectures, rootFs fit) before a spec is
   // registered. Reports where the registration verify above refuses, so an owner
   // can size rootFsGb from a measurement instead of from a rejection. Measuring is
@@ -599,7 +599,7 @@ module.exports = [
   { method: 'post', path: '/zelid/logoutspecificsession', none: NONE.OWN_ANSWER, body: { loginPhrase: 'string' }, handler: 'idService#logoutSpecificSession' }, // DEPRECATED
   { method: 'post', path: '/daemon/submitblock', needs: DAEMON, body: { hexdata: 'string?', jsonparametersobject: 'object?' }, handler: 'daemonService/daemonServiceMiningRpcs#submitBlockPost' },
   { method: 'post', path: '/apps/checkdockerexistance', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, handler: 'appSecurity/imageManager#checkDockerAccessibility' },
-  { method: 'post', path: '/apps/appregister', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'appRequirements/appSubmission#registerAppGlobalyApi' },
+  { method: 'post', path: '/apps/appregister', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appRequirements/appSubmission#registerAppGlobalyApi' },
   { method: 'post', path: '/apps/appupdate', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appLifecycle/appOperations#updateAppGlobalyApi' },
   { method: 'get', path: '/apps/contentblob/:appName/:locator', none: NONE.OWN_ANSWER, inputs: { appName: 'string', locator: 'string' }, handler: 'appLifecycle/appOperations#contentBlobServeApi' },
   { method: 'post', path: '/apps/contentupdate', needs: APP_REGISTRY, handler: 'appLifecycle/contentSlotService#submitContentUpdateApi' },

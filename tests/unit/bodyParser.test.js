@@ -3,7 +3,7 @@
 const { expect } = require('chai');
 const express = require('express');
 const request = require('supertest');
-const { bodyParser, MIGRATED_ROUTES } = require('../../ZelBack/src/lib/bodyParser');
+const { bodyParser } = require('../../ZelBack/src/lib/bodyParser');
 
 // The gated body-parser is the foundation for migrating POST handlers off the
 // raw req.on('data') listener onto middleware-parsed req.body. Migrated routes
@@ -14,7 +14,7 @@ function buildApp() {
   const app = express();
   app.use(bodyParser);
   // A migrated route and a legacy route, each echoing what the middleware parsed.
-  app.post('/apps/appregister', (req, res) => res.json({ hello: req.body && req.body.hello }));
+  app.post('/apps/appupdate', (req, res) => res.json({ hello: req.body && req.body.hello }));
   app.post('/legacy/route', (req, res) => res.json({ hello: req.body && req.body.hello }));
   return app;
 }
@@ -26,21 +26,15 @@ describe('bodyParser middleware', () => {
     app = buildApp();
   });
 
-  it('exposes the appregister/appupdate submission routes as migrated', () => {
-    expect(MIGRATED_ROUTES.has('/apps/appregister')).to.equal(true);
-    expect(MIGRATED_ROUTES.has('/apps/verifyappregistrationspecifications')).to.equal(true);
-    expect(MIGRATED_ROUTES.has('/apps/verifyappupdatespecifications')).to.equal(true);
-  });
-
   describe('migrated route', () => {
     it('parses an application/json body into req.body', async () => {
-      const res = await request(app).post('/apps/appregister').send({ hello: 'world' });
+      const res = await request(app).post('/apps/appupdate').send({ hello: 'world' });
       expect(res.body.hello).to.equal('world');
     });
 
     it('parses a urlencoded body into req.body', async () => {
       const res = await request(app)
-        .post('/apps/appregister')
+        .post('/apps/appupdate')
         .type('form')
         .send({ hello: 'world' });
       expect(res.body.hello).to.equal('world');
@@ -52,7 +46,7 @@ describe('bodyParser middleware', () => {
       // express.urlencoded would qs-parse the JSON string into garbage; the
       // JSON-first/qs-fallback parse recovers the real object.
       const res = await request(app)
-        .post('/apps/appregister')
+        .post('/apps/appupdate')
         .set('Content-Type', 'application/x-www-form-urlencoded')
         .send(JSON.stringify({ hello: 'world' }));
       expect(res.body.hello).to.equal('world');
@@ -63,7 +57,7 @@ describe('bodyParser middleware', () => {
       // content-type; the migrated parser treats any non-urlencoded,
       // non-multipart body as JSON so those requests stay transparent.
       const res = await request(app)
-        .post('/apps/appregister')
+        .post('/apps/appupdate')
         .set('Content-Type', 'text/plain')
         .send(JSON.stringify({ hello: 'world' }));
       expect(res.body.hello).to.equal('world');
@@ -71,7 +65,7 @@ describe('bodyParser middleware', () => {
 
     it('does not consume a multipart body as json/urlencoded (left for the file parser)', async () => {
       const res = await request(app)
-        .post('/apps/appregister')
+        .post('/apps/appupdate')
         .field('hello', 'world');
       // multipart is not parsed here, so req.body carries no `hello`
       expect(res.body.hello).to.be.undefined;
