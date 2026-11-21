@@ -206,10 +206,12 @@ function analyticsMiddleware(req, res, next) {
         timestamp: new Date().toISOString(),
       };
 
-      // For POST endpoints, extract appname from body (parsed by express.json())
-      if (req.body) {
-        const name = req.body.appname
-          || (req.body.appSpecification && typeof req.body.appSpecification === 'object' && req.body.appSpecification.name)
+      // A POST's app name, from its body: the declared body a route parsed
+      // (lib/routeInputs), else the one express.json parsed.
+      const body = req.inputs?.body ?? req.body;
+      if (body && typeof body === 'object') {
+        const name = body.appname
+          || (body.appSpecification && typeof body.appSpecification === 'object' && body.appSpecification.name)
           || null;
         if (name && typeof name === 'string') {
           event.appName = name.toLowerCase();
