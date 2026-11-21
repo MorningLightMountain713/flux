@@ -1,10 +1,8 @@
 'use strict';
 
 const sinon = require('sinon');
-const { PassThrough } = require('stream');
 const { expect } = require('chai');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const daemonServiceUtilityRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceUtilityRpcs');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 
@@ -29,14 +27,7 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -47,42 +38,21 @@ describe('daemonServiceUtilityRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'createMultiSig', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          n: '12345',
-          keys: {
-            key1: 'key1',
-            key2: 'key2',
-          },
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { n: 12_345, keys: { key1: 'key1', key2: 'key2' } } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
       await daemonServiceUtilityRpcs.createMultiSig(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'createMultiSig', [+req.params.n, req.params.keys]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'createMultiSig', [req.inputs.n, req.inputs.keys]);
     });
 
     it('should trigger rpc, no n param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          keys: {
-            key1: 'key1',
-            key2: 'key2',
-          },
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { keys: { key1: 'key1', key2: 'key2' } } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -94,14 +64,7 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
     it('should trigger rpc, no keys param, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          n: '12345',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { n: 12_345 } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -109,29 +72,6 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'createMultiSig', []);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          n: '12345',
-          keys: {
-            key1: 'key1',
-            key2: 'key2',
-          },
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceUtilityRpcs.createMultiSig(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'createMultiSig', [+req.query.n, req.query.keys]);
     });
   });
 
@@ -148,75 +88,41 @@ describe('daemonServiceUtilityRpcs tests', () => {
     });
 
     it('should call createMultiSig if no params are given', async () => {
-      const params = {
-      };
+      const params = {};
       const expectedCallParams = [];
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
       const res = generateResponse();
 
-      await daemonServiceUtilityRpcs.createMultiSigPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceUtilityRpcs.createMultiSigPost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'createMultiSig', expectedCallParams);
     });
 
     it('should call createMultiSig with all params', async () => {
-      const params = {
-        n: '12345',
-        keys: {
-          key1: 'key1',
-          key2: 'key2',
-        },
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { n: 12_345, keys: { key1: 'key1', key2: 'key2' } };
       const res = generateResponse();
 
-      await daemonServiceUtilityRpcs.createMultiSigPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceUtilityRpcs.createMultiSigPost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'createMultiSig', [+params.n, params.keys]);
     });
 
     it('should call createMultiSig with no keys param', async () => {
-      const params = {
-        n: '12345',
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { n: 12_345 };
       const res = generateResponse();
 
-      await daemonServiceUtilityRpcs.createMultiSigPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceUtilityRpcs.createMultiSigPost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'createMultiSig', []);
     });
 
     it('should call rpc with no n param', async () => {
-      const params = {
-        keys: {
-          key1: 'key1',
-          key2: 'key2',
-        },
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { keys: { key1: 'key1', key2: 'key2' } };
       const res = generateResponse();
 
-      await daemonServiceUtilityRpcs.createMultiSigPost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceUtilityRpcs.createMultiSigPost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'createMultiSig', []);
@@ -236,14 +142,7 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -254,42 +153,16 @@ describe('daemonServiceUtilityRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'estimateFee', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          nblocks: '12345',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { nblocks: 12_345 } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
       await daemonServiceUtilityRpcs.estimateFee(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'estimateFee', [+req.params.nblocks]);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          nblocks: '12345',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceUtilityRpcs.estimateFee(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'estimateFee', [+req.query.nblocks]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'estimateFee', [req.inputs.nblocks]);
     });
   });
 
@@ -306,14 +179,7 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -324,42 +190,16 @@ describe('daemonServiceUtilityRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'estimatePriority', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          nblocks: '12345',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { nblocks: 12_345 } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
       await daemonServiceUtilityRpcs.estimatePriority(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'estimatePriority', [+req.params.nblocks]);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          nblocks: '12345',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceUtilityRpcs.estimatePriority(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'estimatePriority', [+req.query.nblocks]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'estimatePriority', [req.inputs.nblocks]);
     });
   });
 
@@ -383,11 +223,7 @@ describe('daemonServiceUtilityRpcs tests', () => {
     });
 
     it('should call rpc, no response, all params in req', async () => {
-      const req = {
-        params: {
-          fluxaddress: 'ACEFDABB1235AAC',
-        },
-      };
+      const req = { inputs: { fluxaddress: 'ACEFDABB1235AAC' } };
       const expectedResult = {
         data: {
           test: 'test1',
@@ -396,38 +232,11 @@ describe('daemonServiceUtilityRpcs tests', () => {
       const result = await daemonServiceUtilityRpcs.validateAddress(req);
 
       expect(result).to.eql(expectedResult);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'validateAddress', [req.params.fluxaddress]);
-    });
-
-    it('should call rpc, no response, all params in query', async () => {
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          fluxaddress: 'ACEFDABB1235AAC',
-        },
-      };
-      const expectedResult = {
-        data: {
-          test: 'test1',
-        },
-      };
-      const result = await daemonServiceUtilityRpcs.validateAddress(req);
-
-      expect(result).to.eql(expectedResult);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'validateAddress', [req.query.fluxaddress]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'validateAddress', [req.inputs.fluxaddress]);
     });
 
     it('should call rpc, no response, no params in req', async () => {
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const expectedResult = {
         data: {
           test: 'test1',
@@ -439,13 +248,9 @@ describe('daemonServiceUtilityRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'validateAddress', []);
     });
 
-    it('should trigger rpc, all parameters passed in params, response passed, user is not admin', async () => {
+    it('should trigger rpc, all inputs given, response passed, user is not admin', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = {
-        params: {
-          fluxaddress: 'ACEFDABB1235AAC',
-        },
-      };
+      const req = { inputs: { fluxaddress: 'ACEFDABB1235AAC' } };
       const expectedResult = {
         data: {
           test: 'test1',
@@ -457,16 +262,12 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
       expect(result).to.equal(`Response: ${expectedResult}`);
       sinon.assert.calledOnceWithExactly(res.json, expectedResult);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'validateAddress', [req.params.fluxaddress]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'validateAddress', [req.inputs.fluxaddress]);
     });
 
-    it('should trigger rpc, all parameters passed in params, response passed, user is admin', async () => {
+    it('should trigger rpc, all inputs given, response passed, user is admin', async () => {
       verifyPrivilegeStub.returns(true);
-      const req = {
-        params: {
-          fluxaddress: 'ACEFDABB1235AAC',
-        },
-      };
+      const req = { inputs: { fluxaddress: 'ACEFDABB1235AAC' } };
       const expectedResult = {
         data: {
           test: 'test1',
@@ -480,7 +281,7 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
       expect(result).to.equal(`Response: ${expectedResult}`);
       sinon.assert.calledOnceWithExactly(res.json, expectedResult);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'validateAddress', [req.params.fluxaddress]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'validateAddress', [req.inputs.fluxaddress]);
     });
   });
 
@@ -497,14 +298,7 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
     it('should trigger rpc, no params, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -515,38 +309,21 @@ describe('daemonServiceUtilityRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          fluxaddress: '112376589445679ACFED',
-          signature: '76589445679ACFED',
-          message: 'my test message',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { fluxaddress: '112376589445679ACFED', signature: '76589445679ACFED', message: 'my test message' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
       await daemonServiceUtilityRpcs.verifyMessage(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', [req.params.fluxaddress, req.params.signature, req.params.message]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', [req.inputs.fluxaddress, req.inputs.signature, req.inputs.message]);
     });
 
-    it('should trigger rpc, data passed in params, no fluxaddress param,, response passed', async () => {
+    it('should trigger rpc, inputs given, no fluxaddress param,, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          signature: '76589445679ACFED',
-          message: 'my test message',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { signature: '76589445679ACFED', message: 'my test message' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -556,17 +333,9 @@ describe('daemonServiceUtilityRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', []);
     });
 
-    it('should trigger rpc, data passed in params, no signature param,, response passed', async () => {
+    it('should trigger rpc, inputs given, no signature param,, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          fluxaddress: '112376589445679ACFED',
-          message: 'my test message',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { fluxaddress: '112376589445679ACFED', message: 'my test message' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -576,17 +345,9 @@ describe('daemonServiceUtilityRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', []);
     });
 
-    it('should trigger rpc, data passed in params, no message param,, response passed', async () => {
+    it('should trigger rpc, inputs given, no message param,, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          fluxaddress: '112376589445679ACFED',
-          signature: '76589445679ACFED',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { fluxaddress: '112376589445679ACFED', signature: '76589445679ACFED' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -594,27 +355,6 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', []);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          fluxaddress: '112376589445679ACFED',
-          signature: '76589445679ACFED',
-          message: 'my test message',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceUtilityRpcs.verifyMessage(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', [req.query.fluxaddress, req.query.signature, req.query.message]);
     });
   });
 
@@ -631,14 +371,7 @@ describe('daemonServiceUtilityRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -649,42 +382,16 @@ describe('daemonServiceUtilityRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'z_validateaddress', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          zaddr: '12345',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { zaddr: '12345' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
       await daemonServiceUtilityRpcs.zValidateAddress(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'z_validateaddress', [req.params.zaddr]);
-    });
-
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          zaddr: '12345',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceUtilityRpcs.zValidateAddress(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'z_validateaddress', [req.query.zaddr]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'z_validateaddress', [req.inputs.zaddr]);
     });
   });
 
@@ -701,90 +408,51 @@ describe('daemonServiceUtilityRpcs tests', () => {
     });
 
     it('should call verifyMessage if no params are given', async () => {
-      const params = {
-      };
+      const params = {};
       const expectedCallParams = [];
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
       const res = generateResponse();
 
-      await daemonServiceUtilityRpcs.verifyMessagePost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceUtilityRpcs.verifyMessagePost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', expectedCallParams);
     });
 
     it('should call verifyMessage with all params', async () => {
-      const params = {
-        fluxaddress: '112376589445679ACFED',
-        signature: '76589445679ACFED',
-        message: 'my test message',
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { fluxaddress: '112376589445679ACFED', signature: '76589445679ACFED', message: 'my test message' };
       const res = generateResponse();
 
-      await daemonServiceUtilityRpcs.verifyMessagePost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceUtilityRpcs.verifyMessagePost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', [params.fluxaddress, params.signature, params.message]);
     });
 
     it('should call createMultiSig with no keys param', async () => {
-      const params = {
-        fluxaddress: '112376589445679ACFED',
-        signature: '76589445679ACFED',
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { fluxaddress: '112376589445679ACFED', signature: '76589445679ACFED' };
       const res = generateResponse();
 
-      await daemonServiceUtilityRpcs.verifyMessagePost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceUtilityRpcs.verifyMessagePost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', []);
     });
 
     it('should call rpc with no n param', async () => {
-      const params = {
-        fluxaddress: '112376589445679ACFED',
-        message: 'my test message',
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { fluxaddress: '112376589445679ACFED', message: 'my test message' };
       const res = generateResponse();
 
-      await daemonServiceUtilityRpcs.verifyMessagePost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceUtilityRpcs.verifyMessagePost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', []);
     });
 
     it('should call rpc with no n param', async () => {
-      const params = {
-        signature: '76589445679ACFED',
-        message: 'my test message',
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(params));
-      mockStream.end();
+      const params = { signature: '76589445679ACFED', message: 'my test message' };
       const res = generateResponse();
 
-      await daemonServiceUtilityRpcs.verifyMessagePost(mockStream, res);
-      // await because of the async nature of the request processing
-      await serviceHelper.delay(150);
+      await daemonServiceUtilityRpcs.verifyMessagePost({ inputs: { body: params } }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, execCallResult);
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'verifyMessage', []);

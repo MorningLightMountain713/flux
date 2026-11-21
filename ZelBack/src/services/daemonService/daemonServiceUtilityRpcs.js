@@ -2,10 +2,8 @@
 
 const messageHelper = require('../messageHelper');
 const daemonServiceUtils = require('./daemonServiceUtils');
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const { Privilege, authOf } = require('../utils/privileges');
-const bodyLimit = require('../utils/bodyLimit');
 
 let response = messageHelper.createErrorMessage();
 
@@ -16,15 +14,11 @@ let response = messageHelper.createErrorMessage();
  * @returns {object} Message.
  */
 async function createMultiSig(req, res) {
-  let { n, keys } = req.params;
-  n = n || req.query.n;
-  keys = keys || req.query.keys;
+  const { n, keys } = req.inputs;
 
   const rpccall = 'createMultiSig';
   let rpcparameters = [];
-  if (n && keys) {
-    n = serviceHelper.ensureNumber(n);
-    keys = serviceHelper.ensureObject(keys);
+  if (n !== undefined && keys) {
     rpcparameters = [n, keys];
   }
   response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
@@ -39,26 +33,16 @@ async function createMultiSig(req, res) {
  * @returns {object} Message.
  */
 async function createMultiSigPost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    let { n, keys } = processedBody;
+  const { n, keys } = req.inputs.body;
 
-    const rpccall = 'createMultiSig';
-    let rpcparameters = [];
-    if (n && keys) {
-      n = serviceHelper.ensureNumber(n);
-      keys = serviceHelper.ensureObject(keys);
-      rpcparameters = [n, keys];
-    }
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  const rpccall = 'createMultiSig';
+  let rpcparameters = [];
+  if (n !== undefined && keys) {
+    rpcparameters = [n, keys];
+  }
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
@@ -68,13 +52,11 @@ async function createMultiSigPost(req, res) {
  * @returns {object} Message.
  */
 async function estimateFee(req, res) {
-  let { nblocks } = req.params;
-  nblocks = nblocks || req.query.nblocks;
+  const { nblocks } = req.inputs;
 
   const rpccall = 'estimateFee';
   let rpcparameters = [];
-  if (nblocks) {
-    nblocks = serviceHelper.ensureNumber(nblocks);
+  if (nblocks !== undefined) {
     rpcparameters = [nblocks];
   }
   response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
@@ -89,13 +71,11 @@ async function estimateFee(req, res) {
  * @returns {object} Message.
  */
 async function estimatePriority(req, res) {
-  let { nblocks } = req.params;
-  nblocks = nblocks || req.query.nblocks;
+  const { nblocks } = req.inputs;
 
   const rpccall = 'estimatePriority';
   let rpcparameters = [];
-  if (nblocks) {
-    nblocks = serviceHelper.ensureNumber(nblocks);
+  if (nblocks !== undefined) {
     rpcparameters = [nblocks];
   }
   response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
@@ -110,8 +90,7 @@ async function estimatePriority(req, res) {
  * @returns {object} Message.
  */
 async function validateAddress(req, res) {
-  let { fluxaddress } = req.params;
-  fluxaddress = fluxaddress || req.query.fluxaddress;
+  const { fluxaddress } = req.inputs;
 
   const rpccall = 'validateAddress';
   let rpcparameters = [];
@@ -143,10 +122,7 @@ async function validateAddress(req, res) {
  * @returns {object} Message.
  */
 async function verifyMessage(req, res) {
-  let { fluxaddress, signature, message } = req.params;
-  fluxaddress = fluxaddress || req.query.fluxaddress;
-  signature = signature || req.query.signature;
-  message = message || req.query.message;
+  const { fluxaddress, signature, message } = req.inputs;
 
   const rpccall = 'verifyMessage';
   let rpcparameters = [];
@@ -165,24 +141,16 @@ async function verifyMessage(req, res) {
  * @returns {object} Message.
  */
 async function verifyMessagePost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { fluxaddress, signature, message } = processedBody;
+  const { fluxaddress, signature, message } = req.inputs.body;
 
-    const rpccall = 'verifyMessage';
-    let rpcparameters = [];
-    if (fluxaddress && signature && message) {
-      rpcparameters = [fluxaddress, signature, message];
-    }
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  const rpccall = 'verifyMessage';
+  let rpcparameters = [];
+  if (fluxaddress && signature && message) {
+    rpcparameters = [fluxaddress, signature, message];
+  }
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
@@ -192,8 +160,7 @@ async function verifyMessagePost(req, res) {
  * @returns {object} Message.
  */
 async function zValidateAddress(req, res) {
-  let { zaddr } = req.params;
-  zaddr = zaddr || req.query.zaddr;
+  const { zaddr } = req.inputs;
 
   const rpccall = 'z_validateaddress';
   let rpcparameters = [];
