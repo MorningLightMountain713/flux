@@ -259,10 +259,6 @@ describe('appOperations application lifecycle tests', () => {
       // shells out, so it must be present AND stubbed.
       '../serviceHelper': {
         delay: sinon.stub().resolves(),
-        ensureString: sinon.stub().returnsArg(0),
-        ensureNumber: sinon.stub().returnsArg(0),
-        ensureBoolean: sinon.stub().returnsArg(0),
-        ensureObject: sinon.stub().returnsArg(0),
         runCommand: sinon.stub().resolves({ error: null, stdout: '', stderr: '' }),
         axiosGet: sinon.stub().resolves({ data: null }),
       },

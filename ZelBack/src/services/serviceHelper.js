@@ -10,7 +10,6 @@ const execFile = util.promisify(require('node:child_process').execFile);
 const { spawn } = require('node:child_process');
 
 const axios = require('axios').default;
-const qs = require('qs');
 
 const asyncLock = require('./utils/asyncLock');
 const log = require('../lib/log');
@@ -229,91 +228,15 @@ function randomDelayMs(maxDelayMs, options = {}) {
 }
 
 /**
- * To convert a parameter to a boolean.
- * @param {(string|number|boolean)} parameter True, false, 1 or 0 in either string, number or boolean form.
- * @returns {boolean} True or false.
- */
-function ensureBoolean(parameter) {
-  let param;
-  if (parameter === 'false' || parameter === 0 || parameter === '0' || parameter === false) {
-    param = false;
-  }
-  if (parameter === 'true' || parameter === 1 || parameter === '1' || parameter === true) {
-    param = true;
-  }
-  return param;
-}
-
-/**
- * To convert a parameter to a number.
- * @param {*} parameter Parameter of any type.
- * @returns {number} Parameter converted to number type.
- */
-function ensureNumber(parameter) {
-  return Number(parameter);
-}
-
-/**
- * To check if a parameter is an object and if not, return an empty object.
- * @param {*} parameter Parameter of any type.
- * @returns {object} Returns the original parameter if it is an object or returns an empty object.
- */
-function ensureObject(parameter) {
-  if (typeof parameter === 'object') {
-    return parameter || {};
-  }
-  if (!parameter) {
-    return {};
-  }
-  let param;
-  try {
-    param = JSON.parse(parameter);
-  } catch (e) {
-    param = qs.parse(parameter);
-  }
-  // typeof null is 'object': a body of `null` parses to it
-  if (typeof param !== 'object' || param === null) {
-    return {};
-  }
-  return param;
-}
-
-/**
- * To convert a parameter to a string.
- * @param {*} parameter Parameter of any type.
- * @returns {string} Parameter converted to string type.
- */
-function ensureString(parameter) {
-  return typeof parameter === 'string' ? parameter : JSON.stringify(parameter);
-}
-
-/**
- * To ensure a parameter is an array.
- * @param {*} parameter Value to check
- * @returns {array} Returns the parameter as array or empty array if invalid.
- */
-function ensureArray(parameter) {
-  if (Array.isArray(parameter)) {
-    return parameter;
-  }
-  if (parameter === null || parameter === undefined) {
-    return [];
-  }
-  // Convert single value to array
-  return [parameter];
-}
-
-/**
  * If a number or a string value has maximum of decimals
  * @param {(string|number)} value Number to check agains
  * @param {number} decimals Maximum number of allowed decimals. Defaults to 8 for satoshis
  */
 function isDecimalLimit(value, decimals = 8) {
-  const numberRepresentation = ensureNumber(value);
-  if (Number.isNaN(numberRepresentation)) {
+  if (Number.isNaN(Number(value))) {
     return false;
   }
-  const decimalValue = ensureString(value).split('.')[1] || '';
+  const decimalValue = String(value).split('.')[1] || '';
   if (decimalValue.length <= decimals) {
     return true;
   }
@@ -937,11 +860,6 @@ module.exports = {
   delay,
   dirInfo,
   dockerBufferToString,
-  ensureBoolean,
-  ensureNumber,
-  ensureObject,
-  ensureString,
-  ensureArray,
   ipInSubnet,
   isDecimalLimit,
   isNonRoutableAddress,

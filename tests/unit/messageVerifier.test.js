@@ -86,8 +86,6 @@ function makeBaseStubs(overrides = {}) {
     },
     '../fluxCommunicationMessagesSender': broadcastStub,
     '../serviceHelper': {
-      ensureNumber: sinon.stub().callsFake((v) => Number(v)),
-      ensureString: sinon.stub().callsFake((v) => String(v)),
       delay: sinon.stub().resolves(),
     },
     '../daemonService/daemonStatus': {

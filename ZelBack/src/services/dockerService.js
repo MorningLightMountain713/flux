@@ -7,7 +7,6 @@ const tar = require('tar');
 const Docker = require('dockerode');
 const path = require('path');
 const serviceHelper = require('./serviceHelper');
-const pgpService = require('./pgpService');
 const messageHelper = require('./messageHelper');
 const deviceHelper = require('./deviceHelper');
 const hostStorageCapability = require('./utils/hostStorageCapability');
@@ -292,14 +291,6 @@ async function dockerRemoveNetwork(netw) {
  */
 async function dockerListNetworks() {
   return docker.listNetworks({ abortSignal: deadline(PROBE_TIMEOUT_MS) });
-}
-
-/**
- * @param {string} id Network id or name.
- * @returns {object} The docker network object.
- */
-function dockerGetNetwork(id) {
-  return docker.getNetwork(id);
 }
 
 /**
@@ -1228,110 +1219,6 @@ function cpuLimit(nanoCpus) {
     throw new Error(`A CPU limit of ${nanoCpus} nanoCPUs is not a limit`);
   }
   return nanoCpus;
-}
-
-/**
- * The environment and command line a component declares: its environment with
- * its decrypted secrets added (the declared array is extended in place), and its
- * commands without `--privileged`.
- * @param {object} appSpecifications Component specifications.
- * @returns {Promise<{envParams: string[], adjustedCommands: string[]}>}
- */
-async function declaredEnvAndCmd(appSpecifications) {
-  const envParams = appSpecifications.environmentParameters || appSpecifications.enviromentParameters;
-  if (appSpecifications.secrets) {
-    const decodedEnvParams = await pgpService.decryptMessage(appSpecifications.secrets);
-    const arraySecrets = JSON.parse(decodedEnvParams);
-    if (Array.isArray(arraySecrets)) {
-      arraySecrets.forEach((parameter) => {
-        if (typeof parameter !== 'string' || parameter.length > 5_000_000) {
-          throw new Error('Environment parameters from Secrets are invalid - type or length');
-        } else if (parameter !== 'privileged') {
-          envParams.push(parameter);
-        }
-      });
-    } else {
-      throw new Error('Environment parameters from Secrets are invalid - not an array');
-    }
-  }
-  const adjustedCommands = [];
-  appSpecifications.commands.forEach((command) => {
-    if (command !== '--privileged') {
-      adjustedCommands.push(command);
-    }
-  });
-  return { envParams, adjustedCommands };
-}
-
-/**
- * Completes a container's environment and command line in place: each Flux
- * Storage link is replaced by the payload it names, and the node's own
- * variables are added.
- * @param {string[]} env
- * @param {string[]} cmd
- * @param {string} appName
- * @param {string} identifier The container's component identifier, for the log.
- * @returns {Promise<void>}
- */
-async function expandStorageAndNodeEnv(env, cmd, appName, identifier) {
-  if (env.length) {
-    const fluxStorageEnv = env.find((entry) => entry.startsWith(('F_S_ENV=')));
-    if (fluxStorageEnv) {
-      const index = env.indexOf(fluxStorageEnv);
-      if (index > -1) {
-        env.splice(index, 1);
-      }
-      const url = storageLinkOf(fluxStorageEnv);
-      const envVars = await obtainPayloadFromStorage(url, appName);
-      if (Array.isArray(envVars) && envVars.length < 200) {
-        envVars.forEach((parameter) => {
-          if (typeof parameter !== 'string' || parameter.length > 5_000_000) {
-            throw new Error(`Environment parameters from Flux Storage ${fluxStorageEnv} are invalid`);
-          } else if (parameter !== '--privileged') {
-            env.push(parameter);
-          }
-        });
-      } else {
-        throw new Error(`Environment parameters from Flux Storage ${fluxStorageEnv} are invalid`);
-      }
-    }
-  }
-
-  if (cmd.length) {
-    const fluxStorageCmd = cmd.find((entry) => entry.startsWith(('F_S_CMD=')));
-    if (fluxStorageCmd) {
-      const index = cmd.indexOf(fluxStorageCmd);
-      if (index > -1) {
-        cmd.splice(index, 1);
-      }
-      const url = storageLinkOf(fluxStorageCmd);
-      const cmdVars = await obtainPayloadFromStorage(url, appName);
-      if (Array.isArray(cmdVars) && cmdVars.length < 200) {
-        cmdVars.forEach((parameter) => {
-          if (typeof parameter !== 'string' || parameter.length > 5_000_000) {
-            throw new Error(`Commands parameters from Flux Storage ${fluxStorageCmd} are invalid`);
-          } else if (parameter !== '--privileged') {
-            cmd.push(parameter);
-          }
-        });
-      } else {
-        throw new Error(`Commands parameters from Flux Storage ${fluxStorageCmd} are invalid`);
-      }
-    }
-  }
-
-  // Inject Flux-provided env vars so apps can reference them directly or
-  // via ${VAR} expansion in their own config files (e.g. Datadog's
-  // DD_HOSTNAME=${FLUX_NODE_HOST_IP}). Appended last so they win over any
-  // identically-named values supplied by the operator.
-  const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
-  const nodeHostIp = localSocketAddr ? extractIp(localSocketAddr) : null;
-  if (nodeHostIp) {
-    env.push(`FLUX_NODE_HOST_IP=${nodeHostIp}`);
-  } else {
-    log.warn(`FLUX_NODE_HOST_IP not injected for ${identifier}: node IP not available`);
-  }
-  env.push(`FLUX_APP_NAME=${appName}`);
 }
 
 /**
@@ -3174,8 +3061,6 @@ async function migrateContainerRestartPolicies() {
 
 module.exports = {
   appDockerCreate,
-  declaredEnvAndCmd,
-  expandStorageAndNodeEnv,
   appDockerUpdateCpu,
   tagIfRegistryUnreachable,
   appDockerImageRemove,
@@ -3222,8 +3107,6 @@ module.exports = {
   dockerNetworkInspect,
   dockerPullStream,
   dockerRemoveNetwork,
-  dockerListNetworks,
-  dockerGetNetwork,
   dockerVersion,
   getAppDockerNameIdentifier,
   getAppIdentifier,

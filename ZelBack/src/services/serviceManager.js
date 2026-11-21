@@ -25,7 +25,6 @@ const fluxNetworkMonitor = require('./fluxNetworkMonitor');
 const decider = require('./appDecisions/decider');
 const appRegistry = require('./appDatabase/appRegistry');
 const appInstaller = require('./appLifecycle/appInstaller');
-const appTestRun = require('./appLifecycle/appTestRun');
 const imageReaper = require('./appLifecycle/imageReaper');
 const appUninstaller = require('./appLifecycle/appUninstaller');
 const localRemovalQueue = require('./appLifecycle/localRemovalQueue');
@@ -608,10 +607,6 @@ async function startFluxFunctions() {
         // where its two-million-row ingest cannot land on top of that rebuild.
         ipLocationSync.restoreCachedTable().catch((err) => log.error(`ipLocationSync restore error: ${err.message}`));
 
-        // What a test run that did not end left behind; no test run starts until this has run.
-        appTestRun.sweep().catch((error) => {
-          log.error(`Test run sweep did not complete, and runs again before the next test run: ${error.message}`);
-        });
         // Migrate existing containers from 'unless-stopped'/'always' to 'no' restart policy.
         // Non-destructive — doesn't stop containers, just prevents Docker from auto-starting
         // them on future daemon restarts. FluxOS manages container startup once appRegistryConsistent is up.

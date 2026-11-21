@@ -8,7 +8,6 @@ const EventEmitter = require('events');
 const { expect } = chai;
 
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 const { asConfig } = require('./fixtures/config');
 const crypto = require('crypto');
@@ -24,7 +23,7 @@ const TEST_PRIVKEY = '5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh';
 function createSignedBroadcast(data) {
   const version = 1;
   const timestamp = Date.now();
-  const message = serviceHelper.ensureString(data);
+  const message = JSON.stringify(data);
   const messageToSign = version + message + timestamp;
   const signature = verificationHelper.signMessage(messageToSign, TEST_PRIVKEY);
   return {

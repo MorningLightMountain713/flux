@@ -166,8 +166,6 @@ describe('appHashSyncService tests', () => {
     serviceHelperStub = {
       axiosGet: sinon.stub(),
       delay: sinon.stub().resolves(),
-      ensureNumber: sinon.stub().returnsArg(0),
-      ensureString: sinon.stub().callsFake((v) => String(v)),
     };
 
     verificationHelperStub = {

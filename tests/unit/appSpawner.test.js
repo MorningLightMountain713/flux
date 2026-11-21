@@ -269,7 +269,6 @@ describe('appSpawner tests', () => {
       },
       '../serviceHelper': {
         delay: delayStub,
-        ensureNumber: sinon.stub().returnsArg(0),
       },
       '../nodeConfirmationService': {
         isConfirmed: sinon.stub().returns(true),

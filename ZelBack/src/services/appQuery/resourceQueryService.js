@@ -3,7 +3,6 @@
 // Resource Query Service - Query functions for app and node resource usage
 const config = require('config');
 const messageHelper = require('../messageHelper');
-const serviceHelper = require('../serviceHelper');
 const appRecords = require('../appDatabase/appRecords');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const admissionControl = require('../utils/admissionControl');
@@ -109,9 +108,9 @@ function appFootprint(app, tier) {
   const sized = (spec) => {
     const tiered = spec.tiered && tier;
     return {
-      cpu: serviceHelper.ensureNumber(tiered ? spec[`cpu${tier}`] || spec.cpu : spec.cpu) || 0,
-      ram: serviceHelper.ensureNumber(tiered ? spec[`ram${tier}`] || spec.ram : spec.ram) || 0,
-      hdd: (serviceHelper.ensureNumber(tiered ? spec[`hdd${tier}`] || spec.hdd : spec.hdd) || 0) + perVolume,
+      cpu: Number(tiered ? spec[`cpu${tier}`] || spec.cpu : spec.cpu) || 0,
+      ram: Number(tiered ? spec[`ram${tier}`] || spec.ram : spec.ram) || 0,
+      hdd: (Number(tiered ? spec[`hdd${tier}`] || spec.hdd : spec.hdd) || 0) + perVolume,
     };
   };
   if (app.version >= 4) {

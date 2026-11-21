@@ -185,9 +185,6 @@ describe('appUninstaller tests', () => {
       '../verificationHelper': verificationHelperStub,
       '../messageHelper': messageHelperStub,
       '../serviceHelper': {
-        ensureString: sinon.stub().returnsArg(0),
-        ensureBoolean: sinon.stub().returnsArg(0),
-        ensureNumber: sinon.stub().callsFake((v) => Number(v)),
         delay: sinon.stub().resolves(),
         runCommand: runCommandStub,
       },

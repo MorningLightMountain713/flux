@@ -149,7 +149,7 @@ describe('monitoringOrchestrator tests', () => {
         createErrorMessage: sinon.stub().returnsArg(0),
         errUnauthorizedMessage: sinon.stub().returns('Unauthorized'),
       },
-      '../serviceHelper': { ensureString: sinon.stub().returnsArg(0) },
+      '../serviceHelper': {},
       '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(true) },
       '../appManagement/appInspector': appInspectorStub,
       '../appRuntime/deploymentProvider': {
