@@ -3,13 +3,11 @@
 // Cryptographic Keys Service - Manages public keys for application encryption
 const messageHelper = require('../messageHelper');
 const verificationHelper = require('../verificationHelper');
-const serviceHelper = require('../serviceHelper');
 const benchmarkService = require('../benchmarkService');
 const daemonStatus = require('../daemonService/daemonStatus');
 const log = require('../../lib/log');
 const { Privilege, authOf, sessionOf } = require('../utils/privileges');
 const { verifyAppNameAndOwner } = require('../utils/appIdentity');
-const bodyLimit = require('../utils/bodyLimit');
 const globalState = require('../utils/globalState');
 const transportHelper = require('../utils/transportHelper');
 const contentBlobService = require('../appLifecycle/contentBlobService');
@@ -59,61 +57,49 @@ async function getAppPublicKey(fluxID, appName, blockHeight) {
  * @returns {string} Key.
  */
 async function getPublicKey(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    try {
-      const authorized = await verificationHelper.verifyPrivilege(Privilege.USER, authOf(req));
-      if (!authorized) {
-        const errMessage = messageHelper.errUnauthorizedMessage();
-        return res.json(errMessage);
-      }
-
-      const processedBody = serviceHelper.ensureObject(body);
-      let appSpecification = processedBody;
-      appSpecification = serviceHelper.ensureObject(appSpecification);
-      if (!appSpecification.owner || !appSpecification.name) {
-        throw new Error('Input parameters missing.');
-      }
-      verifyAppNameAndOwner(appSpecification.name, appSpecification.owner);
-      const syncStatus = daemonStatus.daemonSyncState();
-      if (!syncStatus.synced) {
-        throw new Error('Daemon not yet synced.');
-      }
-      const daemonHeight = syncStatus.height;
-
-      const publicKey = await getAppPublicKey(appSpecification.owner, appSpecification.name, daemonHeight);
-      // respond with formatted specifications
-      const response = messageHelper.createDataMessage(publicKey);
-      return res.json(response);
-    } catch (error) {
-      log.error(error);
-      const errorResponse = messageHelper.createErrorMessage(
-        error.message || error,
-        error.name,
-        error.code,
-      );
-      return res.json(errorResponse);
+  try {
+    const authorized = await verificationHelper.verifyPrivilege(Privilege.USER, authOf(req));
+    if (!authorized) {
+      const errMessage = messageHelper.errUnauthorizedMessage();
+      return res.json(errMessage);
     }
-  });
+
+    const { name, owner } = req.inputs.body;
+    verifyAppNameAndOwner(name, owner);
+    const syncStatus = daemonStatus.daemonSyncState();
+    if (!syncStatus.synced) {
+      throw new Error('Daemon not yet synced.');
+    }
+    const daemonHeight = syncStatus.height;
+
+    const publicKey = await getAppPublicKey(owner, name, daemonHeight);
+    // respond with formatted specifications
+    const response = messageHelper.createDataMessage(publicKey);
+    return res.json(response);
+  } catch (error) {
+    log.error(error);
+    const errorResponse = messageHelper.createErrorMessage(
+      error.message || error,
+      error.name,
+      error.code,
+    );
+    return res.json(errorResponse);
+  }
 }
 
 /**
  * Get the attested per-app X25519 transport public key (v9 HPKE submission
  * direction). The response is returned unmodified — the attestation bytes are
  * load-bearing for the client's signature check and must not be re-encoded.
- * @param {import('express').Request} req Request — appname in the path, fluxid in the query.
+ * @param {import('express').Request} req Request whose declared inputs carry appname and fluxid (or fluxId).
  * @param {import('express').Response} res
  */
 async function getTransportPublicKey(req, res) {
   try {
-    const appName = req.params.appname;
-    const fluxID = req.query.fluxid || req.query.fluxId;
+    const { appname: appName, fluxid, fluxId } = req.inputs;
+    const fluxID = fluxid ?? fluxId;
 
-    if (!appName || !fluxID) {
+    if (!fluxID) {
       return res.json(messageHelper.createErrorMessage('transportpubkey requires appname and fluxid'));
     }
 
@@ -163,7 +149,7 @@ async function identityProvenBy(callerZelid, appName, registration) {
     if (!listed.identity) throw new Error(`${appName} has no identity to derive locators for`);
     return listed.identity;
   }
-  const message = serviceHelper.ensureObject(registration);
+  const message = registration;
   const wellFormed = message && message.type === 'fluxappregister' && message.version === 2
     && typeof message.contentHash === 'string' && message.contentHash
     && Number.isFinite(message.timestamp) && typeof message.extend === 'boolean'
@@ -185,6 +171,22 @@ async function identityProvenBy(callerZelid, appName, registration) {
     signature: message.signature,
   });
   return appIdentityFromUuid(appUuid(appName, hash));
+}
+
+/**
+ * The contentHash a sealed locator request opens to: its plaintext is the JSON
+ * object { contentHash }.
+ * @param {Buffer} plaintext
+ * @returns {string} the contentHash; empty when the plaintext carries none as text
+ */
+function sealedContentHash(plaintext) {
+  let payload;
+  try {
+    payload = JSON.parse(plaintext.toString('utf8'));
+  } catch {
+    return '';
+  }
+  return typeof payload?.contentHash === 'string' ? payload.contentHash : '';
 }
 
 /**
@@ -225,10 +227,7 @@ async function getBlobLocator(req, res) {
 
     const {
       appName, timestamp, sealed, registration,
-    } = req.body || {};
-    if (!appName || timestamp == null || !sealed) {
-      throw new Error('bloblocator requires appName, timestamp, and the sealed contentHash');
-    }
+    } = req.inputs.body;
 
     const identity = await identityProvenBy(callerZelid, appName, registration);
 
@@ -236,10 +235,10 @@ async function getBlobLocator(req, res) {
     // CALLER; the AAD ref distinguishes a locator request from a submission part.
     const { CONTENT_LOCATOR_AAD_REF } = await specLibs.getSpec();
     const plaintext = await transportHelper.openContentEnvelope(sealed, {
-      appName, owner: callerZelid, ref: CONTENT_LOCATOR_AAD_REF, timestamp: Number(timestamp),
+      appName, owner: callerZelid, ref: CONTENT_LOCATOR_AAD_REF, timestamp,
     });
-    const { contentHash } = serviceHelper.ensureObject(plaintext.toString('utf8'));
-    if (!CONTENT_HASH_PATTERN.test(contentHash || '')) {
+    const contentHash = sealedContentHash(plaintext);
+    if (!CONTENT_HASH_PATTERN.test(contentHash)) {
       throw new Error('sealed payload must carry a contentHash of the form sha256:<64 hex>');
     }
 

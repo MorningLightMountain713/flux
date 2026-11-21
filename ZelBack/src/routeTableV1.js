@@ -605,9 +605,9 @@ module.exports = [
   { method: 'post', path: '/apps/contentupdate', needs: APP_REGISTRY, handler: 'appLifecycle/contentSlotService#submitContentUpdateApi' },
   { method: 'get', path: '/apps/contentmanifest/:appname', none: NONE.OWN_ANSWER, handler: 'appLifecycle/contentSlotService#getContentManifestApi' },
   { method: 'get', path: '/apps/contentmanifests/:appname', none: NONE.OWN_ANSWER, handler: 'appLifecycle/contentSlotService#getContentManifestsApi' },
-  { method: 'post', path: '/apps/getpublickey', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, handler: 'appMessaging/cryptographicKeys#getPublicKey' },
-  { method: 'get', path: '/apps/transportpubkey/:appname', none: NONE.OWN_ANSWER, handler: 'appMessaging/cryptographicKeys#getTransportPublicKey' },
-  { method: 'post', path: '/apps/bloblocator', none: NONE.OWN_ANSWER, handler: 'appMessaging/cryptographicKeys#getBlobLocator' },
+  { method: 'post', path: '/apps/getpublickey', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, body: { name: 'string', owner: 'string' }, handler: 'appMessaging/cryptographicKeys#getPublicKey' },
+  { method: 'get', path: '/apps/transportpubkey/:appname', none: NONE.OWN_ANSWER, inputs: { appname: 'string', fluxid: 'string?', fluxId: 'string?' }, handler: 'appMessaging/cryptographicKeys#getTransportPublicKey' },
+  { method: 'post', path: '/apps/bloblocator', none: NONE.OWN_ANSWER, body: { appName: 'string', timestamp: 'integer', sealed: 'object', registration: 'object?' }, handler: 'appMessaging/cryptographicKeys#getBlobLocator' },
   { method: 'post', path: '/apps/imagecache', none: NONE.OWN_ANSWER, handler: 'appManagement/imageCacheController#postImageCache' },
   { method: 'post', path: '/apps/imagecache/remove', none: NONE.OWN_ANSWER, handler: 'appManagement/imageCacheController#removeImageCache' },
 

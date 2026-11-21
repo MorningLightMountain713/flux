@@ -3,11 +3,10 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire');
-const { EventEmitter } = require('events');
 const messageHelper = require('../../ZelBack/src/services/messageHelper');
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const globalState = require('../../ZelBack/src/services/utils/globalState');
@@ -29,27 +28,11 @@ describe('cryptographicKeys tests', () => {
     cryptographicKeys = proxyquire('../../ZelBack/src/services/appMessaging/cryptographicKeys', {});
   };
 
-  // Helper to call getPublicKey and wait for response
-  const callGetPublicKey = (reqObj, resObj, data) => new Promise((resolve) => {
-    cryptographicKeys.getPublicKey(reqObj, resObj);
-    setTimeout(() => {
-      if (Array.isArray(data)) {
-        // Handle data chunks
-        data.forEach((chunk) => reqObj.emit('data', chunk));
-      } else if (data) {
-        reqObj.emit('data', data);
-      }
-      reqObj.emit('end');
-      // Give the async handler time to complete
-      setTimeout(resolve, 20);
-    }, 10);
-  });
+  // Calls getPublicKey with the body its route parsed.
+  const callGetPublicKey = (reqObj, resObj, body) => cryptographicKeys.getPublicKey({ ...reqObj, inputs: { body } }, resObj);
 
   beforeEach(() => {
-    req = new EventEmitter();
-    req.params = {};
-    req.query = {};
-    req.headers = {};
+    req = { headers: {} };
     res = {
       json: sinon.stub(),
       status: sinon.stub().returnsThis(),
@@ -171,10 +154,10 @@ describe('cryptographicKeys tests', () => {
         data: { code: 401, message: 'Unauthorized' },
       });
 
-      const appSpec = JSON.stringify({
+      const appSpec = {
         owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
         name: 'TestApp',
-      });
+      };
 
       await callGetPublicKey(req, res, appSpec);
 
@@ -182,62 +165,25 @@ describe('cryptographicKeys tests', () => {
       expect(res.json.firstCall.args[0].status).to.equal('error');
     });
 
-    it('should return error if owner parameter missing', async () => {
-      process.env.FLUXOS_PATH = '/some/path';
-      reloadModule();
-      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({ name: 'TestApp' }); // Missing owner
-      sinon.stub(messageHelper, 'createErrorMessage').callsFake((msg) => ({
-        status: 'error',
-        data: { message: msg },
-      }));
-
-      const appSpec = JSON.stringify({ name: 'TestApp' });
-
-      await callGetPublicKey(req, res, appSpec);
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
-      expect(res.json.firstCall.args[0].data.message).to.include('Input parameters missing');
-    });
-
-    it('should return error if name parameter missing', async () => {
-      process.env.FLUXOS_PATH = '/some/path';
-      reloadModule();
-      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({ owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC' }); // Missing name
-      sinon.stub(messageHelper, 'createErrorMessage').callsFake((msg) => ({
-        status: 'error',
-        data: { message: msg },
-      }));
-
-      const appSpec = JSON.stringify({ owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC' });
-
-      await callGetPublicKey(req, res, appSpec);
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
-      expect(res.json.firstCall.args[0].data.message).to.include('Input parameters missing');
+    it('is routed with name and owner required in its body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appMessaging/cryptographicKeys#getPublicKey');
+      expect(route.body).to.deep.equal({ name: 'string', owner: 'string' });
     });
 
     it('should return error if daemon not synced', async () => {
       process.env.FLUXOS_PATH = '/some/path';
       reloadModule();
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({
-        owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
-        name: 'TestApp',
-      });
       sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: false, height: 1000 });
       sinon.stub(messageHelper, 'createErrorMessage').callsFake((msg) => ({
         status: 'error',
         data: { message: msg },
       }));
 
-      const appSpec = JSON.stringify({
+      const appSpec = {
         owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
         name: 'TestApp',
-      });
+      };
 
       await callGetPublicKey(req, res, appSpec);
       sinon.assert.calledOnce(res.json);
@@ -251,10 +197,6 @@ describe('cryptographicKeys tests', () => {
       const mockPublicKey = '-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0B\n-----END PUBLIC KEY-----';
 
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({
-        owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
-        name: 'TestApp',
-      });
       sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 2000 });
       sinon.stub(benchmarkService, 'getPublicKey').resolves({
         status: 'success',
@@ -268,10 +210,10 @@ describe('cryptographicKeys tests', () => {
         data,
       }));
 
-      const appSpec = JSON.stringify({
+      const appSpec = {
         owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
         name: 'TestApp',
-      });
+      };
 
       await callGetPublicKey(req, res, appSpec);
 
@@ -291,7 +233,7 @@ describe('cryptographicKeys tests', () => {
         sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 2000 });
         const publicKeyCall = sinon.stub(benchmarkService, 'getPublicKey').resolves({ status: 'success', data: '{}' });
 
-        await callGetPublicKey(req, res, JSON.stringify(request));
+        await callGetPublicKey(req, res, request);
 
         sinon.assert.calledOnce(res.json);
         expect(res.json.firstCall.args[0].status).to.equal('error');
@@ -300,46 +242,10 @@ describe('cryptographicKeys tests', () => {
       });
     });
 
-    it('should handle request body in chunks', async () => {
-      process.env.FLUXOS_PATH = '/some/path';
-      reloadModule();
-      const mockPublicKey = 'mockKey123';
-
-      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      const ensureObjectStub = sinon.stub(serviceHelper, 'ensureObject');
-      ensureObjectStub.onFirstCall().returns('{"owner":"1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC","name":"TestApp"}');
-      ensureObjectStub.onSecondCall().returns({
-        owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
-        name: 'TestApp',
-      });
-      sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 2000 });
-      sinon.stub(benchmarkService, 'getPublicKey').resolves({
-        status: 'success',
-        data: JSON.stringify({
-          status: 'ok',
-          publicKey: mockPublicKey,
-        }),
-      });
-      sinon.stub(messageHelper, 'createDataMessage').callsFake((data) => ({
-        status: 'success',
-        data,
-      }));
-
-      // Send request body in multiple chunks
-      await callGetPublicKey(req, res, ['{"owner":"1CbErtneaX2QV', 'yUfwU7JGB7VzvPgrgc3uC","name":"T', 'estApp"}']);
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('success');
-    });
-
     it('should verify user privilege level', async () => {
       process.env.FLUXOS_PATH = '/some/path';
       reloadModule();
       const verifyStub = sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({
-        owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
-        name: 'TestApp',
-      });
       sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 2000 });
       sinon.stub(benchmarkService, 'getPublicKey').resolves({
         status: 'success',
@@ -353,10 +259,10 @@ describe('cryptographicKeys tests', () => {
         data: 'mockKey',
       });
 
-      const appSpec = JSON.stringify({
+      const appSpec = {
         owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
         name: 'TestApp',
-      });
+      };
 
       await callGetPublicKey(req, res, appSpec);
 
@@ -369,10 +275,6 @@ describe('cryptographicKeys tests', () => {
       const daemonHeight = 123_456;
 
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({
-        owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
-        name: 'TestApp',
-      });
       sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: daemonHeight });
       const getPublicKeyStub = sinon.stub(benchmarkService, 'getPublicKey').resolves({
         status: 'success',
@@ -386,10 +288,10 @@ describe('cryptographicKeys tests', () => {
         data: 'mockKey',
       });
 
-      const appSpec = JSON.stringify({
+      const appSpec = {
         owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
         name: 'TestApp',
-      });
+      };
 
       await callGetPublicKey(req, res, appSpec);
 
@@ -403,10 +305,6 @@ describe('cryptographicKeys tests', () => {
       reloadModule();
 
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({
-        owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
-        name: 'TestApp',
-      });
       sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 2000 });
       sinon.stub(benchmarkService, 'getPublicKey').resolves({
         status: 'error',
@@ -417,10 +315,10 @@ describe('cryptographicKeys tests', () => {
         data: { message: msg },
       }));
 
-      const appSpec = JSON.stringify({
+      const appSpec = {
         owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
         name: 'TestApp',
-      });
+      };
 
       await callGetPublicKey(req, res, appSpec);
 
@@ -429,33 +327,6 @@ describe('cryptographicKeys tests', () => {
       expect(res.json.firstCall.args[0].data.message).to.include('Error getting public key');
     });
 
-    it('should handle empty request body gracefully', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({});
-      sinon.stub(messageHelper, 'createErrorMessage').callsFake((msg) => ({
-        status: 'error',
-        data: { message: msg },
-      }));
-
-      await callGetPublicKey(req, res, '');
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
-    });
-
-    it('should handle malformed JSON in request body', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').throws(new Error('Invalid JSON'));
-      sinon.stub(messageHelper, 'createErrorMessage').callsFake((msg) => ({
-        status: 'error',
-        data: { message: msg },
-      }));
-
-      await callGetPublicKey(req, res, '{invalid json}');
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
-    });
   });
 
   describe('getBlobLocator tests', () => {
@@ -494,9 +365,9 @@ describe('cryptographicKeys tests', () => {
       stubRoute({ listed: { owner: CALLER, identity: IDENTITY } });
       req.headers.zelidauth = { zelid: CALLER, signature: 's', loginPhrase: 'p' };
       // The body names a victim fluxID and a registration; neither is read.
-      req.body = {
+      req.inputs = { body: {
         appName: 'myapp', timestamp: 1_700_000_000, sealed: { algorithm: 'x' }, fluxID: '1VICTIMzelidYYYYYYYYYYYYYYYYYYYYYYY', registration: REGISTRATION,
-      };
+      } };
 
       await cryptographicKeys.getBlobLocator(req, res);
 
@@ -508,7 +379,7 @@ describe('cryptographicKeys tests', () => {
     it('refuses the listed app to a caller who is not its listed owner, before opening the payload', async () => {
       stubRoute({ listed: { owner: OTHER, identity: IDENTITY } });
       req.headers.zelidauth = { zelid: CALLER };
-      req.body = { appName: 'myapp', timestamp: 1_700_000_000, sealed: { algorithm: 'x' } };
+      req.inputs = { body: { appName: 'myapp', timestamp: 1_700_000_000, sealed: { algorithm: 'x' } } };
 
       await cryptographicKeys.getBlobLocator(req, res);
 
@@ -523,9 +394,9 @@ describe('cryptographicKeys tests', () => {
       const verify = sinon.stub(signatureVerifier, 'verifySignature').resolves(true);
       const hashOf = sinon.stub(appEventVerifier, 'computeOutboundHash').resolves(MESSAGE_HASH);
       req.headers.zelidauth = { zelid: CALLER };
-      req.body = {
+      req.inputs = { body: {
         appName: 'myapp', timestamp: 1_700_000_000, sealed: { algorithm: 'x' }, registration: REGISTRATION,
-      };
+      } };
 
       await cryptographicKeys.getBlobLocator(req, res);
 
@@ -551,9 +422,9 @@ describe('cryptographicKeys tests', () => {
       sinon.stub(signatureVerifier, 'verifySignature').resolves(false);
       sinon.stub(appEventVerifier, 'computeOutboundHash').resolves(MESSAGE_HASH);
       req.headers.zelidauth = { zelid: CALLER };
-      req.body = {
+      req.inputs = { body: {
         appName: 'myapp', timestamp: 1_700_000_000, sealed: { algorithm: 'x' }, registration: REGISTRATION,
-      };
+      } };
 
       await cryptographicKeys.getBlobLocator(req, res);
 
@@ -574,9 +445,9 @@ describe('cryptographicKeys tests', () => {
         { ...REGISTRATION, signature: '' },
       ]) {
         res.json.resetHistory();
-        req.body = {
+        req.inputs = { body: {
           appName: 'myapp', timestamp: 1_700_000_000, sealed: { algorithm: 'x' }, registration,
-        };
+        } };
         await cryptographicKeys.getBlobLocator(req, res);
         expect(answer().status, JSON.stringify(registration)).to.equal('error');
         expect(answer().data.message).to.include('not listed');
@@ -587,7 +458,7 @@ describe('cryptographicKeys tests', () => {
     it('opens the sealed payload with the locator AAD ref toward the caller', async () => {
       stubRoute({ listed: { owner: CALLER, identity: IDENTITY } });
       req.headers.zelidauth = { zelid: CALLER };
-      req.body = { appName: 'myapp', timestamp: 1_700_000_000, sealed: { algorithm: 'x' } };
+      req.inputs = { body: { appName: 'myapp', timestamp: 1_700_000_000, sealed: { algorithm: 'x' } } };
 
       await cryptographicKeys.getBlobLocator(req, res);
 
@@ -600,7 +471,7 @@ describe('cryptographicKeys tests', () => {
     it('returns unauthorized when the user session is invalid', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
       sinon.stub(messageHelper, 'errUnauthorizedMessage').returns({ status: 'error', data: { code: 401 } });
-      req.body = { appName: 'a', timestamp: 1, sealed: {} };
+      req.inputs = { body: { appName: 'a', timestamp: 1, sealed: {} } };
 
       await cryptographicKeys.getBlobLocator(req, res);
 
@@ -612,7 +483,7 @@ describe('cryptographicKeys tests', () => {
       globalState.isArcane.returns(false);
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
       sinon.stub(messageHelper, 'createErrorMessage').callsFake((msg) => ({ status: 'error', data: { message: msg } }));
-      req.body = { appName: 'a', timestamp: 1, sealed: {} };
+      req.inputs = { body: { appName: 'a', timestamp: 1, sealed: {} } };
 
       await cryptographicKeys.getBlobLocator(req, res);
 
@@ -624,7 +495,7 @@ describe('cryptographicKeys tests', () => {
       stubRoute({ listed: { owner: CALLER, identity: IDENTITY } });
       transportHelper.openContentEnvelope.resolves(Buffer.from(JSON.stringify({ contentHash: 'not-a-hash' })));
       req.headers.zelidauth = { zelid: CALLER };
-      req.body = { appName: 'a', timestamp: 1, sealed: { x: 1 } };
+      req.inputs = { body: { appName: 'a', timestamp: 1, sealed: { x: 1 } } };
 
       await cryptographicKeys.getBlobLocator(req, res);
 
@@ -633,15 +504,11 @@ describe('cryptographicKeys tests', () => {
       sinon.assert.notCalled(contentBlobService.deriveLocator);
     });
 
-    it('errors when required fields are missing', async () => {
-      stubRoute({ listed: { owner: CALLER, identity: IDENTITY } });
-      req.headers.zelidauth = { zelid: CALLER };
-      req.body = { appName: 'a' }; // missing timestamp + sealed
-
-      await cryptographicKeys.getBlobLocator(req, res);
-
-      expect(answer().status).to.equal('error');
-      sinon.assert.notCalled(stubRegistry().byName);
+    it('is routed with appName, a whole-number timestamp and the sealed object required in its body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appMessaging/cryptographicKeys#getBlobLocator');
+      expect(route.body).to.deep.equal({
+        appName: 'string', timestamp: 'integer', sealed: 'object', registration: 'object?',
+      });
     });
   });
 });
