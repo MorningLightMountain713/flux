@@ -49,7 +49,6 @@ let removalInProgress = false;
 async function removeAllAppsLocally(reason) {
   if (removalInProgress) return { removed: 0, remaining: [], folded: true };
   removalInProgress = true;
-  const canBroadcast = nodeConfirmationService.canSendMessages();
   let removed = 0;
   let remaining = [];
   try {
@@ -65,7 +64,7 @@ async function removeAllAppsLocally(reason) {
         if (hostStallUnload.isUnloading()) break;
         log.warn(`nodeSelfDefense - removing ${name}: ${reason}`);
         // eslint-disable-next-line no-await-in-loop
-        const answer = await removeWithinDeadline(name, (app) => appUninstaller.uninstallApplication(app, { forceKill: true, broadcastRemoval: canBroadcast }));
+        const answer = await removeWithinDeadline(name, (app) => appUninstaller.uninstallApplication(app, { forceKill: true, broadcastRemoval: true }));
         // TIMED_OUT or STILL_REMOVING: the removal is still running
         const result = typeof answer === 'string' ? { status: answer, reason: null } : answer;
         if (result.status === appUninstaller.UninstallStatus.REMOVED) {

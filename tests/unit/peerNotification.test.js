@@ -48,6 +48,7 @@ describe('peerNotification tests', () => {
   let broadcastAllStub;
   let drainingAppsMap;
   let meshFieldsStub;
+  let announceKeptStub;
 
   before(async function loadLibrary() {
     // The first fromSubmission compiles the ajv schemas.
@@ -98,6 +99,9 @@ describe('peerNotification tests', () => {
     },
     '../appLifecycle/placementDates': {
       announcedSince: announcedSinceStub,
+    },
+    '../appLifecycle/keptRemovals': {
+      announceKeptRemovals: announceKeptStub,
     },
     '../appDatabase/appRecords': {
       hostedInstances: () => ({
@@ -177,6 +181,7 @@ describe('peerNotification tests', () => {
     broadcastAllStub = sinon.stub().resolves();
     drainingAppsMap = new Map();
     meshFieldsStub = sinon.stub().resolves({ anchor: null, perApp: new Map() });
+    announceKeptStub = sinon.stub().resolves();
 
     peerNotification = proxyquire('../../ZelBack/src/services/appMessaging/peerNotification', moduleStubs());
   });
@@ -497,6 +502,61 @@ describe('peerNotification tests', () => {
 
       const message = broadcastAllStub.firstCall.args[0];
       expect(message.apps.map((a) => a.replica)).to.deep.equal(['r0', 'r1']);
+    });
+  });
+  describe('the removals this node kept', () => {
+    // Resolves once `check` answers true, polling in real time: a cycle does real
+    // work on the spec library between its awaits.
+    const until = async (check, label) => {
+      const deadline = Date.now() + 5000;
+      while (!check()) {
+        if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`);
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setTimeout(resolve, 5); });
+      }
+    };
+
+    it('sends them from its address now, before its snapshot goes out', async () => {
+      await peerNotification.checkAndNotifyPeersOfRunningApps();
+
+      sinon.assert.calledOnceWithExactly(announceKeptStub, '192.168.1.1:16127');
+      sinon.assert.callOrder(announceKeptStub, broadcastAllStub);
+    });
+
+    it('sends them once its peers have had time to list it where it moved, not before', async () => {
+      const stubs = moduleStubs();
+      let ownMoveChanged;
+      let listUpdated;
+      stubs['../fluxNetworkHelper'].onOwnMoveUnderwayChange = (callback) => { ownMoveChanged = callback; };
+      stubs['../networkStateService'].onUpdated = (callback) => { listUpdated = callback; };
+      peerNotification = proxyquire('../../ZelBack/src/services/appMessaging/peerNotification', stubs);
+      peerNotification.initialize();
+      peerNotification.startBroadcasting();
+      // the first cycle's last await is the record of its own announcement
+      await until(() => stubs['./messageStore'].storeAppStateEvent.calledOnce, 'the first cycle to announce');
+      await new Promise((resolve) => { setImmediate(resolve); });
+      announceKeptStub.resetHistory();
+      broadcastAllStub.resetHistory();
+
+      ownMoveChanged(true);
+      capabilities.setForTests('nodeMessageCapable', false);
+      capabilities.setForTests('nodeMessageCapable', true);
+      // a cycle inside the wait announces what this node runs, and sends no kept removal
+      await peerNotification.checkAndNotifyPeersOfRunningApps();
+      sinon.assert.calledOnce(broadcastAllStub);
+      sinon.assert.notCalled(announceKeptStub);
+
+      // that cycle's announcement ends the wait; the next move starts another
+      ownMoveChanged(true);
+      capabilities.setForTests('nodeMessageCapable', false);
+      capabilities.setForTests('nodeMessageCapable', true);
+      listUpdated();
+      listUpdated();
+      sinon.assert.notCalled(announceKeptStub);
+      listUpdated();
+      await until(() => announceKeptStub.called, 'the cycle the third list update starts');
+      sinon.assert.calledOnceWithExactly(announceKeptStub, '192.168.1.1:16127');
+      await peerNotification.stopBroadcasting();
     });
   });
 });

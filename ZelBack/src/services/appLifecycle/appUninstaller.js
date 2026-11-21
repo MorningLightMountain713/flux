@@ -17,10 +17,10 @@ const config = require('config');
 const upnpService = require('../upnpService');
 const portReconciler = require('../portReconciler');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
-const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
 const appRecords = require('../appDatabase/appRecords');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const nodeConfirmationService = require('../nodeConfirmationService');
+const keptRemovals = require('./keptRemovals');
 const mastershipGrantGate = require('./mastershipGrantGate');
 const relationshipResolver = require('./relationshipResolver');
 const contentStore = require('./contentStore');
@@ -987,19 +987,13 @@ async function uninstallApplication(appName, options = {}) {
       // order they happened, so the claim is applied first and this message clears it.
       await waitForAnnouncementInFlight();
       const ip = await fluxNetworkHelper.getLocalSocketAddress();
-      if (!ip) {
-        log.warn(`${appName} removed without announcing it - this node's own address is unknown, so peers hold its location row until it expires`);
-      } else if (!nodeConfirmationService.canSendMessages()) {
-        // Read as the message goes out: whether this node can be heard changes while
-        // a removal waits for the cycle above.
-        log.warn(`${appName} removed without announcing it - peers do not accept this node's messages, so they hold its location row until it expires`);
+      // Read as the message goes out: whether this node can be heard changes while
+      // a removal waits for the cycle above. A removal it cannot send now is kept
+      // and sent by the announcement cycle once it can.
+      if (!ip || !nodeConfirmationService.canSendMessages()) {
+        await keptRemovals.keepRemoval(appName, replica ?? null, ip);
       } else {
-        const appRemovedMessage = {
-          type: 'fluxappremoved', version: 1, appName, ip, broadcastedAt: Date.now(),
-          ...(replica != null ? { replica } : {}),
-        };
-        log.info('Broadcasting appremoved message to the network');
-        fluxCommunicationMessagesSender.broadcastMessageToAll(appRemovedMessage)
+        keptRemovals.sendRemoval(appName, replica ?? null, ip)
           .catch((e) => log.warn(`appremoved broadcast failed: ${e.message}`));
         if (lastReplica) {
           const { runningAppsCache } = globalState;

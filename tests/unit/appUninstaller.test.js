@@ -27,6 +27,7 @@ describe('appUninstaller tests', () => {
   let globalStateStub;
   let broadcastAllStub;
   let canSendMessagesStub;
+  let keepRemovalStub;
   let dockerServiceStub;
   let installedStub;
   let registryStub;
@@ -86,6 +87,7 @@ describe('appUninstaller tests', () => {
 
     broadcastAllStub = sinon.stub().resolves();
     canSendMessagesStub = sinon.stub().returns(true);
+    keepRemovalStub = sinon.stub().resolves();
     globalStateStub = {
       abortInstall: sinon.stub(),
       installAborted: sinon.stub().returns(false),
@@ -206,10 +208,12 @@ describe('appUninstaller tests', () => {
       '../portReconciler': portReconcilerStub,
       '../fluxNetworkHelper': fluxNetworkHelperStub,
       '../nodeConfirmationService': { ownCollateral: sinon.stub().resolves({ txhash: 'txh', txindex: 0 }), canSendMessages: canSendMessagesStub },
-      '../fluxCommunicationMessagesSender': {
-        broadcastMessageToOutgoing: sinon.stub().resolves(),
-        broadcastMessageToIncoming: sinon.stub().resolves(),
-        broadcastMessageToAll: broadcastAllStub,
+      // The message itself, onto the sender stub the announcement tests read.
+      './keptRemovals': {
+        sendRemoval: (appName, replica, ip) => broadcastAllStub({
+          type: 'fluxappremoved', version: 1, appName, ip, ...(replica != null ? { replica } : {}),
+        }),
+        keepRemoval: keepRemovalStub,
       },
       '../appDatabase/appRecords': {
         registry: () => registryStub,
@@ -749,7 +753,7 @@ describe('appUninstaller tests', () => {
       expect(globalStateStub.unconfirmedApps.has('leaving')).to.equal(false);
     });
 
-    it('tells the network nothing while peers would not accept this node\'s messages', async () => {
+    it('keeps the removal, sending nothing, while peers would not accept this node\'s messages', async () => {
       canSendMessagesStub.returns(false);
 
       const result = await appUninstaller.uninstallApplication('leaving', { forceKill: true, broadcastRemoval: true, background: true });
@@ -757,6 +761,33 @@ describe('appUninstaller tests', () => {
       expect(result.status, 'the removal itself stands').to.equal(appUninstaller.UninstallStatus.REMOVED);
       sinon.assert.called(canSendMessagesStub);
       sinon.assert.notCalled(broadcast);
+      sinon.assert.calledOnceWithExactly(keepRemovalStub, 'leaving', null, '7.7.7.7:16127');
+    });
+
+    it('keeps the removal of the replica it names, while this node\'s address is unknown', async () => {
+      fluxNetworkHelperStub.getLocalSocketAddress.resolves(null);
+
+      await appUninstaller.uninstallApplication('pinned', {
+        forceKill: true, broadcastRemoval: true, background: true, replica: 's1',
+      });
+
+      sinon.assert.notCalled(broadcast);
+      sinon.assert.calledOnceWithExactly(keepRemovalStub, 'pinned', 's1', null);
+    });
+
+    it('keeps nothing for a removal it sends', async () => {
+      await appUninstaller.uninstallApplication('leaving', { forceKill: true, broadcastRemoval: true, background: true });
+
+      sinon.assert.calledOnceWithMatch(broadcast, { type: 'fluxappremoved', appName: 'leaving', ip: '7.7.7.7:16127' });
+      sinon.assert.notCalled(keepRemovalStub);
+    });
+
+    it('keeps nothing for a removal that tells the network nothing', async () => {
+      canSendMessagesStub.returns(false);
+
+      await appUninstaller.uninstallApplication('quiet', { forceKill: true, background: true });
+
+      sinon.assert.notCalled(keepRemovalStub);
     });
 
     // A removal can wait for an announcement cycle, and the answer changes.

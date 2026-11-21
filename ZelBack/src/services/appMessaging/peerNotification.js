@@ -13,6 +13,7 @@ const log = require('../../lib/log');
 const globalState = require('../utils/globalState');
 const appRecords = require('../appDatabase/appRecords');
 const placementDates = require('../appLifecycle/placementDates');
+const keptRemovals = require('../appLifecycle/keptRemovals');
 const appReconciler = require('../appMonitoring/appReconciler');
 const { resolveRegisteredSpec } = require('../utils/specCutover');
 
@@ -245,6 +246,15 @@ async function checkAndNotifyPeersOfRunningApps() {
     // for it so the two go out in the order they happened. The waits above are
     // outside it, so a node waiting for its address holds up no removal.
     releaseCycle = await cycleLock.acquire();
+
+    // The removals this node could not announce when it made them, sent before the
+    // snapshot is stamped, so a claim in it outranks them. After a move of this
+    // node's own, not before its peers have had time to list it where it is now,
+    // or they refuse them.
+    if (!listUpdatesDue) {
+      await keptRemovals.announceKeptRemovals(fluxNetworkHelper.getKnownLocalSocketAddress())
+        .catch((error) => log.error(`checkAndNotifyPeersOfRunningApps - kept removals not announced: ${error.message}`));
+    }
 
     // Stamped where the snapshot is taken, not where the message is built: every
     // consumer reads broadcastedAt as the time these apps were installed here, and

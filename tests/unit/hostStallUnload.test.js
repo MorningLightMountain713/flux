@@ -20,7 +20,6 @@ describe('hostStallUnload', () => {
   let logStub;
   let uninstallApplication;
   let hostedNames;
-  let canSendMessages;
 
   beforeEach(() => {
     clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -38,7 +37,6 @@ describe('hostStallUnload', () => {
     dockerService = { appDockerStop: sinon.stub().resolves('stopped') };
     uninstallApplication = sinon.stub().resolves({ status: UninstallStatus.REMOVED, reason: null });
     hostedNames = sinon.stub().resolves([]);
-    canSendMessages = sinon.stub().returns(true);
     const config = asConfig({ fluxapps: { appRemovalDeadlineMs: DEADLINE }, hostStall: { stopWindowMs: STOP_WINDOW } });
     const removalDeadline = proxyquire('../../ZelBack/src/services/appLifecycle/removalDeadline', {
       config,
@@ -50,7 +48,6 @@ describe('hostStallUnload', () => {
       './appUninstaller': { uninstallApplication, UninstallStatus },
       '../appDatabase/appRecords': { hostedInstances: () => ({ names: hostedNames }) },
       '../dockerService': dockerService,
-      '../nodeConfirmationService': { canSendMessages },
       './removalDeadline': removalDeadline,
       '../utils/withinDeadline': withinDeadline,
       '../utils/fluxEventBus': bus,
@@ -339,13 +336,14 @@ describe('hostStallUnload', () => {
     expect(unloader.isUnloading()).to.equal(false);
   });
 
-  it('unloads this node\'s installed apps, each removal telling the network when the node can send', async () => {
+  // The uninstaller decides as the message goes out: a removal it cannot send now
+  // it keeps and sends once it can.
+  it('unloads this node\'s installed apps, each removal told to the network', async () => {
     hostedNames.resolves(['one']);
-    canSendMessages.returns(false);
 
     await unloader.unload();
 
-    sinon.assert.calledOnceWithExactly(uninstallApplication, 'one', { forceKill: true, broadcastRemoval: false });
+    sinon.assert.calledOnceWithExactly(uninstallApplication, 'one', { forceKill: true, broadcastRemoval: true });
     sinon.assert.calledWithExactly(bus.publish, 'hostStall:appUnloaded', {
       app: 'one', removal: 'removed', killed: false, runnable: [],
     });

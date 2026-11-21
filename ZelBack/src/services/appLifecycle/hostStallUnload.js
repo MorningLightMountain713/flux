@@ -5,7 +5,6 @@ const appKill = require('./appKill');
 const appUninstaller = require('./appUninstaller');
 const appRecords = require('../appDatabase/appRecords');
 const dockerService = require('../dockerService');
-const nodeConfirmationService = require('../nodeConfirmationService');
 const { removeWithinDeadline } = require('./removalDeadline');
 const { withinDeadline, TIMED_OUT } = require('../utils/withinDeadline');
 const fluxEventBus = require('../utils/fluxEventBus');
@@ -127,8 +126,7 @@ async function unloadForHostStall(listNames, remove) {
 
 /**
  * The unload a host stall starts, over this node's installed apps, each removal
- * telling the network when the node can send. Nothing awaits it, so its failure
- * is logged here.
+ * told to the network. Nothing awaits it, so its failure is logged here.
  * @returns {Promise<void>}
  */
 async function unload() {
@@ -136,7 +134,7 @@ async function unload() {
     await unloadForHostStall(
       () => appRecords.hostedInstances().names(),
       async (name) => (await appUninstaller.uninstallApplication(name, {
-        forceKill: true, broadcastRemoval: nodeConfirmationService.canSendMessages(),
+        forceKill: true, broadcastRemoval: true,
       })).status,
     );
   } catch (error) {
