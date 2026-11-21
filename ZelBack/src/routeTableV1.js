@@ -69,12 +69,12 @@ module.exports = [
   { method: 'get', path: '/daemon/gettxoutsetinfo', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceBlockchainRpcs#getTxOutSetInfo' },
   { method: 'get', path: '/daemon/verifytxoutproof/:proof?', needs: DAEMON, cache: '30 seconds', inputs: { proof: 'string?' }, handler: 'daemonService/daemonServiceBlockchainRpcs#verifyTxOutProof' },
   { method: 'get', path: '/daemon/getspentinfo/:txid?/:index?', needs: DAEMON, cache: '30 seconds', inputs: { txid: 'string', index: 'integer' }, handler: 'daemonService/daemonServiceBlockchainRpcs#getSpentInfo' },
-  { method: 'get', path: '/daemon/getblocksubsidy/:height?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceMiningRpcs#getBlockSubsidy' },
-  { method: 'get', path: '/daemon/getblocktemplate/:jsonrequestobject?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceMiningRpcs#getBlockTemplate' },
+  { method: 'get', path: '/daemon/getblocksubsidy/:height?', needs: DAEMON, cache: '30 seconds', inputs: { height: 'integer?' }, handler: 'daemonService/daemonServiceMiningRpcs#getBlockSubsidy' },
+  { method: 'get', path: '/daemon/getblocktemplate/:jsonrequestobject?', needs: DAEMON, cache: '30 seconds', inputs: { jsonrequestobject: 'object?' }, handler: 'daemonService/daemonServiceMiningRpcs#getBlockTemplate' },
   { method: 'get', path: '/daemon/getlocalsolps', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceMiningRpcs#getLocalSolPs' },
   { method: 'get', path: '/daemon/getmininginfo', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceMiningRpcs#getMiningInfo' },
-  { method: 'get', path: '/daemon/getnetworkhashps/:blocks?/:height?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceMiningRpcs#getNetworkHashPs' },
-  { method: 'get', path: '/daemon/getnetworksolps/:blocks?/:height?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceMiningRpcs#getNetworkSolPs' },
+  { method: 'get', path: '/daemon/getnetworkhashps/:blocks?/:height?', needs: DAEMON, cache: '30 seconds', inputs: { blocks: 'integer?', height: 'integer?' }, handler: 'daemonService/daemonServiceMiningRpcs#getNetworkHashPs' },
+  { method: 'get', path: '/daemon/getnetworksolps/:blocks?/:height?', needs: DAEMON, cache: '30 seconds', inputs: { blocks: 'integer?', height: 'integer?' }, handler: 'daemonService/daemonServiceMiningRpcs#getNetworkSolPs' },
   { method: 'get', path: '/daemon/getconnectioncount', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceNetworkRpcs#getConnectionCount' },
   { method: 'get', path: '/daemon/getdeprecationinfo', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceNetworkRpcs#getDeprecationInfo' },
   { method: 'get', path: '/daemon/getnettotals', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceNetworkRpcs#getNetTotals' },
@@ -359,8 +359,8 @@ module.exports = [
   { method: 'get', path: '/explorer/scannedheight', none: NONE.PROGRESS, cache: '30 seconds', handler: 'chainReadApi#getScannedHeightAPI' },
 
   // GET PROTECTED API - User level
-  { method: 'get', path: '/daemon/prioritisetransaction/:txid?/:prioritydelta?/:feedelta?', needs: DAEMON, handler: 'daemonService/daemonServiceMiningRpcs#prioritiseTransaction' },
-  { method: 'get', path: '/daemon/submitblock/:hexdata?/:jsonparametersobject?', needs: DAEMON, handler: 'daemonService/daemonServiceMiningRpcs#submitBlock' },
+  { method: 'get', path: '/daemon/prioritisetransaction/:txid?/:prioritydelta?/:feedelta?', needs: DAEMON, inputs: { txid: 'string?', prioritydelta: 'number?', feedelta: 'integer?' }, handler: 'daemonService/daemonServiceMiningRpcs#prioritiseTransaction' },
+  { method: 'get', path: '/daemon/submitblock/:hexdata?/:jsonparametersobject?', needs: DAEMON, inputs: { hexdata: 'string?', jsonparametersobject: 'object?' }, handler: 'daemonService/daemonServiceMiningRpcs#submitBlock' },
   // Enterprise image cache (owner-scoped; gated to allowed owners on this enterprise node)
   { method: 'get', path: '/apps/imagecache', none: NONE.OWN_ANSWER, handler: 'appManagement/imageCacheController#getImageCacheList' },
   { method: 'get', path: '/apps/imagecache/item', none: NONE.OWN_ANSWER, handler: 'appManagement/imageCacheController#getImageCacheItem' },
@@ -574,7 +574,7 @@ module.exports = [
   // POST PROTECTED API - USER LEVEL
   { method: 'post', path: '/id/logoutspecificsession', none: NONE.OWN_ANSWER, handler: 'idService#logoutSpecificSession' }, // requires the knowledge of a session loginPhrase so users level is sufficient and user cannot logout another user as he does not know the loginPhrase.
   { method: 'post', path: '/zelid/logoutspecificsession', none: NONE.OWN_ANSWER, handler: 'idService#logoutSpecificSession' }, // DEPRECATED
-  { method: 'post', path: '/daemon/submitblock', needs: DAEMON, handler: 'daemonService/daemonServiceMiningRpcs#submitBlockPost' },
+  { method: 'post', path: '/daemon/submitblock', needs: DAEMON, body: { hexdata: 'string?', jsonparametersobject: 'object?' }, handler: 'daemonService/daemonServiceMiningRpcs#submitBlockPost' },
   { method: 'post', path: '/apps/checkdockerexistance', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, handler: 'appSecurity/imageManager#checkDockerAccessibility' },
   { method: 'post', path: '/apps/appregister', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'appRequirements/appSubmission#registerAppGlobalyApi' },
   { method: 'post', path: '/apps/appupdate', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'appLifecycle/appOperations#updateAppGlobalyApi' },

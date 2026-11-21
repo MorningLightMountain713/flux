@@ -1,11 +1,9 @@
 'use strict';
 
-const serviceHelper = require('../serviceHelper');
 const messageHelper = require('../messageHelper');
 const daemonServiceUtils = require('./daemonServiceUtils');
 const verificationHelper = require('../verificationHelper');
 const { Privilege, authOf } = require('../utils/privileges');
-const bodyLimit = require('../utils/bodyLimit');
 
 let response = messageHelper.createErrorMessage();
 
@@ -16,13 +14,11 @@ let response = messageHelper.createErrorMessage();
  * @returns {object} Message.
  */
 async function getBlockSubsidy(req, res) {
-  let { height } = req.params;
-  height = height || req.query.height;
+  const { height } = req.inputs;
 
   const rpccall = 'getBlockSubsidy';
   const rpcparameters = [];
-  if (height) {
-    height = serviceHelper.ensureNumber(height);
+  if (height !== undefined) {
     rpcparameters.push(height);
   }
 
@@ -38,13 +34,11 @@ async function getBlockSubsidy(req, res) {
  * @returns {object} Block template.
  */
 async function getBlockTemplate(req, res) {
-  let { jsonrequestobject } = req.params;
-  jsonrequestobject = jsonrequestobject || req.query.jsonrequestobject;
+  const { jsonrequestobject } = req.inputs;
 
   const rpccall = 'getBlockTemplate';
   const rpcparameters = [];
   if (jsonrequestobject) {
-    jsonrequestobject = serviceHelper.ensureObject(jsonrequestobject);
     rpcparameters.push(jsonrequestobject);
   }
 
@@ -88,12 +82,7 @@ async function getMiningInfo(req, res) {
  * @returns {object} Message.
  */
 async function getNetworkHashPs(req, res) {
-  let { blocks, height } = req.params;
-  blocks = blocks || req.query.blocks || 120;
-  height = height || req.query.height || -1;
-
-  blocks = serviceHelper.ensureNumber(blocks);
-  height = serviceHelper.ensureNumber(height);
+  const { blocks = 120, height = -1 } = req.inputs;
 
   const rpccall = 'getNetworkHashPs';
   const rpcparameters = [blocks, height];
@@ -110,12 +99,7 @@ async function getNetworkHashPs(req, res) {
  * @returns {object} Message.
  */
 async function getNetworkSolPs(req, res) {
-  let { blocks, height } = req.params;
-  blocks = blocks || req.query.blocks || 120;
-  height = height || req.query.height || -1;
-
-  blocks = serviceHelper.ensureNumber(blocks);
-  height = serviceHelper.ensureNumber(height);
+  const { blocks = 120, height = -1 } = req.inputs;
   const rpccall = 'getNetworkSolPs';
   const rpcparameters = [blocks, height];
 
@@ -131,10 +115,7 @@ async function getNetworkSolPs(req, res) {
  * @returns {object} Message.
  */
 async function prioritiseTransaction(req, res) {
-  let { txid, prioritydelta, feedelta } = req.params;
-  txid = txid || req.query.txid;
-  prioritydelta = prioritydelta || req.query.prioritydelta;
-  feedelta = feedelta || req.query.feedelta;
+  const { txid, prioritydelta, feedelta } = req.inputs;
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR_OR_FLUX_TEAM, authOf(req));
   if (authorized !== true) {
     response = messageHelper.errUnauthorizedMessage();
@@ -142,9 +123,7 @@ async function prioritiseTransaction(req, res) {
   }
   const rpccall = 'prioritiseTransaction';
   let rpcparameters = [];
-  if (txid && prioritydelta && feedelta) {
-    prioritydelta = serviceHelper.ensureNumber(prioritydelta);
-    feedelta = serviceHelper.ensureNumber(feedelta);
+  if (txid && prioritydelta !== undefined && feedelta !== undefined) {
     rpcparameters = [txid, prioritydelta, feedelta];
   }
 
@@ -160,15 +139,12 @@ async function prioritiseTransaction(req, res) {
  * @returns {object} Message.
  */
 async function submitBlock(req, res) {
-  let { hexdata, jsonparametersobject } = req.params;
-  hexdata = hexdata || req.query.hexdata;
-  jsonparametersobject = jsonparametersobject || req.query.jsonparametersobject;
+  const { hexdata, jsonparametersobject } = req.inputs;
   const authorized = await verificationHelper.verifyPrivilege(Privilege.USER, authOf(req));
   if (authorized === true) {
     const rpccall = 'submitBlock';
     let rpcparameters = [];
     if (hexdata && jsonparametersobject) {
-      jsonparametersobject = serviceHelper.ensureObject(jsonparametersobject);
       rpcparameters = [hexdata, jsonparametersobject];
     } else if (hexdata) {
       rpcparameters = [hexdata];
@@ -189,34 +165,24 @@ async function submitBlock(req, res) {
  * @returns {object} Message.
  */
 async function submitBlockPost(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { hexdata } = processedBody;
-    let { jsonparametersobject } = processedBody;
+  const { hexdata, jsonparametersobject } = req.inputs.body;
 
-    const authorized = await verificationHelper.verifyPrivilege(Privilege.USER, authOf(req));
-    if (authorized === true) {
-      const rpccall = 'submitBlock';
-      let rpcparameters = [];
-      if (hexdata && jsonparametersobject) {
-        jsonparametersobject = serviceHelper.ensureObject(jsonparametersobject);
-        rpcparameters = [hexdata, jsonparametersobject];
-      } else if (hexdata) {
-        rpcparameters = [hexdata];
-      }
-
-      response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
-    } else {
-      response = messageHelper.errUnauthorizedMessage();
+  const authorized = await verificationHelper.verifyPrivilege(Privilege.USER, authOf(req));
+  if (authorized === true) {
+    const rpccall = 'submitBlock';
+    let rpcparameters = [];
+    if (hexdata && jsonparametersobject) {
+      rpcparameters = [hexdata, jsonparametersobject];
+    } else if (hexdata) {
+      rpcparameters = [hexdata];
     }
 
-    return res.json(response);
-  });
+    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  } else {
+    response = messageHelper.errUnauthorizedMessage();
+  }
+
+  return res.json(response);
 }
 
 module.exports = {
