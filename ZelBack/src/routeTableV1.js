@@ -563,7 +563,7 @@ module.exports = [
   { method: 'get', path: '/apps/appmonitorstream/:appname?', guards: ['alwaysRespond'], none: NONE.OWN_ANSWER, handler: 'appMonitoring/monitoringOrchestrator#appMonitorStreamAPI' },
   { method: 'get', path: '/syncthing/metrics', none: NONE.PROXY, handler: 'syncthingService#getSyncthingMetrics' },
   { method: 'get', path: '/syncthing/metrics/health', none: NONE.PROXY, handler: 'syncthingService#getSyncthingHealthSummary' },
-  { method: 'get', path: '/syncthing/metrics/history/:limit?', none: NONE.PROXY, handler: 'syncthingService#getSyncthingMetricsHistory' },
+  { method: 'get', path: '/syncthing/metrics/history/:limit?', none: NONE.PROXY, inputs: { limit: 'integer?' }, handler: 'syncthingService#getSyncthingMetricsHistory' },
   { method: 'get', path: '/syncthing/peer/diagnostics', none: NONE.PROXY, handler: 'syncthingService#getPeerSyncDiagnosticsApi' },
 
   // POST PUBLIC methods route

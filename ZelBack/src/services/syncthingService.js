@@ -1517,7 +1517,7 @@ async function adjustSyncthing() {
       if (currentConfigOptions.globalAnnounceEnabled !== newConfig.globalAnnounceEnabled
         || currentConfigOptions.localAnnounceEnabled !== newConfig.localAnnounceEnabled
         || currentConfigOptions.natEnabled !== newConfig.natEnabled
-        || serviceHelper.ensureString(currentConfigOptions.listenAddresses) !== serviceHelper.ensureString(newConfig.listenAddresses)) {
+        || JSON.stringify(currentConfigOptions.listenAddresses) !== JSON.stringify(newConfig.listenAddresses)) {
         // patch our config
         await adjustConfigOptions('patch', newConfig);
       }
@@ -2473,9 +2473,7 @@ async function getSyncthingMetricsHistory(req, res) {
     const authorized = await verificationHelper.verifyPrivilege(Privilege.FLUX_TEAM, authOf(req));
     let response = null;
     if (authorized === true) {
-      let { limit } = req.params;
-      limit = limit || req.query.limit || metricsHistory.maxSnapshots;
-      limit = parseInt(limit, 10);
+      const { limit = metricsHistory.maxSnapshots } = req.inputs;
 
       const snapshots = metricsHistory.snapshots.slice(-limit);
       response = messageHelper.createDataMessage({
