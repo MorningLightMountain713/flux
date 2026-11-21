@@ -1,119 +1,55 @@
 'use strict';
 
 const express = require('express');
-const serviceHelper = require('../services/serviceHelper');
 const routeTable = require('../routeTableV1');
 const { declaresBody } = require('./routeInputs');
 
 /**
- * API body-parsing middleware, gated by an allowlist of migrated routes.
+ * The v1 body gate.
  *
- * --- Why this exists ---
- * Half the POST handlers historically parsed the body themselves by listening
- * on the raw request stream (req.on('data') + ensureObject), instead of reading
- * the middleware-parsed req.body. That pattern is fragile (it hangs if a body
- * parser ran first and already drained the stream) and is what we are removing.
- * This middleware is the gate that lets us migrate those handlers one at a time
- * rather than in one risky all-at-once sweep.
+ * A route that declares a body (lib/routeInputs) has its body captured as raw
+ * text, whatever its content type says, and its input stage parses it: the
+ * frontend sends JSON labelled as a form, so the label cannot decide. A
+ * multipart body is left unread for the handler's own file parser. The text is
+ * held to the route's `bodyLimit`, or DEFAULT_BODY_LIMIT; a longer body is
+ * refused with 413 before the route runs.
  *
- * --- How it works ---
- * It sits in the global middleware slot (replacing the bare express.json) and
- * branches on a single question: is req.path in MIGRATED_ROUTES?
- *   - NOT migrated  -> plain express.json(), i.e. exactly today's behaviour, so
- *                      every un-touched handler keeps working unchanged.
- *   - migrated      -> capture the raw body and set req.body = ensureObject(raw);
- *                      the handler then reads req.body and owns no stream logic.
- * Migrating a handler = change it to read req.body + add its route here.
- *
- * --- Why ensureObject and not express.json/urlencoded by content-type ---
- * The current frontend posts JSON.stringify(body) with no explicit content-type,
- * which axios labels application/x-www-form-urlencoded. Trusting that header and
- * running express.urlencoded would qs-parse the JSON string into garbage, and
- * qs.parse never throws, so a "trust the header, fall back on error" scheme would
- * never reach the fallback. ensureObject's JSON-first / urlencoded-fallback order
- * is correct in every case (JSON.parse throws cleanly on a real form), so it
- * reproduces the legacy parse and stays transparent to the current frontend with
- * no frontend change required.
- *
- * --- Multipart ---
- * multipart/form-data bodies are deliberately left untouched (the stream is not
- * read here) so the content-blob file parser on the submission handlers can read
- * the blob parts directly.
- *
- * --- Future / removal path (this is a transitional shim) ---
- * 1. Build the content-blob multipart branch on the submission handlers.
- * 2. Fix the frontend to send a proper application/json content-type.
- * 3. Once a route's clients send correct content-types, drop that route from the
- *    ensureObject path to plain express.json.
- * 4. Migrate the remaining legacy req.on('data') handlers the same way, adding
- *    each route to MIGRATED_ROUTES.
- * 5. When the allowlist covers every POST route, delete the gate and make
- *    express.json({ type }) + express.urlencoded unconditional (the clean end
- *    state). Nothing here is meant to be permanent.
+ * A route that declares no body has a JSON body parsed into req.body, as express
+ * does. /v2 parses its own bodies and is passed through untouched.
  */
 
-// Routes whose handlers read req.body (migrated off the raw-stream listener).
-const MIGRATED_ROUTES = new Set([
-]);
+// The most text a declared body may carry unless its route says otherwise.
+const DEFAULT_BODY_LIMIT = '100kb';
 
-// Routes that declare a body (lib/routeInputs): their raw text is captured and the
-// route's input stage parses it. A body route's path is one express matches
-// literally, as req.path is compared with it.
-const DECLARED_BODY_ROUTES = new Set(routeTable.filter(declaresBody).map((route) => {
+const notMultipart = (req) => !(req.headers['content-type'] || '').toLowerCase().startsWith('multipart/form-data');
+
+// A declared body route's path, to the reader of its raw text. The path is one
+// express matches literally, as req.path is compared with it.
+const DECLARED_BODY_READERS = new Map(routeTable.filter(declaresBody).map((route) => {
   if (route.path.includes(':')) throw new Error(`route ${route.method.toUpperCase()} ${route.path} declares a body on a path with parameters`);
-  return route.path;
+  return [route.path, express.text({ type: notMultipart, limit: route.bodyLimit ?? DEFAULT_BODY_LIMIT })];
 }));
 
-// App specs can carry a large transport-encrypted base64 payload, and the
-// legacy raw-stream path imposed no size limit — so the migrated parser uses a
-// generous cap rather than express's 100kb default.
-const BODY_LIMIT = '25mb';
-
-// Capture the raw body as text for any content-type EXCEPT multipart, which is
-// left untouched so the in-handler file parser can read the stream.
-function migratedRawType(req) {
-  const contentType = (req.headers['content-type'] || '').toLowerCase();
-  return !contentType.startsWith('multipart/form-data');
-}
-
-const legacyJson = express.json();
-const migratedRaw = express.text({ type: migratedRawType, limit: BODY_LIMIT });
-
-// Reproduce the legacy ensureObject parse: JSON first, urlencoded fallback.
-function ensureBodyObject(req, res, next) {
-  if (typeof req.body === 'string') {
-    req.body = serviceHelper.ensureObject(req.body);
-  }
-  next();
-}
+const jsonBody = express.json();
 
 /**
- * Global body-parser dispatcher. Migrated routes capture the raw body and
- * ensureObject it; everything else keeps the legacy json-only behaviour.
+ * The body gate, in the global middleware slot.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {Function} next
+ * @returns {void}
  */
 function bodyParser(req, res, next) {
-  // /v2 owns its body parsing. Draining the stream here is exactly the hang
-  // this gate exists to manage, and the v2 router declares its own parser so
-  // that a route needing raw bytes is not fighting one that already ran.
   if (req.path.startsWith('/v2/') || req.path === '/v2') {
     next();
     return;
   }
-  if (DECLARED_BODY_ROUTES.has(req.path)) {
-    migratedRaw(req, res, next);
+  const readDeclared = DECLARED_BODY_READERS.get(req.path);
+  if (readDeclared) {
+    readDeclared(req, res, next);
     return;
   }
-  if (!MIGRATED_ROUTES.has(req.path)) {
-    legacyJson(req, res, next);
-    return;
-  }
-  migratedRaw(req, res, (err) => {
-    if (err) {
-      next(err);
-      return;
-    }
-    ensureBodyObject(req, res, next);
-  });
+  jsonBody(req, res, next);
 }
 
-module.exports = { bodyParser, MIGRATED_ROUTES, DECLARED_BODY_ROUTES };
+module.exports = { bodyParser, DEFAULT_BODY_LIMIT };

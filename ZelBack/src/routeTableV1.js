@@ -23,6 +23,10 @@ const EXPLORER = ['explorerSynced'];
 // Pricing, entitlement and submission read the live row for name conflicts,
 // update authority and the update quote.
 const PRICING = ['appRegistryConsistent', 'explorerSynced', 'chainStateConsistent'];
+// The body a route carrying an app specification, sealed content or raw chain
+// data may send: an encrypted specification alone runs to MAX_ENTERPRISE_LENGTH.
+// Every other declared body is held to lib/bodyParser's default.
+const SPEC_BODY_LIMIT = '25mb';
 // The quorum grant journal, the founding records and the login phrases live in
 // the local database.
 const LOCAL_DB = ['localDbPrepared'];
@@ -262,16 +266,16 @@ module.exports = [
   { method: 'get', path: '/apps/installinglocations', needs: APP_STATE, cache: '30 seconds', handler: 'appQuery/appQueryService#getAppsInstallingLocations' },
   { method: 'get', path: '/apps/installingerrorslocation/:appname?', needs: APP_STATE, cache: '30 seconds', inputs: { appname: 'string' }, handler: 'appDatabase/registryManager#getAppInstallingErrorsLocation' },
   { method: 'get', path: '/apps/installingerrorslocations', needs: APP_STATE, cache: '30 seconds', handler: 'appDatabase/registryManager#getAppsInstallingErrorsLocations' },
-  { method: 'post', path: '/apps/calculateprice', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'utils/appSpecHelpers#getAppPriceApi' }, // returns price in flux for both new registration of app and update of app
-  { method: 'post', path: '/apps/calculatefiatandfluxprice', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'utils/appSpecHelpers#getAppFiatAndFluxPriceApi' }, // returns price in usd and flux for both new registration of app and update of app
+  { method: 'post', path: '/apps/calculateprice', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', bodyLimit: SPEC_BODY_LIMIT, handler: 'utils/appSpecHelpers#getAppPriceApi' }, // returns price in flux for both new registration of app and update of app
+  { method: 'post', path: '/apps/calculatefiatandfluxprice', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', bodyLimit: SPEC_BODY_LIMIT, handler: 'utils/appSpecHelpers#getAppFiatAndFluxPriceApi' }, // returns price in usd and flux for both new registration of app and update of app
   { method: 'get', path: '/apps/whitelistedrepositories', none: NONE.PROCESS, cache: '30 seconds', handler: 'generalService#whitelistedRepositories' }, // deprecated: whitelist retired, always returns []
-  { method: 'post', path: '/apps/verifyappregistrationspecifications', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appRequirements/appSubmission#verifyAppRegistrationParameters' }, // returns formatted app specifications
-  { method: 'post', path: '/apps/verifyappupdatespecifications', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appRequirements/appSubmission#verifyAppUpdateApi' }, // returns formatted app specifications
+  { method: 'post', path: '/apps/verifyappregistrationspecifications', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', bodyLimit: SPEC_BODY_LIMIT, handler: 'appRequirements/appSubmission#verifyAppRegistrationParameters' }, // returns formatted app specifications
+  { method: 'post', path: '/apps/verifyappupdatespecifications', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', bodyLimit: SPEC_BODY_LIMIT, handler: 'appRequirements/appSubmission#verifyAppUpdateApi' }, // returns formatted app specifications
   // Per-component image facts (sizes, architectures, rootFs fit) before a spec is
   // registered. Reports where the registration verify above refuses, so an owner
   // can size rootFsGb from a measurement instead of from a rejection. Measuring is
   // serial and registry-paced, so it answers 202 + jobId and the client polls.
-  { method: 'post', path: '/apps/imagepreflight', none: NONE.OWN_ANSWER, body: 'object', handler: 'appSecurity/imagePreflight#submitPreflightAPI' },
+  { method: 'post', path: '/apps/imagepreflight', none: NONE.OWN_ANSWER, body: 'object', bodyLimit: SPEC_BODY_LIMIT, handler: 'appSecurity/imagePreflight#submitPreflightAPI' },
   // Run an unsigned spec on this node, once, at the resources it declares, so an
   // owner can watch it boot before anything is registered, signed or paid for.
   // The mesh operator surface. Status is the app's connectivity as THIS node
@@ -288,7 +292,7 @@ module.exports = [
 
   // Nothing touches the chain and no other node is told the session exists.
   // Answers 202 + jobId; the run takes minutes, so the client polls.
-  { method: 'post', path: '/apps/playground', none: NONE.OWN_ANSWER, body: 'object', handler: 'appPlayground/playgroundService#submitSessionAPI' },
+  { method: 'post', path: '/apps/playground', none: NONE.OWN_ANSWER, body: 'object', bodyLimit: SPEC_BODY_LIMIT, handler: 'appPlayground/playgroundService#submitSessionAPI' },
   // Which nodes serve the CALLER today. No parameter: the FluxID comes off the
   // auth header, so the endpoint can only ever answer for whoever asked. Lets a
   // client go straight to a node that will accept its session instead of finding
@@ -345,7 +349,7 @@ module.exports = [
   // record to an instance of the app. Owner-verified on the broadcast path;
   // the answer is the generation this node holds afterwards.
   { method: 'post', path: '/flux/quorumgrant/teach', none: NONE.PEER, body: { record: 'object' }, handler: 'quorumGrant/grantPeerController#teach' },
-  { method: 'post', path: '/apps/placementfeasibility', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, body: 'object', handler: 'appPlacement/placementFeasibility#placementFeasibilityAPI' }, // fault domains and per-domain instance share for a prospective spec
+  { method: 'post', path: '/apps/placementfeasibility', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, body: 'object', bodyLimit: SPEC_BODY_LIMIT, handler: 'appPlacement/placementFeasibility#placementFeasibilityAPI' }, // fault domains and per-domain instance share for a prospective spec
   { method: 'get', path: '/apps/placementlocations', guards: ['rejectQueryParameters'], none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appPlacement/placementFeasibility#placementLocationsAPI' }, // node, fault-domain and tier counts per continent/country
   { method: 'get', path: '/apps/registrationinformation', none: NONE.WITHDRAWN, handler: 'appDatabase/registryManager#registrationInformation' },
   { method: 'get', path: '/apps/deploymentinformation', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/deploymentInfoService#deploymentInformation' },
@@ -577,11 +581,11 @@ module.exports = [
 
   // The rendezvous a wallet posts to, addressed by the sites that open it.
   { method: 'get', path: '/payment/paymentrequest', none: NONE.OWN_ANSWER, handler: 'paymentRelayService#paymentRequest' },
-  { method: 'post', path: '/payment/verifypayment', none: NONE.OWN_ANSWER, inputs: { paymentid: 'string?' }, handler: 'paymentRelayService#receivePaymentCallback' },
-  { method: 'post', path: '/daemon/createrawtransaction', needs: DAEMON, body: { transactions: 'json?', addresses: 'object?', locktime: 'integer?', expiryheight: 'integer?' }, handler: 'daemonService/daemonServiceTransactionRpcs#createRawTransactionPost' },
-  { method: 'post', path: '/daemon/decoderawtransaction', needs: DAEMON, body: { hexstring: 'string?' }, handler: 'daemonService/daemonServiceTransactionRpcs#decodeRawTransactionPost' },
-  { method: 'post', path: '/daemon/decodescript', needs: DAEMON, body: { hex: 'string?' }, handler: 'daemonService/daemonServiceTransactionRpcs#decodeScriptPost' },
-  { method: 'post', path: '/daemon/sendrawtransaction', needs: DAEMON, body: { hexstring: 'string?', allowhighfees: 'boolean?' }, handler: 'daemonService/daemonServiceTransactionRpcs#sendRawTransactionPost' },
+  { method: 'post', path: '/payment/verifypayment', none: NONE.OWN_ANSWER, inputs: { paymentid: 'string?' }, body: 'object?', bodyLimit: '10kb', handler: 'paymentRelayService#receivePaymentCallback' },
+  { method: 'post', path: '/daemon/createrawtransaction', needs: DAEMON, body: { transactions: 'json?', addresses: 'object?', locktime: 'integer?', expiryheight: 'integer?' }, bodyLimit: SPEC_BODY_LIMIT, handler: 'daemonService/daemonServiceTransactionRpcs#createRawTransactionPost' },
+  { method: 'post', path: '/daemon/decoderawtransaction', needs: DAEMON, body: { hexstring: 'string?' }, bodyLimit: SPEC_BODY_LIMIT, handler: 'daemonService/daemonServiceTransactionRpcs#decodeRawTransactionPost' },
+  { method: 'post', path: '/daemon/decodescript', needs: DAEMON, body: { hex: 'string?' }, bodyLimit: SPEC_BODY_LIMIT, handler: 'daemonService/daemonServiceTransactionRpcs#decodeScriptPost' },
+  { method: 'post', path: '/daemon/sendrawtransaction', needs: DAEMON, body: { hexstring: 'string?', allowhighfees: 'boolean?' }, bodyLimit: SPEC_BODY_LIMIT, handler: 'daemonService/daemonServiceTransactionRpcs#sendRawTransactionPost' },
   { method: 'post', path: '/daemon/createmultisig', needs: DAEMON, body: { n: 'integer?', keys: 'json?' }, handler: 'daemonService/daemonServiceUtilityRpcs#createMultiSigPost' },
   { method: 'post', path: '/daemon/verifymessage', needs: DAEMON, body: { fluxaddress: 'string?', signature: 'string?', message: 'string?' }, handler: 'daemonService/daemonServiceUtilityRpcs#verifyMessagePost' },
   { method: 'post', path: '/daemon/getblockhashes', needs: DAEMON, body: { high: 'integer', low: 'integer', options: 'object?' }, handler: 'daemonService/daemonServiceBlockchainRpcs#getBlockHashesPost' },
@@ -597,17 +601,17 @@ module.exports = [
   // POST PROTECTED API - USER LEVEL
   { method: 'post', path: '/id/logoutspecificsession', none: NONE.OWN_ANSWER, body: { loginPhrase: 'string' }, handler: 'idService#logoutSpecificSession' }, // requires the knowledge of a session loginPhrase so users level is sufficient and user cannot logout another user as he does not know the loginPhrase.
   { method: 'post', path: '/zelid/logoutspecificsession', none: NONE.OWN_ANSWER, body: { loginPhrase: 'string' }, handler: 'idService#logoutSpecificSession' }, // DEPRECATED
-  { method: 'post', path: '/daemon/submitblock', needs: DAEMON, body: { hexdata: 'string?', jsonparametersobject: 'object?' }, handler: 'daemonService/daemonServiceMiningRpcs#submitBlockPost' },
+  { method: 'post', path: '/daemon/submitblock', needs: DAEMON, body: { hexdata: 'string?', jsonparametersobject: 'object?' }, bodyLimit: SPEC_BODY_LIMIT, handler: 'daemonService/daemonServiceMiningRpcs#submitBlockPost' },
   { method: 'post', path: '/apps/checkdockerexistance', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, body: { repotag: 'string' }, handler: 'appSecurity/imageManager#checkDockerAccessibility' },
-  { method: 'post', path: '/apps/appregister', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appRequirements/appSubmission#registerAppGlobalyApi' },
-  { method: 'post', path: '/apps/appupdate', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appLifecycle/appOperations#updateAppGlobalyApi' },
+  { method: 'post', path: '/apps/appregister', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', bodyLimit: SPEC_BODY_LIMIT, handler: 'appRequirements/appSubmission#registerAppGlobalyApi' },
+  { method: 'post', path: '/apps/appupdate', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', bodyLimit: SPEC_BODY_LIMIT, handler: 'appLifecycle/appOperations#updateAppGlobalyApi' },
   { method: 'get', path: '/apps/contentblob/:appName/:locator', none: NONE.OWN_ANSWER, inputs: { appName: 'string', locator: 'string' }, handler: 'appLifecycle/appOperations#contentBlobServeApi' },
   { method: 'post', path: '/apps/contentupdate', needs: APP_REGISTRY, handler: 'appLifecycle/contentSlotService#submitContentUpdateApi' },
   { method: 'get', path: '/apps/contentmanifest/:appname', none: NONE.OWN_ANSWER, inputs: { appname: 'string' }, handler: 'appLifecycle/contentSlotService#getContentManifestApi' },
   { method: 'get', path: '/apps/contentmanifests/:appname', none: NONE.OWN_ANSWER, inputs: { appname: 'string' }, handler: 'appLifecycle/contentSlotService#getContentManifestsApi' },
   { method: 'post', path: '/apps/getpublickey', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, body: { name: 'string', owner: 'string' }, handler: 'appMessaging/cryptographicKeys#getPublicKey' },
   { method: 'get', path: '/apps/transportpubkey/:appname', none: NONE.OWN_ANSWER, inputs: { appname: 'string', fluxid: 'string?', fluxId: 'string?' }, handler: 'appMessaging/cryptographicKeys#getTransportPublicKey' },
-  { method: 'post', path: '/apps/bloblocator', none: NONE.OWN_ANSWER, body: { appName: 'string', timestamp: 'integer', sealed: 'object', registration: 'object?' }, handler: 'appMessaging/cryptographicKeys#getBlobLocator' },
+  { method: 'post', path: '/apps/bloblocator', none: NONE.OWN_ANSWER, body: { appName: 'string', timestamp: 'integer', sealed: 'object', registration: 'object?' }, bodyLimit: SPEC_BODY_LIMIT, handler: 'appMessaging/cryptographicKeys#getBlobLocator' },
   { method: 'post', path: '/apps/imagecache', none: NONE.OWN_ANSWER, body: { data: 'string' }, handler: 'appManagement/imageCacheController#postImageCache' },
   { method: 'post', path: '/apps/imagecache/remove', none: NONE.OWN_ANSWER, inputs: { identifier: 'string?' }, body: { identifier: 'string?' }, handler: 'appManagement/imageCacheController#removeImageCache' },
 

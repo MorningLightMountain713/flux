@@ -1,6 +1,6 @@
 const chai = require('chai');
 const sinon = require('sinon');
-const { PassThrough } = require('stream');
+const { readStructured } = require('../../ZelBack/src/lib/routeInputs');
 const qs = require('qs');
 
 const routeTable = require('../../ZelBack/src/routeTableV1');
@@ -26,25 +26,14 @@ const generateResponse = () => {
   return res;
 };
 
-/** A request that emits `body` once a listener is attached. */
-const generateRequest = (body, inputs = {}) => {
-  const req = new PassThrough();
-  req.inputs = inputs;
-  setTimeout(() => {
-    if (body !== undefined) req.emit('data', body);
-    req.emit('end');
-  }, 0);
-  return req;
-};
-
-/** Runs a handler that answers from a stream event, and resolves on res.json. */
+/** Calls the handler with `body` (text, JSON or a form) as the route stage hands it over. */
 const callWithBody = (body, inputs) => new Promise((resolve) => {
   const res = generateResponse();
   res.json = sinon.fake((param) => {
     resolve({ res, body: param });
     return param;
   });
-  paymentRelayService.receivePaymentCallback(generateRequest(body, inputs), res);
+  paymentRelayService.receivePaymentCallback({ inputs: { ...inputs, body: readStructured(body) } }, res);
 });
 
 // Each helper call comes from a distinct peer, so issuing ids for setup never
@@ -181,9 +170,21 @@ describe('paymentRelayService tests', () => {
   describe('receivePaymentCallback', () => {
     // The route parses its inputs (lib/routeInputs): a payment id in the path or
     // query that is not text never reaches the handler.
-    it('is routed with the payment id optional text', () => {
+    // The route parses its inputs and body (lib/routeInputs) and holds the body to a
+    // few kilobytes (lib/bodyParser answers a longer one with 413).
+    it('is routed with the payment id optional text and a small object body', () => {
       const route = routeTable.find((entry) => entry.handler === 'paymentRelayService#receivePaymentCallback');
       expect(route.inputs).to.deep.equal({ paymentid: 'string?' });
+      expect(route.body).to.equal('object?');
+      expect(route.bodyLimit).to.equal('10kb');
+    });
+
+    it('takes a callback sent as a form', async () => {
+      const paymentId = issueId();
+
+      await callWithBody(`txid=form-sent&paymentid=${paymentId}`, {});
+
+      expect(pending.get(paymentId)).to.deep.equal({ txid: 'form-sent', ip: lastIssuedIp });
     });
 
     it('leaves the transaction id against the id the browser is waiting on', async () => {
@@ -210,31 +211,6 @@ describe('paymentRelayService tests', () => {
       await callWithBody(JSON.stringify({ txid: 'abc123', paymentid: paymentId }), {});
 
       expect(pending.get(paymentId)).to.deep.equal({ txid: 'abc123', ip: lastIssuedIp });
-    });
-
-    // express.json is mounted globally, so a JSON callback arrives parsed with
-    // its stream already spent. Waiting on 'end' for one waits forever: no
-    // answer is written, the connection is held open, and the browser on the
-    // socket waits out the full timeout for a transaction id that was
-    // delivered to the node and dropped.
-    it('answers a callback whose body a parser already took', async () => {
-      const paymentId = issueId();
-      const res = generateResponse();
-      const req = new PassThrough();
-      req.inputs = { paymentid: paymentId };
-      req.body = { txid: 'parsed-by-express' };
-      req.push(null);
-      req.resume();
-      // awaited, not left in a listener: an assertion that runs after the test
-      // has returned is an assertion the test never made
-      await new Promise((resolve) => { req.on('end', resolve); });
-      expect(req.readableEnded, 'the stream was not spent, so this is not the case under test').to.equal(true);
-
-      paymentRelayService.receivePaymentCallback(req, res);
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('success');
-      expect(pending.get(paymentId)).to.deep.equal({ txid: 'parsed-by-express', ip: lastIssuedIp });
     });
 
     it('refuses an id nothing is waiting on, and leaves nothing behind', async () => {
@@ -267,52 +243,6 @@ describe('paymentRelayService tests', () => {
       expect(pending.get(paymentId).txid).to.equal(null);
     });
 
-    it('answers a body that overruns across several chunks exactly once', async () => {
-      const paymentId = issueId();
-      const res = generateResponse();
-      const req = new PassThrough();
-      req.inputs = { paymentid: paymentId };
-
-      paymentRelayService.receivePaymentCallback(req, res);
-      req.emit('data', 'a'.repeat(9000));
-      req.emit('data', 'b'.repeat(9000));
-      req.emit('data', 'c'.repeat(9000));
-      req.emit('end');
-
-      sinon.assert.calledOnce(res.json);
-      sinon.assert.calledOnceWithExactly(res.status, 413);
-      expect(pending.get(paymentId).txid).to.equal(null);
-    });
-
-    // A write to a destroyed socket is discarded without complaint, so
-    // destroying first leaves the caller a connection reset in place of the
-    // refusal. The socket goes only once the refusal has been written.
-    it('writes the refusal before it takes the socket away', () => {
-      const paymentId = issueId();
-      const res = generateResponse();
-      const req = new PassThrough();
-      req.inputs = { paymentid: paymentId };
-      req.destroy = sinon.fake();
-
-      paymentRelayService.receivePaymentCallback(req, res);
-      req.emit('data', 'a'.repeat(20_000));
-
-      sinon.assert.calledWith(res.status, 413);
-      sinon.assert.notCalled(req.destroy);
-
-      res.finish();
-      sinon.assert.calledOnce(req.destroy);
-    });
-
-    it('refuses a body too large to be a callback, and answers 413', async () => {
-      const paymentId = issueId();
-
-      const { res, body } = await callWithBody(JSON.stringify({ txid: 'a'.repeat(20_000) }), { paymentid: paymentId });
-
-      sinon.assert.calledWith(res.status, 413);
-      expect(body.status).to.equal('error');
-      expect(pending.get(paymentId).txid).to.equal(null);
-    });
   });
 
   describe('wsRespondPayment', () => {

@@ -3,90 +3,76 @@
 const { expect } = require('chai');
 const express = require('express');
 const request = require('supertest');
-const { bodyParser } = require('../../ZelBack/src/lib/bodyParser');
+const { bodyParser, DEFAULT_BODY_LIMIT } = require('../../ZelBack/src/lib/bodyParser');
 
-// The gated body-parser is the foundation for migrating POST handlers off the
-// raw req.on('data') listener onto middleware-parsed req.body. Migrated routes
-// get json + urlencoded (json for any content-type that is not urlencoded or
-// multipart); every other route keeps the legacy json-only behaviour.
+// Real routes of the v1 table: one declaring a body at the default limit, one at
+// the specification limit. Each handler echoes what the gate left in req.body.
+const DECLARED = '/flux/broadcastmessage';
+const SPEC = '/apps/appregister';
+const UNDECLARED = '/undeclared/route';
 
 function buildApp() {
   const app = express();
+  app.set('env', 'test');
   app.use(bodyParser);
-  // A migrated route and a legacy route, each echoing what the middleware parsed.
-  app.post('/apps/appupdate', (req, res) => res.json({ hello: req.body && req.body.hello }));
-  app.post('/legacy/route', (req, res) => res.json({ hello: req.body && req.body.hello }));
+  [DECLARED, SPEC, UNDECLARED, '/v2/apps'].forEach((path) => app.post(path, (req, res) => res.json({ body: req.body ?? null })));
   return app;
 }
 
-describe('bodyParser middleware', () => {
+describe('bodyParser', () => {
   let app;
 
   beforeEach(() => {
     app = buildApp();
   });
 
-  describe('migrated route', () => {
-    it('parses an application/json body into req.body', async () => {
-      const res = await request(app).post('/apps/appupdate').send({ hello: 'world' });
-      expect(res.body.hello).to.equal('world');
+  describe('a route that declares a body', () => {
+    it('captures it as raw text for the route to parse, whatever its content type', async () => {
+      const json = await request(app).post(DECLARED).set('Content-Type', 'application/json').send('{"hello":"world"}');
+      const mislabelled = await request(app).post(DECLARED).set('Content-Type', 'application/x-www-form-urlencoded').send('{"hello":"world"}');
+      const form = await request(app).post(DECLARED).set('Content-Type', 'application/x-www-form-urlencoded').send('hello=world');
+
+      expect([json.body.body, mislabelled.body.body, form.body.body]).to.deep.equal(['{"hello":"world"}', '{"hello":"world"}', 'hello=world']);
     });
 
-    it('parses a urlencoded body into req.body', async () => {
-      const res = await request(app)
-        .post('/apps/appupdate')
-        .type('form')
-        .send({ hello: 'world' });
-      expect(res.body.hello).to.equal('world');
+    it('leaves a multipart body unread for the handler\'s file parser', async () => {
+      const res = await request(app).post(SPEC).field('spec', '{"name":"a"}');
+
+      expect(res.body.body).to.not.be.a('string');
     });
 
-    it('parses a JSON string mislabelled as urlencoded (the real frontend pattern)', async () => {
-      // The frontend posts JSON.stringify(spec) which axios labels
-      // application/x-www-form-urlencoded. Trusting that header and running
-      // express.urlencoded would qs-parse the JSON string into garbage; the
-      // JSON-first/qs-fallback parse recovers the real object.
-      const res = await request(app)
-        .post('/apps/appupdate')
-        .set('Content-Type', 'application/x-www-form-urlencoded')
-        .send(JSON.stringify({ hello: 'world' }));
-      expect(res.body.hello).to.equal('world');
+    it('refuses a body over the route\'s limit with 413 before the route runs', async () => {
+      expect(DEFAULT_BODY_LIMIT).to.equal('100kb');
+      const res = await request(app).post(DECLARED).set('Content-Type', 'text/plain').send('x'.repeat(200 * 1024));
+
+      expect(res.status).to.equal(413);
     });
 
-    it('parses a JSON body sent with a non-json content-type (e.g. text/plain)', async () => {
-      // The legacy clients often send the JSON spec without an application/json
-      // content-type; the migrated parser treats any non-urlencoded,
-      // non-multipart body as JSON so those requests stay transparent.
-      const res = await request(app)
-        .post('/apps/appupdate')
-        .set('Content-Type', 'text/plain')
-        .send(JSON.stringify({ hello: 'world' }));
-      expect(res.body.hello).to.equal('world');
-    });
+    it('takes a specification route\'s larger body', async () => {
+      const res = await request(app).post(SPEC).set('Content-Type', 'text/plain').send('x'.repeat(200 * 1024));
 
-    it('does not consume a multipart body as json/urlencoded (left for the file parser)', async () => {
-      const res = await request(app)
-        .post('/apps/appupdate')
-        .field('hello', 'world');
-      // multipart is not parsed here, so req.body carries no `hello`
-      expect(res.body.hello).to.be.undefined;
+      expect(res.status).to.equal(200);
+      expect(res.body.body).to.have.lengthOf(200 * 1024);
     });
   });
 
-  describe('legacy (non-migrated) route', () => {
-    it('still parses application/json (unchanged behaviour)', async () => {
-      const res = await request(app).post('/legacy/route').send({ hello: 'world' });
-      expect(res.body.hello).to.equal('world');
+  describe('a route that declares no body', () => {
+    it('parses a JSON body', async () => {
+      const res = await request(app).post(UNDECLARED).send({ hello: 'world' });
+
+      expect(res.body.body).to.deep.equal({ hello: 'world' });
     });
 
-    it('does not parse a non-json content-type (legacy json-only)', async () => {
-      // The legacy global parser only handles application/json; other
-      // content-types fall through untouched (as today), so the real legacy
-      // handlers' own raw-stream reading keeps working until they are migrated.
-      const res = await request(app)
-        .post('/legacy/route')
-        .set('Content-Type', 'text/plain')
-        .send(JSON.stringify({ hello: 'world' }));
-      expect(res.body.hello).to.be.undefined;
+    it('parses no other content type', async () => {
+      const res = await request(app).post(UNDECLARED).set('Content-Type', 'text/plain').send('hello');
+
+      expect(res.body.body).to.not.equal('hello');
     });
+  });
+
+  it('passes /v2 through untouched', async () => {
+    const res = await request(app).post('/v2/apps').send({ hello: 'world' });
+
+    expect(res.body.body).to.not.deep.equal({ hello: 'world' });
   });
 });

@@ -4,12 +4,10 @@ const crypto = require('node:crypto');
 const qs = require('qs');
 const log = require('../lib/log');
 const { callerAddress } = require('./utils/apiSocket');
-const { readStructured } = require('../lib/routeInputs');
 const messageHelper = require('./messageHelper');
 const { resolveClientIp } = require('./utils/ingressCapture');
 const cacheManager = require('./utils/cacheManager').default;
 const { lruRateLimit } = require('./utils/rateLimit');
-const bodyLimit = require('./utils/bodyLimit');
 
 /**
  * The meeting point between a browser and a wallet that cannot reach it.
@@ -31,13 +29,6 @@ const bodyLimit = require('./utils/bodyLimit');
  * delivery, and capped per caller so one source cannot take the cache.
  */
 
-/**
- * The most a body may be when this end has to read it itself.
- *
- * Only the content types no mounted parser claims reach that path; a JSON body
- * is bounded by express.json before it gets here.
- */
-const MAX_BODY_SIZE = 10_000;
 const TXID_MAX_LENGTH = 500;
 const WS_POLL_INTERVAL = 500;
 // A payment button is pressed by a person, so a handful a second from one
@@ -101,7 +92,7 @@ function paymentRequest(req, res) {
  *
  * @param {object} req Request.
  * @param {object} res Response.
- * @param {object} payload The callback's body, however it was read.
+ * @param {object} payload The callback's body.
  * @returns {void}
  */
 function answerCallback(req, res, payload) {
@@ -150,40 +141,14 @@ function answerCallback(req, res, payload) {
 }
 
 /**
- * Takes the wallet's callback and leaves its transaction id for the listener.
- *
- * The wallet chooses its own content type, and only one parser is mounted. A
- * JSON body therefore arrives already parsed with its stream spent - waiting
- * on `end` for one waits forever, holding the connection open and answering
- * nothing - while every other type arrives unread. Which of the two happened
- * is read off the stream rather than the headers: what decides is whether
- * anything is left to read.
- *
+ * A wallet's callback: its transaction id, for the browser waiting on its payment
+ * id. The route declares the body, JSON or a form, and holds it to a few kilobytes.
  * @param {object} req Request.
  * @param {object} res Response.
  * @returns {void}
  */
 function receivePaymentCallback(req, res) {
-  if (req.readableEnded) {
-    answerCallback(req, res, req.body || {});
-    return;
-  }
-
-  let body = '';
-  let refused = false;
-
-  req.on('data', (data) => {
-    if (refused) return;
-    body += data;
-    refused = bodyLimit.refuseIfTooLarge(req, res, body, MAX_BODY_SIZE);
-  });
-
-  req.on('end', () => {
-    if (refused) return;
-    // JSON or a form; a body that is neither carries no field.
-    const payload = readStructured(body);
-    answerCallback(req, res, payload !== null && typeof payload === 'object' ? payload : {});
-  });
+  answerCallback(req, res, req.inputs.body ?? {});
 }
 
 /**
