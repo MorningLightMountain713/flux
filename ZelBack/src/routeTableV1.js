@@ -44,10 +44,10 @@ module.exports = [
   { method: 'get', path: '/daemon/getinfo', needs: DAEMON, handler: 'daemonService/daemonServiceControlRpcs#getInfoAPI' },
   { method: 'get', path: '/daemon/getfluxnodestatus', needs: DAEMON, cache: '60 seconds', handler: 'daemonService/daemonServiceFluxnodeRpcs#getFluxNodeStatusApi' },
   { method: 'get', path: '/daemon/getzelnodestatus', needs: DAEMON, cache: '60 seconds', handler: 'daemonService/daemonServiceFluxnodeRpcs#getFluxNodeStatusApi' }, // DEPRECATED
-  { method: 'get', path: '/daemon/listfluxnodes/:filter?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodes' },
-  { method: 'get', path: '/daemon/listzelnodes/:filter?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodes' }, // DEPRECATED
-  { method: 'get', path: '/daemon/viewdeterministicfluxnodelist/:filter?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodes' },
-  { method: 'get', path: '/daemon/viewdeterministiczelnodelist/:filter?', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodes' }, // DEPRECATED
+  { method: 'get', path: '/daemon/listfluxnodes/:filter?', needs: DAEMON, cache: '30 seconds', inputs: { filter: 'string?', limit: 'integer?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodes' },
+  { method: 'get', path: '/daemon/listzelnodes/:filter?', needs: DAEMON, cache: '30 seconds', inputs: { filter: 'string?', limit: 'integer?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodes' }, // DEPRECATED
+  { method: 'get', path: '/daemon/viewdeterministicfluxnodelist/:filter?', needs: DAEMON, cache: '30 seconds', inputs: { filter: 'string?', limit: 'integer?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodes' },
+  { method: 'get', path: '/daemon/viewdeterministiczelnodelist/:filter?', needs: DAEMON, cache: '30 seconds', inputs: { filter: 'string?', limit: 'integer?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodes' }, // DEPRECATED
   { method: 'get', path: '/daemon/getfluxnodecount', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceFluxnodeRpcs#getFluxNodeCount' },
   { method: 'get', path: '/daemon/getzelnodecount', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceFluxnodeRpcs#getFluxNodeCount' }, // DEPRECATED
   { method: 'get', path: '/daemon/getdoslist', needs: DAEMON, cache: '30 seconds', handler: 'daemonService/daemonServiceFluxnodeRpcs#getDOSList' },
@@ -392,14 +392,14 @@ module.exports = [
   { method: 'get', path: '/daemon/reindex', none: NONE.OPERATOR, handler: 'fluxService#reindexDaemon' },
   { method: 'get', path: '/daemon/createfluxnodekey', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#createFluxNodeKey' },
   { method: 'get', path: '/daemon/createzelnodekey', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#createFluxNodeKey' }, // DEPRECATED
-  { method: 'get', path: '/daemon/listfluxnodeconf/:filter?', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodeConf' },
-  { method: 'get', path: '/daemon/listzelnodeconf/:filter?', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodeConf' }, // DEPRECATED
+  { method: 'get', path: '/daemon/listfluxnodeconf/:filter?', needs: DAEMON, inputs: { filter: 'string?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodeConf' },
+  { method: 'get', path: '/daemon/listzelnodeconf/:filter?', needs: DAEMON, inputs: { filter: 'string?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#listFluxNodeConf' }, // DEPRECATED
   { method: 'get', path: '/daemon/getfluxnodeoutputs', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#getFluxNodeOutputs' },
   { method: 'get', path: '/daemon/getzelnodeoutputs', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#getFluxNodeOutputs' }, // DEPRECATED
-  { method: 'get', path: '/daemon/startfluxnode/:set?/:lockwallet?/:alias?', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#startFluxNode' },
-  { method: 'get', path: '/daemon/startzelnode/:set?/:lockwallet?/:alias?', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#startFluxNode' }, // DEPRECATED
-  { method: 'get', path: '/daemon/startdeterministicfluxnode/:alias?/:lockwallet?', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#startDeterministicFluxNode' },
-  { method: 'get', path: '/daemon/startdeterministiczelnode/:alias?/:lockwallet?', needs: DAEMON, handler: 'daemonService/daemonServiceFluxnodeRpcs#startDeterministicFluxNode' }, // DEPRECATED
+  { method: 'get', path: '/daemon/startfluxnode/:set?/:lockwallet?/:alias?', needs: DAEMON, inputs: { set: 'string?', lockwallet: 'boolean?', alias: 'string?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#startFluxNode' },
+  { method: 'get', path: '/daemon/startzelnode/:set?/:lockwallet?/:alias?', needs: DAEMON, inputs: { set: 'string?', lockwallet: 'boolean?', alias: 'string?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#startFluxNode' }, // DEPRECATED
+  { method: 'get', path: '/daemon/startdeterministicfluxnode/:alias?/:lockwallet?', needs: DAEMON, inputs: { alias: 'string?', lockwallet: 'boolean?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#startDeterministicFluxNode' },
+  { method: 'get', path: '/daemon/startdeterministiczelnode/:alias?/:lockwallet?', needs: DAEMON, inputs: { alias: 'string?', lockwallet: 'boolean?' }, handler: 'daemonService/daemonServiceFluxnodeRpcs#startDeterministicFluxNode' }, // DEPRECATED
   { method: 'get', path: '/daemon/verifychain/:checklevel?/:numblocks?', needs: DAEMON, inputs: { checklevel: 'integer?', numblocks: 'integer?' }, handler: 'daemonService/daemonServiceBlockchainRpcs#verifyChain' },
   { method: 'get', path: '/daemon/addnode/:node?/:command?', needs: DAEMON, inputs: { node: 'string?', command: 'string?' }, handler: 'daemonService/daemonServiceNetworkRpcs#addNode' },
   { method: 'get', path: '/daemon/clearbanned', needs: DAEMON, handler: 'daemonService/daemonServiceNetworkRpcs#clearBanned' },

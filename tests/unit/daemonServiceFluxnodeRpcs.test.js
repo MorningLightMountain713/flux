@@ -207,14 +207,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
 
     it('should trigger rpc, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const res = generateResponse();
       const expectedResponse = 'success';
 
@@ -225,42 +218,37 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'listfluxnodes', []);
     });
 
-    it('should trigger rpc, data passed in params, response passed', async () => {
+    it('should trigger rpc, inputs given, response passed', async () => {
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          filter: 'testing',
-        },
-        query: {
-          test2: 'test2',
-        },
-      };
+      const req = { inputs: { filter: 'testing' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
       await daemonServiceFluxnodeRpcs.listFluxNodes(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'listfluxnodes', [req.params.filter]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'listfluxnodes', [req.inputs.filter]);
     });
 
-    it('should trigger rpc, data passed in query, response passed', async () => {
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          filter: 'testing',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
+    it('answers the first nodes up to a limit', async () => {
+      daemonServiceUtilsStub.resolves({ status: 'success', data: ['a', 'b', 'c'] });
+      const res = { json: sinon.stub() };
 
-      await daemonServiceFluxnodeRpcs.listFluxNodes(req, res);
+      await daemonServiceFluxnodeRpcs.listFluxNodes({ inputs: { limit: 2 } }, res);
 
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'listfluxnodes', [req.query.filter]);
+      sinon.assert.calledOnceWithExactly(res.json, { status: 'success', data: ['a', 'b'] });
+    });
+
+    it('answers the whole list for a limit that is not a positive number of at most 7 digits', async () => {
+      const res = { json: sinon.stub() };
+
+      for (const limit of [0, -1, 10_000_000]) {
+        daemonServiceUtilsStub.resolves({ status: 'success', data: ['a', 'b', 'c'] });
+        // eslint-disable-next-line no-await-in-loop
+        await daemonServiceFluxnodeRpcs.listFluxNodes({ inputs: { limit } }, res);
+      }
+
+      expect(res.json.args.map(([answer]) => answer.data)).to.deep.equal([['a', 'b', 'c'], ['a', 'b', 'c'], ['a', 'b', 'c']]);
     });
   });
 
@@ -321,11 +309,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
 
     it('should throw error if user is unauthorized, response passed', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = {
-        params: {
-          filter: 'testfilter',
-        },
-      };
+      const req = { inputs: { filter: 'testfilter' } };
       const expectedResponse = {
         data: {
           code: 401,
@@ -342,38 +326,10 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       sinon.assert.notCalled(daemonServiceUtilsStub);
     });
 
-    it('should trigger rpc, all parameters passed in query, response passed', async () => {
-      verifyPrivilegeStub.returns(true);
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          filter: 'testfilter',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceFluxnodeRpcs.listFluxNodeConf(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'listzelnodeconf', [req.query.filter]);
-    });
-
     it('should trigger rpc, even without params', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test1: 'node1',
-          test2: 'myCommand',
-        },
-        query: {
-          test: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -383,14 +339,10 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'listzelnodeconf', []);
     });
 
-    it('should trigger rpc, all parameters passed in params, response passed', async () => {
+    it('should trigger rpc, all inputs given, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          filter: 'testfilter',
-        },
-      };
+      const req = { inputs: { filter: 'testfilter' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -398,7 +350,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
 
       expect(result).to.equal(`Response: ${expectedResponse}`);
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'listzelnodeconf', [req.params.filter]);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'listzelnodeconf', [req.inputs.filter]);
     });
   });
 
@@ -534,12 +486,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
 
     it('should throw error if user is unauthorized, response passed', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = {
-        params: {
-          lockwallet: 'false',
-          alias: 'alias1',
-        },
-      };
+      const req = { inputs: { alias: 'alias1', lockwallet: false } };
       const expectedResponse = {
         data: {
           code: 401,
@@ -556,15 +503,10 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       sinon.assert.notCalled(daemonServiceUtilsStub);
     });
 
-    it('should trigger rpc, all parameters passed in params as strings, response passed', async () => {
+    it('should trigger rpc, all inputs given as strings, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          lockwallet: 'false',
-          alias: 'alias1',
-        },
-      };
+      const req = { inputs: { alias: 'alias1', lockwallet: false } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -577,14 +519,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
     it('should trigger rpc, no lockwallet param, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          alias: 'alias1',
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { alias: 'alias1' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -597,14 +532,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
     it('should trigger rpc, no alias param, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          lockwallet: 'true',
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { lockwallet: true } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -614,39 +542,10 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'startdeterministiczelnode', [undefined, true]);
     });
 
-    it('should trigger rpc, all parameters passed in query, response passed', async () => {
-      verifyPrivilegeStub.returns(true);
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          lockwallet: true,
-          alias: 'alias1',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceFluxnodeRpcs.startDeterministicFluxNode(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'startdeterministiczelnode', ['alias1', true]);
-    });
-
     it('should trigger rpc, even without params', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test1: 'node1',
-          test2: 'myCommand',
-        },
-        query: {
-          test: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -656,15 +555,10 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'startdeterministiczelnode', [undefined, false]);
     });
 
-    it('should trigger rpc, all parameters passed in params, response passed', async () => {
+    it('should trigger rpc, all inputs given, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          lockwallet: false,
-          alias: 'alias1',
-        },
-      };
+      const req = { inputs: { alias: 'alias1', lockwallet: false } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -691,13 +585,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
 
     it('should throw error if user is unauthorized, response passed', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = {
-        params: {
-          lockwallet: 'false',
-          alias: 'alias1',
-          set: 'set1',
-        },
-      };
+      const req = { inputs: { set: 'set1', lockwallet: false, alias: 'alias1' } };
       const expectedResponse = {
         data: {
           code: 401,
@@ -717,15 +605,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
     it('should trigger rpc, no lockwallet param, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          alias: 'alias1',
-          set: 'set1',
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { set: 'set1', alias: 'alias1' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -738,15 +618,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
     it('should trigger rpc, no set param, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          alias: 'alias1',
-          lockwallet: false,
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { lockwallet: false, alias: 'alias1' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -759,15 +631,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
     it('should trigger rpc, no alias param, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          lockwallet: 'true',
-          set: 'set1',
-        },
-        query: {
-          test: 'test',
-        },
-      };
+      const req = { inputs: { set: 'set1', lockwallet: true } };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -777,40 +641,10 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'startzelnode', ['set1', 'true']);
     });
 
-    it('should trigger rpc, all parameters passed in query, response passed', async () => {
-      verifyPrivilegeStub.returns(true);
-      daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test: 'test',
-        },
-        query: {
-          lockwallet: false,
-          alias: 'alias1',
-          set: 'set1',
-        },
-      };
-      const expectedResponse = 'success';
-      const res = generateResponse();
-
-      await daemonServiceFluxnodeRpcs.startFluxNode(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'startzelnode', ['set1', false, 'alias1']);
-    });
-
     it('should trigger rpc, even without params', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          test1: 'node1',
-          test2: 'myCommand',
-        },
-        query: {
-          test: 'test2',
-        },
-      };
+      const req = { inputs: {} };
       const expectedResponse = 'success';
       const res = generateResponse();
 
@@ -820,16 +654,10 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'startzelnode', [undefined, undefined]);
     });
 
-    it('should trigger rpc, all parameters passed in params, response passed', async () => {
+    it('should trigger rpc, all inputs given, response passed', async () => {
       verifyPrivilegeStub.returns(true);
       daemonServiceUtilsStub.returns('success');
-      const req = {
-        params: {
-          lockwallet: false,
-          alias: 'alias1',
-          set: 'set1',
-        },
-      };
+      const req = { inputs: { set: 'set1', lockwallet: false, alias: 'alias1' } };
       const expectedResponse = 'success';
       const res = generateResponse();
 

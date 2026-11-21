@@ -1,6 +1,5 @@
 'use strict';
 
-const serviceHelper = require('../serviceHelper');
 const messageHelper = require('../messageHelper');
 const daemonServiceUtils = require('./daemonServiceUtils');
 const verificationHelper = require('../verificationHelper');
@@ -31,9 +30,7 @@ async function getFluxNodeStatusApi(req, res) {
  * @returns {object} Message.
  */
 async function listFluxNodes(req, res) {
-  let { filter } = req.params;
-  filter = filter || req.query.filter;
-  const { limit = null } = req.query;
+  const { filter, limit } = req.inputs;
 
   const rpccall = 'listfluxnodes';
   const rpcparameters = [];
@@ -44,13 +41,12 @@ async function listFluxNodes(req, res) {
 
   response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-  // we allow a 7 digit limit (zero is not allowed)
-  const limitResponse = limit
-    && response.status === 'success'
-    && /^[1-9]\d{0,6}$/.test(limit);
+  // A limit is a positive number of at most 7 digits; any other leaves the list whole.
+  const limitResponse = limit > 0
+    && limit < 10_000_000
+    && response.status === 'success';
 
   if (limitResponse) {
-    // slice works with string numbers so we don't need to convert
     response.data = response.data.slice(0, limit);
   }
 
@@ -65,8 +61,7 @@ async function listFluxNodes(req, res) {
  */
 async function listFluxNodeConf(req, res) { // practically useless
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
-  let { filter } = req.params;
-  filter = filter || req.query.filter;
+  const { filter } = req.inputs;
   if (authorized !== true) {
     response = messageHelper.errUnauthorizedMessage();
     return res.json(response);
@@ -168,10 +163,7 @@ async function getFluxNodeOutputs(req, res) {
  * @returns {object} Message.
  */
 async function startDeterministicFluxNode(req, res) {
-  let { alias, lockwallet } = req.params;
-  alias = alias || req.query.alias;
-  lockwallet = lockwallet ?? req.query.lockwallet ?? false;
-  lockwallet = serviceHelper.ensureBoolean(lockwallet);
+  const { alias, lockwallet = false } = req.inputs;
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
   if (authorized === true) {
     const rpccall = 'startdeterministiczelnode'; // startdeterministicfluxnode
@@ -194,10 +186,7 @@ async function startDeterministicFluxNode(req, res) {
  * @returns {object} Message.
  */
 async function startFluxNode(req, res) {
-  let { set, lockwallet, alias } = req.params;
-  set = set || req.query.set;
-  lockwallet = lockwallet ?? req.query.lockwallet;
-  alias = alias || req.query.alias;
+  const { set, lockwallet, alias } = req.inputs;
   const authorized = await verificationHelper.verifyPrivilege(Privilege.NODE_OPERATOR, authOf(req));
   if (authorized === true) {
     const rpccall = 'startzelnode'; // startfluxnode
