@@ -141,8 +141,12 @@ describe('registry and location reads wait for their store after a restart', fun
     const installed = async (name) => (await getAppContainerStatus(node().container, name, { all: true })) !== null;
     let endHeight;
 
+    // A node counts as synced with its scan this many blocks behind the daemon's tip
+    // (explorerService's EXPLORER_SYNCED_WITHIN), and answers its registry for the
+    // height it has scanned.
+    const SYNCED_WITHIN = 2;
     // Past the term, plus two expiry passes (every 8 blocks) on the nodes still up.
-    const EXPIRY_BUDGET = TERM + 16;
+    const EXPIRY_BUDGET = TERM + 16 + SYNCED_WITHIN;
     const listedElsewhere = async () => (await Promise.all(others().flatMap((i) => endedNames.map((n) => dbClient(i + 1).globalAppSpec(n)))))
       .filter(Boolean).length;
     // Mines one block at a time, each once every other node has processed the one before, until
@@ -206,7 +210,7 @@ describe('registry and location reads wait for their store after a restart', fun
 
       await crashFluxos(node().container, { hold: true });
       // the rest of the fleet has ended both
-      await mineUntil(async () => (await getState()).currentHeight > endHeight && await listedElsewhere() === 0,
+      await mineUntil(async () => (await getState()).currentHeight > endHeight + SYNCED_WITHIN && await listedElsewhere() === 0,
         { blocks: EXPIRY_BUDGET, label: 'both apps ended on every other node' });
     });
 
