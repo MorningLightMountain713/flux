@@ -34,6 +34,13 @@ describe('routeInputs', () => {
       expect(PARSERS.object('plain')).to.deep.equal({ plain: '' });
     });
 
+    it('reads a json value, and keeps text that is not JSON as text', () => {
+      expect(PARSERS.json('["t1a","t1b"]')).to.deep.equal(['t1a', 't1b']);
+      expect(PARSERS.json('{"a":1}')).to.deep.equal({ a: 1 });
+      expect(PARSERS.json('t1abc')).to.equal('t1abc');
+      expect(PARSERS.json(['t1a'])).to.deep.equal(['t1a']);
+    });
+
     it('takes text as text and a finite number as its text, and refuses an object', () => {
       expect(PARSERS.string('abc')).to.equal('abc');
       expect(PARSERS.string(42)).to.equal('42');

@@ -8,6 +8,8 @@
  *   inputs: { appname: 'string', force: 'boolean?' }
  *   body: 'object'                       the whole body, an object
  *   body: { appname: 'string', ... }     named fields of an object body
+ *   bodyLimit: '25mb'                    the most text a declared body may carry
+ *                                        (lib/bodyParser holds every other to its default)
  *
  * A type ending in `?` is optional: absent, it is undefined. An input is read from
  * the route's path, then from its query, as v1 clients send it either way. A body
@@ -71,8 +73,14 @@ const PARSERS = Object.freeze({
     if (isPlainObject(parsed)) return parsed;
     throw new InputError('is not an object');
   },
+  // A JSON value, or text that is not JSON as the text it is.
   json(value) {
-    return readStructured(value);
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
   },
 });
 
