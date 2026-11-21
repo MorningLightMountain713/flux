@@ -7,6 +7,7 @@ const sinon = require('sinon');
 const axios = require('axios');
 const config = require('config');
 
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const syncthingService = require('../../ZelBack/src/services/syncthingService');
@@ -194,12 +195,19 @@ describe('peerIdentityService', () => {
     it('serves the answer as a data message, and a refusal as an error message', async () => {
       const res = { json: sinon.stub().returnsArg(0) };
 
-      const ok = await peerIdentityService.identityAnswerAPI({ body: { challenge: CHALLENGE } }, res);
+      const ok = await peerIdentityService.identityAnswerAPI({ inputs: { body: { challenge: CHALLENGE } } }, res);
       expect(ok.status).to.equal('success');
       expect(ok.data.pubKey).to.equal(pub.a);
 
-      const refused = await peerIdentityService.identityAnswerAPI({ body: { challenge: 'nope' } }, res);
+      const refused = await peerIdentityService.identityAnswerAPI({ inputs: { body: { challenge: 'nope' } } }, res);
       expect(refused.status).to.equal('error');
+    });
+
+    // The route parses its body (lib/routeInputs): an absent body, or one that is
+    // not an object, never reaches the handler.
+    it('is routed with an object body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'peerIdentityService#identityAnswerAPI');
+      expect(route.body).to.equal('object');
     });
   });
 

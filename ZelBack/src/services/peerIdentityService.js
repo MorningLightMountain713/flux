@@ -27,7 +27,6 @@ const axios = require('axios');
 const config = require('config');
 const log = require('../lib/log');
 const messageHelper = require('./messageHelper');
-const serviceHelper = require('./serviceHelper');
 const fluxNetworkHelper = require('./fluxNetworkHelper');
 const fluxCommunicationUtils = require('./fluxCommunicationUtils');
 const verificationHelper = require('./verificationHelper');
@@ -334,7 +333,7 @@ function answerSealer(purpose, body) {
  */
 async function identityAnswerAPI(req, res) {
   try {
-    const answer = await identityAnswer(serviceHelper.ensureObject(req.body));
+    const answer = await identityAnswer(req.inputs.body);
     return res.json(messageHelper.createDataMessage(answer));
   } catch (error) {
     log.warn(`identityAnswer - ${error.message}`);

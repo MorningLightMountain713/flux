@@ -165,7 +165,7 @@ module.exports = [
   { method: 'post', path: '/flux/portsinuse', none: NONE.PEER, body: 'object?', handler: 'appNetwork/portManager#portsInUseApi' },
   // Which node this is, signed over the caller's challenge. POST because the
   // challenge is a body, and uncached because every answer is to one challenge.
-  { method: 'post', path: '/flux/identity', none: NONE.PEER, handler: 'peerIdentityService#identityAnswerAPI' },
+  { method: 'post', path: '/flux/identity', none: NONE.PEER, body: 'object', handler: 'peerIdentityService#identityAnswerAPI' },
   // Whether this node's calls to other nodes reach them, from the state the
   // scheduled check holds.
   { method: 'get', path: '/flux/outboundpath', guards: ['rejectQueryParameters'], none: NONE.PROCESS, handler: 'outboundPathService#outboundPathAPI' },
