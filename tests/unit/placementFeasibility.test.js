@@ -3,6 +3,7 @@ const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 
 const cidrUtils = require('../../ZelBack/src/services/utils/cidrUtils');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 // Real specs, not object literals. placementComputation reads `spec.placement`,
 // which every version builds and no hand-written literal carries - a literal
 // with a `geolocation` key is the v8 SERIALIZED shape, and passing it is the
@@ -747,8 +748,15 @@ describe('placementFeasibility tests', () => {
   describe('placementFeasibilityAPI', () => {
     function run(body) {
       const res = { json: sinon.stub(), status: sinon.stub() };
-      return placementFeasibility.placementFeasibilityAPI({ body }, res).then(() => res.json.firstCall.args[0]);
+      return placementFeasibility.placementFeasibilityAPI({ inputs: { body } }, res).then(() => res.json.firstCall.args[0]);
     }
+
+    // The route parses its body (lib/routeInputs): a body that is not an object
+    // never reaches the handler.
+    it('is routed with an object body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appPlacement/placementFeasibility#placementFeasibilityAPI');
+      expect(route.body).to.equal('object');
+    });
 
     describe('authorisation', () => {
       it('refuses a caller without a signed-in Flux ID', async () => {
@@ -853,6 +861,8 @@ describe('placementFeasibility tests', () => {
     it('rejects invalid instances and geolocation input', async () => {
       const bad = await run({ instances: 'lots' });
       expect(bad.status).to.equal('error');
+      const text = await run({ instances: '3' });
+      expect(text.status).to.equal('error');
       const tooMany = await run({ instances: 101 });
       expect(tooMany.status).to.equal('error');
       const badGeo = await run({ instances: 3, geolocation: [42] });
@@ -912,13 +922,13 @@ describe('placementFeasibility tests', () => {
       );
     });
 
-    it('refuses an empty or unparsed body instead of answering about a default spec', async () => {
+    it('refuses an empty body instead of answering about a default spec', async () => {
       const rejectsEmpty = async (body) => {
         try {
           await placementFeasibility.placementAdvice(body);
           throw new Error('expected rejection');
         } catch (error) {
-          expect(error.message).to.include('Empty or unparsed request body');
+          expect(error.message).to.include('Empty request body');
         }
       };
       await rejectsEmpty({});
@@ -1039,7 +1049,7 @@ describe('placementFeasibility tests', () => {
 
     it('the API answers 503 for unavailable states', async () => {
       const res = { json: sinon.stub(), status: sinon.stub() };
-      await placementFeasibility.placementFeasibilityAPI({ body: { instances: 3, geolocation: ['acAS_BH'] } }, res);
+      await placementFeasibility.placementFeasibilityAPI({ inputs: { body: { instances: 3, geolocation: ['acAS_BH'] } } }, res);
       expect(res.status.calledWith(503)).to.equal(true);
       expect(res.json.firstCall.args[0].status).to.equal('error');
       const locationsRes = { json: sinon.stub(), status: sinon.stub() };

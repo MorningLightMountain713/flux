@@ -345,7 +345,7 @@ module.exports = [
   // record to an instance of the app. Owner-verified on the broadcast path;
   // the answer is the generation this node holds afterwards.
   { method: 'post', path: '/flux/quorumgrant/teach', none: NONE.PEER, body: { record: 'object' }, handler: 'quorumGrant/grantPeerController#teach' },
-  { method: 'post', path: '/apps/placementfeasibility', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, handler: 'appPlacement/placementFeasibility#placementFeasibilityAPI' }, // fault domains and per-domain instance share for a prospective spec
+  { method: 'post', path: '/apps/placementfeasibility', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, body: 'object', handler: 'appPlacement/placementFeasibility#placementFeasibilityAPI' }, // fault domains and per-domain instance share for a prospective spec
   { method: 'get', path: '/apps/placementlocations', guards: ['rejectQueryParameters'], none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appPlacement/placementFeasibility#placementLocationsAPI' }, // node, fault-domain and tier counts per continent/country
   { method: 'get', path: '/apps/registrationinformation', none: NONE.WITHDRAWN, handler: 'appDatabase/registryManager#registrationInformation' },
   { method: 'get', path: '/apps/deploymentinformation', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/deploymentInfoService#deploymentInformation' },

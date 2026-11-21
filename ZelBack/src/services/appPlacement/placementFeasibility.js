@@ -33,7 +33,6 @@ const fluxCommunicationUtils = require('../fluxCommunicationUtils');
 const networkStateService = require('../networkStateService');
 const nodeConfirmationService = require('../nodeConfirmationService');
 const messageHelper = require('../messageHelper');
-const serviceHelper = require('../serviceHelper');
 const cidrUtils = require('../utils/cidrUtils');
 const verificationHelper = require('../verificationHelper');
 const { bareIp } = require('../utils/socketAddressUtils');
@@ -697,13 +696,11 @@ function geolocationEntries(spec) {
  * @returns {Promise<object>} Feasibility plus the advice fields
  */
 async function placementAdvice(spec) {
-  // An unparsed body reaches here as {} - answering about a default spec would
-  // advise a purchase the caller never described. This endpoint requires
-  // Content-Type: application/json, which is what makes req.body exist.
+  // Answering about a default spec would advise a purchase the caller never described.
   if (!spec || typeof spec !== 'object' || Array.isArray(spec) || Object.keys(spec).length === 0) {
-    throw new Error('Empty or unparsed request body - send JSON with Content-Type: application/json');
+    throw new Error('Empty request body - send the prospective spec as JSON');
   }
-  const instances = serviceHelper.ensureNumber(spec.instances ?? config.get('fluxapps.minimumInstances'));
+  const instances = spec.instances ?? config.get('fluxapps.minimumInstances');
   if (!Number.isInteger(instances) || instances < 1 || instances > config.get('fluxapps.maximumInstances')) {
     throw new Error('Invalid instances specified');
   }
@@ -765,7 +762,7 @@ async function placementFeasibilityAPI(req, res) {
       res.json(messageHelper.errUnauthorizedMessage());
       return;
     }
-    const response = messageHelper.createDataMessage(await placementAdvice(req.body ?? {}));
+    const response = messageHelper.createDataMessage(await placementAdvice(req.inputs.body));
     res.json(response);
   } catch (error) {
     // rejected input and unavailable data are both ordinary answers here - a
