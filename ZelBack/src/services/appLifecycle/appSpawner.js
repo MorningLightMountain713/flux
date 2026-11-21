@@ -183,22 +183,26 @@ function initialize() {
 let earlierClaimsWithdrawn = false;
 
 /**
- * Withdraws every installing claim this node's address holds that no install in
- * this process holds: an install does not outlive the process that ran it, and its
- * claim would otherwise stand until it expires, keeping this node from the app and
- * counted by its peers as an instance. Done once per process, once peers accept
- * this node's messages; until then each pass asks again.
+ * Withdraws every installing claim this node's address holds for an instance it
+ * holds no record of and no install in this process holds: a claim made before
+ * this process started whose install never began. Its seat goes back to the
+ * placement; an instance with a record resumes, and this node's announcement
+ * claims it. Done once per process, once peers accept this node's messages; until
+ * then each pass asks again.
  * @returns {Promise<void>}
  */
 async function withdrawEarlierClaims() {
   if (earlierClaimsWithdrawn || !nodeConfirmationService.canSendMessages()) return;
   const ip = await fluxNetworkHelper.getLocalSocketAddress();
   if (!ip) return;
+  const held = new Set((await appRecords.hostedInstances().keys()).map(appRecords.instanceKey));
   const earlier = (await registryManager.appInstallingLocation())
-    .filter((row) => row.ip === ip && !globalState.installingApps.has(row.name));
+    .filter((row) => row.ip === ip
+      && !globalState.installingApps.has(row.name)
+      && !held.has(appRecords.instanceKey(row)));
   // eslint-disable-next-line no-restricted-syntax
   for (const row of earlier) {
-    log.info(`trySpawningGlobalApplication - withdrawing the installing claim on ${row.name} this node held before it started`);
+    log.info(`trySpawningGlobalApplication - withdrawing the installing claim on ${row.name} this node made before it started, whose install never began`);
     // eslint-disable-next-line no-await-in-loop
     await broadcastInstallingCleared(row.name, ip, row.replica ?? null);
   }

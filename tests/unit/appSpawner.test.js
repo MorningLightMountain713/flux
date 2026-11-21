@@ -318,8 +318,12 @@ describe('appSpawner tests', () => {
           apps: async () => (await (opts.installedApps ?? sinon.stub().resolves([]))()).map((record) => installedRecord(record)),
           // Identities already installed here; empty means the spawn gate still
           // owes every assigned identity, which is the default fixture state.
-          keys: async (name) => (await (opts.installedIdentities ?? sinon.stub().resolves([]))(name)).map((replica) => ({ name, replica })),
+          keys: async (name) => (name == null
+            // every instance this node holds a record of
+            ? opts.heldKeys ?? []
+            : (await (opts.installedIdentities ?? sinon.stub().resolves([]))(name)).map((replica) => ({ name, replica }))),
         }),
+        instanceKey: ({ name, replica }) => `${String(name).toLowerCase()}\u0000${replica ?? ''}`,
       },
       '../appDatabase/appsRepository': {
         countRunningByApp: countRunningByAppStub,
@@ -1352,12 +1356,15 @@ describe('appSpawner tests', () => {
         globalStateStub.installingApps.clear();
       });
 
-      it('withdraws each one no install here holds, once, before the first pass', async () => {
+      it('withdraws each one whose install never began, once, before the first pass', async () => {
         const broadcastAllStub = sinon.stub().resolves();
-        buildModule({ broadcastAllStub });
+        // 'Resumed' and seat s2 of 'seat' have records here: their installs resume.
+        buildModule({ broadcastAllStub, heldKeys: [{ name: 'Resumed', replica: null }, { name: 'seat', replica: 's2' }] });
         registryManagerStub.appInstallingLocation.resolves([
           { name: 'gone', ip: MY_ADDR, replica: null },
           { name: 'seat', ip: MY_ADDR, replica: 's1' },
+          { name: 'seat', ip: MY_ADDR, replica: 's2' },
+          { name: 'resumed', ip: MY_ADDR, replica: null },
           { name: 'elsewhere', ip: '10.9.9.9:16127', replica: null },
           { name: 'live', ip: MY_ADDR, replica: null },
         ]);
