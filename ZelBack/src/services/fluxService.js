@@ -986,7 +986,7 @@ async function adjustLogLevel(req, res) {
     return res ? res.json(errMessage) : errMessage;
   }
 
-  const loglevel = req.params.loglevel || req.query.loglevel;
+  const { loglevel } = req.inputs;
   if (!loglevel) {
     const message = messageHelper.createDataMessage({ logLevel: log.getLevel() });
     return res ? res.json(message) : message;
@@ -1068,7 +1068,7 @@ function getFluxVersion() {
  */
 function getFluxVersionAPI(req, res) {
   // An observer this node asked to reach it calls here with the ask's nonce.
-  const nonce = req.query?.availabilityNonce;
+  const { availabilityNonce: nonce } = req.inputs;
   if (availabilitySourceTest.isNonce(nonce)) availabilitySourceTest.record(nonce, req.socket?.remoteAddress);
   res.json(messageHelper.createDataMessage(getFluxVersion()));
 }
@@ -1390,8 +1390,8 @@ function renderLogRecord(record) {
 }
 
 /**
- * Optional filters from an endpoint's query string. All backward compatible —
- * absent params mean the pre-filter behavior.
+ * Optional filters from a log endpoint's declared inputs; an absent one does
+ * not filter.
  * - lines: keep only the last N (capped; tails default to 100 regardless)
  * - since: ISO 8601 timestamp, or relative <N>{s|m|h|d} (e.g. "30m", "2h")
  * - grep: case-insensitive substring over the rendered line
@@ -1399,10 +1399,7 @@ function renderLogRecord(record) {
 function parseLogFilters(query) {
   const q = query || {};
   const filters = {};
-  if (q.lines !== undefined) {
-    const n = Number.parseInt(q.lines, 10);
-    if (Number.isFinite(n) && n > 0) filters.tail = Math.min(n, 100_000);
-  }
+  if (q.lines > 0) filters.tail = Math.min(q.lines, 100_000);
   if (q.since) {
     const rel = /^(\d+)([smhd])$/.exec(String(q.since));
     const cutoff = rel
@@ -1487,7 +1484,7 @@ async function readFluxLog(level, { tail = null, since = null, grep = null } = {
  * @returns {Promise<void>}
  */
 async function fluxLog(req, res, filelog) {
-  const text = await readFluxLog(filelog, parseLogFilters(req && req.query));
+  const text = await readFluxLog(filelog, parseLogFilters(req && req.inputs));
   res.attachment(`${filelog}.log`);
   res.send(text);
 }
@@ -1588,7 +1585,7 @@ async function tailFluxLog(req, res, logfile) {
   }
 
   try {
-    const stdout = await readFluxLog(logfile, { tail: 100, ...parseLogFilters(req && req.query) });
+    const stdout = await readFluxLog(logfile, { tail: 100, ...parseLogFilters(req && req.inputs) });
     const message = messageHelper.createSuccessMessage(stdout);
     res.json(message);
   } catch (error) {
@@ -2350,15 +2347,11 @@ async function streamChain(req, res) {
     }
 
     let fluxdRunning = null;
-    let compress = false;
-    let safe = true;
-
-    const processedBody = serviceHelper.ensureObject(req.body);
 
     // use unsafe for the client end to illistrate that they should think twice before using
     // it, and use safe here for readability
-    safe = processedBody.unsafe !== true;
-    compress = processedBody.compress || false;
+    const { unsafe = false, compress = false } = req.inputs.body;
+    const safe = !unsafe;
 
     if (!safe && compress) {
       safeSetResponseStatus(res, 422, 'Unable to compress blockchain in unsafe mode, it will corrupt new db.');

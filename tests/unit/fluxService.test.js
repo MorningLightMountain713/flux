@@ -64,6 +64,7 @@ const fsPromisesStubs = {
   writeFile: sinon.stub().resolves(), // Shared writeFile stub
 };
 
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const fluxService = proxyquire(
   '../../ZelBack/src/services/fluxService',
   {
@@ -1163,7 +1164,7 @@ describe('fluxService tests', () => {
         status: 'error',
       };
 
-      const response = await fluxService.adjustLogLevel({ params: {}, query: {} }, res);
+      const response = await fluxService.adjustLogLevel({ inputs: {} }, res);
 
       expect(response).to.eql(`Response: ${expectedResponse}`);
       sinon.assert.calledWithExactly(res.json, expectedResponse);
@@ -1173,7 +1174,7 @@ describe('fluxService tests', () => {
       verifyPrivilegeStub.returns(true);
       const res = generateResponse();
 
-      await fluxService.adjustLogLevel({ params: {}, query: {} }, res);
+      await fluxService.adjustLogLevel({ inputs: {} }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, {
         status: 'success',
@@ -1185,7 +1186,7 @@ describe('fluxService tests', () => {
       verifyPrivilegeStub.returns(true);
       const res = generateResponse();
 
-      await fluxService.adjustLogLevel({ params: { loglevel: 'debug' }, query: {} }, res);
+      await fluxService.adjustLogLevel({ inputs: { loglevel: 'debug' } }, res);
 
       expect(logLib.getLevel()).to.equal('debug');
       sinon.assert.calledOnceWithExactly(res.json, {
@@ -1202,7 +1203,7 @@ describe('fluxService tests', () => {
       verifyPrivilegeStub.returns(true);
       const res = generateResponse();
 
-      await fluxService.adjustLogLevel({ params: { loglevel: 'shouty' }, query: {} }, res);
+      await fluxService.adjustLogLevel({ inputs: { loglevel: 'shouty' } }, res);
 
       expect(logLib.getLevel()).to.equal(originalLevel);
       sinon.assert.calledOnceWithExactly(res.json, {
@@ -1397,14 +1398,14 @@ describe('fluxService tests', () => {
         data: version,
       };
 
-      fluxService.getFluxVersionAPI({}, res);
+      fluxService.getFluxVersionAPI({ inputs: {} }, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
     });
 
     it('records the address an availability observer\'s call came from, by its nonce', async () => {
       const nonce = availabilitySourceTest.open('1.2.3.4');
-      fluxService.getFluxVersionAPI({ query: { availabilityNonce: nonce }, socket: { remoteAddress: '::ffff:10.0.0.1' } }, generateResponse());
+      fluxService.getFluxVersionAPI({ inputs: { availabilityNonce: nonce }, socket: { remoteAddress: '::ffff:10.0.0.1' } }, generateResponse());
       expect(availabilitySourceTest.close(nonce)).to.deep.equal({ verdict: 'mismatch', seenFrom: '10.0.0.1' });
     });
   });
@@ -1834,18 +1835,18 @@ describe('fluxService tests', () => {
       expect(res.send.firstCall.args[0]).to.not.include('journal info');
     });
 
-    it('honors lines, since, and grep query filters', async () => {
+    it('honors lines, since, and grep filters', async () => {
       const res1 = generateResponse();
-      await fluxService.fluxLog({ query: { grep: 'WARN' } }, res1, 'debug');
+      await fluxService.fluxLog({ inputs: { grep: 'WARN' } }, res1, 'debug');
       expect(res1.send.firstCall.args[0]).to.equal('2026-07-18T10:00:01.000Z WARN a warn line');
 
       const res2 = generateResponse();
-      await fluxService.fluxLog({ query: { lines: '1' } }, res2, 'debug');
+      await fluxService.fluxLog({ inputs: { lines: 1 } }, res2, 'debug');
       expect(res2.send.firstCall.args[0]).to.equal('a stray non-json stdout line');
 
       // since drops older records and unstamped strays
       const res3 = generateResponse();
-      await fluxService.fluxLog({ query: { since: '2026-07-18T10:00:01.500Z' } }, res3, 'debug');
+      await fluxService.fluxLog({ inputs: { since: '2026-07-18T10:00:01.500Z' } }, res3, 'debug');
       const text = res3.send.firstCall.args[0];
       expect(text).to.include('ERROR boom');
       expect(text).to.not.include('a warn line');
@@ -1856,7 +1857,7 @@ describe('fluxService tests', () => {
       sinkInfoStub.returns({ journald: true, file: null });
       const runCmdStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: '' });
       const res = generateResponse();
-      await fluxService.fluxLog({ query: { since: '2026-07-18T10:00:00.000Z' } }, res, 'debug');
+      await fluxService.fluxLog({ inputs: { since: '2026-07-18T10:00:00.000Z' } }, res, 'debug');
       const { params } = runCmdStub.firstCall.args[1];
       const sinceIdx = params.indexOf('--since');
       expect(sinceIdx).to.be.greaterThan(-1);
@@ -1923,10 +1924,10 @@ describe('fluxService tests', () => {
       expect(payload.data.message).to.include('INFO tail me');
     });
 
-    it('applies query filters on tails too', async () => {
+    it('applies filters on tails too', async () => {
       verifyPrivilegeStub.returns(true);
       const res = generateResponse();
-      await fluxService.tailFluxLog({ query: { grep: 'no-such-text' } }, res, 'info');
+      await fluxService.tailFluxLog({ inputs: { grep: 'no-such-text' } }, res, 'info');
       expect(res.json.firstCall.args[0].data.message).to.equal('');
     });
 
@@ -2750,6 +2751,11 @@ describe('fluxService tests', () => {
       sinon.restore();
     });
 
+    it('is routed with unsafe and compress optional booleans in its body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxService#streamChain');
+      expect(route.body).to.deep.equal({ unsafe: 'boolean?', compress: 'boolean?' });
+    });
+
     it('should return 422 if streaming is disabled', async () => {
       const res = generateResponse();
       fluxService.disableStreaming();
@@ -2805,7 +2811,7 @@ describe('fluxService tests', () => {
 
     it('should return 500 if any chain folders are missing', async () => {
       const res = generateResponse();
-      const req = { socket: { remoteAddress: '10.20.30.40' } };
+      const req = { socket: { remoteAddress: '10.20.30.40' }, inputs: { body: {} } };
 
       osStub.returns('/home/testuser');
 
@@ -2820,7 +2826,7 @@ describe('fluxService tests', () => {
 
     it('should return 422 if unsafe and compression requested', async () => {
       const res = generateResponse();
-      const req = { socket: { remoteAddress: '10.20.30.40' }, body: { unsafe: true, compress: true } };
+      const req = { socket: { remoteAddress: '10.20.30.40' }, inputs: { body: { unsafe: true, compress: true } } };
 
       osStub.returns('/home/testuser');
       // Use callsFake to ensure each call to stat returns the right value
@@ -2835,7 +2841,7 @@ describe('fluxService tests', () => {
 
     it('should return 503 when fluxd still running when in safe mode', async () => {
       const res = generateResponse();
-      const req = { socket: { remoteAddress: '10.20.30.40' } };
+      const req = { socket: { remoteAddress: '10.20.30.40' }, inputs: { body: {} } };
 
       osStub.returns('/home/testuser');
       fsPromisesStubs.stat.resolves({ isDirectory: () => true });
@@ -2851,7 +2857,7 @@ describe('fluxService tests', () => {
     it('should set Approx-Content-Length response header with expected value', async () => {
       const received = [];
 
-      const req = { socket: { remoteAddress: '10.20.30.40' } };
+      const req = { socket: { remoteAddress: '10.20.30.40' }, inputs: { body: {} } };
 
       const res = new Writable({
         write(chunk, encoding, done) {
@@ -2914,7 +2920,7 @@ describe('fluxService tests', () => {
     it('should stream chain uncompressed when no compression requested', async () => {
       const received = [];
 
-      const req = { socket: { remoteAddress: '10.20.30.40' } };
+      const req = { socket: { remoteAddress: '10.20.30.40' }, inputs: { body: {} } };
       const daemonServiceError = new Error();
       daemonServiceError.code = 'ECONNREFUSED';
 
@@ -2948,7 +2954,7 @@ describe('fluxService tests', () => {
     it('should stream chain compressed when compression requested', async () => {
       const received = [];
 
-      const req = { socket: { remoteAddress: '10.20.30.40' }, body: { compress: true } };
+      const req = { socket: { remoteAddress: '10.20.30.40' }, inputs: { body: { compress: true } } };
 
       const daemonServiceError = new Error();
       daemonServiceError.code = 'ECONNREFUSED';

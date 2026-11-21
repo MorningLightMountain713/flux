@@ -117,7 +117,7 @@ module.exports = [
   { method: 'get', path: '/flux/uplink', guards: ['rejectQueryParameters'], none: NONE.PROCESS, handler: 'uplinkService#uplinkAPI' },
   { method: 'get', path: '/flux/kernel', guards: ['rejectQueryParameters'], none: NONE.PROCESS, cache: '60 seconds', handler: 'kernelService#kernelAPI' },
   { method: 'get', path: '/flux/timezone', none: NONE.PROCESS, handler: 'fluxService#getFluxTimezoneAPI' },
-  { method: 'get', path: '/flux/version', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxService#getFluxVersionAPI' },
+  { method: 'get', path: '/flux/version', none: NONE.PROCESS, cache: '30 seconds', inputs: { availabilityNonce: 'string?' }, handler: 'fluxService#getFluxVersionAPI' },
   { method: 'get', path: '/flux/nodejsversions', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxService#getNodeJsVersionsAPI' },
   { method: 'get', path: '/flux/ip', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxService#getFluxIPAPI' },
   { method: 'get', path: '/flux/staticip', none: NONE.PROCESS, cache: '30 seconds', handler: 'fluxService#isStaticIPapi' },
@@ -449,7 +449,7 @@ module.exports = [
   { method: 'get', path: '/flux/restartbenchmark', none: NONE.OPERATOR, handler: 'fluxService#restartBenchmark' },
   { method: 'get', path: '/flux/startdaemon', none: NONE.OPERATOR, handler: 'fluxService#startDaemon' },
   { method: 'get', path: '/flux/restartdaemon', none: NONE.OPERATOR, handler: 'fluxService#restartDaemon' },
-  { method: 'get', path: '/flux/loglevel/:loglevel?', none: NONE.OPERATOR, handler: 'fluxService#adjustLogLevel' },
+  { method: 'get', path: '/flux/loglevel/:loglevel?', none: NONE.OPERATOR, inputs: { loglevel: 'string?' }, handler: 'fluxService#adjustLogLevel' },
   // What this node reports it is running, read from the working tree it was deployed
   // from. A diagnostic for whoever switches the branch below, and only that: it is the
   // node's own account of itself, so it answers what is on disk rather than settling
@@ -469,14 +469,14 @@ module.exports = [
   { method: 'get', path: '/flux/benchmarkdebug', none: NONE.PROCESS, handler: 'fluxService#benchmarkDebug' },
   { method: 'get', path: '/flux/taildaemondebug', none: NONE.PROCESS, handler: 'fluxService#tailDaemonDebug' },
   { method: 'get', path: '/flux/tailbenchmarkdebug', none: NONE.PROCESS, handler: 'fluxService#tailBenchmarkDebug' },
-  { method: 'get', path: '/flux/errorlog', none: NONE.PROCESS, handler: 'fluxService#fluxErrorLog' },
-  { method: 'get', path: '/flux/warnlog', none: NONE.PROCESS, handler: 'fluxService#fluxWarnLog' },
-  { method: 'get', path: '/flux/debuglog', none: NONE.PROCESS, handler: 'fluxService#fluxDebugLog' },
-  { method: 'get', path: '/flux/infolog', none: NONE.PROCESS, handler: 'fluxService#fluxInfoLog' },
-  { method: 'get', path: '/flux/tailerrorlog', none: NONE.PROCESS, handler: 'fluxService#tailFluxErrorLog' },
-  { method: 'get', path: '/flux/tailwarnlog', none: NONE.PROCESS, handler: 'fluxService#tailFluxWarnLog' },
-  { method: 'get', path: '/flux/taildebuglog', none: NONE.PROCESS, handler: 'fluxService#tailFluxDebugLog' },
-  { method: 'get', path: '/flux/tailinfolog', none: NONE.PROCESS, handler: 'fluxService#tailFluxInfoLog' },
+  { method: 'get', path: '/flux/errorlog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#fluxErrorLog' },
+  { method: 'get', path: '/flux/warnlog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#fluxWarnLog' },
+  { method: 'get', path: '/flux/debuglog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#fluxDebugLog' },
+  { method: 'get', path: '/flux/infolog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#fluxInfoLog' },
+  { method: 'get', path: '/flux/tailerrorlog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#tailFluxErrorLog' },
+  { method: 'get', path: '/flux/tailwarnlog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#tailFluxWarnLog' },
+  { method: 'get', path: '/flux/taildebuglog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#tailFluxDebugLog' },
+  { method: 'get', path: '/flux/tailinfolog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#tailFluxInfoLog' },
   { method: 'get', path: '/flux/broadcastmessage/:data?', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageFromUser' },
   { method: 'get', path: '/flux/broadcastmessagetooutgoing/:data?', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageToOutgoingFromUser' },
   { method: 'get', path: '/flux/broadcastmessagetoincoming/:data?', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageToIncomingFromUser' },
@@ -592,7 +592,7 @@ module.exports = [
   { method: 'post', path: '/daemon/getaddressutxos', needs: DAEMON, body: { addresses: 'json', chainInfo: 'boolean?' }, handler: 'daemonService/daemonServiceAddressRpcs#getAddressUtxos' },
   { method: 'post', path: '/daemon/getaddressmempool', needs: DAEMON, body: { addresses: 'json' }, handler: 'daemonService/daemonServiceAddressRpcs#getAddressMempool' },
   { method: 'get', path: '/flux/streamchainpreparation', none: NONE.PROCESS, handler: 'fluxService#streamChainPreparation' },
-  { method: 'post', path: '/flux/streamchain', none: NONE.PROCESS, handler: 'fluxService#streamChain' },
+  { method: 'post', path: '/flux/streamchain', none: NONE.PROCESS, body: { unsafe: 'boolean?', compress: 'boolean?' }, handler: 'fluxService#streamChain' },
 
   // POST PROTECTED API - USER LEVEL
   { method: 'post', path: '/id/logoutspecificsession', none: NONE.OWN_ANSWER, handler: 'idService#logoutSpecificSession' }, // requires the knowledge of a session loginPhrase so users level is sufficient and user cannot logout another user as he does not know the loginPhrase.
