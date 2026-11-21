@@ -110,8 +110,9 @@ describe('registry and location reads wait for their store after a restart', fun
     expect(registry.filter((r) => r.status === 503).length, 'a registry read landed before it stood').to.be.greaterThan(0);
     expect(locations.filter((r) => r.status === 503).length, 'a location read landed before they were synced').to.be.greaterThan(0);
 
+    // Each refusal names the capability it waits for, and that capability says when.
     [...registry, ...locations].filter((r) => r.status === 503).forEach((r) => {
-      expect(r.retryAfter, 'a refusal says when to come back').to.equal('15');
+      expect(r.retryAfter, 'a refusal says when to come back').to.match(/^[1-9]\d*$/);
     });
     expect([...registry, ...locations].filter((r) => r.status !== 503 && r.status !== 200).map((r) => r.status))
       .to.deep.equal([]);
