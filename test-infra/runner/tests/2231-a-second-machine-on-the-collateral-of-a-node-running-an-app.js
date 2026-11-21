@@ -237,7 +237,9 @@ describe('a second machine installed afresh on the collateral of a node running 
     await waitFor(async () => (await collateralAt(env)) === listedAt(COPY), {
       timeout: COLLATERAL_MS, interval: 5000, label: 'the collateral listed at the second machine',
     });
-    await waitFor(async () => (await dosStateOf(env, COPY)) === 0, {
+    // In service is below the limit: a node short of peers accrues a fraction of a
+    // point a minute while it serves.
+    await waitFor(async () => (await dosStateOf(env, COPY)) < OUT_OF_SERVICE, {
       timeout: 180000, interval: 5000, label: 'the second machine back in service',
     });
     const alive = [BYSTANDER, OTHER, COPY];
