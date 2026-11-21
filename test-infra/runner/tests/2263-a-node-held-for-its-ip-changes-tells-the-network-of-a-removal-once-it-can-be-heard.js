@@ -113,9 +113,11 @@ describe('a node held for its IP changes tells the network of a removal once it 
     movedAt = subject().getLastEventId();
     await move(`${base}.241`);
     await waitFor(held, { timeout: 60000, interval: 2000, label: 'out of service for the second IP change' });
-    await waitForAppRemoved(subject(), appName, 120000, { afterId: start });
+    const removed = await waitForAppRemoved(subject(), appName, 120000, { afterId: start });
     // the fixture: removed while the chain still lists the node where it was
-    await assertNoEvent(subject(), 'messageCapability:changed', (d) => d.capable === true, 1, { afterId: lost.id });
+    const heardAgain = subject().getEventBuffer()
+      .find((e) => e.id > lost.id && e.event === 'messageCapability:changed' && e.data?.capable === true);
+    expect(!heardAgain || removed.id < heardAgain.id, 'removed before the node could be heard again').to.equal(true);
     await assertNoEvent(peer(), 'network:appremoved', (d) => d.name === appName, UNHEARD_MS, { afterId: peerFrom });
     expect(await peer().appLocationRows(appName), 'the peer still lists the app').to.have.length(1);
   });

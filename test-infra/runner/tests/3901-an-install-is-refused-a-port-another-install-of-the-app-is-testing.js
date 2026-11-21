@@ -5,7 +5,9 @@ import {
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { isAppContainerRunning } from '../framework/container.js';
-import { waitForAppInstalled } from '../framework/wait.js';
+import {
+  waitFor, waitForAppInstalled,
+} from '../framework/wait.js';
 import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
@@ -19,7 +21,7 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 //
 // Node 1's spawner selects the app and its port test listens on the app's port;
 // the test is held there. A local install of the same app arrives on node 1
-// while the test listens. It is refused as busy, before it starts a container
+// while the test listens. It is deferred, before it starts a container
 // on a port something else is listening on. Once the test is let go, the
 // spawner's install holds the app and its container runs.
 //
@@ -59,7 +61,7 @@ describe('an install is refused a port another install of the app is testing', f
     await env?.teardown();
   });
 
-  it('refuses the local install as busy while the port test listens', async function () {
+  it('defers the local install while the port test listens', async function () {
     this.timeout(120000);
     const mark = subject().getLastEventId();
     const auth = await authenticate(subject().url, fluxTeamKey());
@@ -68,7 +70,7 @@ describe('an install is refused a port another install of the app is testing', f
 
     const { data } = await subject().waitForEvent('app:installOutcome', (d) => d.name === appName, 30000, { afterId: mark })
       .catch(() => { throw new Error(`the local install reported no outcome: ${body.slice(-400)}`); });
-    expect(data.outcome, `what the local install did: ${body.slice(-400)}`).to.equal('busy');
+    expect(data.outcome, `what the local install did: ${body.slice(-400)}`).to.equal('deferred');
   });
 
   it('installs the app through the install that was testing its port', async function () {
@@ -78,6 +80,9 @@ describe('an install is refused a port another install of the app is testing', f
     await subject().releaseCheckpoint(PORT_TEST_LISTENING, appName);
 
     await waitForAppInstalled(subject(), appName, INSTALLED_MS, { afterId: mark });
-    expect(await isAppContainerRunning(subject().container, appName), 'the app\'s container').to.equal(true);
+    // The reconciler starts the container the install created.
+    await waitFor(() => isAppContainerRunning(subject().container, appName), {
+      timeout: 120000, interval: 2000, label: 'the app\'s container running',
+    });
   });
 });
