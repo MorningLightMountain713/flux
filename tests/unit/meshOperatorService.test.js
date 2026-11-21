@@ -5,6 +5,7 @@ const sinon = require('sinon');
 const { installedRecord } = require('./fixtures/appRecords');
 const proxyquire = require('proxyquire');
 const { Privilege } = require('../../ZelBack/src/services/utils/privileges');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 // Handlers judged at their seams: authorization is checked before anything is
 // touched, the status shape assembles from the retained pass + disk reads,
@@ -84,11 +85,24 @@ describe('meshOperatorService', () => {
 
   afterEach(() => sinon.restore());
 
+  // The routes parse their inputs (lib/routeInputs): a request without an appname,
+  // or a refusal edit without an outpoint, never reaches the handlers.
+  it('is routed with each lever\'s inputs declared', () => {
+    const routeOf = (handler) => routeTable.find((entry) => entry.handler === `appMesh/meshOperatorService#${handler}`);
+    expect(routeOf('meshAppStatusAPI').inputs).to.deep.equal({ appname: 'string' });
+    ['meshRenewCertificateAPI', 'meshRotationBeginAPI', 'meshRotationAdoptAPI', 'meshRotationConcludeAPI'].forEach((lever) => {
+      expect(routeOf(lever).body, lever).to.deep.equal({ appname: 'string' });
+    });
+    ['meshRefuseAPI', 'meshUnrefuseAPI'].forEach((lever) => {
+      expect(routeOf(lever).body, lever).to.deep.equal({ appname: 'string', outpoint: 'string' });
+    });
+  });
+
   describe('meshAppStatusAPI', () => {
     it('refuses before touching the database', async () => {
       stubs.privilege.resolves(false);
       const res = resSpy();
-      await service.meshAppStatusAPI({ params: { appname: APP_NAME }, query: {} }, res);
+      await service.meshAppStatusAPI({ inputs: { appname: APP_NAME } }, res);
       expect(sent(res).status).to.equal('error');
       expect(stubs.getInstalledApp.called).to.equal(false);
     });
@@ -96,13 +110,13 @@ describe('meshOperatorService', () => {
     it('answers meshEnabled false for a non-mesh app', async () => {
       stubs.installedApp.view = { network: { mesh: false } };
       const res = resSpy();
-      await service.meshAppStatusAPI({ params: { appname: APP_NAME }, query: {} }, res);
+      await service.meshAppStatusAPI({ inputs: { appname: APP_NAME } }, res);
       expect(sent(res).data).to.deep.equal({ meshEnabled: false });
     });
 
     it('assembles the full status for a mesh app', async () => {
       const res = resSpy();
-      await service.meshAppStatusAPI({ params: { appname: APP_NAME }, query: {} }, res);
+      await service.meshAppStatusAPI({ inputs: { appname: APP_NAME } }, res);
       const { data } = sent(res);
       expect(data.meshEnabled).to.equal(true);
       expect(data.identity).to.equal(IDENTITY);
@@ -121,7 +135,7 @@ describe('meshOperatorService', () => {
 
     it('accepts the component form of a name', async () => {
       const res = resSpy();
-      await service.meshAppStatusAPI({ params: { appname: `web_${APP_NAME}` }, query: {} }, res);
+      await service.meshAppStatusAPI({ inputs: { appname: `web_${APP_NAME}` } }, res);
       expect(sent(res).data.meshEnabled).to.equal(true);
       expect(stubs.getInstalledApp.firstCall.args[0]).to.equal(APP_NAME);
     });
@@ -138,7 +152,7 @@ describe('meshOperatorService', () => {
       for (const lever of levers) {
         const res = resSpy();
         // eslint-disable-next-line no-await-in-loop
-        await service[lever]({ body: { appname: APP_NAME, outpoint: OUTPOINT } }, res);
+        await service[lever]({ inputs: { body: { appname: APP_NAME, outpoint: OUTPOINT } } }, res);
         expect(sent(res).status, lever).to.equal('error');
       }
       expect(stubs.forceRenewal.called).to.equal(false);
@@ -149,7 +163,7 @@ describe('meshOperatorService', () => {
 
     it('renewcertificate deploys, reloads and read-back-verifies', async () => {
       const res = resSpy();
-      await service.meshRenewCertificateAPI({ body: { appname: APP_NAME } }, res);
+      await service.meshRenewCertificateAPI({ inputs: { body: { appname: APP_NAME } } }, res);
       const { data } = sent(res);
       expect(stubs.forceRenewal.calledOnce).to.equal(true);
       expect(stubs.reload.calledWith(IDENTITY)).to.equal(true);
@@ -161,18 +175,18 @@ describe('meshOperatorService', () => {
     it('renewcertificate reports an unverified reload', async () => {
       stubs.printOwnCert.resolves({ fingerprint: 'fp:stale' });
       const res = resSpy();
-      await service.meshRenewCertificateAPI({ body: { appname: APP_NAME } }, res);
+      await service.meshRenewCertificateAPI({ inputs: { body: { appname: APP_NAME } } }, res);
       expect(sent(res).data.verified).to.equal(false);
     });
 
     it('rotation begin and conclude rebroadcast; adopt does not', async () => {
-      await service.meshRotationBeginAPI({ body: { appname: APP_NAME } }, resSpy());
+      await service.meshRotationBeginAPI({ inputs: { body: { appname: APP_NAME } } }, resSpy());
       expect(stubs.rotation.begin.calledOnce).to.equal(true);
       expect(stubs.rebroadcast.callCount).to.equal(1);
-      await service.meshRotationAdoptAPI({ body: { appname: APP_NAME } }, resSpy());
+      await service.meshRotationAdoptAPI({ inputs: { body: { appname: APP_NAME } } }, resSpy());
       expect(stubs.rotation.adopt.calledOnce).to.equal(true);
       expect(stubs.rebroadcast.callCount).to.equal(1);
-      await service.meshRotationConcludeAPI({ body: { appname: APP_NAME } }, resSpy());
+      await service.meshRotationConcludeAPI({ inputs: { body: { appname: APP_NAME } } }, resSpy());
       expect(stubs.rotation.conclude.calledWith(IDENTITY)).to.equal(true);
       expect(stubs.rebroadcast.callCount).to.equal(2);
       expect(stubs.reconcile.callCount).to.equal(3);
@@ -180,11 +194,11 @@ describe('meshOperatorService', () => {
 
     it('refuse and unrefuse edit the set and poke the reconciler', async () => {
       const res = resSpy();
-      await service.meshRefuseAPI({ body: { appname: APP_NAME, outpoint: OUTPOINT } }, res);
+      await service.meshRefuseAPI({ inputs: { body: { appname: APP_NAME, outpoint: OUTPOINT } } }, res);
       expect(stubs.refuse.calledWith(IDENTITY, OUTPOINT)).to.equal(true);
       expect(sent(res).data).to.deep.equal({ refused: OUTPOINT });
       const res2 = resSpy();
-      await service.meshUnrefuseAPI({ body: { appname: APP_NAME, outpoint: OUTPOINT } }, res2);
+      await service.meshUnrefuseAPI({ inputs: { body: { appname: APP_NAME, outpoint: OUTPOINT } } }, res2);
       expect(stubs.unrefuse.calledWith(IDENTITY, OUTPOINT)).to.equal(true);
       expect(sent(res2).data).to.deep.equal({ unrefused: OUTPOINT });
       expect(stubs.reconcile.callCount).to.equal(2);
@@ -193,7 +207,7 @@ describe('meshOperatorService', () => {
     it('a lever on a non-mesh app errors without acting', async () => {
       stubs.installedApp.view = { network: { mesh: false } };
       const res = resSpy();
-      await service.meshRefuseAPI({ body: { appname: APP_NAME, outpoint: OUTPOINT } }, res);
+      await service.meshRefuseAPI({ inputs: { body: { appname: APP_NAME, outpoint: OUTPOINT } } }, res);
       expect(sent(res).status).to.equal('error');
       expect(stubs.refuse.called).to.equal(false);
     });

@@ -278,13 +278,13 @@ module.exports = [
   // sees it (owner and above); the levers mutate trust surfaces — forced
   // certificate renewal, authority rotation, refuse-set edits — and are
   // admin/fluxteam only, enforced in the handlers.
-  { method: 'get', path: '/apps/mesh/status/:appname?', none: NONE.OWN_ANSWER, handler: 'appMesh/meshOperatorService#meshAppStatusAPI' },
-  { method: 'post', path: '/apps/mesh/renewcertificate', none: NONE.OWN_ANSWER, handler: 'appMesh/meshOperatorService#meshRenewCertificateAPI' },
-  { method: 'post', path: '/apps/mesh/rotationbegin', none: NONE.OWN_ANSWER, handler: 'appMesh/meshOperatorService#meshRotationBeginAPI' },
-  { method: 'post', path: '/apps/mesh/rotationadopt', none: NONE.OWN_ANSWER, handler: 'appMesh/meshOperatorService#meshRotationAdoptAPI' },
-  { method: 'post', path: '/apps/mesh/rotationconclude', none: NONE.OWN_ANSWER, handler: 'appMesh/meshOperatorService#meshRotationConcludeAPI' },
-  { method: 'post', path: '/apps/mesh/refuse', none: NONE.OWN_ANSWER, handler: 'appMesh/meshOperatorService#meshRefuseAPI' },
-  { method: 'post', path: '/apps/mesh/unrefuse', none: NONE.OWN_ANSWER, handler: 'appMesh/meshOperatorService#meshUnrefuseAPI' },
+  { method: 'get', path: '/apps/mesh/status/:appname?', none: NONE.OWN_ANSWER, inputs: { appname: 'string' }, handler: 'appMesh/meshOperatorService#meshAppStatusAPI' },
+  { method: 'post', path: '/apps/mesh/renewcertificate', none: NONE.OWN_ANSWER, body: { appname: 'string' }, handler: 'appMesh/meshOperatorService#meshRenewCertificateAPI' },
+  { method: 'post', path: '/apps/mesh/rotationbegin', none: NONE.OWN_ANSWER, body: { appname: 'string' }, handler: 'appMesh/meshOperatorService#meshRotationBeginAPI' },
+  { method: 'post', path: '/apps/mesh/rotationadopt', none: NONE.OWN_ANSWER, body: { appname: 'string' }, handler: 'appMesh/meshOperatorService#meshRotationAdoptAPI' },
+  { method: 'post', path: '/apps/mesh/rotationconclude', none: NONE.OWN_ANSWER, body: { appname: 'string' }, handler: 'appMesh/meshOperatorService#meshRotationConcludeAPI' },
+  { method: 'post', path: '/apps/mesh/refuse', none: NONE.OWN_ANSWER, body: { appname: 'string', outpoint: 'string' }, handler: 'appMesh/meshOperatorService#meshRefuseAPI' },
+  { method: 'post', path: '/apps/mesh/unrefuse', none: NONE.OWN_ANSWER, body: { appname: 'string', outpoint: 'string' }, handler: 'appMesh/meshOperatorService#meshUnrefuseAPI' },
 
   // Nothing touches the chain and no other node is told the session exists.
   // Answers 202 + jobId; the run takes minutes, so the client polls.

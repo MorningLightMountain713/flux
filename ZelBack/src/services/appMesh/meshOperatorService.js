@@ -98,10 +98,7 @@ function rebroadcastSoon(context) {
  */
 async function meshAppStatusAPI(req, res) {
   try {
-    const appname = req.params.appname ?? req.query.appname;
-    if (typeof appname !== 'string' || appname === '') {
-      throw new Error('No application name specified');
-    }
+    const { appname } = req.inputs;
     // Authorization first, against the name alone — resolving before the
     // check would let an unauthorized caller probe which apps exist here.
     const appName = deploymentProvider.appNameFromRequest(appname);
@@ -149,7 +146,7 @@ async function authorizedFluxTeamLever(req, res) {
     if (res) res.json(errMessage);
     return null;
   }
-  const resolved = await resolveMeshApp(req.body?.appname);
+  const resolved = await resolveMeshApp(req.inputs.body.appname);
   if (!resolved.meshEnabled) {
     throw new Error(`${resolved.appName} is not a mesh app`);
   }
@@ -264,7 +261,7 @@ async function meshRefuseAPI(req, res) {
   try {
     const resolved = await authorizedFluxTeamLever(req, res);
     if (!resolved) return null;
-    const outpoint = req.body?.outpoint;
+    const { outpoint } = req.inputs.body;
     await meshRefuseSet.refuseOutpoint(resolved.identity, outpoint);
     convergeSoon(`refusal of ${outpoint} for ${resolved.appName}`);
     const response = messageHelper.createDataMessage({ refused: outpoint });
@@ -284,7 +281,7 @@ async function meshUnrefuseAPI(req, res) {
   try {
     const resolved = await authorizedFluxTeamLever(req, res);
     if (!resolved) return null;
-    const outpoint = req.body?.outpoint;
+    const { outpoint } = req.inputs.body;
     await meshRefuseSet.removeRefusedOutpoint(resolved.identity, outpoint);
     convergeSoon(`unrefusal of ${outpoint} for ${resolved.appName}`);
     const response = messageHelper.createDataMessage({ unrefused: outpoint });
