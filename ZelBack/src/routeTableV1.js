@@ -271,7 +271,7 @@ module.exports = [
   // registered. Reports where the registration verify above refuses, so an owner
   // can size rootFsGb from a measurement instead of from a rejection. Measuring is
   // serial and registry-paced, so it answers 202 + jobId and the client polls.
-  { method: 'post', path: '/apps/imagepreflight', none: NONE.OWN_ANSWER, handler: 'appSecurity/imagePreflight#submitPreflightAPI' },
+  { method: 'post', path: '/apps/imagepreflight', none: NONE.OWN_ANSWER, body: 'object', handler: 'appSecurity/imagePreflight#submitPreflightAPI' },
   // Run an unsigned spec on this node, once, at the resources it declares, so an
   // owner can watch it boot before anything is registered, signed or paid for.
   // The mesh operator surface. Status is the app's connectivity as THIS node

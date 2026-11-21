@@ -2,7 +2,6 @@
 
 const config = require('config');
 const messageHelper = require('../messageHelper');
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const transportHelper = require('../utils/transportHelper');
 const { ImageVerifier } = require('../utils/imageVerifier');
@@ -323,8 +322,7 @@ async function submitPreflight(body, caller = {}) {
   const { fluxId, sourceIp = null } = caller;
   if (!fluxId) throw new Error('A preflight requires an authenticated FluxID');
 
-  const parsed = serviceHelper.ensureObject(body);
-  const components = validateComponents(await resolveComponents(parsed));
+  const components = validateComponents(await resolveComponents(body));
 
   if (queue.length + (running ? 1 : 0) >= preflightMaxQueuedJobs()) {
     const busy = new Error('This node is already measuring as many preflights as it accepts at once. Try another node.');
@@ -416,7 +414,7 @@ async function submitPreflightAPI(req, res) {
       ? req.socket.remoteAddress.replace(/^::ffff:/, '')
       : null;
 
-    const handle = await submitPreflight(req.body ?? {}, { fluxId, sourceIp });
+    const handle = await submitPreflight(req.inputs.body, { fluxId, sourceIp });
     return await operationsController.accepted(res, handle);
   } catch (error) {
     if (error.kind === 'busy') {

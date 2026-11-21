@@ -11,6 +11,7 @@ const { expect } = chai;
 const jobRegistry = require('../../ZelBack/src/services/utils/jobRegistry');
 const realSpecLibs = require('../../ZelBack/src/services/utils/specLibs');
 const { asConfig } = require('./fixtures/config');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 describe('imagePreflight tests', () => {
   let verifyRepositoryStub;
@@ -263,6 +264,13 @@ describe('imagePreflight tests', () => {
   });
 
   describe('input validation', () => {
+    // The route parses its body (lib/routeInputs): an absent body, or one that is
+    // not an object, never reaches the handler.
+    it('is routed with an object body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appSecurity/imagePreflight#submitPreflightAPI');
+      expect(route.body).to.equal('object');
+    });
+
     it('rejects a component with no name, since results are keyed by it', async () => {
       const preflight = build();
       await expect(preflight.submitPreflight({
