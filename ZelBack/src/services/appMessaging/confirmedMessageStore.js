@@ -2,7 +2,6 @@
 
 
 const log = require('../../lib/log');
-const serviceHelper = require('../serviceHelper');
 const daemonServiceBlockchainRpcs = require('../daemonService/daemonServiceBlockchainRpcs');
 const appEventVerifier = require('./appEventVerifier');
 const { getSpecBackend } = require('../utils/specLibs');
@@ -67,16 +66,15 @@ function notifyStored(hashes) {
  */
 async function confirmedEvent(contents, record) {
   const { ConfirmedAppEventLegacy, ConfirmedAppEvent } = await getSpecBackend();
-  const chain = {
-    txid: serviceHelper.ensureString(record.txid),
-    height: serviceHelper.ensureNumber(record.height),
-    valueSat: serviceHelper.ensureNumber(record.value),
-  };
+  if (typeof record.txid !== 'string' || !Number.isInteger(record.height) || !Number.isFinite(record.value)) {
+    throw new Error(`payment record for ${contents.hash} is not a txid, height and value`);
+  }
+  const chain = { txid: record.txid, height: record.height, valueSat: record.value };
 
   if (contents.version === 2) {
     // registeredAt anchors v9's time-based expiry (registeredAt + ttl); a
-    // coerced 0/NaN stores an app every liveness query reads as long-dead.
-    const registeredAt = serviceHelper.ensureNumber(record.blockTime ?? await daemonServiceBlockchainRpcs.lookupBlockTime(record.height));
+    // time that is absent or not positive stores an app every liveness query reads as long-dead.
+    const registeredAt = record.blockTime ?? await daemonServiceBlockchainRpcs.lookupBlockTime(record.height);
     if (!Number.isFinite(registeredAt) || registeredAt <= 0) {
       throw new Error(`no confirming block time for ${contents.hash} at height ${record.height}`);
     }
