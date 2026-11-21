@@ -51,7 +51,7 @@ async function handleTestShutdown(testingPort, testHttpServer, options = {}) {
 
   if (!skipUpnp) {
     await portReconciler
-      .release(testingPort, 'Flux_Test_App')
+      .release(testingPort, 'Flux_Test_App', { holder: options.holder ?? null })
       .catch((e) => log.error(e));
   }
 
@@ -244,6 +244,9 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
   let udpTestServer = null;
   // This pass's claim on the port it tests, released once the pass has ended.
   let portClaim = null;
+  // This pass's test holds its port on the router as a test: a port an install
+  // maps meanwhile stays the install's, and the test's release leaves it.
+  const holder = {};
 
   const setNextPort = () => {
     if (dosState.originalPortFailed && dosState.testingPort > dosState.originalPortFailed) {
@@ -334,7 +337,8 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
       return dosState.portFailureScore >= thresholds.dos ? timeouts.dos : timeouts.error;
     }
 
-    if (appPorts.includes(dosState.testingPort)) {
+    // installed apps, and what this node maps on its router now - an app mid-install among them
+    if (appPorts.includes(dosState.testingPort) || portReconciler.isWanted(dosState.testingPort)) {
       log.info(`checkMyAppsAvailability - Skipped checking ${dosState.testingPort} - in use`);
       setNextPort();
       return timeouts.failure;
@@ -388,7 +392,8 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
     if (isUpnp) {
       // A router refusing either protocol's mapping for a reason of its own is
       // a router fault, counted as one.
-      const upnpMapResult = await portReconciler.want(dosState.testingPort, 'Flux_Test_App', { protocols: protocols.map((protocol) => protocol.toUpperCase()) });
+      const upnpMapResult = await portReconciler.want(dosState.testingPort, 'Flux_Test_App', { protocols: protocols.map((protocol) => protocol.toUpperCase()), holder });
+      fluxEventBus.publish('availability:testMapping', { port: dosState.testingPort, mapped: upnpMapResult.mapped, reason: upnpMapResult.reason });
       routerRefused = routerRefusedSinceLastPass(dosState);
       if (routerRefused) countPortFailure(dosState, thresholds.dos, UPNP_DOS_MESSAGE);
       if (!upnpMapResult.mapped) {
@@ -398,6 +403,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
           skipFirewall: !firewallActive,
           skipHttpServer: true,
           protocols,
+          holder,
         });
         return dosState.portFailureScore >= thresholds.dos ? timeouts.dos : timeouts.error;
       }
@@ -434,9 +440,11 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
         skipHttpServer: !httpListening,
         udpTestServer,
         protocols,
+        holder,
       });
       return timeouts.error;
     }
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.AVAILABILITY_LISTENING, dosState.testingPort);
 
     const timeout = 10_000;
     const axiosConfig = {
@@ -485,6 +493,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
       skipHttpServer: !httpListening,
       udpTestServer,
       protocols,
+      holder,
     });
 
     if (!resMyAppAvailability) {
@@ -639,7 +648,9 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
     }
     return waitMs;
   } catch (error) {
-    await handleTestShutdown(dosState.testingPort, testHttpServer, { skipUpnp: !isUpnp, udpTestServer, protocols: passProtocols(isUpnp, dosState) });
+    await handleTestShutdown(dosState.testingPort, testHttpServer, {
+      skipUpnp: !isUpnp, udpTestServer, protocols: passProtocols(isUpnp, dosState), holder,
+    });
     log.error(`checkMyAppsAvailability - Error: ${error}`);
     return timeouts.appError;
   } finally {
