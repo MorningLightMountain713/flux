@@ -3,7 +3,6 @@
 // path is used for dynamic requires in the file
 // eslint-disable-next-line no-unused-vars
 const path = require('path');
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const appNetworkLinker = require('./appNetworkLinker');
 const relationshipResolver = require('./relationshipResolver');
@@ -74,7 +73,7 @@ async function storeAndBroadcastInstallError(appName, hash, error) {
       name: appName,
       hash,
       // A node stores and relays no install error longer than this.
-      error: serviceHelper.ensureString(errorResponse).slice(0, INSTALL_ERROR_MAX_LENGTH),
+      error: JSON.stringify(errorResponse).slice(0, INSTALL_ERROR_MAX_LENGTH),
       ip,
       broadcastedAt: Date.now(),
     };
@@ -485,7 +484,7 @@ async function attemptInstallApplication(registered, options = {}) {
       return { status: InstallStatus.DEFERRED, reason: error.message };
     }
 
-    return { status: InstallStatus.FAILED, reason: error.message || serviceHelper.ensureString(error) };
+    return { status: InstallStatus.FAILED, reason: error.message || (typeof error === 'string' ? error : JSON.stringify(error)) };
   } finally {
     operationRegistry.release(appName, installToken);
     // Drop ONLY a controller this call registered: an early bail before registration
@@ -564,18 +563,13 @@ async function installApplication(registered, options = {}) {
 
 /**
  * Install application locally - Main API entry point
- * @param {import('express').Request} req - Request object containing appname in params or query
+ * @param {import('express').Request} req - Request whose declared inputs carry appname
  * @param {import('express').Response} res
  * @returns {Promise<void>}
  */
 async function installApplicationAPI(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname } = req.inputs;
 
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
     if (!authorized) {
@@ -590,11 +584,7 @@ async function installApplicationAPI(req, res) {
     }
 
     res.setHeader('Content-Type', 'application/json');
-    const onStatus = (msg) => {
-      const payload = typeof msg === 'string' ? { status: msg } : msg;
-      res.write(serviceHelper.ensureString(payload));
-      if (res.flush) res.flush();
-    };
+    const onStatus = (msg) => messageHelper.writeStatus(res, typeof msg === 'string' ? { status: msg } : msg);
     // An install asked for by hand is of an app this node did not hold.
     await installApplication(registered, { onStatus, sendRemovalMessage: true });
     res.end();

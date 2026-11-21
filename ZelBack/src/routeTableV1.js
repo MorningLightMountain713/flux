@@ -532,7 +532,7 @@ module.exports = [
   { method: 'get', path: '/apps/appchanges/:appname?', none: NONE.OWN_ANSWER, inputs: { appname: 'string' }, handler: 'appManagement/appInspector#appChanges' },
   { method: 'post', path: '/apps/appexec', none: NONE.OWN_ANSWER, body: { appname: 'string', cmd: 'json', env: 'json?' }, handler: 'appManagement/appInspector#appExec' },
   { method: 'get', path: '/apps/appremove/:appname?/:force?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', force: 'boolean?', global: 'boolean?' }, handler: 'appLifecycle/appUninstaller#removeAppLocallyApi' },
-  { method: 'get', path: '/apps/installapplocally/:appname?', needs: ['bootReconcileDecided', 'policyVerified', 'policyCurrent'], handler: 'appLifecycle/appInstaller#installApplicationAPI' },
+  { method: 'get', path: '/apps/installapplocally/:appname?', needs: ['bootReconcileDecided', 'policyVerified', 'policyCurrent'], inputs: { appname: 'string' }, handler: 'appLifecycle/appInstaller#installApplicationAPI' },
   // Tests nothing: it ran apps at fabricated resource limits, so a pass meant
   // nothing. It still answers 200 only because the frontend gates the payment step
   // on this call succeeding; the reply says nothing was installed and names what

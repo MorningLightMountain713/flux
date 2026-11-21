@@ -4,7 +4,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const { Checkpoint } = require('../../ZelBack/src/services/utils/fluxEventBus');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const portClaims = require('../../ZelBack/src/services/appNetwork/portClaims');
 // Real registry singleton - un-stubbed in proxyquire, so the installer and the test share it.
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
@@ -98,6 +98,7 @@ describe('appInstaller tests', () => {
       createSuccessMessage: sinon.stub(),
       createWarningMessage: sinon.stub(),
       errUnauthorizedMessage: sinon.stub(),
+      writeStatus: sinon.stub(),
     };
 
     hwRequirementsStub = {
@@ -122,11 +123,6 @@ describe('appInstaller tests', () => {
       config: asConfig(configStub),
       '../verificationHelper': verificationHelperStub,
       '../messageHelper': messageHelperStub,
-      '../serviceHelper': {
-        ensureString: sinon.stub().returnsArg(0),
-        ensureNumber: sinon.stub().returnsArg(0),
-        delay: sinon.stub().resolves(),
-      },
       '../fluxNetworkHelper': {
         getNumberOfPeers: sinon.stub().returns(15),
         isFirewallActive: sinon.stub().resolves(false),
@@ -207,8 +203,7 @@ describe('appInstaller tests', () => {
   describe('installApplicationAPI', () => {
     it('should reject unauthorized users', async () => {
       const req = {
-        params: { appname: 'testapp' },
-        query: {},
+        inputs: { appname: 'testapp' },
       };
       const res = {
         json: sinon.stub(),
@@ -227,27 +222,14 @@ describe('appInstaller tests', () => {
       )).to.be.true;
     });
 
-    it('should handle missing appname parameter', async () => {
-      const req = {
-        params: {},
-        query: {},
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      messageHelperStub.createErrorMessage.returns({ status: 'error', data: { message: 'No Flux App specified' } });
-
-      await appInstaller.installApplicationAPI(req, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(logStub.error.called).to.be.true;
+    it('is routed with appname required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appLifecycle/appInstaller#installApplicationAPI');
+      expect(route.inputs).to.deep.equal({ appname: 'string' });
     });
 
     it('should handle app not found error', async () => {
       const req = {
-        params: { appname: 'nonexistent' },
-        query: {},
+        inputs: { appname: 'nonexistent' },
       };
       const res = {
         json: sinon.stub(),
@@ -420,7 +402,6 @@ describe('appInstaller tests', () => {
         config: asConfig(configStub),
         '../verificationHelper': verificationHelperStub,
         '../messageHelper': messageHelperStub,
-        '../serviceHelper': { ensureString: serviceHelper.ensureString, ensureNumber: sinon.stub().returnsArg(0), delay: sinon.stub().resolves() },
         '../fluxNetworkHelper': {
           getLocalSocketAddress: sinon.stub().resolves('192.168.1.1:16127'),
           getNumberOfPeers: sinon.stub().returns(15),
@@ -826,7 +807,7 @@ describe('appInstaller tests', () => {
         setHeader: sinon.stub(), write: sinon.stub(), end: sinon.stub(), json: sinon.stub(),
       };
 
-      await installer.installApplicationAPI({ params: { appname: 'newapp' }, query: {}, headers: {} }, res);
+      await installer.installApplicationAPI({ inputs: { appname: 'newapp' }, headers: {} }, res);
 
       expect(uninstallApplication.calledWith('newapp'), 'the failed install was not torn down').to.equal(true);
       expect(uninstallApplication.firstCall.args[1].broadcastRemoval, 'the teardown said nothing to the network').to.equal(true);
