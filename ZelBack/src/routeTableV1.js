@@ -568,12 +568,12 @@ module.exports = [
 
   // POST PUBLIC methods route
   // ArcaneOS Authentication Endpoints (HTTPS only)
-  { method: 'post', path: '/id/verifylogin', none: NONE.OWN_ANSWER, handler: 'idService#verifyLogin' },
-  { method: 'post', path: '/id/providesign', none: NONE.OWN_ANSWER, handler: 'idService#provideSign' },
-  { method: 'post', path: '/id/checkprivilege', none: NONE.OWN_ANSWER, handler: 'idService#checkLoggedUser' },
-  { method: 'post', path: '/zelid/verifylogin', none: NONE.OWN_ANSWER, handler: 'idService#verifyLogin' }, // DEPRECATED
-  { method: 'post', path: '/zelid/providesign', none: NONE.OWN_ANSWER, handler: 'idService#provideSign' }, // DEPRECATED
-  { method: 'post', path: '/zelid/checkprivilege', none: NONE.OWN_ANSWER, handler: 'idService#checkLoggedUser' }, // DEPRECATED
+  { method: 'post', path: '/id/verifylogin', none: NONE.OWN_ANSWER, body: { zelid: 'string?', address: 'string?', loginPhrase: 'string?', message: 'string?', signature: 'string?' }, handler: 'idService#verifyLogin' },
+  { method: 'post', path: '/id/providesign', none: NONE.OWN_ANSWER, body: { zelid: 'string?', address: 'string?', loginPhrase: 'string?', message: 'string?', signature: 'string?' }, handler: 'idService#provideSign' },
+  { method: 'post', path: '/id/checkprivilege', none: NONE.OWN_ANSWER, body: { zelid: 'string?', loginPhrase: 'string?', signature: 'string?' }, handler: 'idService#checkLoggedUser' },
+  { method: 'post', path: '/zelid/verifylogin', none: NONE.OWN_ANSWER, body: { zelid: 'string?', address: 'string?', loginPhrase: 'string?', message: 'string?', signature: 'string?' }, handler: 'idService#verifyLogin' }, // DEPRECATED
+  { method: 'post', path: '/zelid/providesign', none: NONE.OWN_ANSWER, body: { zelid: 'string?', address: 'string?', loginPhrase: 'string?', message: 'string?', signature: 'string?' }, handler: 'idService#provideSign' }, // DEPRECATED
+  { method: 'post', path: '/zelid/checkprivilege', none: NONE.OWN_ANSWER, body: { zelid: 'string?', loginPhrase: 'string?', signature: 'string?' }, handler: 'idService#checkLoggedUser' }, // DEPRECATED
 
   // The rendezvous a wallet posts to, addressed by the sites that open it.
   { method: 'get', path: '/payment/paymentrequest', none: NONE.OWN_ANSWER, handler: 'paymentRelayService#paymentRequest' },
@@ -595,8 +595,8 @@ module.exports = [
   { method: 'post', path: '/flux/streamchain', none: NONE.PROCESS, body: { unsafe: 'boolean?', compress: 'boolean?' }, handler: 'fluxService#streamChain' },
 
   // POST PROTECTED API - USER LEVEL
-  { method: 'post', path: '/id/logoutspecificsession', none: NONE.OWN_ANSWER, handler: 'idService#logoutSpecificSession' }, // requires the knowledge of a session loginPhrase so users level is sufficient and user cannot logout another user as he does not know the loginPhrase.
-  { method: 'post', path: '/zelid/logoutspecificsession', none: NONE.OWN_ANSWER, handler: 'idService#logoutSpecificSession' }, // DEPRECATED
+  { method: 'post', path: '/id/logoutspecificsession', none: NONE.OWN_ANSWER, body: { loginPhrase: 'string' }, handler: 'idService#logoutSpecificSession' }, // requires the knowledge of a session loginPhrase so users level is sufficient and user cannot logout another user as he does not know the loginPhrase.
+  { method: 'post', path: '/zelid/logoutspecificsession', none: NONE.OWN_ANSWER, body: { loginPhrase: 'string' }, handler: 'idService#logoutSpecificSession' }, // DEPRECATED
   { method: 'post', path: '/daemon/submitblock', needs: DAEMON, body: { hexdata: 'string?', jsonparametersobject: 'object?' }, handler: 'daemonService/daemonServiceMiningRpcs#submitBlockPost' },
   { method: 'post', path: '/apps/checkdockerexistance', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, handler: 'appSecurity/imageManager#checkDockerAccessibility' },
   { method: 'post', path: '/apps/appregister', guards: ['refuseBannedCaller'], needs: PRICING, handler: 'appRequirements/appSubmission#registerAppGlobalyApi' },
