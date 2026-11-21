@@ -7,7 +7,7 @@
  * A directory a spec declares is created on the component's volume. When the
  * volume is created with the app, volume creation makes each one mode 777. When
  * a SPEC UPDATE adds one, the volume already exists and the soft redeploy creates
- * the directory while it builds the container, through ensureMountPathsExist -
+ * the directory while it builds the container, through ensureMountSourcesExist -
  * a different path, which must leave it just as writable. Most published images
  * do not run as root, so a directory only root can write is a mount the app
  * cannot use.
@@ -28,8 +28,8 @@
  * two differ only in what the parser records; each is still a directory the
  * update creates on an existing volume.
  *
- * Triggered and driven exactly as suite 85: the app's global row is replaced by a
- * seeded update, and blocks drive the periodic reinstall pass.
+ * The update is delivered to the holder, which adopts it after its adoption
+ * delay, held here to at most ten seconds.
  */
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
@@ -43,7 +43,6 @@ import {
   appDataRoot, componentIdentifier, execInContainer, getAppContainerId, requireAppContainerName,
 } from '../framework/container.js';
 import { waitFor } from '../framework/wait.js';
-import { driveUntil, stopTicker } from '../framework/daemon-control.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
@@ -65,6 +64,7 @@ describe('a mount directory a specification update adds is writable by the app\'
   let app;
   let updated;
   let containerBefore;
+  let beforeUpdate;
 
   const sh = async (command) => execInContainer(holder.container, command);
   const appLogs = async () => (await sh(`docker logs ${containerName} 2>&1; true`)).stdout;
@@ -77,7 +77,12 @@ describe('a mount directory a specification update adds is writable by the app\'
 
   before(async function () {
     this.timeout(420000);
-    env = await createTestEnv({ hookCtx: this, nodes: 5, tickerAutostart: false });
+    env = await createTestEnv({
+      hookCtx: this,
+      nodes: 5,
+      tickerAutostart: false,
+      configOverrides: { fluxapps: { adoptionStaggerStepMs: 5000, adoptionStaggerWindowMs: 10000 } },
+    });
     await bootAndPeer(env);
     [holder] = env.clients;
     await pushTestApp(appName, 'v1', 'testapp', { user: APP_USER });
@@ -122,10 +127,8 @@ describe('a mount directory a specification update adds is writable by the app\'
       spec.compose[0].environmentParameters = [`WRITE_PROBE=/tmp,${ADDED.map((d) => d.mount).join(',')}`];
     });
     expect(updated.hash, 'an update that hashes the same is not an update').to.not.equal(app.hash);
+    beforeUpdate = holder.getLastEventId();
     await deliverApp(env, updated, [0]);
-    // The only advancer from here: see suite 85 on why a second one settles the
-    // node's tip on one parity and the reinstall pass never fires.
-    await stopTicker();
   });
 
   afterTeardown(async function () {
@@ -133,14 +136,10 @@ describe('a mount directory a specification update adds is writable by the app\'
   });
 
   it('reinstalls the component on the volume it already had', async function () {
-    // Budgeted in blocks, as suite 85 is: 108 covers three firings of the pass
-    // at its longest period.
-    this.timeout(1500000);
-    const mark = holder.getLastEventId();
-    await driveUntil(
-      holder,
+    this.timeout(420000);
+    await waitFor(
       async () => (await localSpec(holder))?.hash === updated.hash,
-      { blocks: 108, label: 'the node installs the app at the new specification' },
+      { timeout: 180000, interval: 2000, label: 'the node installs the app at the new specification' },
     );
     const installed = await localSpec(holder);
     expect(installed.compose[0].containerData).to.equal(CONTAINER_DATA_AFTER);
@@ -154,7 +153,7 @@ describe('a mount directory a specification update adds is writable by the app\'
       'reconciler:actuated',
       (d) => d.identifier === componentIdentifier(app) && d.action === 'restarted',
       120000,
-      { afterId: mark },
+      { afterId: beforeUpdate },
     );
 
     const kept = await sh(`cat ${marker}`);
