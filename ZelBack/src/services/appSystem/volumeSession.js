@@ -5,7 +5,6 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const volumeService = require('../utils/volumeService');
 const { selectVolumeByReplica } = require('./volumeTarget');
-const serviceHelper = require('../serviceHelper');
 const syncthingService = require('../syncthingService');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const verificationHelper = require('../verificationHelper');
@@ -763,9 +762,9 @@ async function syncFolderIdOf(appName, identifier) {
  * reads as safe. Two names, one of which is the only thing request paths may
  * use, is the same shape django and rails settled on.
  *
- * @param {import('express').Request} req - express request. appname and component are read from
- *   the JSON body for the endpoints that POST one, and from params or query for
- *   the older GET endpoints that still take them there.
+ * @param {import('express').Request} req - express request. appname, component and replica are
+ *   read from its declared inputs, or from its declared body for the endpoints
+ *   that POST one.
  * @param {{privilege?: string}} [options]
  * @returns {Promise<VolumeSession>}
  */
@@ -777,16 +776,12 @@ async function openVolume(req, options = {}) {
   // host is not the node operator's to do.
   const { privilege = Privilege.APP_OWNER_OR_FLUX_TEAM } = options;
 
-  // ensureObject for url-encoded parity: express.json() populates req.body for
-  // application/json, and a form-encoded caller arrives as a string.
-  const body = serviceHelper.ensureObject(req.body) || {};
-  const appname = req.params.appname || req.query.appname || body.appname || '';
-  const component = req.params.component || req.query.component || body.component || '';
-  // Read from the same three places as the other two, so ?replica= works on the
-  // GET endpoints and a POSTed body carries it on the rest. Null, not '', when
-  // absent: selectVolumeByReplica reads null as "the caller named none" and
-  // refuses a co-located app rather than resolving it to a sibling.
-  const replica = req.params.replica || req.query.replica || body.replica || null;
+  const { body = {} } = req.inputs;
+  const appname = req.inputs.appname || body.appname || '';
+  const component = req.inputs.component || body.component || '';
+  // Null, not '', when absent: selectVolumeByReplica reads null as "the caller
+  // named none" and refuses a co-located app rather than resolving it to a sibling.
+  const replica = req.inputs.replica || body.replica || null;
 
   const authorized = await verificationHelper.verifyPrivilege(privilege, authOf(req), { appName: appname });
   if (!authorized) {

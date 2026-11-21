@@ -81,7 +81,7 @@ describe('volumeSession tests', () => {
 
   afterEach(() => sinon.restore());
 
-  const reqFor = (appname = 'myapp', component = 'comp') => ({ params: { appname, component }, query: {} });
+  const reqFor = (appname = 'myapp', component = 'comp') => ({ inputs: { appname, component } });
 
   // A path that exists and is not a symlink, so resolve() gets past its checks.
   const existsAsFile = (hostPath) => fsStub.lstat.withArgs(hostPath).resolves({
@@ -258,6 +258,12 @@ describe('volumeSession tests', () => {
 
     it('checks ownership of the app actually named in the request', async () => {
       const req = reqFor('myapp', 'comp');
+      await volumeSession.openVolume(req);
+      sinon.assert.calledOnceWithExactly(verificationHelperStub.verifyPrivilege, Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: 'myapp' });
+    });
+
+    it('reads the app from a declared body when the route POSTs one', async () => {
+      const req = { inputs: { body: { appname: 'myapp', component: 'comp' } } };
       await volumeSession.openVolume(req);
       sinon.assert.calledOnceWithExactly(verificationHelperStub.verifyPrivilege, Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: 'myapp' });
     });

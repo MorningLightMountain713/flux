@@ -107,7 +107,7 @@ describe('volumeExecutor tests', () => {
       }));
   };
 
-  const openSession = async () => volumeSession.openVolume({ params: { appname: 'myapp', component: 'comp' }, query: {} });
+  const openSession = async () => volumeSession.openVolume({ inputs: { appname: 'myapp', component: 'comp' } });
 
   // A container that exits 0 after ms, or 143 once it is stopped - what flux-op
   // returns for a stop that reaches it while its command is still running.
@@ -2107,7 +2107,7 @@ describe('volumeExecutor tests', () => {
       deviceHelperStub.listMountedFilesystems.resolves(
         ['appone', 'apptwo', 'appthree'].map((name) => mountRow(`${APPS_FOLDER}fluxcomp_${name}`)),
       );
-      const sessionFor = async (appname) => volumeSession.openVolume({ params: { appname, component: 'comp' }, query: {} });
+      const sessionFor = async (appname) => volumeSession.openVolume({ inputs: { appname, component: 'comp' } });
 
       const a = volumeExecutor.run(await sessionFor('appone'), ['true']);
       const b = volumeExecutor.run(await sessionFor('apptwo'), ['true']);
