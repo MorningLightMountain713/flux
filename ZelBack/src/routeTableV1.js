@@ -505,16 +505,16 @@ module.exports = [
   // The eight app-control routes. A 503 from the boot gate cannot collapse into
   // a bodiless 304: express's req.fresh returns false unless the status is 2xx
   // or 304, so a conditional request never turns a 503 into one.
-  { method: 'get', path: '/apps/appstart/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], handler: 'appManagement/appController#appStart' },
-  { method: 'get', path: '/apps/appstop/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], handler: 'appManagement/appController#appStop' },
-  { method: 'get', path: '/apps/appyield/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], handler: 'appManagement/appController#appYieldApi' },
-  { method: 'get', path: '/apps/apprestart/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], handler: 'appManagement/appController#appRestart' },
+  { method: 'get', path: '/apps/appstart/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', global: 'boolean?', replica: 'string?' }, handler: 'appManagement/appController#appStart' },
+  { method: 'get', path: '/apps/appstop/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', global: 'boolean?', replica: 'string?' }, handler: 'appManagement/appController#appStop' },
+  { method: 'get', path: '/apps/appyield/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', global: 'boolean?', replica: 'string?' }, handler: 'appManagement/appController#appYieldApi' },
+  { method: 'get', path: '/apps/apprestart/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', global: 'boolean?', replica: 'string?' }, handler: 'appManagement/appController#appRestart' },
   // No :global - a kill is deliberately per-node. Its privilege is the same as
   // its siblings' above: every run-state verb asks for appownerorfluxteam, so
   // the node operator can order none of them on an app they only host.
-  { method: 'get', path: '/apps/appkill/:appname?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], handler: 'appManagement/appController#appKill' },
-  { method: 'get', path: '/apps/apppause/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], handler: 'appManagement/appController#appPause' },
-  { method: 'get', path: '/apps/appunpause/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], handler: 'appManagement/appController#appUnpause' },
+  { method: 'get', path: '/apps/appkill/:appname?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', replica: 'string?' }, handler: 'appManagement/appController#appKill' },
+  { method: 'get', path: '/apps/apppause/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string?' }, handler: 'appManagement/appController#appPause' },
+  { method: 'get', path: '/apps/appunpause/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string?' }, handler: 'appManagement/appController#appUnpause' },
   { method: 'get', path: '/apps/apptop/:appname?', none: NONE.OWN_ANSWER, handler: 'appManagement/appInspector#appTop' },
   { method: 'get', path: '/apps/applog/:appname?/:lines?', none: NONE.OWN_ANSWER, handler: 'appManagement/appInspector#appLog' },
   { method: 'get', path: '/apps/applogpolling/:appname?/:lines?/:since?', none: NONE.OWN_ANSWER, handler: 'appManagement/appInspector#appLogPolling' },

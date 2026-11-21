@@ -1,6 +1,5 @@
 'use strict';
 
-const serviceHelper = require('../serviceHelper');
 // Removed verificationHelper to avoid circular dependency - will use dynamic require where needed
 const messageHelper = require('../messageHelper');
 const dockerService = require('../dockerService');
@@ -258,15 +257,7 @@ async function containersRestarted(ids) {
 
 async function appStart(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    let { global } = req.params;
-    global = global || req.query.global || false;
-    global = serviceHelper.ensureBoolean(global);
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname, global = false, replica = null } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -275,8 +266,6 @@ async function appStart(req, res) {
       const errMessage = messageHelper.errUnauthorizedMessage();
       return res ? res.json(errMessage) : errMessage;
     }
-
-    const replica = req.query.replica || null;
 
     if (global) {
       globalCommand.executeAppGlobalCommand(appname, 'appstart', req.headers.zelidauth, undefined, undefined, replica); // do not wait
@@ -344,15 +333,7 @@ async function appStart(req, res) {
  */
 async function appStop(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    let { global } = req.params;
-    global = global || req.query.global || false;
-    global = serviceHelper.ensureBoolean(global);
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname, global = false, replica = null } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -361,8 +342,6 @@ async function appStop(req, res) {
       const errMessage = messageHelper.errUnauthorizedMessage();
       return res ? res.json(errMessage) : errMessage;
     }
-
-    const replica = req.query.replica || null;
 
     if (global) {
       globalCommand.executeAppGlobalCommand(appname, 'appstop', req.headers.zelidauth, undefined, undefined, replica); // do not wait
@@ -453,15 +432,7 @@ async function appYield(appname, { replica = null } = {}) {
  */
 async function appYieldApi(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    let { global } = req.params;
-    global = global || req.query.global || false;
-    global = serviceHelper.ensureBoolean(global);
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname, global = false, replica = null } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -470,8 +441,6 @@ async function appYieldApi(req, res) {
       const errMessage = messageHelper.errUnauthorizedMessage();
       return res ? res.json(errMessage) : errMessage;
     }
-
-    const replica = req.query.replica || null;
 
     if (global) {
       globalCommand.executeAppGlobalCommand(appname, 'appyield', req.headers.zelidauth, undefined, undefined, replica); // do not wait
@@ -503,15 +472,7 @@ async function appYieldApi(req, res) {
  */
 async function appRestart(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-    let { global } = req.params;
-    global = global || req.query.global || false;
-    global = serviceHelper.ensureBoolean(global);
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname, global = false, replica = null } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -520,8 +481,6 @@ async function appRestart(req, res) {
       const errMessage = messageHelper.errUnauthorizedMessage();
       return res ? res.json(errMessage) : errMessage;
     }
-
-    const replica = req.query.replica || null;
 
     if (global) {
       globalCommand.executeAppGlobalCommand(appname, 'apprestart', req.headers.zelidauth, undefined, undefined, replica); // do not wait
@@ -583,12 +542,7 @@ async function appRestart(req, res) {
  */
 async function appKill(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
-
-    if (!appname) {
-      throw new Error('No Flux App specified');
-    }
+    const { appname, replica = null } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -598,7 +552,6 @@ async function appKill(req, res) {
       return res ? res.json(errMessage) : errMessage;
     }
 
-    const replica = req.query.replica || null;
     const isComponent = appname.includes('_');
     let appRes;
     const { registered, deployments, ids } = await deploymentProvider.resolveRequestTargets(appname, { replica });
@@ -656,18 +609,9 @@ async function appKill(req, res) {
  */
 async function deprecatedPauseResponse(req, res) {
   try {
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
+    const { appname } = req.inputs;
 
     if (appname) {
-      // Validated before anything is done with it. Express's default extended
-      // query parser turns ?appname=a&appname=b into an ARRAY and ?appname[x]=1
-      // into an object, neither of which has .split - and this runs ahead of
-      // verifyPrivilege because the app name is what the privilege is scoped to,
-      // so it is reachable unauthenticated from the open internet.
-      if (typeof appname !== 'string') {
-        throw new Error('Invalid Flux App name specified');
-      }
       const mainAppName = deploymentProvider.appNameFromRequest(appname);
       const authorized = await verificationHelper.verifyPrivilege(
         Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: mainAppName },

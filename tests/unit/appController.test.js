@@ -9,6 +9,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const appController = require('../../ZelBack/src/services/appManagement/appController');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const globalCommand = require('../../ZelBack/src/services/appManagement/globalCommand');
 const dockerService = require('../../ZelBack/src/services/dockerService');
 const appsRuntimeState = require('../../ZelBack/src/services/appManagement/appsRuntimeState');
@@ -195,7 +196,7 @@ describe('appController tests', () => {
   // The election decides an app whole. A lock on an elected component is what holds
   // it on this node, and records whether this node was its primary.
   describe('the components the election decides', () => {
-    const req = (appname) => ({ params: { appname }, query: {} });
+    const req = (appname) => ({ inputs: { appname } });
     const res = () => ({ json: sinon.fake((param) => param) });
     const lockOptions = () => Object.fromEntries(appsRuntimeState.setOperatorStopped.args.map(([id, , options]) => [id, options]));
     let requestOperatorStart;
@@ -388,7 +389,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await flatApp('TestApp'));
 
-      const req = { params: { appname: 'TestApp' }, query: {} };
+      const req = { inputs: { appname: 'TestApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appStart(req, res);
@@ -405,7 +406,7 @@ describe('appController tests', () => {
       const clearControllerDesired = sinon.stub(appReconciler, 'clearControllerDesired');
       installedHolds(await flatApp('TestApp'));
 
-      const req = { params: { appname: 'TestApp' }, query: {} };
+      const req = { inputs: { appname: 'TestApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appStart(req, res);
@@ -415,30 +416,22 @@ describe('appController tests', () => {
       sinon.assert.callOrder(clearControllerDesired, enqueueComponent);
     });
 
-    it('should return error if no app name provided', async () => {
-      verificationHelperStub.resolves(true);
-
-      const req = {
-        params: {},
-        query: {},
-      };
-      const res = {
-        json: sinon.fake((param) => param),
-      };
-
-      await appController.appStart(req, res);
-
-      const result = res.json.firstCall.args[0];
-      expect(result.status).to.equal('error');
-      expect(result.data.message).to.include('No Flux App specified');
+    // The route parses its inputs (lib/routeInputs): an absent appname, or a
+    // global that is not a boolean, never reaches the handler.
+    it('is routed with appname required, global an optional boolean and replica optional', () => {
+      ['appStart', 'appStop', 'appYieldApi', 'appRestart'].forEach((verb) => {
+        const route = routeTable.find((entry) => entry.handler === `appManagement/appController#${verb}`);
+        expect(route.inputs).to.deep.equal({ appname: 'string', global: 'boolean?', replica: 'string?' });
+      });
+      const kill = routeTable.find((entry) => entry.handler === 'appManagement/appController#appKill');
+      expect(kill.inputs).to.deep.equal({ appname: 'string', replica: 'string?' });
     });
 
     it('should return unauthorized if user not authorized', async () => {
       verificationHelperStub.resolves(false);
 
       const req = {
-        params: { appname: 'TestApp' },
-        query: {},
+        inputs: { appname: 'TestApp' },
       };
       const res = {
         json: sinon.fake((param) => param),
@@ -460,7 +453,7 @@ describe('appController tests', () => {
       const held = await composedApp('TestApp', ['Component'], { identity: 'a1b2c3d4e5f6' });
       installedHolds(held);
 
-      const req = { params: { appname: 'Component_TestApp' }, query: {} };
+      const req = { inputs: { appname: 'Component_TestApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appStart(req, res);
@@ -478,7 +471,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await composedApp('TestApp', ['Component']));
 
-      const req = { params: { appname: 'Ghost_TestApp' }, query: {} };
+      const req = { inputs: { appname: 'Ghost_TestApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appStart(req, res);
@@ -494,7 +487,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await composedApp('ComposedApp', ['Component1', 'Component2']));
 
-      const req = { params: { appname: 'ComposedApp' }, query: {} };
+      const req = { inputs: { appname: 'ComposedApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appStart(req, res);
@@ -511,8 +504,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
 
       const req = {
-        params: { appname: 'TestApp', global: 'true' },
-        query: {},
+        inputs: { appname: 'TestApp', global: true },
         headers: { zelidauth: 'test-auth' },
       };
       const res = {
@@ -541,7 +533,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await flatApp('TestApp'));
 
-      const req = { params: { appname: 'TestApp' }, query: {} };
+      const req = { inputs: { appname: 'TestApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appStop(req, res);
@@ -556,7 +548,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await composedApp('ComposedApp', ['Component1', 'Component2']));
 
-      const req = { params: { appname: 'ComposedApp' }, query: {} };
+      const req = { inputs: { appname: 'ComposedApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appStop(req, res);
@@ -572,7 +564,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await composedApp('TestApp', ['Component'], { identity: 'a1b2c3d4e5f6' }));
 
-      const req = { params: { appname: 'Component_TestApp' }, query: {} };
+      const req = { inputs: { appname: 'Component_TestApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appStop(req, res);
@@ -591,7 +583,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await composedApp('TestApp', ['Component']));
 
-      const req = { params: { appname: 'Component_TestApp' }, query: {} };
+      const req = { inputs: { appname: 'Component_TestApp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appStop(req, res);
 
@@ -660,7 +652,7 @@ describe('appController tests', () => {
     it('Api wrapper: refuses the unauthorized and never touches the logic', async () => {
       verificationHelperStub.resolves(false);
 
-      const req = { params: { appname: 'TestApp' }, query: {} };
+      const req = { inputs: { appname: 'TestApp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appYieldApi(req, res);
 
@@ -674,7 +666,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       const fanout = sinon.stub(globalCommand, 'executeAppGlobalCommand');
 
-      const req = { params: { appname: 'TestApp', global: 'true' }, query: {}, headers: { zelidauth: 'auth' } };
+      const req = { inputs: { appname: 'TestApp', global: true }, headers: { zelidauth: 'auth' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appYieldApi(req, res);
 
@@ -703,7 +695,7 @@ describe('appController tests', () => {
       // a flat (v1-3) app: its single component is identified by the bare app name
       installedHolds(await flatApp('TestApp'));
 
-      const req = { params: { appname: 'TestApp' }, query: {} };
+      const req = { inputs: { appname: 'TestApp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appRestart(req, res);
 
@@ -721,7 +713,7 @@ describe('appController tests', () => {
       const clearControllerDesired = sinon.stub(appReconciler, 'clearControllerDesired');
       installedHolds(await flatApp('TestApp'));
 
-      const req = { params: { appname: 'TestApp' }, query: {} };
+      const req = { inputs: { appname: 'TestApp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appRestart(req, res);
 
@@ -737,7 +729,7 @@ describe('appController tests', () => {
       const clearControllerDesired = sinon.stub(appReconciler, 'clearControllerDesired');
       installedHolds(await flatApp('TestApp'));
 
-      const req = { params: { appname: 'TestApp' }, query: {} };
+      const req = { inputs: { appname: 'TestApp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appRestart(req, res);
 
@@ -749,7 +741,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await composedApp('ComposedApp', ['Component1', 'Component2']));
 
-      const req = { params: { appname: 'ComposedApp' }, query: {} };
+      const req = { inputs: { appname: 'ComposedApp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appRestart(req, res);
 
@@ -769,7 +761,7 @@ describe('appController tests', () => {
       const deployments = await deploymentProvider.buildDeployments(install);
       expect(deployments.map((d) => d.replica)).to.deep.equal(['s1', 's2']);
 
-      const req = { params: { appname: 'coloapp' }, query: {} };
+      const req = { inputs: { appname: 'coloapp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appRestart(req, res);
 
@@ -782,7 +774,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await colocatedApp('coloapp', ['s1', 's2']));
 
-      const req = { params: { appname: 'coloapp' }, query: { replica: 's2' } };
+      const req = { inputs: { appname: 'coloapp', replica: 's2' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appRestart(req, res);
 
@@ -797,7 +789,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await colocatedApp('coloapp', ['s1']));
 
-      const req = { params: { appname: 'coloapp' }, query: { replica: 's9' } };
+      const req = { inputs: { appname: 'coloapp', replica: 's9' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appRestart(req, res);
 
@@ -811,8 +803,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(false);
 
       const req = {
-        params: { appname: 'TestApp' },
-        query: {},
+        inputs: { appname: 'TestApp' },
       };
       const res = {
         json: sinon.fake((param) => param),
@@ -829,7 +820,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await composedApp('ComposedApp', ['Component1', 'Component2'], { identity: 'a1b2c3d4e5f6' }));
 
-      const req = { params: { appname: 'Component1_ComposedApp' }, query: {} };
+      const req = { inputs: { appname: 'Component1_ComposedApp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appRestart(req, res);
 
@@ -851,7 +842,7 @@ describe('appController tests', () => {
       const [deployment] = await deploymentProvider.buildDeployments(install);
       expect(deployment.getComponent('gcomp').hasActiveStandbySyncthing()).to.equal(true);
 
-      const req = { params: { appname: 'gcomp_composedapp' }, query: {} };
+      const req = { inputs: { appname: 'gcomp_composedapp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appRestart(req, res);
 
@@ -874,7 +865,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await composedApp('TestApp', ['Component']));
 
-      const req = { params: { appname: 'Component_TestApp' }, query: {} };
+      const req = { inputs: { appname: 'Component_TestApp' } };
       const res = { json: sinon.fake((param) => param) };
       await appController.appKill(req, res);
 
@@ -887,7 +878,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await flatApp('TestApp'));
 
-      const req = { params: { appname: 'TestApp' }, query: {} };
+      const req = { inputs: { appname: 'TestApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appKill(req, res);
@@ -902,7 +893,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       installedHolds(await composedApp('ComposedApp', ['Component1', 'Component2']));
 
-      const req = { params: { appname: 'ComposedApp' }, query: {} };
+      const req = { inputs: { appname: 'ComposedApp' } };
       const res = { json: sinon.fake((param) => param) };
 
       await appController.appKill(req, res);
@@ -919,8 +910,7 @@ describe('appController tests', () => {
       installedHolds(null);
 
       const req = {
-        params: { appname: 'NonExistentApp' },
-        query: {},
+        inputs: { appname: 'NonExistentApp' },
       };
       const res = {
         json: sinon.fake((param) => param),
@@ -949,7 +939,7 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
     });
 
-    const reqFor = (appname) => ({ params: { appname }, query: {} });
+    const reqFor = (appname) => ({ inputs: { appname } });
     const res = () => ({ json: sinon.fake((param) => param) });
     // Pinned by INDEX, never by calledWith: calledWith holds whichever way round
     // the components are addressed, so an order assertion written that way stays
@@ -1119,7 +1109,7 @@ describe('appController tests', () => {
         verificationHelperStub.resolves(true);
         const res = { json: sinon.fake((param) => param) };
 
-        await appController[verb]({ params: { appname: 'TestApp' }, query: {} }, res);
+        await appController[verb]({ inputs: { appname: 'TestApp' } }, res);
 
         const result = res.json.firstCall.args[0];
         expect(result.status).to.equal('error');
@@ -1132,25 +1122,16 @@ describe('appController tests', () => {
         verificationHelperStub.resolves(false);
         const res = { json: sinon.fake((param) => param) };
 
-        await appController[verb]({ params: { appname: 'TestApp' }, query: {} }, res);
+        await appController[verb]({ inputs: { appname: 'TestApp' } }, res);
 
         expect(res.json.firstCall.args[0].data.message).to.contain('Unauthorized');
       });
 
-      // Express's extended query parser turns ?appname=a&appname=b into an ARRAY,
-      // which has no .split. This runs ahead of the privilege check because the
-      // app name is what the privilege is scoped to, so it is reachable
-      // unauthenticated - and unguarded the rejection was dropped and the socket
-      // left open with nothing to answer it.
-      it(`${verb} refuses an appname that is not a string`, async () => {
-        verificationHelperStub.resolves(true);
-        const res = { json: sinon.fake((param) => param) };
-
-        await appController[verb]({ params: {}, query: { appname: ['a', 'b'] } }, res);
-
-        const result = res.json.firstCall.args[0];
-        expect(result.status).to.equal('error');
-        expect(result.data.message).to.contain('Invalid Flux App name');
+      // The route parses appname (lib/routeInputs): a value that is not text, an
+      // array from ?appname=a&appname=b among them, never reaches the handler.
+      it(`${verb} is routed with appname optional text`, () => {
+        const route = routeTable.find((entry) => entry.handler === `appManagement/appController#${verb}`);
+        expect(route.inputs).to.deep.equal({ appname: 'string?' });
       });
     });
 
@@ -1158,8 +1139,8 @@ describe('appController tests', () => {
       verificationHelperStub.resolves(true);
       const res = { json: sinon.fake((param) => param) };
 
-      await appController.appPause({ params: { appname: 'TestApp' }, query: {} }, res);
-      await appController.appUnpause({ params: { appname: 'TestApp' }, query: {} }, res);
+      await appController.appPause({ inputs: { appname: 'TestApp' } }, res);
+      await appController.appUnpause({ inputs: { appname: 'TestApp' } }, res);
 
       // The old handlers called dockerService.appDockerPause/Unpause, which this
       // tree retired with the rest of pause - so they threw on every request and
