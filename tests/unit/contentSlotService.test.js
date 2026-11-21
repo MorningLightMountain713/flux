@@ -8,6 +8,7 @@ const {
   loadSpecLibrary, V9_SUBMISSION, sealedV9Spec, decryptedV9Spec, assertAnswers,
 } = require('./fixtures/fluxSpec');
 const { installedRecord } = require('./fixtures/appRecords');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const contentBlobService = require('../../ZelBack/src/services/appLifecycle/contentBlobService');
 const { aeadEncrypt } = require('../../ZelBack/src/services/utils/aeadCrypto');
 
@@ -2807,11 +2808,19 @@ describe('contentSlotService', () => {
   describe('getContentManifestApi and getContentManifestsApi', () => {
     const res = () => { const r = { json: sinon.stub(), status: sinon.stub() }; r.status.returns(r); return r; };
 
+    // The routes parse their inputs (lib/routeInputs): a request without an
+    // appname never reaches the handlers.
+    it('is routed with the appname required', () => {
+      const inputsOf = (handler) => routeTable.find((entry) => entry.handler === `appLifecycle/contentSlotService#${handler}`).inputs;
+      expect(inputsOf('getContentManifestApi')).to.deep.equal({ appname: 'string' });
+      expect(inputsOf('getContentManifestsApi')).to.deep.equal({ appname: 'string' });
+    });
+
     it('serves the manifest the app the registry lists under the name stands on, read by its identity', async () => {
       const standing = sinon.stub().resolves({ row: storedRow(2, {}) });
       const { service } = load(fakeRepo(), { registry: fakeRegistry({ byName: sinon.stub().resolves({ name: APP, identity: IDENTITY }) }), standing });
       const r = res();
-      await service.getContentManifestApi({ params: { appname: APP } }, r);
+      await service.getContentManifestApi({ inputs: { appname: APP } }, r);
       sinon.assert.calledOnceWithExactly(standing, IDENTITY);
       expect(r.json.firstCall.args[0].data).to.deep.equal(storedRow(2, {}).data.manifest);
     });
@@ -2819,7 +2828,7 @@ describe('contentSlotService', () => {
     it('answers 404 when nothing stands', async () => {
       const { service } = load(fakeRepo(), { registry: fakeRegistry({ byName: sinon.stub().resolves({ name: APP, identity: IDENTITY }) }), standing: async () => ({ row: null }) });
       const r = res();
-      await service.getContentManifestApi({ params: { appname: APP } }, r);
+      await service.getContentManifestApi({ inputs: { appname: APP } }, r);
       sinon.assert.calledWith(r.status, 404);
     });
 
@@ -2833,13 +2842,13 @@ describe('contentSlotService', () => {
         registry, manifests, standing, ownerships: async () => [{ owner: OWNER, from: 2_400_000 }],
       });
       const r1 = res();
-      await original.service.getContentManifestsApi({ params: { appname: APP } }, r1);
+      await original.service.getContentManifestsApi({ inputs: { appname: APP } }, r1);
       expect(r1.json.firstCall.args[0].data.nextVersion, 'the registration\'s list is the original owner\'s version 1').to.equal(2);
       const sold = load(repo, {
         registry, manifests, standing, ownerships: async () => [{ owner: OWNER, from: 2_400_000 }, { owner: '1buyer', from: 2_500_000 }],
       });
       const r2 = res();
-      await sold.service.getContentManifestsApi({ params: { appname: APP } }, r2);
+      await sold.service.getContentManifestsApi({ inputs: { appname: APP } }, r2);
       expect(r2.json.firstCall.args[0].data.nextVersion, 'a later owner starts at 1').to.equal(1);
     });
 
@@ -2853,7 +2862,7 @@ describe('contentSlotService', () => {
         registry, manifests, standing, ownerships: async () => [{ owner: OWNER, from: 2_400_000 }],
       });
       const r = res();
-      await service.getContentManifestsApi({ params: { appname: APP } }, r);
+      await service.getContentManifestsApi({ inputs: { appname: APP } }, r);
       const { data } = r.json.firstCall.args[0];
       expect(data.identity).to.equal(IDENTITY);
       expect(data.ownership).to.deep.equal({ owner: OWNER, from: 2_400_000, original: true });
@@ -2871,7 +2880,7 @@ describe('contentSlotService', () => {
         manifests, standing, ownerships: async () => [{ owner: OWNER, from: 2_400_000 }], latestAppliedState,
       });
       const r = res();
-      await service.getContentManifestsApi({ params: { appname: APP } }, r);
+      await service.getContentManifestsApi({ inputs: { appname: APP } }, r);
       sinon.assert.calledOnceWithExactly(latestAppliedState, APP);
       const { data } = r.json.firstCall.args[0];
       expect(data.identity).to.equal(IDENTITY);
@@ -2885,7 +2894,7 @@ describe('contentSlotService', () => {
       const latestAppliedState = sinon.stub().resolves(null);
       const { service } = load(fakeRepo(), { latestAppliedState });
       const r = res();
-      await service.getContentManifestsApi({ params: { appname: APP } }, r);
+      await service.getContentManifestsApi({ inputs: { appname: APP } }, r);
       sinon.assert.calledOnceWithExactly(latestAppliedState, APP);
       sinon.assert.calledWith(r.status, 404);
     });

@@ -4,7 +4,6 @@ const fs = require('node:fs/promises');
 const { formidable } = require('formidable');
 const axios = require('axios');
 const log = require('../../lib/log');
-const serviceHelper = require('../serviceHelper');
 const messageHelper = require('../messageHelper');
 const verificationHelper = require('../verificationHelper');
 const signatureVerifier = require('../signatureVerifier');
@@ -758,11 +757,7 @@ async function storeCarriedManifest(instance, gossipManifest, deps = {}) {
  */
 async function getContentManifestApi(req, res) {
   try {
-    const appname = req.params.appname || req.params.appName;
-    if (!appname) {
-      res.json(messageHelper.createErrorMessage('appname is required'));
-      return;
-    }
+    const { appname } = req.inputs;
     const app = await appRecords.registry().byName(appname);
     const { row } = app ? await standingManifest(app.identity) : { row: null };
     if (!row) {
@@ -787,11 +782,7 @@ async function getContentManifestApi(req, res) {
  */
 async function getContentManifestsApi(req, res) {
   try {
-    const appname = req.params.appname || req.params.appName;
-    if (!appname) {
-      res.json(messageHelper.createErrorMessage('appname is required'));
-      return;
-    }
+    const { appname } = req.inputs;
     const app = (await appRecords.registry().byName(appname)) ?? (await appSpecHistory.latestAppliedState(appname));
     if (!app) {
       res.status(404).json(messageHelper.createErrorMessage(`No app ${appname} is listed or was applied`));
@@ -1873,6 +1864,39 @@ async function submitContentUpdate(body, deps = {}) {
 }
 
 /**
+ * A multipart field or file that carries a JSON object, parsed.
+ * @param {string} text
+ * @param {string} name the part, for the refusal
+ * @returns {object}
+ */
+function jsonObjectPart(text, name) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`contentSlot: ${name} is not JSON`);
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`contentSlot: ${name} is not a JSON object`);
+  }
+  return parsed;
+}
+
+/**
+ * A multipart field that carries a whole number, parsed; absent is undefined.
+ * @param {string|undefined} text
+ * @param {string} name the field, for the refusal
+ * @returns {number|undefined}
+ */
+function wholeNumberPart(text, name) {
+  if (text === undefined) return undefined;
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text))) {
+    throw new Error(`contentSlot: ${name} is not a whole number`);
+  }
+  return Number(text);
+}
+
+/**
  * Parse a content-update multipart submission: cleartext `appName`/`version`/
  * `timestamp` fields (the transport AAD inputs), one sealed `content` file part
  * (the HPKE TransportEnvelope over { manifest, blobs } — never plaintext), and an
@@ -1883,18 +1907,19 @@ async function parseContentUpdate(req) {
   const [fields, files] = await form.parse(req);
   const first = (v) => (Array.isArray(v) ? v[0] : v);
 
-  const ownerSigs = serviceHelper.ensureObject(first(fields.ownerSigs) || '{}');
+  const ownerSigsField = first(fields.ownerSigs);
+  const ownerSigs = ownerSigsField ? jsonObjectPart(ownerSigsField, 'ownerSigs') : {};
   let content = null;
   const contentFile = files.content ? first(files.content) : null;
   if (contentFile) {
     const raw = await fs.readFile(contentFile.filepath);
-    content = serviceHelper.ensureObject(raw.toString('utf8'));
     await fs.unlink(contentFile.filepath).catch(() => {});
+    content = jsonObjectPart(raw.toString('utf8'), 'content');
   }
   return {
     appName: first(fields.appName),
-    version: Number(first(fields.version)),
-    timestamp: Number(first(fields.timestamp)),
+    version: wholeNumberPart(first(fields.version), 'version'),
+    timestamp: wholeNumberPart(first(fields.timestamp), 'timestamp'),
     content,
     ownerSigs,
   };
