@@ -24,6 +24,12 @@ describe('generalService tests', () => {
 
       expect(result).to.eql({ txhash: '6b2f0b581698337758cd045ead702f4cf6d9c96e8a0288bed526146a005ddd0d', txindex: 0 });
     });
+
+    it('refuses an outpoint without an output index', () => {
+      const collateralOutpoint = 'COutPoint(6b2f0b581698337758cd045ead702f4cf6d9c96e8a0288bed526146a005ddd0d, x)';
+
+      expect(() => generalService.getCollateralInfo(collateralOutpoint)).to.throw('has no output index');
+    });
   });
 
   describe('nodeTier tests', () => {

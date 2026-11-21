@@ -5,7 +5,6 @@ const crypto = require('crypto');
 
 const log = require('../lib/log');
 
-const serviceHelper = require('./serviceHelper');
 const daemonStatus = require('./daemonService/daemonStatus');
 const daemonServiceFluxnodeRpcs = require('./daemonService/daemonServiceFluxnodeRpcs');
 const daemonServiceTransactionRpcs = require('./daemonService/daemonServiceTransactionRpcs');
@@ -46,7 +45,7 @@ let storedCollateralTier = null;
 
 /**
  * To return a transaction hash and index.
- * @param {string[]} collateralOutpoint List of collateral outpoints.
+ * @param {string} collateralOutpoint The daemon's collateral, `COutPoint(txhash, index)`.
  * @returns {object} Collateral info object.
  * @property {string} txhash Transaction hash.
  * @property {number} txindex Transaction index.
@@ -54,7 +53,9 @@ let storedCollateralTier = null;
 function getCollateralInfo(collateralOutpoint) {
   const b = collateralOutpoint.split(', ');
   const txhash = b[0].slice(10);
-  const txindex = serviceHelper.ensureNumber(b[1].split(')')[0]);
+  const index = b[1]?.split(')')[0];
+  const txindex = /^\d+$/.test(index) ? Number(index) : NaN;
+  if (!Number.isSafeInteger(txindex)) throw new Error(`collateral ${collateralOutpoint} has no output index`);
   return { txhash, txindex };
 }
 
@@ -141,7 +142,7 @@ async function checkSynced() {
     if (!syncStatus.synced) {
       throw new Error('Daemon not yet synced.');
     }
-    const daemonHeight = serviceHelper.ensureNumber(syncStatus.height);
+    const daemonHeight = syncStatus.height;
     const dbopen = dbHelper.databaseConnection();
     const database = dbopen.db(config.get('database.daemon.database'));
     const query = { generalScannedHeight: { $gte: 0 } };
@@ -155,7 +156,8 @@ async function checkSynced() {
     if (!result) {
       throw new Error('Scanning not initiated');
     }
-    const explorerHeight = serviceHelper.ensureNumber(result.generalScannedHeight);
+    const explorerHeight = result.generalScannedHeight;
+    if (!Number.isSafeInteger(explorerHeight)) throw new Error('Scanned height is not a block height');
 
     const synced = Math.abs(daemonHeight - explorerHeight) <= 5;
     // logged on transition only - this check runs from several periodic loops
