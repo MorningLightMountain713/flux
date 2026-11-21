@@ -16,7 +16,7 @@ import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import {
-  componentIdentifier, crashFluxos, folderIdOf, releaseFluxos, stopAppContainer, isAppContainerRunning,
+  componentIdentifier, crashFluxos, releaseFluxos, stopAppContainer, isAppContainerRunning,
 } from '../framework/container.js';
 import { breakFolderVolume, restoreFolderVolume } from '../framework/volume-fixture.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
@@ -33,7 +33,6 @@ describe('an s: copy held for an unsafe mount runs once its volume mounts', func
   const appName = `e2emounthold${Date.now()}`;
   // Named by the identity the registration mints, once the app is built.
   let identifier;
-  let folder;
   const HOLDERS = [1, 2];
   const BROKEN = 1;
   const client = (i) => env.clients[i];
@@ -65,7 +64,6 @@ describe('an s: copy held for an unsafe mount runs once its volume mounts', func
       }],
     });
     identifier = componentIdentifier(app);
-    folder = folderIdOf(app);
     await installOnNodes(env, app, HOLDERS);
     await waitFor(async () => (await Promise.all(HOLDERS.map((i) => isAppContainerRunning(client(i).container, appName)))).every(Boolean), {
       timeout: 240000, interval: 3000, label: `${appName} running on every holder`,
@@ -82,7 +80,7 @@ describe('an s: copy held for an unsafe mount runs once its volume mounts', func
     await crashFluxos(container, { hold: true });
     const stop = await stopAppContainer(container, appName);
     expect(stop.exitCode, `stopping ${appName}: ${stop.output}`).to.equal(0);
-    await breakFolderVolume(container, folder);
+    await breakFolderVolume(container, identifier);
     const mark = client(BROKEN).getLastEventId();
     await releaseFluxos(container);
 
@@ -98,7 +96,7 @@ describe('an s: copy held for an unsafe mount runs once its volume mounts', func
   it('starts the copy once its volume mounts', async function () {
     this.timeout(300000);
     const mark = client(BROKEN).getLastEventId();
-    await restoreFolderVolume(client(BROKEN).container, folder);
+    await restoreFolderVolume(client(BROKEN).container, identifier);
 
     await waitForReconcileActuated(client(BROKEN), identifier, 'started', 120000, { afterId: mark });
     expect(await isAppContainerRunning(client(BROKEN).container, appName), 'the copy once its volume mounts').to.equal(true);
