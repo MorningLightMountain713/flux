@@ -40,6 +40,7 @@ const appRecords = require('../appDatabase/appRecords');
 const specLibrary = require('../utils/specLibrary');
 const fluxEventBus = require('../utils/fluxEventBus');
 const { InstallStatus } = require('./installStatus');
+const { INSTALL_ERROR_MAX_LENGTH } = require('../utils/appConstants');
 const config = require('config');
 
 let onInstallComplete = null;
@@ -72,7 +73,8 @@ async function storeAndBroadcastInstallError(appName, hash, error) {
       version: 1,
       name: appName,
       hash,
-      error: serviceHelper.ensureString(errorResponse),
+      // A node stores and relays no install error longer than this.
+      error: serviceHelper.ensureString(errorResponse).slice(0, INSTALL_ERROR_MAX_LENGTH),
       ip,
       broadcastedAt: Date.now(),
     };

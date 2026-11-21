@@ -3,6 +3,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
+const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const portClaims = require('../../ZelBack/src/services/appNetwork/portClaims');
 // Real registry singleton - un-stubbed in proxyquire, so the installer and the test share it.
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
@@ -91,7 +92,8 @@ describe('appInstaller tests', () => {
 
     messageHelperStub = {
       createDataMessage: sinon.stub(),
-      createErrorMessage: sinon.stub(),
+      // the message the real messageHelper builds
+      createErrorMessage: sinon.stub().callsFake((message, name, code) => ({ status: 'error', data: { code, name, message: message || 'Unknown error' } })),
       createSuccessMessage: sinon.stub(),
       createWarningMessage: sinon.stub(),
       errUnauthorizedMessage: sinon.stub(),
@@ -414,7 +416,7 @@ describe('appInstaller tests', () => {
         config: asConfig(configStub),
         '../verificationHelper': verificationHelperStub,
         '../messageHelper': messageHelperStub,
-        '../serviceHelper': { ensureString: sinon.stub().returnsArg(0), ensureNumber: sinon.stub().returnsArg(0), delay: sinon.stub().resolves() },
+        '../serviceHelper': { ensureString: serviceHelper.ensureString, ensureNumber: sinon.stub().returnsArg(0), delay: sinon.stub().resolves() },
         '../fluxNetworkHelper': {
           getLocalSocketAddress: sinon.stub().resolves('192.168.1.1:16127'),
           getNumberOfPeers: sinon.stub().returns(15),
@@ -544,6 +546,17 @@ describe('appInstaller tests', () => {
 
     // A waiter on the bus learns what every attempt did: an install says app:installed,
     // and every other outcome says which one it was, by the node's own status value.
+    it('stores and tells the network the first 1000 characters of an install error', async () => {
+      const { installer, broadcastMessageToAll, storeAppInstallingErrorMessage } = loadFresh({ installComponentError: new Error('e'.repeat(5000)) });
+
+      await installer.installApplication(newappRegistered, {});
+
+      const [sent] = broadcastMessageToAll.getCalls().map((c) => c.args[0]).filter((m) => m.type === 'fluxappinstallingerror');
+      expect(sent, 'no install error was told').to.exist;
+      expect(sent.error).to.have.lengthOf(1000);
+      sinon.assert.calledOnceWithMatch(storeAppInstallingErrorMessage, { error: sent.error });
+    });
+
     describe('its claim on the app\'s host ports', () => {
       afterEach(() => {
         expect(portClaims.claimedPorts(), 'an install left its ports claimed').to.deep.equal([]);
