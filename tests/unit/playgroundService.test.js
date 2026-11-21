@@ -3,6 +3,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 const { loadSpecLibrary, V9_SUBMISSION, assertAnswers } = require('./fixtures/fluxSpec');
 
@@ -182,7 +183,6 @@ describe('playgroundService', () => {
         errUnauthorizedMessage: () => ({ status: 'error', data: { message: 'Unauthorized' } }),
         createDataMessage: (d) => ({ status: 'success', data: d }),
       },
-      '../serviceHelper': { ensureObject: (o) => o },
       '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(opts.authorized ?? true) },
       '../utils/globalState': { isArcane: stubs.isArcane },
       '../generalService': { getNewNodeTier: stubs.tier },
@@ -474,7 +474,6 @@ describe('playgroundService', () => {
         config: asConfig(CONFIG),
         '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
         '../messageHelper': { createErrorMessage: (m) => m, errUnauthorizedMessage: () => 'unauth', createDataMessage: (d) => d },
-        '../serviceHelper': { ensureObject: (o) => o },
         '../verificationHelper': { verifyPrivilege: sinon.stub().resolves(true) },
         '../utils/globalState': { isArcane: stubs.isArcane },
         '../generalService': { getNewNodeTier: stubs.tier },
@@ -1008,10 +1007,17 @@ describe('playgroundService', () => {
   // of each control stops existing. These assert on what isBlocked is keyed
   // with, because that is a control rather than a record.
   describe('submitSessionAPI - the address the controls are keyed on', () => {
+    // The route parses its body (lib/routeInputs): an absent body, or one that is
+    // not an object, never reaches the handler.
+    it('is routed with an object body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appPlayground/playgroundService#submitSessionAPI');
+      expect(route.body).to.equal('object');
+    });
+
     function fakeReq({ peer, forwardedFor } = {}) {
       const headers = { zelidauth: { zelid: 'zelid1' } };
       if (forwardedFor) headers['x-forwarded-for'] = forwardedFor;
-      return { headers, socket: { remoteAddress: peer }, body: { ...SUBMISSION } };
+      return { headers, socket: { remoteAddress: peer }, inputs: { body: { ...SUBMISSION } } };
     }
 
     function fakeRes() {

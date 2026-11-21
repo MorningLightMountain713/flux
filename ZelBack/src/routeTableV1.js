@@ -288,7 +288,7 @@ module.exports = [
 
   // Nothing touches the chain and no other node is told the session exists.
   // Answers 202 + jobId; the run takes minutes, so the client polls.
-  { method: 'post', path: '/apps/playground', none: NONE.OWN_ANSWER, handler: 'appPlayground/playgroundService#submitSessionAPI' },
+  { method: 'post', path: '/apps/playground', none: NONE.OWN_ANSWER, body: 'object', handler: 'appPlayground/playgroundService#submitSessionAPI' },
   // Which nodes serve the CALLER today. No parameter: the FluxID comes off the
   // auth header, so the endpoint can only ever answer for whoever asked. Lets a
   // client go straight to a node that will accept its session instead of finding

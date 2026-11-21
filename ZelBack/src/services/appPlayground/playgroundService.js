@@ -5,7 +5,6 @@ const log = require('../../lib/log');
 const messageHelper = require('../messageHelper');
 const { nodeApiUrl } = require('../utils/socketAddressUtils');
 const limitCounter = require('../utils/limitCounter');
-const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
 const generalService = require('../generalService');
 const hwRequirements = require('../appRequirements/hwRequirements');
@@ -464,10 +463,7 @@ async function submitSession(body, caller = {}) {
   // request rather than something a caller has to poll to discover.
   const sessionId = jobRegistry.mintJobId();
 
-  const { spec, deployment } = await buildDeployment(
-    serviceHelper.ensureObject(body),
-    sessionIdentity(sessionId),
-  );
+  const { spec, deployment } = await buildDeployment(body, sessionIdentity(sessionId));
 
   const ceiling = playgroundLimits.ceilingShortfall(deployment.resourceTotals());
   if (ceiling) {
@@ -637,7 +633,7 @@ async function submitSessionAPI(req, res) {
       req.headers,
     );
 
-    const handle = await submitSession(req.body ?? {}, {
+    const handle = await submitSession(req.inputs.body, {
       fluxId,
       sourceIp,
       ingress,
