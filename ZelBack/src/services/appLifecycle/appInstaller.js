@@ -337,6 +337,8 @@ async function attemptInstallApplication(registered, options = {}) {
       // stamped at docker-create, on the same channel as owner.
       const requiresEncryption = shutdownPlan.appRequiresDaemonShutdown(deployment);
 
+      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.INSTALL_BEFORE_CONTAINERS, appName);
+      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.INSTALL_BEFORE_PULL, appName);
       for (const [, component] of deployment.componentEntries()) {
         // eslint-disable-next-line no-await-in-loop
         await componentProvisioner.installComponent(component, {

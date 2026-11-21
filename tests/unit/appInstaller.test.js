@@ -3,6 +3,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
+const { Checkpoint } = require('../../ZelBack/src/services/utils/fluxEventBus');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const portClaims = require('../../ZelBack/src/services/appNetwork/portClaims');
 // Real registry singleton - un-stubbed in proxyquire, so the installer and the test share it.
@@ -169,6 +170,8 @@ describe('appInstaller tests', () => {
       },
       '../utils/fluxEventBus': {
         publish: sinon.stub(),
+        checkpoint: sinon.stub().resolves(),
+        Checkpoint,
       },
       '../utils/cpuBurstHelper': {
         getCpuBurstAllowance: sinon.stub().returns(0),
@@ -365,6 +368,7 @@ describe('appInstaller tests', () => {
 
       const onInstallComplete = sinon.stub().resolves();
       const fluxEventBusPublish = sinon.stub();
+      const checkpoint = sinon.stub().resolves();
       const appReconcilerAwaitConvergence = convergeError
         ? sinon.stub().rejects(convergeError)
         : sinon.stub().resolves(converge);
@@ -460,7 +464,7 @@ describe('appInstaller tests', () => {
         '../appDecisions/appHistory': { registrationVersionOf },
         './componentKeyMap': { namingForVersion },
         './contentSlotService': { provisionContentSlots },
-        '../utils/fluxEventBus': { publish: fluxEventBusPublish },
+        '../utils/fluxEventBus': { publish: fluxEventBusPublish, checkpoint, Checkpoint },
         '../appMonitoring/appReconciler': { awaitConvergence: appReconcilerAwaitConvergence },
         '../utils/cpuBurstHelper': { isEnterpriseOwner: sinon.stub().returns(enterpriseOwner), isCpuBurstEnabled: sinon.stub().returns(burstEnabled) },
         '../appRequirements/hwRequirements': hwRequirementsStub,
@@ -472,6 +476,7 @@ describe('appInstaller tests', () => {
         deployment,
         onInstallComplete,
         fluxEventBusPublish,
+        checkpoint,
         appReconcilerAwaitConvergence,
         uninstallApplication,
         broadcastMessageToAll,
@@ -546,6 +551,18 @@ describe('appInstaller tests', () => {
 
     // A waiter on the bus learns what every attempt did: an install says app:installed,
     // and every other outcome says which one it was, by the node's own status value.
+    it('passes install:beforeContainers then install:beforePull, by app name, with its record put and before any component', async () => {
+      const {
+        installer, checkpoint, installComponent, installedStub,
+      } = loadFresh();
+
+      await installer.installApplication(newappRegistered, {});
+
+      const names = checkpoint.getCalls().map((call) => call.args);
+      expect(names).to.deep.equal([[Checkpoint.INSTALL_BEFORE_CONTAINERS, 'newapp'], [Checkpoint.INSTALL_BEFORE_PULL, 'newapp']]);
+      sinon.assert.callOrder(installedStub.put, checkpoint, installComponent);
+    });
+
     it('stores and tells the network the first 1000 characters of an install error', async () => {
       const { installer, broadcastMessageToAll, storeAppInstallingErrorMessage } = loadFresh({ installComponentError: new Error('e'.repeat(5000)) });
 
