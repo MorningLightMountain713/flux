@@ -29,11 +29,7 @@ const scannedHeightCollection = config.get('database.daemon.collections.scannedH
  */
 async function getAddressUtxos(req, res) {
   try {
-    let { address } = req?.params || {}; // we accept both help/command and help?command=getinfo
-    address = address || req?.query?.address;
-    if (!address) {
-      throw new Error('No address provided');
-    }
+    const { address } = req.inputs;
     const insightResult = await daemonServiceAddressRpcs.getSingleAddressUtxos(address);
     if (insightResult.reason) {
       res.json(messageHelper.messageOf(insightResult));
@@ -72,11 +68,7 @@ async function getAddressUtxos(req, res) {
  */
 async function getAddressTransactions(req, res) {
   try {
-    let { address } = req.params || {}; // we accept both help/command and help?command=getinfo
-    address = address || req.query.address;
-    if (!address) {
-      throw new Error('No address provided');
-    }
+    const { address } = req.inputs;
     const insightResult = await daemonServiceAddressRpcs.getSingleAddresssTxids(address);
     if (insightResult.reason) {
       res.json(messageHelper.messageOf(insightResult));
@@ -105,11 +97,7 @@ async function getAddressTransactions(req, res) {
  */
 async function getAddressBalance(req, res) {
   try {
-    let { address } = req.params; // we accept both help/command and help?command=getinfo
-    address = address || req.query.address || '';
-    if (!address) {
-      throw new Error('No address provided');
-    }
+    const { address } = req.inputs;
     const insightResult = await daemonServiceAddressRpcs.getSingleAddressBalance(address);
     if (insightResult.reason) {
       res.json(messageHelper.messageOf(insightResult));
