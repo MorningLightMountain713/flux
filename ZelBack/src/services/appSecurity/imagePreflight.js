@@ -11,7 +11,7 @@ const imageManager = require('./imageManager');
 const jobRegistry = require('../utils/jobRegistry');
 const operationsController = require('../appManagement/operationsController');
 const log = require('../../lib/log');
-const { Privilege, authOf } = require('../utils/privileges');
+const { Privilege, authOf, sessionOf } = require('../utils/privileges');
 
 // Mirrors flux-spec's imageFit BYTES_PER_GB (decimal GB, matching registry
 // manifest sums and docker inspect .Size). The fit VERDICT is flux-spec's own
@@ -407,7 +407,7 @@ async function submitPreflightAPI(req, res) {
     if (!authorized) {
       return res.status(401).json(messageHelper.errUnauthorizedMessage());
     }
-    const auth = serviceHelper.ensureObject(req.headers.zelidauth);
+    const auth = sessionOf(authOf(req)) ?? {};
     const fluxId = auth ? auth.zelid : null;
 
     // The OBSERVED socket peer. Never x-forwarded-for: that is client-controlled,

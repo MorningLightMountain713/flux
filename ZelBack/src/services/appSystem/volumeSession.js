@@ -16,7 +16,7 @@ const { appsFolder, APP_NAME_REGEX, APP_NAME_REGEX_LEGACY } = require('../utils/
 const { STAGING_ROOT, stagingRelative, isReservedName } = require('./volumeReservedNames');
 const { isInSyncScope } = require('./syncthingIgnorePolicy');
 const { measureTree, BLOCK_UNIT } = require('../utils/treeSize');
-const { Privilege, authOf } = require('../utils/privileges');
+const { Privilege, authOf, sessionOf } = require('../utils/privileges');
 const log = require('../../lib/log');
 
 /**
@@ -803,7 +803,7 @@ async function openVolume(req, options = {}) {
   const { mount, availableBytes, identifier } = await resolveVolumeMount(appname, component, replica);
   const readOnlyScope = await readOnlyCopyScope(await syncFolderIdOf(appname, identifier));
   // Read after authorisation succeeded, so this is the identity that passed it.
-  const auth = serviceHelper.ensureObject(authOf(req));
+  const auth = sessionOf(authOf(req)) ?? {};
   const owner = (auth && auth.zelid) || null;
   return new VolumeSession(mount, availableBytes, identifier, owner, VolumeSession, readOnlyScope);
 }

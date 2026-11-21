@@ -23,7 +23,7 @@ const playgroundSessionRegistry = require('./playgroundSessionRegistry');
 const playgroundServingSet = require('./playgroundServingSet');
 const playgroundAudit = require('./playgroundAudit');
 const playgroundAbuse = require('./playgroundAbuse');
-const { Privilege, authOf } = require('../utils/privileges');
+const { Privilege, authOf, sessionOf } = require('../utils/privileges');
 
 // The playground: an owner watches their own spec boot on a real node, at the
 // resources it declares, before anything is registered, signed or paid for.
@@ -627,7 +627,7 @@ async function submitSessionAPI(req, res) {
     if (!authorized) {
       return res.status(401).json(messageHelper.errUnauthorizedMessage());
     }
-    const auth = serviceHelper.ensureObject(req.headers.zelidauth);
+    const auth = sessionOf(authOf(req)) ?? {};
     const fluxId = auth ? auth.zelid : null;
 
     const ingress = await playgroundAudit.captureIngress(req);
@@ -686,7 +686,7 @@ async function servingSetAPI(req, res) {
     if (!authorized) {
       return res.status(401).json(messageHelper.errUnauthorizedMessage());
     }
-    const auth = serviceHelper.ensureObject(req.headers.zelidauth);
+    const auth = sessionOf(authOf(req)) ?? {};
     const fluxId = auth ? auth.zelid : null;
     if (!fluxId) {
       return res.status(401).json(messageHelper.errUnauthorizedMessage());

@@ -1,7 +1,5 @@
 'use strict';
 
-const qs = require('qs');
-
 /**
  * A route's declared inputs, parsed before its handler runs.
  *
@@ -29,7 +27,8 @@ const BOOLEANS = new Map([
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * Text as JSON, or as a form when it is not JSON. An object passes as it is.
+ * Text as JSON, or as a flat form (`a=1&b=2`) when it is not JSON: clients send
+ * both, and no form a client sends nests. An object passes as it is.
  * @param {*} value
  * @returns {*} the parsed value; text that is neither stays text
  */
@@ -38,7 +37,7 @@ function readStructured(value) {
   try {
     return JSON.parse(value);
   } catch {
-    const form = qs.parse(value);
+    const form = Object.fromEntries(new URLSearchParams(value));
     return Object.keys(form).length ? form : value;
   }
 }

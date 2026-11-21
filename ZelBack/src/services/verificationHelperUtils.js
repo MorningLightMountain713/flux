@@ -8,7 +8,7 @@
 
 const config = require('config');
 const signatureVerifier = require('./signatureVerifier');
-const serviceHelper = require('./serviceHelper');
+const { sessionOf } = require('./utils/privileges');
 const dbHelper = require('./dbHelper');
 const configManager = require('./utils/configManager');
 const { appNameRegex } = require('./utils/appIdentity');
@@ -104,7 +104,7 @@ function loginPhraseWithinWindow(message, maxAgeMs) {
  */
 async function verifyNodeOperatorSession(zelidauth) {
   if (!zelidauth) return false;
-  const auth = serviceHelper.ensureObject(zelidauth);
+  const auth = sessionOf(zelidauth) ?? {};
   if (!auth.zelid || !auth.signature || !auth.loginPhrase) return false;
   if (auth.zelid !== nodeOperatorZelid()) return false;
 
@@ -138,7 +138,7 @@ async function verifyNodeOperatorSession(zelidauth) {
  */
 async function verifyUserSession(zelidauth) {
   if (!zelidauth) return false;
-  const auth = serviceHelper.ensureObject(zelidauth);
+  const auth = sessionOf(zelidauth) ?? {};
   if (!auth.zelid || !auth.signature || !auth.loginPhrase) return false;
 
   const db = dbHelper.databaseConnection();
@@ -176,7 +176,7 @@ async function verifyUserSession(zelidauth) {
  */
 async function verifyFluxTeamSession(zelidauth) {
   if (!zelidauth) return false;
-  const auth = serviceHelper.ensureObject(zelidauth);
+  const auth = sessionOf(zelidauth) ?? {};
   if (!auth.zelid || !auth.signature || !auth.loginPhrase) return false;
   if (auth.zelid !== config.get('fluxTeamFluxID') && !isFluxSupportTeamZelid(auth.zelid)) return false;
 
@@ -210,7 +210,7 @@ async function verifyFluxTeamSession(zelidauth) {
  */
 async function verifyNodeOperatorOrFluxTeamSession(zelidauth) {
   if (!zelidauth) return false;
-  const auth = serviceHelper.ensureObject(zelidauth);
+  const auth = sessionOf(zelidauth) ?? {};
   if (!auth.zelid || !auth.signature || !auth.loginPhrase) return false;
   if (auth.zelid !== config.get('fluxTeamFluxID') && auth.zelid !== nodeOperatorZelid() && !isFluxSupportTeamZelid(auth.zelid)) return false; // admin is considered as fluxTeam
 
@@ -260,7 +260,7 @@ async function ownerOf(appName, identity) {
  */
 async function verifyAppOwnerSession(zelidauth, appName, identity = null) {
   if (!zelidauth || (!appName && !identity)) return false;
-  const auth = serviceHelper.ensureObject(zelidauth);
+  const auth = sessionOf(zelidauth) ?? {};
   if (!auth.zelid || !auth.signature || !auth.loginPhrase) return false;
   const ownerFluxID = await ownerOf(appName, identity);
   if (auth.zelid !== ownerFluxID) return false;
@@ -349,7 +349,7 @@ async function ownsInstalledApp(zelid, appName) {
  */
 async function verifyAppOwnerOrFluxTeamSession(zelidauth, appName, identity = null) {
   if (!zelidauth || (!appName && !identity)) return false;
-  const auth = serviceHelper.ensureObject(zelidauth);
+  const auth = sessionOf(zelidauth) ?? {};
   if (!auth.zelid || !auth.signature || !auth.loginPhrase) return false;
   const ownerFluxID = await ownerOf(appName, identity);
   const isTeam = auth.zelid === config.get('fluxTeamFluxID') || isFluxSupportTeamZelid(auth.zelid);

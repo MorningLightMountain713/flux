@@ -1,5 +1,7 @@
 'use strict';
 
+const { readStructured } = require('../../lib/routeInputs');
+
 /**
  * The privileges a route may require.
  *
@@ -11,9 +13,9 @@
  * a separately deployed repo. The names are ours, and they are what every call
  * site reads.
  *
- * This module holds values and requires nothing, so it can be imported at the top
- * of any file - including those that reach verificationHelper through a dynamic
- * require to break a cycle.
+ * This module requires no service - only the input parser of lib/routeInputs - so
+ * it can be imported at the top of any file, including those that reach
+ * verificationHelper through a dynamic require to break a cycle.
  */
 const Privilege = Object.freeze({
   // Any FluxID with a valid signature and a live session.
@@ -54,4 +56,18 @@ const APP_SCOPED = Object.freeze([Privilege.APP_OWNER, Privilege.APP_OWNER_OR_FL
  */
 const authOf = (req) => req?.headers?.zelidauth || null;
 
-module.exports = { Privilege, APP_SCOPED, authOf };
+/**
+ * The fields a zelidauth header value states - its zelid, signature and login
+ * phrase, read as JSON or as a form, as clients send either - or null for a value
+ * that states none. A caller checks the fields it needs.
+ * @param {string|object|null} zelidauth the zelidauth header value
+ * @returns {object|null}
+ */
+function sessionOf(zelidauth) {
+  const fields = readStructured(zelidauth);
+  return fields !== null && typeof fields === 'object' && !Array.isArray(fields) ? fields : null;
+}
+
+module.exports = {
+  Privilege, APP_SCOPED, authOf, sessionOf,
+};

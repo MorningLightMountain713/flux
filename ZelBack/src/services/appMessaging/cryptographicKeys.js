@@ -7,7 +7,7 @@ const serviceHelper = require('../serviceHelper');
 const benchmarkService = require('../benchmarkService');
 const daemonStatus = require('../daemonService/daemonStatus');
 const log = require('../../lib/log');
-const { Privilege, authOf } = require('../utils/privileges');
+const { Privilege, authOf, sessionOf } = require('../utils/privileges');
 const { verifyAppNameAndOwner } = require('../utils/appIdentity');
 const bodyLimit = require('../utils/bodyLimit');
 const globalState = require('../utils/globalState');
@@ -216,7 +216,7 @@ async function getBlobLocator(req, res) {
     if (!globalState.isArcane()) {
       throw new Error('Locator derivation requires an arcane node');
     }
-    const auth = serviceHelper.ensureObject(req.headers.zelidauth);
+    const auth = sessionOf(authOf(req)) ?? {};
     const callerZelid = auth && auth.zelid;
     if (!callerZelid) {
       res.json(messageHelper.errUnauthorizedMessage());

@@ -4,7 +4,7 @@ const config = require('config');
 const messageHelper = require('../messageHelper');
 const serviceHelper = require('../serviceHelper');
 const verificationHelper = require('../verificationHelper');
-const { Privilege, authOf } = require('../utils/privileges');
+const { Privilege, authOf, sessionOf } = require('../utils/privileges');
 const enterpriseNetwork = require('../utils/enterpriseNetwork');
 const log = require('../../lib/log');
 const imageCacheService = require('../appLifecycle/imageCacheService');
@@ -39,7 +39,7 @@ async function authorizeOwner(req) {
   if (!authorized) {
     return { error: { status: 401, message: 'Unauthorized' } };
   }
-  const auth = serviceHelper.ensureObject(authOf(req));
+  const auth = sessionOf(authOf(req)) ?? {};
   const fluxId = auth ? auth.zelid : null;
   const allowed = enterpriseNetwork.getCachedAllowedOwnersForNode() || [];
   if (!fluxId || !allowed.includes(fluxId)) {

@@ -11,7 +11,7 @@ const verificationHelper = require('./verificationHelper');
 const verificationHelperUtils = require('./verificationHelperUtils');
 const nodeHealthService = require('./nodeHealthService');
 const signatureVerifier = require('./signatureVerifier');
-const { Privilege, authOf } = require('./utils/privileges');
+const { Privilege, authOf, sessionOf } = require('./utils/privileges');
 const bodyLimit = require('./utils/bodyLimit');
 
 /**
@@ -443,7 +443,7 @@ async function loggedSessions(req, res) {
     if (authorized === true) {
       const db = dbHelper.databaseConnection();
 
-      const auth = serviceHelper.ensureObject(authOf(req));
+      const auth = sessionOf(authOf(req)) ?? {};
       const queryFluxID = auth.zelid;
       const database = db.db(config.get('database.local.database'));
       const collection = config.get('database.local.collections.loggedUsers');
@@ -476,7 +476,7 @@ async function logoutCurrentSession(req, res) {
   try {
     const authorized = await verificationHelper.verifyPrivilege(Privilege.USER, authOf(req));
     if (authorized === true) {
-      const auth = serviceHelper.ensureObject(authOf(req));
+      const auth = sessionOf(authOf(req)) ?? {};
       const db = dbHelper.databaseConnection();
       const database = db.db(config.get('database.local.database'));
       const collection = config.get('database.local.collections.loggedUsers');
@@ -547,7 +547,7 @@ async function logoutAllSessions(req, res) {
   try {
     const authorized = await verificationHelper.verifyPrivilege(Privilege.USER, authOf(req));
     if (authorized === true) {
-      const auth = serviceHelper.ensureObject(authOf(req));
+      const auth = sessionOf(authOf(req)) ?? {};
       const db = dbHelper.databaseConnection();
       const database = db.db(config.get('database.local.database'));
       const collection = config.get('database.local.collections.loggedUsers');
