@@ -126,7 +126,8 @@ async function unloadForHostStall(listNames, remove) {
 
 /**
  * The unload a host stall starts, over this node's installed apps, each removal
- * told to the network. Nothing awaits it, so its failure is logged here.
+ * told to the network and cancelling an install of its app that is running.
+ * Nothing awaits it, so its failure is logged here.
  * @returns {Promise<void>}
  */
 async function unload() {
@@ -134,7 +135,7 @@ async function unload() {
     await unloadForHostStall(
       () => appRecords.hostedInstances().names(),
       async (name) => (await appUninstaller.uninstallApplication(name, {
-        forceKill: true, broadcastRemoval: true,
+        forceKill: true, skipGuard: true, broadcastRemoval: true,
       })).status,
     );
   } catch (error) {

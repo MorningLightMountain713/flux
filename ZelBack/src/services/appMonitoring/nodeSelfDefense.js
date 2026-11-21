@@ -31,7 +31,8 @@ const { removeWithinDeadline } = require('../appLifecycle/removalDeadline');
 let removalInProgress = false;
 
 /**
- * Removes every installed app.
+ * Removes every installed app, one whose install is running included: its
+ * removal cancels the install.
  *
  * Re-lists after each pass: an app installed while the sweep ran, or one the
  * uninstaller deferred, is not in the first list. Stops when a pass finds
@@ -64,7 +65,7 @@ async function removeAllAppsLocally(reason) {
         if (hostStallUnload.isUnloading()) break;
         log.warn(`nodeSelfDefense - removing ${name}: ${reason}`);
         // eslint-disable-next-line no-await-in-loop
-        const answer = await removeWithinDeadline(name, (app) => appUninstaller.uninstallApplication(app, { forceKill: true, broadcastRemoval: true }));
+        const answer = await removeWithinDeadline(name, (app) => appUninstaller.uninstallApplication(app, { forceKill: true, skipGuard: true, broadcastRemoval: true }));
         // TIMED_OUT or STILL_REMOVING: the removal is still running
         const result = typeof answer === 'string' ? { status: answer, reason: null } : answer;
         if (result.status === appUninstaller.UninstallStatus.REMOVED) {

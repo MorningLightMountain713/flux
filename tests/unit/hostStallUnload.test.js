@@ -343,7 +343,7 @@ describe('hostStallUnload', () => {
 
     await unloader.unload();
 
-    sinon.assert.calledOnceWithExactly(uninstallApplication, 'one', { forceKill: true, broadcastRemoval: true });
+    sinon.assert.calledOnceWithExactly(uninstallApplication, 'one', { forceKill: true, skipGuard: true, broadcastRemoval: true });
     sinon.assert.calledWithExactly(bus.publish, 'hostStall:appUnloaded', {
       app: 'one', removal: 'removed', killed: false, runnable: [],
     });

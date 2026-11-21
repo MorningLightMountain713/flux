@@ -91,7 +91,7 @@ describe('nodeSelfDefense', () => {
     const result = await listeners.confirmation();
 
     expect(removedNames()).to.deep.equal(['A', 'B', 'C']);
-    expect(uninstallApplication.firstCall.args[1]).to.deep.equal({ forceKill: true, broadcastRemoval: true });
+    expect(uninstallApplication.firstCall.args[1]).to.deep.equal({ forceKill: true, skipGuard: true, broadcastRemoval: true });
     expect(result).to.deep.equal({ removed: 3, remaining: [] });
     expect(hostedNames.callCount).to.equal(3);
   });
