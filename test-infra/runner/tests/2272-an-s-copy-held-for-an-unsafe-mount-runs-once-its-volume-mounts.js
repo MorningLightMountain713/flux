@@ -20,7 +20,9 @@ import {
 } from '../framework/container.js';
 import { breakFolderVolume, restoreFolderVolume } from '../framework/volume-fixture.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
-import { waitFor, waitForReconcileActuated } from '../framework/wait.js';
+import {
+  waitFor, waitForReconcileActuated, START_ACTIONS,
+} from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
@@ -98,7 +100,7 @@ describe('an s: copy held for an unsafe mount runs once its volume mounts', func
     const mark = client(BROKEN).getLastEventId();
     await restoreFolderVolume(client(BROKEN).container, identifier);
 
-    await waitForReconcileActuated(client(BROKEN), identifier, 'started', 120000, { afterId: mark });
+    await waitForReconcileActuated(client(BROKEN), identifier, START_ACTIONS, 120000, { afterId: mark });
     expect(await isAppContainerRunning(client(BROKEN).container, appName), 'the copy once its volume mounts').to.equal(true);
   });
 });
