@@ -64,12 +64,7 @@ async function requestAppMessageAPI(req, res) {
       return;
     }
 
-    let { hash } = req.params;
-    hash = hash || req.query.hash;
-
-    if (!hash) {
-      throw new Error('No Flux App Hash specified');
-    }
+    const { hash } = req.inputs;
     requestAppMessage(hash);
     const resultsResponse = messageHelper.createSuccessMessage(`Application hash ${hash} requested from the network`);
     res.json(resultsResponse);
@@ -88,8 +83,7 @@ async function requestAppMessageAPI(req, res) {
  */
 async function getAppsTemporaryMessages(req, res) {
   try {
-    let { hash } = req.params;
-    hash = hash || req.query.hash;
+    const { hash } = req.inputs;
     const pooled = hash
       ? [await appRecords.messages().byHash(hash)].filter((record) => record && record.isHeld && !record.isPaid)
       : await appRecords.messages().pool();
@@ -119,12 +113,7 @@ async function getAppsTemporaryMessages(req, res) {
  */
 async function getAppsPermanentMessages(req, res) {
   try {
-    let { hash } = req.params;
-    hash = hash || req.query.hash;
-    let { owner } = req.params;
-    owner = owner || req.query.owner;
-    let { appname } = req.params;
-    appname = appname || req.query.appname;
+    const { hash, owner, appname } = req.inputs;
     const filter = {};
     if (hash) filter.hash = hash;
     if (owner) filter.owner = owner;
@@ -160,12 +149,7 @@ async function getIngressAttestations(req, res) {
       res.json(messageHelper.errUnauthorizedMessage());
       return;
     }
-    let { hash } = req.params;
-    hash = hash || req.query.hash;
-    if (!hash) {
-      res.json(messageHelper.createErrorMessage('hash parameter is mandatory'));
-      return;
-    }
+    const { hash } = req.inputs;
     const results = await appsRepository.listIngressAttestations(hash);
     res.json(messageHelper.createDataMessage(results));
   } catch (error) {
@@ -191,12 +175,7 @@ async function getIngressAttestationsByApp(req, res) {
       res.json(messageHelper.errUnauthorizedMessage());
       return;
     }
-    let { name } = req.params;
-    name = name || req.query.name;
-    if (!name) {
-      res.json(messageHelper.createErrorMessage('name parameter is mandatory'));
-      return;
-    }
+    const { name } = req.inputs;
     const results = await appsRepository.listIngressAttestationsByApp(name);
     res.json(messageHelper.createDataMessage(results));
   } catch (error) {

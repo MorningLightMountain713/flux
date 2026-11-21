@@ -234,10 +234,10 @@ module.exports = [
   { method: 'get', path: '/apps/availableapps', needs: APP_REGISTRY, cache: '30 seconds', handler: 'appDatabase/registryManager#availableAppsAPI' },
   { method: 'get', path: '/apps/fluxusage', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/appQueryService#fluxUsageAPI' },
   { method: 'get', path: '/apps/appsresources', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/resourceQueryService#appsResourcesApi' },
-  { method: 'get', path: '/apps/temporarymessages/:hash?', none: NONE.OWN_ANSWER, cache: '5 seconds', handler: 'appMessaging/messageVerifier#getAppsTemporaryMessages' },
-  { method: 'get', path: '/apps/permanentmessages/:hash?/:owner?/:appname?', none: NONE.OWN_ANSWER, cache: '2 minutes', handler: 'appMessaging/messageVerifier#getAppsPermanentMessages' },
-  { method: 'get', path: '/apps/ingressattestations/byapp/:name', none: NONE.OWN_ANSWER, handler: 'appMessaging/messageVerifier#getIngressAttestationsByApp' },
-  { method: 'get', path: '/apps/ingressattestations/:hash?', none: NONE.OWN_ANSWER, handler: 'appMessaging/messageVerifier#getIngressAttestations' },
+  { method: 'get', path: '/apps/temporarymessages/:hash?', none: NONE.OWN_ANSWER, cache: '5 seconds', inputs: { hash: 'string?' }, handler: 'appMessaging/messageVerifier#getAppsTemporaryMessages' },
+  { method: 'get', path: '/apps/permanentmessages/:hash?/:owner?/:appname?', none: NONE.OWN_ANSWER, cache: '2 minutes', inputs: { hash: 'string?', owner: 'string?', appname: 'string?' }, handler: 'appMessaging/messageVerifier#getAppsPermanentMessages' },
+  { method: 'get', path: '/apps/ingressattestations/byapp/:name', none: NONE.OWN_ANSWER, inputs: { name: 'string' }, handler: 'appMessaging/messageVerifier#getIngressAttestationsByApp' },
+  { method: 'get', path: '/apps/ingressattestations/:hash?', none: NONE.OWN_ANSWER, inputs: { hash: 'string' }, handler: 'appMessaging/messageVerifier#getIngressAttestations' },
   { method: 'get', path: '/apps/globalappsspecifications/:hash?/:owner?/:appname?', needs: APP_REGISTRY, cache: '30 seconds', handler: 'appDatabase/registryManager#getGlobalAppsSpecifications' },
   { method: 'get', path: '/apps/latestspecificationversion', none: NONE.OWN_ANSWER, cache: '5 minutes', handler: 'appQuery/appQueryService#getlatestApplicationSpecificationAPI' },
   // Not cached. apicache keys an entry on the URL alone and answers from it
@@ -509,7 +509,7 @@ module.exports = [
   { method: 'get', path: '/flux/startdiscovery', none: NONE.PROCESS, handler: 'fluxCommunication#startDiscoveryApi' },
   { method: 'get', path: '/flux/eventstream', none: NONE.PROCESS, handler: 'utils/fluxEventBus#sseHandler' },
   { method: 'get', path: '/apps/checkhashes', none: NONE.OPERATOR, handler: 'appMessaging/appHashSyncService#triggerAppHashesCheckAPI' },
-  { method: 'get', path: '/apps/requestmessage/:hash', none: NONE.OWN_ANSWER, handler: 'appMessaging/messageVerifier#requestAppMessageAPI' },
+  { method: 'get', path: '/apps/requestmessage/:hash', none: NONE.OWN_ANSWER, inputs: { hash: 'string' }, handler: 'appMessaging/messageVerifier#requestAppMessageAPI' },
   // The eight app-control routes. A 503 from the boot gate cannot collapse into
   // a bodiless 304: express's req.fresh returns false unless the status is 2xx
   // or 304, so a conditional request never turns a 503 into one.

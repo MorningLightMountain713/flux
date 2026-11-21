@@ -38,7 +38,7 @@ describe('the temporary messages route', () => {
 
   it('serves a pending message without the client tag it was counted under', async () => {
     const response = await new Promise((resolve) => {
-      messageVerifier.getAppsTemporaryMessages({ params: { hash }, query: {} }, { json: resolve });
+      messageVerifier.getAppsTemporaryMessages({ inputs: { hash } }, { json: resolve });
     });
 
     expect(response.status).to.equal('success');

@@ -5,6 +5,7 @@ const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const domain = require('./fixtures/appDomain');
 const { asConfig } = require('./fixtures/config');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 // Shared stubs used by every proxyquire call
 function makeBaseStubs(overrides = {}) {
@@ -233,47 +234,30 @@ describe('messageVerifier tests', () => {
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
 
       const res = { json: sinon.stub() };
-      await mv.requestAppMessageAPI({ params: {}, query: {} }, res);
+      await mv.requestAppMessageAPI({ inputs: {} }, res);
 
       expect(res.json.calledOnce).to.be.true;
       expect(res.json.firstCall.args[0].status).to.equal('error');
       expect(res.json.firstCall.args[0].data.code).to.equal(401);
     });
 
-    it('should return error when no hash is provided', async () => {
-      const { stubs } = makeBaseStubs();
-      const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
-
-      const res = { json: sinon.stub() };
-      await mv.requestAppMessageAPI({ params: {}, query: {} }, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(res.json.firstCall.args[0].status).to.equal('error');
+    it('is routed with hash required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appMessaging/messageVerifier#requestAppMessageAPI');
+      expect(route.inputs).to.deep.equal({ hash: 'string' });
     });
 
-    it('should broadcast and return success when hash is provided in params', async () => {
+    it('should broadcast and return success when a hash is given', async () => {
       const { stubs, broadcastStub } = makeBaseStubs();
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
 
       const res = { json: sinon.stub() };
-      await mv.requestAppMessageAPI({ params: { hash: 'myhash' }, query: {} }, res);
+      await mv.requestAppMessageAPI({ inputs: { hash: 'myhash' } }, res);
 
       expect(res.json.calledOnce).to.be.true;
       expect(res.json.firstCall.args[0].status).to.equal('success');
       expect(broadcastStub.broadcastMessageToAll.calledOnce).to.be.true;
     });
 
-    it('should accept hash from query string', async () => {
-      const { stubs, broadcastStub } = makeBaseStubs();
-      const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
-
-      const res = { json: sinon.stub() };
-      await mv.requestAppMessageAPI({ params: {}, query: { hash: 'queryhash' } }, res);
-
-      expect(res.json.calledOnce).to.be.true;
-      expect(res.json.firstCall.args[0].status).to.equal('success');
-      expect(broadcastStub.broadcastMessageToAll.calledOnce).to.be.true;
-    });
   });
 
   describe('appHashHasMessage', () => {
@@ -289,17 +273,17 @@ describe('messageVerifier tests', () => {
       messages.pooled.push(...tempMsgs.map(pooledRecord));
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
       const res = { json: sinon.stub() };
-      await mv.getAppsTemporaryMessages({ params: {}, query: {} }, res);
+      await mv.getAppsTemporaryMessages({ inputs: {} }, res);
       expect(res.json.calledOnce).to.be.true;
       expect(res.json.firstCall.args[0].status).to.equal('success');
       expect(res.json.firstCall.args[0].data).to.deep.equal(tempMsgs);
     });
-    it('should filter by hash when provided in params', async () => {
+    it('should filter by hash when one is given', async () => {
       const { stubs, messages } = makeBaseStubs();
       messages.pooled.push(pooledRecord({ hash: 'xyz' }), pooledRecord({ hash: 'other' }));
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
       const res = { json: sinon.stub() };
-      await mv.getAppsTemporaryMessages({ params: { hash: 'xyz' }, query: {} }, res);
+      await mv.getAppsTemporaryMessages({ inputs: { hash: 'xyz' } }, res);
       expect(res.json.firstCall.args[0].data).to.deep.equal([{ hash: 'xyz' }]);
     });
     it('should return error on database failure', async () => {
@@ -308,7 +292,7 @@ describe('messageVerifier tests', () => {
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
 
       const res = { json: sinon.stub() };
-      await mv.getAppsTemporaryMessages({ params: {}, query: {} }, res);
+      await mv.getAppsTemporaryMessages({ inputs: {} }, res);
 
       expect(res.json.calledOnce).to.be.true;
       expect(res.json.firstCall.args[0].status).to.equal('error');
@@ -322,7 +306,7 @@ describe('messageVerifier tests', () => {
       messages.confirmed.push(...permMsgs.map(confirmedRecord));
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
       const res = { json: sinon.stub() };
-      await mv.getAppsPermanentMessages({ params: {}, query: {} }, res);
+      await mv.getAppsPermanentMessages({ inputs: {} }, res);
       expect(res.json.calledOnce).to.be.true;
       expect(res.json.firstCall.args[0].status).to.equal('success');
       expect(res.json.firstCall.args[0].data).to.deep.equal(permMsgs);
@@ -332,22 +316,13 @@ describe('messageVerifier tests', () => {
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
       const res = { json: sinon.stub() };
       await mv.getAppsPermanentMessages({
-        params: { hash: 'h1', owner: 'o1', appname: 'a1' },
-        query: {},
+        inputs: { hash: 'h1', owner: 'o1', appname: 'a1' },
       }, res);
       sinon.assert.calledOnceWithExactly(messages.confirmedFind, { hash: 'h1', owner: 'o1', name: 'a1' });
     });
-    it('should accept filters from query string', async () => {
-      const { stubs, messages } = makeBaseStubs();
-      const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
-
-      const res = { json: sinon.stub() };
-      await mv.getAppsPermanentMessages({
-        params: {},
-        query: { hash: 'qh', owner: 'qo', appname: 'qa' },
-      }, res);
-
-      sinon.assert.calledOnceWithExactly(messages.confirmedFind, { hash: 'qh', owner: 'qo', name: 'qa' });
+    it('is routed with hash, owner and appname optional', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appMessaging/messageVerifier#getAppsPermanentMessages');
+      expect(route.inputs).to.deep.equal({ hash: 'string?', owner: 'string?', appname: 'string?' });
     });
 
     it('should return error on database failure', async () => {
@@ -356,7 +331,7 @@ describe('messageVerifier tests', () => {
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
 
       const res = { json: sinon.stub() };
-      await mv.getAppsPermanentMessages({ params: {}, query: {} }, res);
+      await mv.getAppsPermanentMessages({ inputs: {} }, res);
 
       expect(res.json.calledOnce).to.be.true;
       expect(res.json.firstCall.args[0].status).to.equal('error');
@@ -371,7 +346,7 @@ describe('messageVerifier tests', () => {
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
 
       const res = { json: sinon.stub() };
-      await mv.getIngressAttestationsByApp({ params: { name: 'myapp' }, query: {} }, res);
+      await mv.getIngressAttestationsByApp({ inputs: { name: 'myapp' } }, res);
 
       expect(res.json.firstCall.args[0].status).to.equal('success');
       expect(res.json.firstCall.args[0].data).to.deep.equal(groups);
@@ -385,20 +360,15 @@ describe('messageVerifier tests', () => {
       const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
 
       const res = { json: sinon.stub() };
-      await mv.getIngressAttestationsByApp({ params: { name: 'myapp' }, query: {} }, res);
+      await mv.getIngressAttestationsByApp({ inputs: { name: 'myapp' } }, res);
 
       expect(res.json.firstCall.args[0].data.code).to.equal(401);
       expect(stubs['../appDatabase/appsRepository'].listIngressAttestationsByApp.called).to.be.false;
     });
 
-    it('requires a name', async () => {
-      const { stubs } = makeBaseStubs();
-      const mv = proxyquire('../../ZelBack/src/services/appMessaging/messageVerifier', stubs);
-
-      const res = { json: sinon.stub() };
-      await mv.getIngressAttestationsByApp({ params: {}, query: {} }, res);
-
-      expect(res.json.firstCall.args[0].status).to.equal('error');
+    it('is routed with name required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appMessaging/messageVerifier#getIngressAttestationsByApp');
+      expect(route.inputs).to.deep.equal({ name: 'string' });
     });
   });
 
