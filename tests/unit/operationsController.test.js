@@ -4,6 +4,7 @@ const chai = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const jobRegistry = require('../../ZelBack/src/services/utils/jobRegistry');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 
 const { expect } = chai;
 
@@ -35,8 +36,7 @@ describe('operationsController tests', () => {
   function mkReq(overrides = {}) {
     return {
       headers: { zelidauth: { zelid: 'F1' } },
-      params: {},
-      query: {},
+      inputs: {},
       ...overrides,
     };
   }
@@ -174,7 +174,7 @@ describe('operationsController tests', () => {
       const handle = jobRegistry.start({ kind: 'test' });
       const res = mkRes();
 
-      await controller.getOperation(mkReq({ params: { jobId: handle.jobId } }), res);
+      await controller.getOperation(mkReq({ inputs: { jobId: handle.jobId } }), res);
 
       expect(res.json.firstCall.args[0].data.status).to.equal('Running');
       expect(res.setHeader.calledWith('Retry-After', '2')).to.equal(true);
@@ -188,7 +188,7 @@ describe('operationsController tests', () => {
       jobRegistry.fail(handle.jobId, new Error('it broke'));
       const res = mkRes();
 
-      await controller.getOperation(mkReq({ params: { jobId: handle.jobId } }), res);
+      await controller.getOperation(mkReq({ inputs: { jobId: handle.jobId } }), res);
 
       expect(res.status.called).to.equal(false);
       expect(res.json.firstCall.args[0].data.status).to.equal('Failed');
@@ -203,7 +203,7 @@ describe('operationsController tests', () => {
       jobRegistry.fail(handle.jobId, new Error('it broke'));
       const res = mkRes();
 
-      await controller.getOperation(mkReq({ params: { jobId: handle.jobId } }), res);
+      await controller.getOperation(mkReq({ inputs: { jobId: handle.jobId } }), res);
 
       expect(res.json.firstCall.args[0].data.error.instance)
         .to.equal(`https://185-209-30-228-16127.node.api.runonflux.io/apps/operations/${handle.jobId}`);
@@ -215,7 +215,7 @@ describe('operationsController tests', () => {
       jobRegistry.succeed(handle.jobId);
       const res = mkRes();
 
-      await controller.getOperation(mkReq({ params: { jobId: handle.jobId } }), res);
+      await controller.getOperation(mkReq({ inputs: { jobId: handle.jobId } }), res);
 
       expect(res.setHeader.calledWith('Retry-After', '2')).to.equal(false);
       expect(res.setHeader.args.map((args) => args[0])).to.include('Expires');
@@ -225,7 +225,7 @@ describe('operationsController tests', () => {
     // client's own bookkeeping decides what it has already read; the server
     // never discards, so a lost response costs nothing to re-ask for.
     describe('the read cursor', () => {
-      function detailFor(query) {
+      function detailFor(cursor) {
         const controller = build();
         const seen = [];
         const handle = jobRegistry.start({
@@ -238,25 +238,28 @@ describe('operationsController tests', () => {
         const res = mkRes();
 
         return controller
-          .getOperation(mkReq({ params: { jobId: handle.jobId }, query }), res)
+          .getOperation(mkReq({ inputs: { jobId: handle.jobId, ...cursor } }), res)
           .then(() => seen[0]);
       }
 
       it('passes a supplied cursor through to the operation', async () => {
-        expect(await detailFor({ sinceSeq: '42' })).to.deep.equal({ sinceSeq: 42 });
+        expect(await detailFor({ sinceSeq: 42 })).to.deep.equal({ sinceSeq: 42 });
       });
 
       it('reads no cursor as the whole retained view', async () => {
         expect(await detailFor({})).to.deep.equal({ sinceSeq: 0 });
       });
 
-      it('ignores a cursor that is not a whole number, rather than truncating', async () => {
-        // Answering a garbage cursor with "nothing new" would look identical to
-        // a quiet log, and the client would never learn it had asked wrongly.
-        for (const bad of ['abc', '-1', '1.5', 'Infinity', 'NaN', '1e400']) {
-          // eslint-disable-next-line no-await-in-loop
-          expect(await detailFor({ sinceSeq: bad }), bad).to.deep.equal({ sinceSeq: 0 });
-        }
+      it('reads a cursor below the first sequence as the whole retained view', async () => {
+        expect(await detailFor({ sinceSeq: -1 })).to.deep.equal({ sinceSeq: 0 });
+      });
+
+      // The route parses its inputs (lib/routeInputs): a cursor that is not a
+      // whole number is refused, naming it, so a client learns it asked wrongly
+      // rather than reading "nothing new".
+      it('is routed with the cursor an optional whole number', () => {
+        const route = routeTable.find((entry) => entry.handler === 'appManagement/operationsController#getOperation');
+        expect(route.inputs).to.deep.equal({ jobId: 'string', sinceSeq: 'integer?' });
       });
     });
 
@@ -264,7 +267,7 @@ describe('operationsController tests', () => {
       const controller = build();
       const res = mkRes();
 
-      await controller.getOperation(mkReq({ params: { jobId: 'op_nope' } }), res);
+      await controller.getOperation(mkReq({ inputs: { jobId: 'op_nope' } }), res);
 
       expect(res.status.calledWith(404)).to.equal(true);
     });
@@ -274,18 +277,15 @@ describe('operationsController tests', () => {
       const handle = jobRegistry.start({ kind: 'test', owner: 'SOMEONE_ELSE' });
       const res = mkRes();
 
-      await controller.getOperation(mkReq({ params: { jobId: handle.jobId } }), res);
+      await controller.getOperation(mkReq({ inputs: { jobId: handle.jobId } }), res);
 
       expect(res.status.calledWith(404)).to.equal(true);
     });
 
-    it('400s when no jobId was given at all', async () => {
-      const controller = build();
-      const res = mkRes();
-
-      await controller.getOperation(mkReq({ params: {} }), res);
-
-      expect(res.status.calledWith(400)).to.equal(true);
+    it('is routed with the jobId required, for a read and a cancel', () => {
+      const inputsOf = (handler) => routeTable.find((entry) => entry.handler === `appManagement/operationsController#${handler}`).inputs;
+      expect(inputsOf('getOperation').jobId).to.equal('string');
+      expect(inputsOf('cancelOperation')).to.deep.equal({ jobId: 'string' });
     });
   });
 
@@ -295,7 +295,7 @@ describe('operationsController tests', () => {
       const handle = jobRegistry.start({ kind: 'test' });
       const res = mkRes();
 
-      await controller.cancelOperation(mkReq({ params: { jobId: handle.jobId } }), res);
+      await controller.cancelOperation(mkReq({ inputs: { jobId: handle.jobId } }), res);
 
       const { data } = res.json.firstCall.args[0];
       expect(data.cancelRequested).to.equal(true);
@@ -308,7 +308,7 @@ describe('operationsController tests', () => {
       const controller = build();
       const res = mkRes();
 
-      await controller.cancelOperation(mkReq({ params: { jobId: 'op_nope' } }), res);
+      await controller.cancelOperation(mkReq({ inputs: { jobId: 'op_nope' } }), res);
 
       expect(res.status.calledWith(404)).to.equal(true);
     });

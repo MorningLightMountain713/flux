@@ -129,14 +129,6 @@ function completed(res, handle, owner = null) {
   }));
 }
 
-function readCursor(req) {
-  const raw = req.query && req.query.sinceSeq;
-  if (raw === undefined || raw === null || raw === '') return 0;
-  const seq = Number(raw);
-  if (!Number.isSafeInteger(seq) || seq < 0) return 0;
-  return seq;
-}
-
 /**
  * @param {import('express').Request} req
  * @param {import('express').Response} res
@@ -168,13 +160,10 @@ async function readOperation({ jobId, callerId = null, sinceSeq = null }) {
 
 async function getOperation(req, res) {
   try {
-    const jobId = req.params.jobId || (req.query && req.query.jobId);
-    if (!jobId) {
-      return res.status(400).json(messageHelper.createErrorMessage('Missing jobId'));
-    }
-
+    const { jobId, sinceSeq = 0 } = req.inputs;
+    // A cursor below the first sequence asks for the whole retained view.
     const view = await readOperation({
-      jobId, callerId: await callerFluxId(req), sinceSeq: readCursor(req),
+      jobId, callerId: await callerFluxId(req), sinceSeq: Math.max(sinceSeq, 0),
     });
     if (!view) {
       return res.status(404).json(messageHelper.createErrorMessage('Operation not found'));
@@ -202,11 +191,7 @@ async function getOperation(req, res) {
  */
 async function cancelOperation(req, res) {
   try {
-    const { jobId } = req.params;
-    if (!jobId) {
-      return res.status(400).json(messageHelper.createErrorMessage('Missing jobId'));
-    }
-
+    const { jobId } = req.inputs;
     const owner = await callerFluxId(req);
     const view = jobRegistry.get(jobId, owner);
     if (!view) {

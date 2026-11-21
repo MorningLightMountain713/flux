@@ -639,8 +639,8 @@ module.exports = [
   // Every endpoint that answers 202 points here: one status resource, one
   // status enum, one error shape, so a client polls the same way whatever it
   // started.
-  { method: 'get', path: '/apps/operations/:jobId', none: NONE.PROCESS, handler: 'appManagement/operationsController#getOperation' },
-  { method: 'delete', path: '/apps/operations/:jobId', none: NONE.PROCESS, handler: 'appManagement/operationsController#cancelOperation' },
+  { method: 'get', path: '/apps/operations/:jobId', none: NONE.PROCESS, inputs: { jobId: 'string', sinceSeq: 'integer?' }, handler: 'appManagement/operationsController#getOperation' },
+  { method: 'delete', path: '/apps/operations/:jobId', none: NONE.PROCESS, inputs: { jobId: 'string' }, handler: 'appManagement/operationsController#cancelOperation' },
   // POST, with the operands in a JSON body:
   //   { appname, component, source, destination, overwrite? }
   //
