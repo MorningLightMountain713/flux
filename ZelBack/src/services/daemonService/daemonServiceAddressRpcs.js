@@ -1,9 +1,7 @@
 'use strict';
 
-const serviceHelper = require('../serviceHelper');
 const messageHelper = require('../messageHelper');
 const daemonServiceUtils = require('./daemonServiceUtils');
-const bodyLimit = require('../utils/bodyLimit');
 
 let response = messageHelper.createErrorMessage();
 
@@ -14,33 +12,25 @@ let response = messageHelper.createErrorMessage();
  * @returns {object} Message.
  */
 async function getAddressTxids(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { addresses, start, end } = processedBody;
+  const { addresses, start, end } = req.inputs.body;
 
-    const options = {
-      addresses,
-    };
+  const options = {
+    addresses,
+  };
 
-    if (start) {
-      options.start = serviceHelper.ensureNumber(start);
-    }
-    if (end) {
-      options.end = serviceHelper.ensureNumber(end);
-    }
+  if (start) {
+    options.start = start;
+  }
+  if (end) {
+    options.end = end;
+  }
 
-    const rpccall = 'getaddresstxids';
-    const rpcparameters = [options];
+  const rpccall = 'getaddresstxids';
+  const rpcparameters = [options];
 
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
@@ -63,14 +53,8 @@ async function getSingleAddresssTxids(address, start = null, end = null) {
  * @param {import('express').Response} res
  */
 async function getSingleAddresssTxidsAPI(req, res) {
-  const address = req.params.address || req.query.address;
-  const start = req.params.start || req.query.start;
-  const end = req.params.end || req.query.end;
-  res.json(messageHelper.messageOf(await getSingleAddresssTxids(
-    address,
-    start ? serviceHelper.ensureNumber(start) : null,
-    end ? serviceHelper.ensureNumber(end) : null,
-  )));
+  const { address, start = null, end = null } = req.inputs;
+  res.json(messageHelper.messageOf(await getSingleAddresssTxids(address, start, end)));
 }
 
 /**
@@ -80,26 +64,18 @@ async function getSingleAddresssTxidsAPI(req, res) {
  * @returns {object} Message.
  */
 async function getAddressBalance(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const { addresses } = processedBody;
+  const { addresses } = req.inputs.body;
 
-    const options = {
-      addresses,
-    };
+  const options = {
+    addresses,
+  };
 
-    const rpccall = 'getaddressbalance';
-    const rpcparameters = [options];
+  const rpccall = 'getaddressbalance';
+  const rpcparameters = [options];
 
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
@@ -117,7 +93,7 @@ async function getSingleAddressBalance(address) {
  * @param {import('express').Response} res
  */
 async function getSingleAddressBalanceAPI(req, res) {
-  res.json(messageHelper.messageOf(await getSingleAddressBalance(req.params.address || req.query.address)));
+  res.json(messageHelper.messageOf(await getSingleAddressBalance(req.inputs.address)));
 }
 
 /**
@@ -127,39 +103,31 @@ async function getSingleAddressBalanceAPI(req, res) {
  * @returns {object} Message.
  */
 async function getAddressDeltas(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const {
-      addresses, start, end, chaininfo,
-    } = processedBody;
+  const {
+    addresses, start, end, chaininfo,
+  } = req.inputs.body;
 
-    const options = {
-      addresses,
-    };
+  const options = {
+    addresses,
+  };
 
-    if (start) {
-      options.start = serviceHelper.ensureNumber(start);
-    }
-    if (end) {
-      options.end = serviceHelper.ensureNumber(end);
-    }
+  if (start) {
+    options.start = start;
+  }
+  if (end) {
+    options.end = end;
+  }
 
-    if (chaininfo) {
-      options.chainInfo = serviceHelper.ensureBoolean(chaininfo);
-    }
+  if (chaininfo) {
+    options.chainInfo = chaininfo;
+  }
 
-    const rpccall = 'getaddressdeltas';
-    const rpcparameters = [options];
+  const rpccall = 'getaddressdeltas';
+  const rpcparameters = [options];
 
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
@@ -169,28 +137,23 @@ async function getAddressDeltas(req, res) {
  * @returns {object} Message.
  */
 async function getSingleAddressDeltas(req, res) {
-  let { address } = req.params;
-  address = address || req.query.address;
-  let { start } = req.params;
-  start = start || req.query.start;
-  let { end } = req.params;
-  end = end || req.query.end;
-  let { chaininfo } = req.params;
-  chaininfo = chaininfo || req.query.chaininfo;
+  const {
+    address, start, end, chaininfo,
+  } = req.inputs;
 
   const options = {
     addresses: [address],
   };
 
   if (start) {
-    options.start = serviceHelper.ensureNumber(start);
+    options.start = start;
   }
   if (end) {
-    options.end = serviceHelper.ensureNumber(end);
+    options.end = end;
   }
 
   if (chaininfo) {
-    options.chainInfo = serviceHelper.ensureBoolean(chaininfo);
+    options.chainInfo = chaininfo;
   }
 
   const rpccall = 'getaddressdeltas';
@@ -208,36 +171,28 @@ async function getSingleAddressDeltas(req, res) {
  * @returns {object} Message.
  */
 async function getAddressUtxos(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const {
-      addresses, chainInfo,
-    } = processedBody;
+  const {
+    addresses, chainInfo,
+  } = req.inputs.body;
 
-    const options = {
-      addresses,
-      chainInfo,
-    };
+  const options = {
+    addresses,
+    chainInfo,
+  };
 
-    const rpccall = 'getaddressutxos';
-    const rpcparameters = [options];
+  const rpccall = 'getaddressutxos';
+  const rpcparameters = [options];
 
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
  * The unspent outputs of one address, with the chain's state when chaininfo is
  * asked for.
  * @param {string} address
- * @param {*} [chaininfo]
+ * @param {boolean} [chaininfo]
  * @returns {Promise<{value: object[]|object|null, reason?: object}>}
  */
 async function getSingleAddressUtxos(address, chaininfo) {
@@ -250,8 +205,7 @@ async function getSingleAddressUtxos(address, chaininfo) {
  * @param {import('express').Response} res
  */
 async function getSingleAddressUtxosAPI(req, res) {
-  const address = req.params.address || req.query.address;
-  const chaininfo = req.params.chaininfo || req.query.chaininfo;
+  const { address, chaininfo } = req.inputs;
   res.json(messageHelper.messageOf(await getSingleAddressUtxos(address, chaininfo)));
 }
 
@@ -262,28 +216,20 @@ async function getSingleAddressUtxosAPI(req, res) {
  * @returns {object} Message.
  */
 async function getAddressMempool(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    const processedBody = serviceHelper.ensureObject(body);
-    const {
-      addresses,
-    } = processedBody;
+  const {
+    addresses,
+  } = req.inputs.body;
 
-    const options = {
-      addresses,
-    };
+  const options = {
+    addresses,
+  };
 
-    const rpccall = 'getaddressmempool';
-    const rpcparameters = [options];
+  const rpccall = 'getaddressmempool';
+  const rpcparameters = [options];
 
-    response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
+  response = await daemonServiceUtils.executeCall(rpccall, rpcparameters);
 
-    return res.json(response);
-  });
+  return res.json(response);
 }
 
 /**
@@ -293,8 +239,7 @@ async function getAddressMempool(req, res) {
  * @returns {object} Message.
  */
 async function getSingleAddressMempool(req, res) {
-  let { address } = req.params;
-  address = address || req.query.address;
+  const { address } = req.inputs;
 
   const options = {
     addresses: [address],
