@@ -147,11 +147,11 @@ describe('a mount directory a specification update adds is writable by the app\'
       const containerAfter = await getAppContainerId(holder.container, appName, appName);
       return Boolean(containerAfter) && containerAfter !== containerBefore;
     }, { timeout: 120000, interval: 2000, label: 'the component is replaced at the new specification' });
-    // The redeploy ends by asking for the app to be restarted, which the reconciler
-    // carries out on its next pass: until then the container is about to stop.
+    // The reconciler starts the replaced container on its next pass: until then
+    // the component is not running at the new specification.
     await holder.waitForEvent(
       'reconciler:actuated',
-      (d) => d.identifier === componentIdentifier(app) && d.action === 'restarted',
+      (d) => d.identifier === componentIdentifier(app) && d.action === 'restart',
       120000,
       { afterId: beforeUpdate },
     );
