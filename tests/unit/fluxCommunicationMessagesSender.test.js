@@ -6,7 +6,7 @@ const chaiAsPromised = require('chai-as-promised');
 const sinon = require('sinon');
 const WebSocket = require('ws');
 const { FluxTTLCache } = require('../../ZelBack/src/services/utils/cacheManager');
-const { PassThrough } = require('stream');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const fluxCommunicationMessagesSender = require('../../ZelBack/src/services/fluxCommunicationMessagesSender');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
@@ -1030,53 +1030,12 @@ describe('fluxCommunicationMessagesSender tests', () => {
       sinon.restore();
     });
 
-    it('should broadcast message if data is given in the req params and user is authorized', async () => {
+    it('should broadcast the message given if user is authorized', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          data: {
-            title: 'message',
-            message: 'This is testing!',
-          },
-        },
-      };
-      const res = generateResponse();
-      const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const expectedSuccessMessage = {
-        status: 'success',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Message successfully broadcasted to Flux network',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageToOutgoingFromUser(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedSuccessMessage);
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match.string);
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/This is testing!/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/message/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/title/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/signature/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/pubKey/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/timestamp/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/version/gm));
-    });
-
-    it('should broadcast message if data is given in the req query and user is authorized', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-      const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
+        inputs: {
           data: {
             title: 'message',
             message: 'This is testing!',
@@ -1112,12 +1071,7 @@ describe('fluxCommunicationMessagesSender tests', () => {
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
+        inputs: {
           data: {
             title: 'message',
             message: 'This is testing!',
@@ -1141,38 +1095,11 @@ describe('fluxCommunicationMessagesSender tests', () => {
       sinon.assert.notCalled(websocket.send);
     });
 
-    it('should not broadcast message if no data is passed', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-      const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
-          test: {
-            title: 'message',
-            message: 'This is testing!',
-          },
-        },
-      };
-      const res = generateResponse();
-      const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const expectedErrorMessage = {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No message to broadcast attached.',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageToOutgoingFromUser(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedErrorMessage);
-      sinon.assert.notCalled(websocket.send);
+    // The route parses its inputs (lib/routeInputs): a message that is not an object
+    // never reaches the handler.
+    it('is routed with the message as an object', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxCommunicationMessagesSender#broadcastMessageToOutgoingFromUser');
+      expect(route.inputs).to.deep.equal({ data: 'object' });
     });
   });
 
@@ -1213,53 +1140,12 @@ describe('fluxCommunicationMessagesSender tests', () => {
       sinon.restore();
     });
 
-    it('should broadcast message if data is given in the req params and user is authorized', async () => {
+    it('should broadcast the message given if user is authorized', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          data: {
-            title: 'message',
-            message: 'This is testing!',
-          },
-        },
-      };
-      const res = generateResponse();
-      const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const expectedSuccessMessage = {
-        status: 'success',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Message successfully broadcasted to Flux network',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageToIncomingFromUser(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedSuccessMessage);
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match.string);
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/This is testing!/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/message/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/title/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/signature/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/pubKey/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/timestamp/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/version/gm));
-    });
-
-    it('should broadcast message if data is given in the req query and user is authorized', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-      const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
+        inputs: {
           data: {
             title: 'message',
             message: 'This is testing!',
@@ -1295,12 +1181,7 @@ describe('fluxCommunicationMessagesSender tests', () => {
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
+        inputs: {
           data: {
             title: 'message',
             message: 'This is testing!',
@@ -1324,38 +1205,11 @@ describe('fluxCommunicationMessagesSender tests', () => {
       sinon.assert.notCalled(websocket.send);
     });
 
-    it('should not broadcast message if no data is passed', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-      const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
-          test: {
-            title: 'message',
-            message: 'This is testing!',
-          },
-        },
-      };
-      const res = generateResponse();
-      const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const expectedErrorMessage = {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No message to broadcast attached.',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageToIncomingFromUser(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedErrorMessage);
-      sinon.assert.notCalled(websocket.send);
+    // The route parses its inputs (lib/routeInputs): a message that is not an object
+    // never reaches the handler.
+    it('is routed with the message as an object', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxCommunicationMessagesSender#broadcastMessageToIncomingFromUser');
+      expect(route.inputs).to.deep.equal({ data: 'object' });
     });
   });
 
@@ -1412,62 +1266,12 @@ describe('fluxCommunicationMessagesSender tests', () => {
       sinon.restore();
     });
 
-    it('should broadcast message if data is given in the req params and user is authorized', async () => {
+    it('should broadcast the message given if user is authorized', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          data: {
-            title: 'message',
-            message: 'This is testing!',
-          },
-        },
-      };
-      const res = generateResponse();
-      const websocketIn = generateIncomingWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const websocketOut = generateOutgoingWebsocket('127.0.0.2', 16_127, WebSocket.OPEN);
-      const expectedSuccessMessage = {
-        status: 'success',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Message successfully broadcasted to Flux network',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageFromUser(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedSuccessMessage);
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match.string);
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/This is testing!/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/message/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/title/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/signature/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/pubKey/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/timestamp/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/version/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match.string);
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/This is testing!/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/message/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/title/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/signature/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/pubKey/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/timestamp/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/version/gm));
-    });
-
-    it('should broadcast message if data is given in the req query and user is authorized', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-      const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
+        inputs: {
           data: {
             title: 'message',
             message: 'This is testing!',
@@ -1512,12 +1316,7 @@ describe('fluxCommunicationMessagesSender tests', () => {
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
+        inputs: {
           data: {
             title: 'message',
             message: 'This is testing!',
@@ -1543,40 +1342,11 @@ describe('fluxCommunicationMessagesSender tests', () => {
       sinon.assert.notCalled(websocketOut.send);
     });
 
-    it('should not broadcast message if no data is passed', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-      const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
-          test: {
-            title: 'message',
-            message: 'This is testing!',
-          },
-        },
-      };
-      const res = generateResponse();
-      const websocketIn = generateIncomingWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const websocketOut = generateOutgoingWebsocket('127.0.0.2', 16_127, WebSocket.OPEN);
-      const expectedErrorMessage = {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No message to broadcast attached.',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageFromUser(req, res);
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedErrorMessage);
-      sinon.assert.notCalled(websocketIn.send);
-      sinon.assert.notCalled(websocketOut.send);
+    // The route parses its inputs (lib/routeInputs): a message that is not an object
+    // never reaches the handler.
+    it('is routed with the message as an object', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxCommunicationMessagesSender#broadcastMessageFromUser');
+      expect(route.inputs).to.deep.equal({ data: 'object' });
     });
   });
 
@@ -1618,21 +1388,18 @@ describe('fluxCommunicationMessagesSender tests', () => {
       sinon.restore();
     });
 
-    it('should broadcast message if data is given in the req params and user is authorized', async () => {
+    it('should broadcast the message given if user is authorized', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          data: {
+        inputs: {
+          body: {
             title: 'message',
             message: 'This is testing!',
           },
         },
       };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
       const res = generateResponse();
       const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
 
@@ -1645,57 +1412,7 @@ describe('fluxCommunicationMessagesSender tests', () => {
         },
       };
 
-      await fluxCommunicationMessagesSender.broadcastMessageToOutgoingFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedSuccessMessage);
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match.string);
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/This is testing!/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/message/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/title/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/signature/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/pubKey/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/timestamp/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/version/gm));
-    });
-
-    it('should broadcast message if data is given in the req query and user is authorized', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-      const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
-          data: {
-            title: 'message',
-            message: 'This is testing!',
-          },
-        },
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
-      const res = generateResponse();
-      const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const expectedSuccessMessage = {
-        status: 'success',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Message successfully broadcasted to Flux network',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageToOutgoingFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
+      await fluxCommunicationMessagesSender.broadcastMessageToOutgoingFromUserPost(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedSuccessMessage);
       sinon.assert.calledOnceWithExactly(websocket.send, sinon.match.string);
@@ -1713,21 +1430,13 @@ describe('fluxCommunicationMessagesSender tests', () => {
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
-          data: {
+        inputs: {
+          body: {
             title: 'message',
             message: 'This is testing!',
           },
         },
       };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
       const res = generateResponse();
       const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
       const expectedErrorMessage = {
@@ -1739,40 +1448,17 @@ describe('fluxCommunicationMessagesSender tests', () => {
         },
       };
 
-      await fluxCommunicationMessagesSender.broadcastMessageToOutgoingFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
+      await fluxCommunicationMessagesSender.broadcastMessageToOutgoingFromUserPost(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedErrorMessage);
       sinon.assert.notCalled(websocket.send);
     });
 
-    it('should not broadcast message if the data is empty', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-
-      const mockStream = new PassThrough();
-      mockStream.end();
-      const res = generateResponse();
-      const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const expectedErrorMessage = {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No message to broadcast attached.',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageToOutgoingFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedErrorMessage);
-      sinon.assert.notCalled(websocket.send);
+    // The route parses its inputs (lib/routeInputs): a message that is not an object
+    // never reaches the handler.
+    it('is routed with the message as an object', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxCommunicationMessagesSender#broadcastMessageToOutgoingFromUserPost');
+      expect(route.body).to.deep.equal('object');
     });
   });
 
@@ -1814,21 +1500,18 @@ describe('fluxCommunicationMessagesSender tests', () => {
       sinon.restore();
     });
 
-    it('should broadcast message if data is given in the req params and user is authorized', async () => {
+    it('should broadcast the message given if user is authorized', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          data: {
+        inputs: {
+          body: {
             title: 'message',
             message: 'This is testing!',
           },
         },
       };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
       const res = generateResponse();
       const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
 
@@ -1841,57 +1524,7 @@ describe('fluxCommunicationMessagesSender tests', () => {
         },
       };
 
-      await fluxCommunicationMessagesSender.broadcastMessageToIncomingFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedSuccessMessage);
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match.string);
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/This is testing!/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/message/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/title/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/signature/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/pubKey/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/timestamp/gm));
-      sinon.assert.calledOnceWithExactly(websocket.send, sinon.match(/version/gm));
-    });
-
-    it('should broadcast message if data is given in the req query and user is authorized', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-      const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
-          data: {
-            title: 'message',
-            message: 'This is testing!',
-          },
-        },
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
-      const res = generateResponse();
-      const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const expectedSuccessMessage = {
-        status: 'success',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Message successfully broadcasted to Flux network',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageToIncomingFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
+      await fluxCommunicationMessagesSender.broadcastMessageToIncomingFromUserPost(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedSuccessMessage);
       sinon.assert.calledOnceWithExactly(websocket.send, sinon.match.string);
@@ -1909,21 +1542,13 @@ describe('fluxCommunicationMessagesSender tests', () => {
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
-          data: {
+        inputs: {
+          body: {
             title: 'message',
             message: 'This is testing!',
           },
         },
       };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
       const res = generateResponse();
       const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
       const expectedErrorMessage = {
@@ -1935,40 +1560,17 @@ describe('fluxCommunicationMessagesSender tests', () => {
         },
       };
 
-      await fluxCommunicationMessagesSender.broadcastMessageToIncomingFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
+      await fluxCommunicationMessagesSender.broadcastMessageToIncomingFromUserPost(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedErrorMessage);
       sinon.assert.notCalled(websocket.send);
     });
 
-    it('should not broadcast message if the data is empty', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-
-      const mockStream = new PassThrough();
-      mockStream.end();
-      const res = generateResponse();
-      const websocket = generateWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const expectedErrorMessage = {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No message to broadcast attached.',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageToIncomingFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedErrorMessage);
-      sinon.assert.notCalled(websocket.send);
+    // The route parses its inputs (lib/routeInputs): a message that is not an object
+    // never reaches the handler.
+    it('is routed with the message as an object', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxCommunicationMessagesSender#broadcastMessageToIncomingFromUserPost');
+      expect(route.body).to.deep.equal('object');
     });
   });
 
@@ -2026,21 +1628,18 @@ describe('fluxCommunicationMessagesSender tests', () => {
       sinon.restore();
     });
 
-    it('should broadcast message if data is given in the req params and user is authorized', async () => {
+    it('should broadcast the message given if user is authorized', async () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          data: {
+        inputs: {
+          body: {
             title: 'message',
             message: 'This is testing!',
           },
         },
       };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
       const res = generateResponse();
       const websocketIn = generateIncomingWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
       const websocketOut = generateOutgoingWebsocket('127.0.0.2', 16_127, WebSocket.OPEN);
@@ -2053,66 +1652,7 @@ describe('fluxCommunicationMessagesSender tests', () => {
         },
       };
 
-      await fluxCommunicationMessagesSender.broadcastMessageFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedSuccessMessage);
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match.string);
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/This is testing!/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/message/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/title/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/signature/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/pubKey/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/timestamp/gm));
-      sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match(/version/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match.string);
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/This is testing!/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/message/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/title/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/signature/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/pubKey/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/timestamp/gm));
-      sinon.assert.calledOnceWithExactly(websocketOut.send, sinon.match(/version/gm));
-    });
-
-    it('should broadcast message if data is given in the req query and user is authorized', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-      const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
-          data: {
-            title: 'message',
-            message: 'This is testing!',
-          },
-        },
-      };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
-      const res = generateResponse();
-      const websocketIn = generateIncomingWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const websocketOut = generateOutgoingWebsocket('127.0.0.2', 16_127, WebSocket.OPEN);
-      const expectedSuccessMessage = {
-        status: 'success',
-        data: {
-          code: undefined,
-          name: undefined,
-          message: 'Message successfully broadcasted to Flux network',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
+      await fluxCommunicationMessagesSender.broadcastMessageFromUserPost(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedSuccessMessage);
       sinon.assert.calledOnceWithExactly(websocketIn.send, sinon.match.string);
@@ -2138,21 +1678,13 @@ describe('fluxCommunicationMessagesSender tests', () => {
       fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
       fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
       const req = {
-        params: {
-          test: {
-            test: 'message',
-          },
-        },
-        query: {
-          data: {
+        inputs: {
+          body: {
             title: 'message',
             message: 'This is testing!',
           },
         },
       };
-      const mockStream = new PassThrough();
-      mockStream.push(JSON.stringify(req));
-      mockStream.end();
       const res = generateResponse();
       const websocketIn = generateIncomingWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
       const websocketOut = generateOutgoingWebsocket('127.0.0.2', 16_127, WebSocket.OPEN);
@@ -2165,43 +1697,18 @@ describe('fluxCommunicationMessagesSender tests', () => {
         },
       };
 
-      await fluxCommunicationMessagesSender.broadcastMessageFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
+      await fluxCommunicationMessagesSender.broadcastMessageFromUserPost(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedErrorMessage);
       sinon.assert.notCalled(websocketIn.send);
       sinon.assert.notCalled(websocketOut.send);
     });
 
-    it('should not broadcast message if the data is empty', async () => {
-      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
-      fluxNetworkHelperPublicKeyStub.returns('0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab');
-      fluxNetworkHelperPrivateKeyStub.returns('5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh');
-
-      const mockStream = new PassThrough();
-      mockStream.end();
-      const res = generateResponse();
-      const websocketIn = generateIncomingWebsocket('127.0.0.1', 16_127, WebSocket.OPEN);
-      const websocketOut = generateOutgoingWebsocket('127.0.0.2', 16_127, WebSocket.OPEN);
-      const expectedErrorMessage = {
-        status: 'error',
-        data: {
-          code: undefined,
-          name: 'Error',
-          message: 'No message to broadcast attached.',
-        },
-      };
-
-      await fluxCommunicationMessagesSender.broadcastMessageFromUserPost(mockStream, res);
-
-      // because of await in loop, that's the only way we can wait for spies to be called
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
-
-      sinon.assert.calledOnceWithExactly(res.json, expectedErrorMessage);
-      sinon.assert.notCalled(websocketIn.send);
-      sinon.assert.notCalled(websocketOut.send);
+    // The route parses its inputs (lib/routeInputs): a message that is not an object
+    // never reaches the handler.
+    it('is routed with the message as an object', () => {
+      const route = routeTable.find((entry) => entry.handler === 'fluxCommunicationMessagesSender#broadcastMessageFromUserPost');
+      expect(route.body).to.deep.equal('object');
     });
   });
 

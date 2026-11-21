@@ -477,9 +477,9 @@ module.exports = [
   { method: 'get', path: '/flux/tailwarnlog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#tailFluxWarnLog' },
   { method: 'get', path: '/flux/taildebuglog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#tailFluxDebugLog' },
   { method: 'get', path: '/flux/tailinfolog', none: NONE.PROCESS, inputs: { lines: 'integer?', since: 'string?', grep: 'string?' }, handler: 'fluxService#tailFluxInfoLog' },
-  { method: 'get', path: '/flux/broadcastmessage/:data?', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageFromUser' },
-  { method: 'get', path: '/flux/broadcastmessagetooutgoing/:data?', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageToOutgoingFromUser' },
-  { method: 'get', path: '/flux/broadcastmessagetoincoming/:data?', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageToIncomingFromUser' },
+  { method: 'get', path: '/flux/broadcastmessage/:data?', none: NONE.PROCESS, inputs: { data: 'object' }, handler: 'fluxCommunicationMessagesSender#broadcastMessageFromUser' },
+  { method: 'get', path: '/flux/broadcastmessagetooutgoing/:data?', none: NONE.PROCESS, inputs: { data: 'object' }, handler: 'fluxCommunicationMessagesSender#broadcastMessageToOutgoingFromUser' },
+  { method: 'get', path: '/flux/broadcastmessagetoincoming/:data?', none: NONE.PROCESS, inputs: { data: 'object' }, handler: 'fluxCommunicationMessagesSender#broadcastMessageToIncomingFromUser' },
   { method: 'get', path: '/flux/addpeer/:ip?', none: NONE.PROCESS, inputs: { ip: 'string' }, handler: 'fluxCommunication#addPeer' },
   { method: 'get', path: '/flux/removepeer/:ip?', none: NONE.PROCESS, inputs: { ip: 'string' }, handler: 'fluxCommunication#removePeer' },
   { method: 'get', path: '/flux/addoutgoingpeer/:ip?', none: NONE.PROCESS, inputs: { ip: 'string' }, handler: 'fluxCommunication#addOutgoingPeer' },
@@ -617,9 +617,9 @@ module.exports = [
   { method: 'post', path: '/benchmark/signzelnodetransaction', none: NONE.PROXY, body: { hexstring: 'string?' }, handler: 'benchmarkService#signFluxTransactionPost' }, // DEPRECATED
 
   // POST PROTECTED API - FluxTeam
-  { method: 'post', path: '/flux/broadcastmessage', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageFromUserPost' },
-  { method: 'post', path: '/flux/broadcastmessagetooutgoing', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageToOutgoingFromUserPost' },
-  { method: 'post', path: '/flux/broadcastmessagetoincoming', none: NONE.PROCESS, handler: 'fluxCommunicationMessagesSender#broadcastMessageToIncomingFromUserPost' },
+  { method: 'post', path: '/flux/broadcastmessage', none: NONE.PROCESS, body: 'object', handler: 'fluxCommunicationMessagesSender#broadcastMessageFromUserPost' },
+  { method: 'post', path: '/flux/broadcastmessagetooutgoing', none: NONE.PROCESS, body: 'object', handler: 'fluxCommunicationMessagesSender#broadcastMessageToOutgoingFromUserPost' },
+  { method: 'post', path: '/flux/broadcastmessagetoincoming', none: NONE.PROCESS, body: 'object', handler: 'fluxCommunicationMessagesSender#broadcastMessageToIncomingFromUserPost' },
 
   // What is left of FluxShare: an operator collects the files a previous
   // release let them put on the node. Read only, and the node's operator only -
