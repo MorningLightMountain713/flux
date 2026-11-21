@@ -95,7 +95,9 @@ async function ranAppsAt(socketAddress) {
 }
 
 /**
- * Removes every hosted app of a node whose IP changes went over the limit.
+ * Removes every hosted app of a node whose IP changes went over the limit, each
+ * removal told to the network: sent now when peers accept this node's messages,
+ * kept and sent once they do otherwise.
  * @param {number} ipChanges How many IP changes the window holds.
  * @returns {Promise<void>}
  */
@@ -110,7 +112,7 @@ async function removeAppsOverIpChangeLimit(ipChanges) {
   for (const name of names) {
     log.warn(`REMOVAL REASON: Too many IP changes - ${name} being removed due to ${ipChanges} IP changes in 20 hours`);
     // eslint-disable-next-line no-await-in-loop
-    await appUninstaller.uninstallApplication(name, { forceKill: true }).catch((error) => log.error(error)); // we will not broadcast it, the node is going DOS
+    await appUninstaller.uninstallApplication(name, { forceKill: true, broadcastRemoval: true }).catch((error) => log.error(error));
     // eslint-disable-next-line no-await-in-loop
     await serviceHelper.delay(500);
   }

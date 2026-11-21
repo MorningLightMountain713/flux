@@ -583,7 +583,7 @@ describe('fluxNetworkHelper own address tests', () => {
 
       await fluxNetworkMonitor.handleOwnAddress('198.51.100.58:16127');
 
-      sinon.assert.calledWith(appUninstaller.uninstallApplication, 'removed');
+      sinon.assert.calledWith(appUninstaller.uninstallApplication, 'removed', { forceKill: true, broadcastRemoval: true });
       expect(fluxNetworkMonitor.getMaxNumberOfIpChanges()).to.equal(2);
       expect((await fullRecord()).ipChangeHold).to.deep.equal({ fromHeight: HEIGHT });
       expect(nodeDosState.isStickyDosHeldBy(nodeDosState.StickyDosOwner.IP_CHANGES)).to.equal(true);
