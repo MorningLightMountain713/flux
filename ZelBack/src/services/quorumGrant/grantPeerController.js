@@ -2,7 +2,6 @@
 
 const config = require('config');
 const messageHelper = require('../messageHelper');
-const serviceHelper = require('../serviceHelper');
 const nodeConfirmationService = require('../nodeConfirmationService');
 const fluxCommunicationUtils = require('../fluxCommunicationUtils');
 const registryManager = require('../appDatabase/registryManager');
@@ -88,9 +87,8 @@ async function witness(req, res) {
     if (!peerAllowed(host)) {
       return res.status(429).json(messageHelper.createErrorMessage('too many witness asks'));
     }
-    const body = serviceHelper.ensureObject(req.body) ?? {};
-    const { key } = body;
-    if (typeof key !== 'string' || !KEY_PATTERN.test(key)) {
+    const { key } = req.inputs.body;
+    if (!KEY_PATTERN.test(key)) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed key'));
     }
     if (!(await callerIsListed(host))) {
@@ -119,18 +117,13 @@ async function relay(req, res) {
     if (!peerAllowed(host)) {
       return res.status(429).json(messageHelper.createErrorMessage('too many relay asks'));
     }
-    const body = serviceHelper.ensureObject(req.body) ?? {};
-    const { type, ask, signature } = body;
+    const { type, ask: askObject, signature } = req.inputs.body;
 
     if (!signedEnvelope.TYPES.includes(type)) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed type'));
     }
-    const askObject = serviceHelper.ensureObject(ask) ?? {};
     if (typeof askObject.key !== 'string' || !KEY_PATTERN.test(askObject.key)) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed key'));
-    }
-    if (typeof signature !== 'string' || !signature) {
-      return res.status(400).json(messageHelper.createErrorMessage('missing signature'));
     }
     if (!(await callerIsListed(host))) {
       return res.status(403).json(messageHelper.createErrorMessage('caller is not a listed node'));
@@ -163,8 +156,7 @@ async function teach(req, res) {
     if (!peerAllowed(host)) {
       return res.status(429).json(messageHelper.createErrorMessage('too many teach asks'));
     }
-    const body = serviceHelper.ensureObject(req.body) ?? {};
-    const record = serviceHelper.ensureObject(body.record) ?? null;
+    const { record } = req.inputs.body;
     if (!(await ownerGenerationRecord.wellFormed(record)) || !Number.isSafeInteger(record.broadcastedAt)
       || typeof record.signature !== 'string' || !record.signature) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed generation record'));

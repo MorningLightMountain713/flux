@@ -3,6 +3,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const config = require('config');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const { quorumGrantActivationHeight } = require('../../ZelBack/src/services/utils/nodeChain');
 const secp256k1 = require('secp256k1');
 const bs58check = require('bs58check').default;
@@ -103,7 +104,7 @@ function runningAnnouncement(ip = `${ASKER_HOST}:16127`) {
 }
 
 function fakeReq(body, host = ASKER_HOST) {
-  return { body, socket: { remoteAddress: `::ffff:${host}` }, params: {}, query: {} };
+  return { inputs: { body }, socket: { remoteAddress: `::ffff:${host}` } };
 }
 
 function fakeRes() {
@@ -625,7 +626,7 @@ describe('quorumGrant grantorController', () => {
 
     it('the record read addresses an ordinal row like a founder row', async () => {
       const res = fakeRes();
-      await grantorController.record({ params: { key: ORDINAL_KEY }, query: { generation: '0' } }, res);
+      await grantorController.record({ inputs: { key: ORDINAL_KEY, generation: 0 } }, res);
       expect(res.statusCode).to.equal(200);
       expect(grantRegister.read.firstCall.args[0]).to.equal(`${ORDINAL_KEY}@0`);
     });
@@ -673,7 +674,7 @@ describe('quorumGrant grantorController', () => {
     it('the record read serves a founder round cell by its salted key', async () => {
       grantRegister.read.resolves({ promisedEpoch: 1, accepted: { epoch: 1, grantee: ASKER, mode: 'oneshot' } });
       const req = fakeReq({});
-      req.query.key = 'myapp/master@2';
+      req.inputs.key = 'myapp/master@2';
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.statusCode).to.equal(200);
@@ -1159,7 +1160,7 @@ describe('quorumGrant grantorController', () => {
         roster: { fingerprint: FINGERPRINT, changedAt: 1, chain: [] },
       });
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.statusCode).to.equal(200);
@@ -1183,7 +1184,7 @@ describe('quorumGrant grantorController', () => {
         },
       });
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.statusCode).to.equal(200);
@@ -1197,7 +1198,7 @@ describe('quorumGrant grantorController', () => {
         },
       });
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.body.data.remainingMs).to.equal(0);
@@ -1208,7 +1209,7 @@ describe('quorumGrant grantorController', () => {
     it('answers null remaining for a row that carries no expiry', async () => {
       grantRegister.read.resolves({ accepted: { epoch: 1, grantee: ASKER, mode: 'oneshot' } });
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.body.data.remainingMs).to.equal(null);
@@ -1217,7 +1218,7 @@ describe('quorumGrant grantorController', () => {
     it('answers null remaining when there is no accepted row at all', async () => {
       grantRegister.read.resolves(null);
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.body.data.remainingMs).to.equal(null);
@@ -1231,7 +1232,7 @@ describe('quorumGrant grantorController', () => {
         accepted: { epoch: 2, grantee: ASKER },
       });
       const req = fakeReq({});
-      req.query.key = founderKey;
+      req.inputs.key = founderKey;
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.statusCode).to.equal(200);
@@ -1247,18 +1248,23 @@ describe('quorumGrant grantorController', () => {
         accepted: { epoch: 1, grantee: ASKER },
       });
       const req = fakeReq({});
-      req.query.key = founderKey;
-      req.query.generation = '3';
+      req.inputs.key = founderKey;
+      req.inputs.generation = 3;
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.statusCode).to.equal(200);
       expect(res.body.data.accepted.grantee).to.equal(ASKER);
     });
 
-    it('refuses a malformed generation', async () => {
+    it('is routed with key required and generation an optional whole number', () => {
+      const route = routeTable.find((entry) => entry.handler === 'quorumGrant/grantorController#record');
+      expect(route.inputs).to.deep.equal({ key: 'string', generation: 'integer?', candidate: 'string?' });
+    });
+
+    it('refuses a negative generation', async () => {
       const req = fakeReq({});
-      req.query.key = 'myapp/founder-0123456789abcdef@2100088';
-      req.query.generation = 'x';
+      req.inputs.key = 'myapp/founder-0123456789abcdef@2100088';
+      req.inputs.generation = -1;
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.statusCode).to.equal(400);
@@ -1266,13 +1272,13 @@ describe('quorumGrant grantorController', () => {
 
     it('refuses a malformed key and answers emptiness honestly', async () => {
       const badReq = fakeReq({});
-      badReq.query.key = '///';
+      badReq.inputs.key = '///';
       const badRes = fakeRes();
       await grantorController.record(badReq, badRes);
       expect(badRes.statusCode).to.equal(400);
 
       const emptyReq = fakeReq({});
-      emptyReq.query.key = 'ghost/master';
+      emptyReq.inputs.key = 'ghost/master';
       const emptyRes = fakeRes();
       await grantorController.record(emptyReq, emptyRes);
       expect(emptyRes.statusCode).to.equal(200);
@@ -1295,7 +1301,7 @@ describe('quorumGrant grantorController', () => {
 
     it('answers the walk\'s committee for a held key at a generation, over the membership held now', async () => {
       const res = fakeRes();
-      await grantorController.committee({ params: {}, query: { key: KEY, generation: '1' } }, res);
+      await grantorController.committee({ inputs: { key: KEY, generation: 1 } }, res);
       expect(res.statusCode).to.equal(200);
       const size = config.get('fluxapps.quorumGrantHeldCommitteeSize');
       const expected = selectCommittee(twelve(), rosterOverlay.walkKeyFor(KEY, 1), { size });
@@ -1308,9 +1314,9 @@ describe('quorumGrant grantorController', () => {
       expect(networkStateService.membershipAt.calledWith(FINGERPRINT)).to.equal(true);
     });
 
-    it('reads generation 0 when none is given, and the key from the path', async () => {
+    it('reads generation 0 when none is given', async () => {
       const res = fakeRes();
-      await grantorController.committee({ params: { key: KEY }, query: {} }, res);
+      await grantorController.committee({ inputs: { key: KEY } }, res);
       expect(res.statusCode).to.equal(200);
       const expected = selectCommittee(twelve(), rosterOverlay.walkKeyFor(KEY, 0), { size: config.get('fluxapps.quorumGrantHeldCommitteeSize') });
       expect(res.body.data.generation).to.equal(0);
@@ -1319,15 +1325,15 @@ describe('quorumGrant grantorController', () => {
 
     it('refuses a row id, a founder row and a malformed generation', async () => {
       const row = fakeRes();
-      await grantorController.committee({ params: {}, query: { key: `${KEY}@1` } }, row);
+      await grantorController.committee({ inputs: { key: `${KEY}@1` } }, row);
       expect(row.statusCode).to.equal(400);
       expect(row.body.data.message).to.equal('malformed key');
       const founder = fakeRes();
-      await grantorController.committee({ params: {}, query: { key: 'ab12cd34ef56/founder-0123456789abcdef@0' } }, founder);
+      await grantorController.committee({ inputs: { key: 'ab12cd34ef56/founder-0123456789abcdef@0' } }, founder);
       expect(founder.statusCode).to.equal(400);
       expect(founder.body.data.message).to.equal('malformed key');
       const generation = fakeRes();
-      await grantorController.committee({ params: {}, query: { key: KEY, generation: '-1' } }, generation);
+      await grantorController.committee({ inputs: { key: KEY, generation: -1 } }, generation);
       expect(generation.statusCode).to.equal(400);
       expect(generation.body.data.message).to.equal('malformed generation');
       expect(networkStateService.membershipAt.called).to.equal(false);
@@ -1336,7 +1342,7 @@ describe('quorumGrant grantorController', () => {
     it('answers 503 while this node holds no membership view', async () => {
       networkStateService.membershipFingerprint.returns(null);
       const res = fakeRes();
-      await grantorController.committee({ params: {}, query: { key: KEY } }, res);
+      await grantorController.committee({ inputs: { key: KEY } }, res);
       expect(res.statusCode).to.equal(503);
       expect(networkStateService.membershipAt.called).to.equal(false);
     });
@@ -1344,7 +1350,7 @@ describe('quorumGrant grantorController', () => {
     it('carries the walk\'s refusal when the membership cannot seat a committee', async () => {
       networkStateService.membershipAt.returns(twelve().slice(0, 2));
       const res = fakeRes();
-      await grantorController.committee({ params: {}, query: { key: KEY } }, res);
+      await grantorController.committee({ inputs: { key: KEY } }, res);
       expect(res.statusCode).to.equal(200);
       expect(res.body.data.refusal).to.be.a('string');
       expect(res.body.data.members).to.deep.equal([]);
@@ -1471,7 +1477,7 @@ describe('quorumGrant grantorController', () => {
 
     it('the record read says whether this cell is refereeing — stale or returning cells read as dark to witnesses', async () => {
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
 
       const fresh = fakeRes();
       await grantorController.record(req, fresh);
@@ -1497,7 +1503,7 @@ describe('quorumGrant grantorController', () => {
         cancels: { fingerprint: FINGERPRINT, generation: 0, chain: CANCELS },
       });
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.statusCode).to.equal(200);
@@ -1518,7 +1524,7 @@ describe('quorumGrant grantorController', () => {
       expect(renewRes.statusCode).to.equal(503);
 
       const recordReq = fakeReq({});
-      recordReq.query.key = 'myapp/master';
+      recordReq.inputs.key = 'myapp/master';
       const recordRes = fakeRes();
       await grantorController.record(recordReq, recordRes);
       expect(recordRes.statusCode).to.equal(200);
@@ -1759,7 +1765,7 @@ describe('quorumGrant grantorController', () => {
       expect(refused.body.data.message).to.match(/sync/i);
 
       const readReq = fakeReq({});
-      readReq.query.key = 'myapp/master';
+      readReq.inputs.key = 'myapp/master';
       const read = fakeRes();
       await grantorController.record(readReq, read);
       expect(read.statusCode).to.equal(200);
@@ -1832,7 +1838,7 @@ describe('quorumGrant grantorController', () => {
     it('a stale spell observed only by the record read still moves the anchor', async () => {
       daemonStatus.daemonSyncState.returns({ synced: false, height: 0 });
       const readReq = fakeReq({});
-      readReq.query.key = 'myapp/master';
+      readReq.inputs.key = 'myapp/master';
       await grantorController.record(readReq, fakeRes());
 
       const before = Date.now();
@@ -1965,7 +1971,7 @@ describe('quorumGrant grantorController', () => {
     });
     const readRecord = async () => {
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const res = fakeRes();
       await grantorController.record(req, res);
       return res.body.data;
@@ -2029,8 +2035,8 @@ describe('quorumGrant grantorController', () => {
     });
     const readFor = async (candidate) => {
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
-      if (candidate !== undefined) req.query.candidate = candidate;
+      req.inputs.key = 'myapp/master';
+      if (candidate !== undefined) req.inputs.candidate = candidate;
       const res = fakeRes();
       await grantorController.record(req, res);
       return res.body.data;
@@ -2278,7 +2284,7 @@ describe('quorumGrant grantorController', () => {
     it('the record read answers the standing generation record beside the register state', async () => {
       messageStore.getGrantGenerationRecord.resolves({ data: RECORD });
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.statusCode).to.equal(200);
@@ -2294,7 +2300,7 @@ describe('quorumGrant grantorController', () => {
       expect(refused.statusCode).to.equal(409);
       expect(refused.body.data).to.include({ generation: 0, height: 90 });
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const read = fakeRes();
       await grantorController.record(req, read);
       expect(read.body.data).to.include({ generation: 0, height: 90 });
@@ -2302,7 +2308,7 @@ describe('quorumGrant grantorController', () => {
 
     it('an app that never changed hands teaches no takeover height', async () => {
       const req = fakeReq({});
-      req.query.key = 'myapp/master';
+      req.inputs.key = 'myapp/master';
       const read = fakeRes();
       await grantorController.record(req, read);
       expect(read.body.data).to.include({ generation: 0, height: null });
@@ -2311,7 +2317,7 @@ describe('quorumGrant grantorController', () => {
     it('a founder cell read carries no held-world generation — the founder plane teaches through its basis', async () => {
       messageStore.getGrantGenerationRecord.resolves({ data: RECORD });
       const req = fakeReq({});
-      req.query.key = FOUNDER_KEY;
+      req.inputs.key = FOUNDER_KEY;
       const res = fakeRes();
       await grantorController.record(req, res);
       expect(res.statusCode).to.equal(200);

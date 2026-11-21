@@ -9,6 +9,7 @@ const registryManager = require('../../ZelBack/src/services/appDatabase/registry
 const grantClient = require('../../ZelBack/src/services/quorumGrant/grantClient');
 const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
 const grantPeerController = require('../../ZelBack/src/services/quorumGrant/grantPeerController');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const mastershipGrantGate = require('../../ZelBack/src/services/appLifecycle/mastershipGrantGate');
 
 // The witness and relay gauntlets. What they answer is grantClient's and has
@@ -30,7 +31,7 @@ function fixtureFleet() {
 }
 
 function fakeReq(body, host = CALLER_HOST) {
-  return { body, socket: { remoteAddress: `::ffff:${host}` } };
+  return { inputs: { body }, socket: { remoteAddress: `::ffff:${host}` } };
 }
 
 function fakeRes() {
@@ -115,18 +116,22 @@ describe('quorumGrant grantPeerController', () => {
       expect(signature).to.equal('c2ln');
     });
 
-    it('refuses unknown types, malformed keys, and missing signatures', async () => {
+    it('is routed with type, the ask object and signature required in its body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'quorumGrant/grantPeerController#relay');
+      expect(route.body).to.deep.equal({ type: 'string', ask: 'object', signature: 'string' });
+    });
+
+    it('refuses unknown types and malformed keys', async () => {
       const cases = [
         relayBody({ type: 'forward' }),
         relayBody({ ask: { key: 'no-role' } }),
-        relayBody({ signature: undefined }),
       ];
       const codes = await Promise.all(cases.map(async (body) => {
         const res = fakeRes();
         await grantPeerController.relay(fakeReq(body), res);
         return res.statusCode;
       }));
-      expect(codes).to.deep.equal([400, 400, 400]);
+      expect(codes).to.deep.equal([400, 400]);
       expect(grantClient.carryAsk.called).to.equal(false);
     });
 
@@ -199,19 +204,23 @@ describe('quorumGrant grantPeerController', () => {
       expect(res.body.data.learned).to.equal(false);
     });
 
+    it('is routed with the record object required in its body', () => {
+      const route = routeTable.find((entry) => entry.handler === 'quorumGrant/grantPeerController#teach');
+      expect(route.body).to.deep.equal({ record: 'object' });
+    });
+
     it('refuses a malformed record before touching the store', async () => {
       const cases = [
         { record: { ...RECORD, signature: undefined } },
         { record: { ...RECORD, generation: 0 } },
         { record: { ...RECORD, broadcastedAt: 'now' } },
-        {},
       ];
       const codes = await Promise.all(cases.map(async (body) => {
         const res = fakeRes();
         await grantPeerController.teach(fakeReq(body), res);
         return res.statusCode;
       }));
-      expect(codes).to.deep.equal([400, 400, 400, 400]);
+      expect(codes).to.deep.equal([400, 400, 400]);
       expect(messageStore.storeAppStateEvent.called).to.equal(false);
     });
 

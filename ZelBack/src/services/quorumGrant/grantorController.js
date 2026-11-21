@@ -356,7 +356,7 @@ function announcementWellFormed(announcement) {
 }
 
 async function readAsk(req, type) {
-  const body = serviceHelper.ensureObject(req.body) ?? {};
+  const body = req.inputs.body ?? {};
   const {
     key, epoch, candidate, ttlMs, generation, generationHeight, fingerprint, at, signature,
     remove, add, seq, chain, cancels, cert, carried, announcement,
@@ -1278,12 +1278,11 @@ async function roster(req, res) {
  */
 async function record(req, res) {
   try {
-    const key = req.params.key ?? req.query.key;
-    if (typeof key !== 'string' || !ROW_PATTERN.test(key)) {
+    const { key, generation = 0, candidate } = req.inputs;
+    if (!ROW_PATTERN.test(key)) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed key'));
     }
-    const generation = Number(req.query.generation ?? 0);
-    if (!Number.isInteger(generation) || generation < 0) {
+    if (generation < 0) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed generation'));
     }
     // A founder register is one cell per generation (registerRowFor): a
@@ -1344,9 +1343,8 @@ async function record(req, res) {
     // reach, since a promise is a matter of retrying, not of whether a seat
     // is open. What a witness asks before it vouches that no takeover is
     // possible.
-    const { candidate } = req.query;
     let seats;
-    if (!founderShaped(key) && typeof candidate === 'string' && OUTPOINT_PATTERN.test(candidate)) {
+    if (!founderShaped(key) && candidate !== undefined && OUTPOINT_PATTERN.test(candidate)) {
       seats = false;
       if (serving) {
         const known = await heldGeneration(key);
@@ -1386,12 +1384,11 @@ async function record(req, res) {
  */
 async function committee(req, res) {
   try {
-    const key = req.params.key ?? req.query.key;
-    if (typeof key !== 'string' || !LOGICAL_KEY_PATTERN.test(key)) {
+    const { key, generation = 0 } = req.inputs;
+    if (!LOGICAL_KEY_PATTERN.test(key)) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed key'));
     }
-    const generation = Number(req.query.generation ?? 0);
-    if (!Number.isInteger(generation) || generation < 0) {
+    if (generation < 0) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed generation'));
     }
     const fingerprint = networkStateService.membershipFingerprint();
@@ -1426,10 +1423,8 @@ async function committee(req, res) {
  */
 async function foundingBasis(req, res) {
   try {
-    const { identity } = req.query;
-    const anchor = Number(req.query.anchor);
-    if (typeof identity !== 'string' || !identity || identity.length > 200
-      || !Number.isInteger(anchor) || anchor <= 0) {
+    const { identity, anchor } = req.inputs;
+    if (identity.length > 200 || anchor <= 0) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed founding basis query'));
     }
     // Resolve the asked world to THIS node's newest rung — a host missing

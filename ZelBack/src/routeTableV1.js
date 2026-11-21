@@ -306,27 +306,27 @@ module.exports = [
   // originate from the asker's registered address; the handler declines any
   // committee this node does not sit on. Nothing consumes grants yet — the
   // surface ships inert ahead of its consumers, per the unified plan.
-  { method: 'post', path: '/flux/quorumgrant/probe', needs: LOCAL_DB, handler: 'quorumGrant/grantorController#probe' },
-  { method: 'post', path: '/flux/quorumgrant/prepare', needs: LOCAL_DB, handler: 'quorumGrant/grantorController#prepare' },
-  { method: 'post', path: '/flux/quorumgrant/accept', needs: LOCAL_DB, handler: 'quorumGrant/grantorController#accept' },
-  { method: 'post', path: '/flux/quorumgrant/renew', needs: LOCAL_DB, handler: 'quorumGrant/grantorController#renew' },
-  { method: 'post', path: '/flux/quorumgrant/release', needs: LOCAL_DB, handler: 'quorumGrant/grantorController#release' },
+  { method: 'post', path: '/flux/quorumgrant/probe', needs: LOCAL_DB, body: 'object?', handler: 'quorumGrant/grantorController#probe' },
+  { method: 'post', path: '/flux/quorumgrant/prepare', needs: LOCAL_DB, body: 'object?', handler: 'quorumGrant/grantorController#prepare' },
+  { method: 'post', path: '/flux/quorumgrant/accept', needs: LOCAL_DB, body: 'object?', handler: 'quorumGrant/grantorController#accept' },
+  { method: 'post', path: '/flux/quorumgrant/renew', needs: LOCAL_DB, body: 'object?', handler: 'quorumGrant/grantorController#renew' },
+  { method: 'post', path: '/flux/quorumgrant/release', needs: LOCAL_DB, body: 'object?', handler: 'quorumGrant/grantorController#release' },
   // Reclaim an ordinal register by node-down certificate: the ask carries
   // the certificate, the grantor verifies it and marks the row released.
-  { method: 'post', path: '/flux/quorumgrant/vacate', needs: LOCAL_DB, handler: 'quorumGrant/grantorController#vacate' },
+  { method: 'post', path: '/flux/quorumgrant/vacate', needs: LOCAL_DB, body: 'object?', handler: 'quorumGrant/grantorController#vacate' },
   // The holder's single-seat committee heal: the recorded grantee proposes
   // remove-dark-add-next-in-walk; the reply carries this grantor's SIGNED
   // acceptance, and a quorum of those is the roster.
-  { method: 'post', path: '/flux/quorumgrant/roster', needs: LOCAL_DB, handler: 'quorumGrant/grantorController#roster' },
+  { method: 'post', path: '/flux/quorumgrant/roster', needs: LOCAL_DB, body: 'object?', handler: 'quorumGrant/grantorController#roster' },
 
   // The register is public fact (epoch, grantee) — an unauthenticated read,
   // served even during the grantor's rejoin drain.
-  { method: 'get', path: '/flux/quorumgrant/record', needs: LOCAL_DB, handler: 'quorumGrant/grantorController#record' },
-  { method: 'get', path: '/flux/quorumgrant/committee', none: NONE.PEER, handler: 'quorumGrant/grantorController#committee' },
+  { method: 'get', path: '/flux/quorumgrant/record', needs: LOCAL_DB, inputs: { key: 'string', generation: 'integer?', candidate: 'string?' }, handler: 'quorumGrant/grantorController#record' },
+  { method: 'get', path: '/flux/quorumgrant/committee', none: NONE.PEER, inputs: { key: 'string', generation: 'integer?' }, handler: 'quorumGrant/grantorController#committee' },
   // The founding basis this node photographed for one app anchor — a routing
   // aid for photo-less hosts; every grantor still verifies asks against its
   // own photo, so this read carries no trust. Unauthenticated like record.
-  { method: 'get', path: '/flux/quorumgrant/foundingbasis', needs: LOCAL_DB, handler: 'quorumGrant/grantorController#foundingBasis' },
+  { method: 'get', path: '/flux/quorumgrant/foundingbasis', needs: LOCAL_DB, inputs: { identity: 'string', anchor: 'integer' }, handler: 'quorumGrant/grantorController#foundingBasis' },
   // Owner-facing: the generation re-roll. The read tells the owner the
   // standing generation; the submission takes an owner-signed record for
   // exactly the next one, broadcasts it, and stores it here first. The
@@ -339,12 +339,12 @@ module.exports = [
   // can it reach the committee) and the relay (carry an end-to-end signed ask
   // for an app this node holds). A master's safety never depends on its own
   // committee path because of these two.
-  { method: 'post', path: '/flux/quorumgrant/witness', none: NONE.PEER, handler: 'quorumGrant/grantPeerController#witness' },
-  { method: 'post', path: '/flux/quorumgrant/relay', none: NONE.PEER, handler: 'quorumGrant/grantPeerController#relay' },
+  { method: 'post', path: '/flux/quorumgrant/witness', none: NONE.PEER, body: { key: 'string' }, handler: 'quorumGrant/grantPeerController#witness' },
+  { method: 'post', path: '/flux/quorumgrant/relay', none: NONE.PEER, body: { type: 'string', ask: 'object', signature: 'string' }, handler: 'quorumGrant/grantPeerController#relay' },
   // The courier's delivery: a new-committee cell carrying the owner's re-roll
   // record to an instance of the app. Owner-verified on the broadcast path;
   // the answer is the generation this node holds afterwards.
-  { method: 'post', path: '/flux/quorumgrant/teach', none: NONE.PEER, handler: 'quorumGrant/grantPeerController#teach' },
+  { method: 'post', path: '/flux/quorumgrant/teach', none: NONE.PEER, body: { record: 'object' }, handler: 'quorumGrant/grantPeerController#teach' },
   { method: 'post', path: '/apps/placementfeasibility', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, handler: 'appPlacement/placementFeasibility#placementFeasibilityAPI' }, // fault domains and per-domain instance share for a prospective spec
   { method: 'get', path: '/apps/placementlocations', guards: ['rejectQueryParameters'], none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appPlacement/placementFeasibility#placementLocationsAPI' }, // node, fault-domain and tier counts per continent/country
   { method: 'get', path: '/apps/registrationinformation', none: NONE.WITHDRAWN, handler: 'appDatabase/registryManager#registrationInformation' },
