@@ -2,7 +2,7 @@
 
 const { expect } = require('chai');
 const sinon = require('sinon');
-const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
+const routeTable = require('../../ZelBack/src/routeTableV1');
 const messageHelper = require('../../ZelBack/src/services/messageHelper');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const imageVerifier = require('../../ZelBack/src/services/utils/imageVerifier');
@@ -596,20 +596,13 @@ describe('imageManager tests', () => {
 
   describe('checkDockerAccessibility tests', () => {
     it('should return success when authorized', async () => {
-      const req = {
-        on: sinon.stub(),
-      };
+      const req = { inputs: { body: { repotag: 'test/app:latest' } } };
       const res = {
         json: sinon.stub(),
       };
 
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({ repotag: 'test/app:latest' });
       sinon.stub(messageHelper, 'createSuccessMessage').returns({ status: 'success' });
-
-      // Simulate request body
-      req.on.withArgs('data').yields('{"repotag":"test/app:latest"}');
-      req.on.withArgs('end').yields();
 
       await imageManager.checkDockerAccessibility(req, res);
 
@@ -618,9 +611,7 @@ describe('imageManager tests', () => {
     });
 
     it('should reject unauthorized request', async () => {
-      const req = {
-        on: sinon.stub(),
-      };
+      const req = { inputs: { body: { repotag: 'test/app:latest' } } };
       const res = {
         json: sinon.stub(),
       };
@@ -628,34 +619,17 @@ describe('imageManager tests', () => {
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
       sinon.stub(messageHelper, 'errUnauthorizedMessage').returns({ status: 'error', data: { code: 401 } });
 
-      req.on.withArgs('data').yields('{"repotag":"test/app:latest"}');
-      req.on.withArgs('end').yields();
-
       await imageManager.checkDockerAccessibility(req, res);
 
       sinon.assert.calledOnce(res.json);
       expect(res.json.firstCall.args[0].data.code).to.equal(401);
     });
 
-    it('should throw error if no repotag specified', async () => {
-      const req = {
-        on: sinon.stub(),
-      };
-      const res = {
-        json: sinon.stub(),
-      };
-
-      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
-      sinon.stub(serviceHelper, 'ensureObject').returns({});
-      sinon.stub(messageHelper, 'createErrorMessage').returns({ status: 'error' });
-
-      req.on.withArgs('data').yields('{}');
-      req.on.withArgs('end').yields();
-
-      await imageManager.checkDockerAccessibility(req, res);
-
-      sinon.assert.calledOnce(res.json);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
+    // The route parses its body (lib/routeInputs): a request without a repotag
+    // never reaches the handler.
+    it('is routed with the repotag required', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appSecurity/imageManager#checkDockerAccessibility');
+      expect(route.body).to.deep.equal({ repotag: 'string' });
     });
   });
 

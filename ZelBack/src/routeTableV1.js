@@ -598,7 +598,7 @@ module.exports = [
   { method: 'post', path: '/id/logoutspecificsession', none: NONE.OWN_ANSWER, body: { loginPhrase: 'string' }, handler: 'idService#logoutSpecificSession' }, // requires the knowledge of a session loginPhrase so users level is sufficient and user cannot logout another user as he does not know the loginPhrase.
   { method: 'post', path: '/zelid/logoutspecificsession', none: NONE.OWN_ANSWER, body: { loginPhrase: 'string' }, handler: 'idService#logoutSpecificSession' }, // DEPRECATED
   { method: 'post', path: '/daemon/submitblock', needs: DAEMON, body: { hexdata: 'string?', jsonparametersobject: 'object?' }, handler: 'daemonService/daemonServiceMiningRpcs#submitBlockPost' },
-  { method: 'post', path: '/apps/checkdockerexistance', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, handler: 'appSecurity/imageManager#checkDockerAccessibility' },
+  { method: 'post', path: '/apps/checkdockerexistance', guards: ['refuseBannedCaller'], none: NONE.OWN_ANSWER, body: { repotag: 'string' }, handler: 'appSecurity/imageManager#checkDockerAccessibility' },
   { method: 'post', path: '/apps/appregister', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appRequirements/appSubmission#registerAppGlobalyApi' },
   { method: 'post', path: '/apps/appupdate', guards: ['refuseBannedCaller'], needs: PRICING, body: 'object', handler: 'appLifecycle/appOperations#updateAppGlobalyApi' },
   { method: 'get', path: '/apps/contentblob/:appName/:locator', none: NONE.OWN_ANSWER, inputs: { appName: 'string', locator: 'string' }, handler: 'appLifecycle/appOperations#contentBlobServeApi' },

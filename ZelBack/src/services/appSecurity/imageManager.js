@@ -12,7 +12,6 @@ const { supportedArchitectures } = require('../utils/appConstants');
 const { default: fluxCaching, FluxCacheManager } = require('../utils/cacheManager');
 const policyStore = require('../policyStore');
 const { Privilege, authOf } = require('../utils/privileges');
-const bodyLimit = require('../utils/bodyLimit');
 const appRecords = require('../appDatabase/appRecords');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const appUninstaller = require('../appLifecycle/appUninstaller');
@@ -825,39 +824,22 @@ function requestComplianceSweep(scope = null) {
  * @returns {Promise<void>} Docker accessibility result
  */
 async function checkDockerAccessibility(req, res) {
-  let body = '';
-  req.on('data', (data) => {
-    body += data;
-    bodyLimit.refuseIfTooLarge(req, res, body);
-  });
-  req.on('end', async () => {
-    try {
-      const authorized = await verificationHelper.verifyPrivilege(Privilege.USER, authOf(req));
-      if (!authorized) {
-        const errMessage = messageHelper.errUnauthorizedMessage();
-        return res.json(errMessage);
-      }
-      // check repotag if available for download
-      const processedBody = serviceHelper.ensureObject(body);
-
-      if (!processedBody.repotag) {
-        throw new Error('No repotag specified');
-      }
-
-      const message = messageHelper.createSuccessMessage('deprecated');
-      // await verifyRepository(processedBody.repotag);
-      // const message = messageHelper.createSuccessMessage('Repotag is accessible');
-      return res.json(message);
-    } catch (error) {
-      log.warn(error);
-      const errorResponse = messageHelper.createErrorMessage(
-        error.message || error,
-        error.name,
-        error.code,
-      );
-      return res.json(errorResponse);
+  try {
+    const authorized = await verificationHelper.verifyPrivilege(Privilege.USER, authOf(req));
+    if (!authorized) {
+      const errMessage = messageHelper.errUnauthorizedMessage();
+      return res.json(errMessage);
     }
-  });
+    return res.json(messageHelper.createSuccessMessage('deprecated'));
+  } catch (error) {
+    log.warn(error);
+    const errorResponse = messageHelper.createErrorMessage(
+      error.message || error,
+      error.name,
+      error.code,
+    );
+    return res.json(errorResponse);
+  }
 }
 
 module.exports = {
