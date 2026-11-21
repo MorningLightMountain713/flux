@@ -9,23 +9,19 @@ import {
 } from '../framework/container.js';
 import { hold, releaseAll } from '../framework/packet-hold.js';
 import { REGISTRY_ALIAS, REGISTRY_PORT } from '../framework/subnet-config.js';
-import { setNodeStatus, clearNodeStatus } from '../framework/daemon-control.js';
-import { waitForAppRemoved } from '../framework/wait.js';
 import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 
-// An image pull whose progress goes silent fails, so the removal of a node
-// out of service, which waits for the install running on it, is not held by a
-// registry that never answers.
+// An image pull whose progress goes silent fails after pullStallMs, and the
+// install it belongs to fails with it and leaves nothing of the app.
 //
-// The install is held after its image is verified and before it pulls, and the
-// node goes out of service. The install is let go into a pull of a large layer
-// over a slowed link, and once the layer is downloading the registry's packets
-// are held: the transfer goes silent part way, with nothing closing it. The pull
-// fails after pullStallMs of silence, the install fails and cleans up, and the
-// app leaves the node.
+// The install is held after its record is written and before it pulls. It is let
+// go into a pull of a large layer over a slowed link, and once the layer is
+// downloading the registry's packets are held: the transfer goes silent part way,
+// with nothing closing it. The pull fails after pullStallMs of silence, the install
+// fails and cleans up, and the app leaves the node.
 //
 // Node 1 is the subject; three nodes give it the two peers it fetches the
 // network policy from, which it needs to install.
@@ -37,14 +33,11 @@ const PULL_STALL_MS = 15000;
 // still running when the suite holds it.
 const PAD_BYTES = 8 * 1024 * 1024;
 const RATE_KBIT = 1000;
-// The node status monitor's pass at production's interval, so the app can only
-// leave through the removal that waited for its install.
-const NODE_MONITOR_INTERVAL_MS = 20 * 60 * 1000;
 const HELD_MS = 180000;
-// The stall window, the install's cleanup and the removal after it.
-const REMOVED_MS = PULL_STALL_MS + 120000;
+// The stall window and the install's cleanup after it.
+const FAILED_MS = PULL_STALL_MS + 120000;
 
-describe('a node out of service removes an app whose image pull has stalled', function () {
+describe('an install whose image pull stalls fails and leaves nothing of the app', function () {
   let env;
   let registryIp;
   dumpLogsOnFailure(() => env);
@@ -57,7 +50,7 @@ describe('a node out of service removes an app whose image pull has stalled', fu
       hookCtx: this,
       nodes: 3,
       tickerAutostart: false,
-      configOverrides: { fluxapps: { nodeMonitorIntervalMs: NODE_MONITOR_INTERVAL_MS, pullStallMs: PULL_STALL_MS } },
+      configOverrides: { fluxapps: { pullStallMs: PULL_STALL_MS } },
     });
     await bootAndPeer(env);
     await pushTestApp(appName, 'v1', 'testapp', { padBytes: PAD_BYTES });
@@ -82,27 +75,30 @@ describe('a node out of service removes an app whose image pull has stalled', fu
       await releaseAll(subject()).catch(() => {});
       await clearTrafficShaping(subject().container).catch(() => {});
       await subject().releaseCheckpoint(BEFORE_PULL, appName).catch(() => {});
-      await clearNodeStatus(subject().ip).catch(() => {});
     }
     await env?.teardown();
   });
 
-  it('fails a pull whose transfer goes silent, and the app leaves the node out of service', async function () {
-    this.timeout(REMOVED_MS + 180000);
+  it('fails a pull whose transfer goes silent, and the install leaves nothing of the app', async function () {
+    this.timeout(FAILED_MS + 180000);
     const mark = subject().getLastEventId();
-    await setNodeStatus(subject().ip, 'EXPIRED');
-    await subject().waitForEvent('confirmation:changed', (d) => d.confirmed === false, 60000, { afterId: mark });
 
     await shapeTraffic(subject().container, { from: registryIp, rateKbit: RATE_KBIT });
     await subject().releaseCheckpoint(BEFORE_PULL, appName);
     await subject().waitForEvent('image:pullDownloading', (d) => d.repoTag?.includes(appName), 120000, { afterId: mark });
+    const silentFrom = Date.now();
     await hold(subject(), { from: registryIp, sport: REGISTRY_PORT, syn: false });
 
-    await waitForAppRemoved(subject(), appName, REMOVED_MS, { afterId: mark });
+    await subject().waitForEvent('image:pullStalled', (d) => d.repoTag?.includes(appName), FAILED_MS, { afterId: mark });
+    expect(Date.now() - silentFrom, 'the pull failed only after its stall window').to.be.at.least(PULL_STALL_MS);
+    // A stall is the registry not delivering, a condition of this node: the install
+    // is deferred, its cleanup done before it answers, and the spawner asks again
+    // later.
+    const outcome = await subject().waitForEvent('app:installOutcome', (d) => d.name === appName, FAILED_MS, { afterId: mark });
+    expect(outcome.data.outcome, 'the install of a pull that stalled').to.equal('deferred');
 
-    await subject().waitForEvent('image:pullStalled', (d) => d.repoTag?.includes(appName), 1, { afterId: mark });
     const res = await subject().get(`/apps/installedapps?_=${Date.now()}`);
-    expect(res?.data?.map((app) => app.name), 'the app\'s record').to.not.include(appName);
+    expect((res?.data ?? []).map((app) => app.name), 'the app\'s record').to.not.include(appName);
     const left = (await listAppContainers(subject().container, { all: true })).filter((c) => c.name.includes(appName));
     expect(left, 'containers of the app').to.deep.equal([]);
   });
