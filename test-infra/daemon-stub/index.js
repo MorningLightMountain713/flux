@@ -88,6 +88,9 @@ let pendingBlocks = [];
 const staleHeaders = new Map();
 let forkCount = 0;
 let mempool = [];
+// fluxd refuses a reorganisation that disconnects this many blocks or more
+// (MAX_REORG_LENGTH, main.h).
+const MAX_REORG_BLOCKS = 40;
 
 // The active chain's hash at a height (blockHash: its era's salt and the height).
 function hashAt(height) {
@@ -1717,6 +1720,9 @@ control.post('/fork', (req, res) => {
   if (!Number.isInteger(fromHeight) || fromHeight < 1 || fromHeight > currentHeight) {
     return res.status(400).json({ error: `fromHeight must be a height from 1 to the tip ${currentHeight}` });
   }
+  if (currentHeight - fromHeight + 1 >= MAX_REORG_BLOCKS) {
+    return res.status(400).json({ error: `fluxd refuses a reorganisation of ${MAX_REORG_BLOCKS} blocks or more` });
+  }
   const replaced = [];
   for (let height = fromHeight; height <= currentHeight; height += 1) {
     const pending = pendingBlocks.find((b) => b.height === height);
@@ -2133,6 +2139,9 @@ control.post('/reorg', (req, res) => {
 
   if (!Number.isInteger(fork) || fork < 0 || fork >= oldTip.height) {
     return res.status(400).json({ error: `fork height must be between 0 and ${oldTip.height - 1}` });
+  }
+  if (oldTip.height - fork >= MAX_REORG_BLOCKS) {
+    return res.status(400).json({ error: `fluxd refuses a reorganisation of ${MAX_REORG_BLOCKS} blocks or more` });
   }
 
   const tipHeight = Number.isInteger(newHeight) ? newHeight : oldTip.height;

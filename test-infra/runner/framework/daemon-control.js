@@ -51,7 +51,9 @@ export async function mineBlock(tx) {
 // new hashes and none of the replaced blocks' transactions. The tip's height does
 // not change; the next block mined is the first a node can see the fork from.
 export async function forkChain(fromHeight) {
-  return post('/fork', { fromHeight });
+  const answer = await post('/fork', { fromHeight });
+  if (answer.error) throw new Error(`forkChain(${fromHeight}): ${answer.error}`);
+  return answer;
 }
 
 // The transactions getrawmempool answers with.
@@ -528,6 +530,8 @@ export async function resetAll() {
  * new tip and the fork, a fluxnodelistdelta flagged as a reorg re-anchors the node
  * list, and every block RPC above the fork answers with the new chain's hashes.
  *
+ * Rejects a reorganisation fluxd refuses: one that disconnects 40 blocks or more.
+ *
  * @param {{forkHeight?: number, depth?: number, newHeight?: number}} options
  *   forkHeight - the last block both chains share; defaults to the tip minus `depth`.
  *   depth      - how far back the fork is when forkHeight is not given. Default 1.
@@ -536,7 +540,9 @@ export async function resetAll() {
  * @returns {Promise<{oldTip: object, newTip: object, fork: object}>} What was published.
  */
 export async function reorgChain(options = {}) {
-  return post('/reorg', options);
+  const answer = await post('/reorg', options);
+  if (answer.error) throw new Error(`reorgChain(${JSON.stringify(options)}): ${answer.error}`);
+  return answer;
 }
 
 // -- ZMQ publisher --
