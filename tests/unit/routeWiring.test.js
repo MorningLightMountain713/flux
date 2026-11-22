@@ -63,6 +63,9 @@ function recordRouteTable() {
   return routes;
 }
 
+// The v1 surface's shape (routes.js): it refuses a closed gate and rejects a bad input.
+const V1_SURFACE = { refuse: () => {}, reject: () => {} };
+
 const SRC_DIR = path.join(__dirname, '../../ZelBack/src');
 
 const parse = (src) => espree.parse(src, { ecmaVersion: 2022, sourceType: 'script', range: true });
@@ -233,7 +236,7 @@ describe('route wiring', () => {
         const route = entryOf('get', path);
         expect(route, `${path} is not registered as a GET`).to.not.equal(undefined);
         expect(route.needs).to.include(needs);
-        const chain = chainFor(route, { refuse: () => {} }).map((fn) => fn.name);
+        const chain = chainFor(route, V1_SURFACE).map((fn) => fn.name);
         const gateAt = chain.indexOf('capabilityGateMiddleware');
         const cacheAt = chain.indexOf('cache');
         expect(gateAt, `${path} has no gate`).to.not.equal(-1);
@@ -601,7 +604,7 @@ describe('route wiring', () => {
         .to.deep.equal(routeTable.map((route) => `${route.method} ${route.path}`));
       const differing = registered
         .filter((route, i) => JSON.stringify(route.chain.map((fn) => fn.name))
-          !== JSON.stringify(chainFor(routeTable[i], { refuse: () => {} }).map((fn) => fn.name)))
+          !== JSON.stringify(chainFor(routeTable[i], V1_SURFACE).map((fn) => fn.name)))
         .map((route) => `${route.method} ${route.path}`);
 
       expect(differing).to.deep.equal([]);
