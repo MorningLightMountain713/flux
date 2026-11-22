@@ -5,9 +5,9 @@
  * One node is rescanned from below the block that paid for an app it lists,
  * and held at the point where the rewind has rebuilt its histories and chain
  * state is not yet consistent. While it is held, that node reports chain state
- * and the app list not consistent and serves no app list, and still takes a
- * registration relayed to it: its scan is stopped too, so it holds the contents
- * without the payment. Released, it raises both again, lists the rescanned app
+ * and the app list not consistent and serves no app list, and holds a
+ * registration relayed to it for the check its release runs. Released, it
+ * raises both again, lists the rescanned app
  * under the identity it held, and applies the registration that arrived
  * meanwhile.
  *
@@ -114,13 +114,15 @@ describe('a rescan holds the app list back until it is decided again', function 
     expect(row).to.equal(null);
   });
 
-  it('takes a registration relayed to it while the rescan is held', async function () {
+  // An arrival is held as it comes and checked against a built registry, so the
+  // held node keeps the registration for the check its release runs.
+  it('holds a registration relayed to it while the rescan is held', async function () {
     this.timeout(CONVERGE_MS);
     await queueAppTx(meanwhile.app.message.hash);
     await advanceBlock();
     await handAppMessage(env, meanwhile.app.message, [REGISTRAR]);
-    await waitFor(async () => (await (await dbClient(RESCANNED + 1).messages()).findOne({ hash: meanwhile.app.hash, held: true })) !== null, {
-      timeout: 60000, interval: 2000, label: 'the held node stores the registration relayed to it',
+    await waitFor(async () => (await dbClient(RESCANNED + 1).heldMessageHashes()).includes(meanwhile.app.hash), {
+      timeout: 60000, interval: 2000, label: 'the held node holds the registration relayed to it',
     });
   });
 
