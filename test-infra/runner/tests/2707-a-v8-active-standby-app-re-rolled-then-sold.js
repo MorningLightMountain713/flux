@@ -28,7 +28,9 @@ import { buyerKey, transferApp } from '../framework/transfer-helper.js';
 import {
   bootAndPeer, installOnNodes, seedGlobalSpec, seedSyncScopedData,
 } from '../framework/reconciler-suite.js';
-import { buildSeedableEnterpriseApp, nodeOutpoint, syncedContainerData } from '../framework/seed-helper.js';
+import {
+  buildSeedableEnterpriseApp, nodeOutpoint, signedSpecOf, syncedContainerData,
+} from '../framework/seed-helper.js';
 import { registerApp } from '../framework/app-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
@@ -110,12 +112,7 @@ describe('a v8 activeStandby app re-rolled, then sold', function () {
   // The app's spec as the next submission restates it: the registration's,
   // with the owner the submission names.
   function specFor(owner) {
-    const spec = { ...registered.spec, owner };
-    delete spec.hash;
-    delete spec.height;
-    delete spec.uuid;
-    delete spec.identity;
-    return spec;
+    return { ...signedSpecOf(registered), owner };
   }
 
   before(async function () {

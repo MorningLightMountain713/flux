@@ -33,7 +33,7 @@ import { appOwnerKey } from '../framework/keys.js';
 import { buyerKey, transferApp } from '../framework/transfer-helper.js';
 import { bootAndPeer, placeOnNodes, releaseSpawnerHolds } from '../framework/reconciler-suite.js';
 import {
-  buildSeedableApp, buildSeedableEnterpriseApp, buildSeedableUpdate,
+  buildSeedableApp, buildSeedableEnterpriseApp, buildSeedableUpdate, signedSpecOf,
 } from '../framework/seed-helper.js';
 import { registerApp, confirmOnChain } from '../framework/app-helper.js';
 import {
@@ -161,11 +161,7 @@ describe('a sale of every app kind that carries no content', function () {
         return app;
       },
       async submit(app, { signerKey, owner, description }) {
-        const spec = { ...app.spec, owner, ...(description ? { description } : {}) };
-        delete spec.hash;
-        delete spec.height;
-        delete spec.uuid;
-        delete spec.identity;
+        const spec = { ...signedSpecOf(app), owner, ...(description ? { description } : {}) };
         const res = await registerApp(env.clients[registrar].url, seller, spec, 'fluxappupdate', { signerKey });
         return { res, spec };
       },
@@ -361,6 +357,7 @@ describe('a sale of every app kind that carries no content', function () {
       kind.updated = {
         ...kind.sold,
         spec: { ...(spec ?? kind.sold.spec), hash: res.data, uuid: kind.sold.uuid, identity: kind.sold.identity },
+        ...(spec ? { signedSpec: spec } : {}),
         hash: res.data,
       };
     }

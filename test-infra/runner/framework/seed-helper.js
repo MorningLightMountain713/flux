@@ -312,24 +312,28 @@ export function syncedContainerData(syncMode, path = '/appdata') {
  *   that signs it (the app owner's by default)
  * @returns {Promise<object>} the same shape buildSeedableApp returns
  */
+/**
+ * The specification as its owner last signed it: what an update or a sale
+ * restates. A seed builder's and buildSeedableUpdate's is the signed message's;
+ * a record a suite makes after submitting one names it as `signedSpec`.
+ * @param {object} app
+ * @returns {object} a copy
+ */
+export function signedSpecOf(app) {
+  const spec = app.signedSpec ?? app.permanentMessage?.appSpecifications;
+  if (!spec) throw new Error(`signedSpecOf: ${app.spec?.name ?? 'the app'} carries no signed specification`);
+  return structuredClone(spec);
+}
+
 export async function buildSeedableUpdate(app, mutate, { height = null, signer = appOwnerKey() } = {}) {
   const ownerKey = signer;
 
-  // hash, height, uuid and identity are what the seeding added; the signature
-  // and the hash below are taken over the specification alone, exactly as
-  // registration took them.
+  // The signature and the hash below are taken over the specification alone,
+  // exactly as registration took them.
   const previousHeight = app.spec.height;
   const { uuid, identity } = app.spec;
   const { registrationVersion } = app;
-  const bare = JSON.parse(JSON.stringify(app.spec));
-  delete bare.hash;
-  delete bare.height;
-  delete bare.uuid;
-  delete bare.identity;
-  // Present if this fixture has already been seeded into mongo, and it belongs
-  // to that row rather than to the specification the owner signed.
-  delete bare._id;
-  const before = JSON.stringify(bare);
+  const before = JSON.stringify(signedSpecOf(app));
 
   const draft = JSON.parse(before);
   draft.compose = (draft.compose ?? []).map((component) => ({ ...component }));

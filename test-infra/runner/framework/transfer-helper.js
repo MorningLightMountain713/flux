@@ -1,6 +1,7 @@
 import { appOwnerKey, userKey } from './keys.js';
 import { registerApp, registerAndConfirm, confirmOnChain } from './app-helper.js';
 import { updateCleartextV9App, updateEncryptedV9App } from './content-helper.js';
+import { signedSpecOf } from './seed-helper.js';
 
 // A sale: the owner on record signs an update whose spec names another owner, and
 // the chain confirms it like any update. The buyer is the harness's second owner
@@ -39,11 +40,12 @@ export async function transferApp(nodeUrl, adminKeypair, app, nodes, {
   pay = true,
   ...confirmOpts
 } = {}) {
-  const sold = (result, updateHash) => ({
+  const sold = (result, updateHash, signedSpec) => ({
     ...result,
     app: {
       ...app,
       spec: { ...app.spec, owner: buyer.zelid, hash: updateHash },
+      ...(signedSpec ? { signedSpec } : {}),
       seller: sellerKey.zelid,
       buyer: buyer.zelid,
     },
@@ -69,22 +71,15 @@ export async function transferApp(nodeUrl, adminKeypair, app, nodes, {
     return sold({ status: 'success', appHash: updateHash, contentHash: submitted.contentHash, ...confirm }, updateHash);
   }
 
-  // Signed over the specification alone: the hash, height, uuid and identity
-  // are what the registration made, not fields of the spec.
-  const spec = { ...app.spec };
-  delete spec.hash;
-  delete spec.height;
-  delete spec.uuid;
-  delete spec.identity;
-  const update = { ...spec, owner: buyer.zelid };
+  const update = { ...signedSpecOf(app), owner: buyer.zelid };
   if (!pay) {
     const submitted = await registerApp(nodeUrl, adminKeypair, update, 'fluxappupdate', { signerKey: sellerKey });
     if (submitted.status !== 'success') return submitted;
-    return sold({ status: 'success', appHash: submitted.data }, submitted.data);
+    return sold({ status: 'success', appHash: submitted.data }, submitted.data, update);
   }
   const result = await registerAndConfirm(nodeUrl, adminKeypair, update, nodes, {
     ...confirmOpts, type: 'fluxappupdate', signerKey: sellerKey,
   });
   if (result.status !== 'success') return result;
-  return sold(result, result.appHash);
+  return sold(result, result.appHash, update);
 }
