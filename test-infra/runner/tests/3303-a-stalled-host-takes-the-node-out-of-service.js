@@ -37,8 +37,8 @@ import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 // carries on counting it, and goes out of service when it would have without the
 // restart; one whose FluxOS restarts over and over adds nothing to the count for
 // the restarts. A node whose docker disk stops answering
-// reads as well, so docker's own records of its containers cannot be read, stops
-// and kills its apps through their slices within the same window.
+// reads stops and kills its apps through their slices within the same window:
+// nothing the unload reads is on docker's disk.
 //
 // The nodes run systemd, so docker uses its systemd cgroup driver and every app's
 // containers live in the app's own slice, as on a production node. The node the
@@ -479,8 +479,7 @@ describe('a stalled host takes the node out of service', function () {
       const trip = await diskClient.waitForEvent('dos:changed', outOfServiceForTheStall, STALL_MS + READ_INTERVAL_MS * 4, { afterId: anchor })
         .catch(() => null);
       trippedAt = trip ? Date.now() : null;
-      // the records' read waits one window, and the stop another
-      stopped = (await diskClient.waitForEvent('hostStall:appsStopped', () => true, STOP_WINDOW_MS * 2 + KILL_SLACK_MS, { afterId: anchor })
+      stopped = (await diskClient.waitForEvent('hostStall:appsStopped', () => true, STOP_WINDOW_MS + KILL_SLACK_MS, { afterId: anchor })
         .catch(() => null))?.data ?? null;
       runnableAfterWindow = trippedAt ? await sliceProcessesThatCanRun(diskContainer, diskName) : null;
       step('read the app after the stop window');
@@ -492,8 +491,8 @@ describe('a stalled host takes the node out of service', function () {
       await thawEveryNode([diskClient]);
     });
 
-    it('held every read of docker\'s records of its containers, while the app could run', function () {
-      expect(readsWereHeld, 'a read of docker\'s container records returned, so the disk was never held').to.equal(true);
+    it('held every read of docker\'s disk, while the app could run', function () {
+      expect(readsWereHeld, 'a read of docker\'s disk returned, so the disk was never held').to.equal(true);
       expect(runningBefore, 'the app was not running, so there was nothing to stop').to.not.be.empty;
     });
 
@@ -501,9 +500,9 @@ describe('a stalled host takes the node out of service', function () {
       expect(trippedAt, 'the node never went out of service for the stall, so nothing below was tested').to.not.equal(null);
     });
 
-    it('stops the app though docker\'s records cannot be read', function () {
-      expect(STOP_WINDOW_MS * 2 + KILL_SLACK_MS, 'fixture: the record read, the window and the kill do not fit inside one removal\'s deadline').to.be.below(REMOVAL_DEADLINE_MS);
-      expect(stopped, 'the node never stopped its apps while docker\'s records could not be read').to.not.equal(null);
+    it('stops the app within the one stop window though docker\'s disk does not answer', function () {
+      expect(STOP_WINDOW_MS + KILL_SLACK_MS, 'fixture: the window and the kill do not fit inside one removal\'s deadline').to.be.below(REMOVAL_DEADLINE_MS);
+      expect(stopped, 'the node did not stop its apps within the stop window while docker\'s disk did not answer').to.not.equal(null);
       expect(runnableAfterWindow, `${diskName} can still run after the stop window`).to.deep.equal([]);
     });
 
