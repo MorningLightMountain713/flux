@@ -62,14 +62,25 @@ function appOfSlice(unit) {
 /**
  * The unit's cgroup directory, as systemd reports it.
  * @param {string} unit Any systemd unit: a slice, a scope, a service.
- * @returns {Promise<string|null>} Null when systemd has no such unit, or no answer.
+ * @returns {Promise<string|null|undefined>} Null when systemd has no such unit;
+ *   undefined when it does not answer.
  */
-async function controlGroup(unit) {
+async function controlGroupAnswer(unit) {
   const { stdout, error } = await serviceHelper.runCommand('systemctl', {
     params: ['show', '-p', 'ControlGroup', '--value', unit], timeout: SYSTEMD_ANSWER_MS, logError: false,
   });
+  if (error) return undefined;
   const group = (stdout ?? '').trim();
-  return error || !group ? null : path.join(cgroupRoot, group);
+  return group ? path.join(cgroupRoot, group) : null;
+}
+
+/**
+ * The unit's cgroup directory, as systemd reports it.
+ * @param {string} unit Any systemd unit: a slice, a scope, a service.
+ * @returns {Promise<string|null>} Null when systemd has no such unit, or no answer.
+ */
+async function controlGroup(unit) {
+  return (await controlGroupAnswer(unit)) ?? null;
 }
 
 /**
@@ -134,6 +145,7 @@ module.exports = {
   sliceName,
   appOfSlice,
   controlGroup,
+  controlGroupAnswer,
   release,
   stopEmptySlices,
   useCgroupRoot,

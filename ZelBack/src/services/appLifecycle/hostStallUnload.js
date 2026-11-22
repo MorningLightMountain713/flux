@@ -6,20 +6,21 @@ const appUninstaller = require('./appUninstaller');
 const appRecords = require('../appDatabase/appRecords');
 const dockerService = require('../dockerService');
 const { removeWithinDeadline } = require('./removalDeadline');
-const { withinDeadline, TIMED_OUT } = require('../utils/withinDeadline');
+const { withinDeadline } = require('../utils/withinDeadline');
 const fluxEventBus = require('../utils/fluxEventBus');
 const log = require('../../lib/log');
 
 let unloading = false;
 
 /**
- * Ask docker to stop every container of the app, on its normal grace.
+ * Ask docker to stop every container of the app, on its normal grace, each named
+ * by the id its slice holds it under.
  * @param {string} name
- * @param {Array<object>|null} containers appKill.readContainers
  * @returns {Promise<void>}
  */
-async function stopApp(name, containers) {
-  await Promise.allSettled(appKill.containersOf(name, containers).map((container) => dockerService.appDockerStop(container)));
+async function stopApp(name) {
+  const ids = await appKill.containersOf(name);
+  await Promise.allSettled((ids ?? []).map((id) => dockerService.appDockerStopById(id)));
 }
 
 /**
@@ -30,18 +31,17 @@ async function stopApp(name, containers) {
  * (hostStall.stopWindowMs): a docker that can still deliver a stop signal stops
  * each app cleanly, and one that cannot costs the window once, not once per
  * app. Whatever of each app can still run after the window is killed through
- * its cgroups and checked: an app whose every process is gone or has the kill
+ * its slice and checked: an app whose every process is gone or has the kill
  * pending can never run its code again. Then each app gets its normal removal,
  * which tells the network, within its deadline (removalDeadline); nothing of it
  * runs by then, so the removals take turns.
  *
- * The apps are read from the database and from what is on disk, at once, so an
- * app the database cannot list is still found. Docker's records of its
- * containers are read once, within the stop window: on a disk that does not
- * answer they are not waited for further, and every app is still stopped and
- * killed through its slice, with every container outside the slices (appKill).
- * An app is reported with runnable null only when systemd does not say which
- * containers are outside the slices.
+ * The apps are read from the database and from their slices, at once, so an
+ * app the database cannot list is still found. Everything about an app's
+ * containers is read from its slice (appKill), so nothing here waits on docker
+ * but the stop itself. The reconciler starts nothing while the stall holds the
+ * node out of service. An app is reported with runnable null only when systemd
+ * does not answer for its slice.
  * @param {function(): Promise<string[]>} listNames the installed apps' names
  * @param {function(string): Promise<string>} remove removes an app, answering its UninstallStatus
  * @returns {Promise<void>}
@@ -52,41 +52,26 @@ async function unloadForHostStall(listNames, remove) {
   const stopWindowMs = config.get('hostStall.stopWindowMs');
   try {
     // Read at once: a stall that holds one of them is likely to hold the other.
-    const [listed, read] = await Promise.all([
+    const [listed, onDisk] = await Promise.all([
       withinDeadline(Promise.resolve().then(listNames), config.get('fluxapps.appRemovalDeadlineMs')).catch(() => null),
-      withinDeadline(appKill.readContainers(), stopWindowMs),
+      withinDeadline(appKill.appsOnDisk(), stopWindowMs).catch(() => null),
     ]);
-    const installed = Array.isArray(listed) ? listed : [];
-    const containers = Array.isArray(read) ? read : null;
-    if (!containers) log.error(`hostStallUnload - docker's container records could not be read (${read === TIMED_OUT ? 'no answer' : 'refused'}); every container outside the app slices is killed`);
-    const names = [...new Set([...installed, ...await appKill.appsOnDisk(containers)])];
+    const names = [...new Set([...(Array.isArray(listed) ? listed : []), ...(Array.isArray(onDisk) ? onDisk : [])])];
     log.warn(`hostStallUnload - stopping ${names.length} applications within one ${stopWindowMs / 1000}s window`);
-    await withinDeadline(Promise.allSettled(names.map((name) => stopApp(name, containers))), stopWindowMs);
-
-    // With no records, a container outside the slices cannot be named, whatever apps
-    // were found: every one is killed and checked, once.
-    let outsideSlices;
-    if (!containers) {
-      const killedIn = await appKill.killOutsideSlices();
-      const runnable = await appKill.stillRunnableOutsideSlices();
-      outsideSlices = { containers: killedIn?.length ?? null, runnable };
-      if (runnable === null) log.error('hostStallUnload - which containers are outside the app slices cannot be known');
-      else if (runnable.length) log.error(`hostStallUnload - processes ${runnable.join(', ')} of containers outside the app slices can still run`);
-      else log.warn(`hostStallUnload - nothing of the ${killedIn.length} containers outside the app slices can run`);
-    }
+    await withinDeadline(Promise.allSettled(names.map((name) => stopApp(name))), stopWindowMs);
 
     const stopped = new Map();
     // eslint-disable-next-line no-restricted-syntax
     for (const name of names) {
       // eslint-disable-next-line no-await-in-loop
-      let runnable = await appKill.stillRunnable(name, containers);
+      let runnable = await appKill.stillRunnable(name);
       const killed = Boolean(runnable?.length);
       if (killed) {
         log.error(`hostStallUnload - Application ${name} still runs after being asked to stop, killing it`);
         // eslint-disable-next-line no-await-in-loop
-        await appKill.kill(name, containers);
+        await appKill.kill(name);
         // eslint-disable-next-line no-await-in-loop
-        runnable = await appKill.stillRunnable(name, containers);
+        runnable = await appKill.stillRunnable(name);
         if (runnable?.length) {
           log.error(`hostStallUnload - Application ${name} could not be stopped: processes ${runnable.join(', ')} can still run`);
         } else if (runnable) {
@@ -97,12 +82,9 @@ async function unloadForHostStall(listNames, remove) {
       stopped.set(name, { killed, runnable });
     }
     // runnable: the processes of each app that can still run its code, empty when
-    // none can, null when that cannot be known; outsideSlices, when the records could
-    // not be read: how many containers outside the slices were killed, and which of
-    // their processes can still run
+    // none can, null when that cannot be known
     fluxEventBus.publish('hostStall:appsStopped', {
       apps: names.map((name) => ({ app: name, ...stopped.get(name) })),
-      ...(outsideSlices ? { outsideSlices } : {}),
     });
 
     // eslint-disable-next-line no-restricted-syntax

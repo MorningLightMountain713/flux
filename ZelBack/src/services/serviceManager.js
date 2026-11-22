@@ -19,7 +19,6 @@ const fluxNetworkHelper = require('./fluxNetworkHelper');
 const nodeDosState = require('./nodeDosState');
 const databaseHealthService = require('./databaseHealthService');
 const hostStallService = require('./hostStallService');
-const appKill = require('./appLifecycle/appKill');
 const fluxNetworkMonitor = require('./fluxNetworkMonitor');
 // App modular services - replacing appsService
 const decider = require('./appDecisions/decider');
@@ -408,9 +407,6 @@ async function startDependencies() {
     }),
     dockerService.waitForDocker().then(async () => {
       const dockerInfo = await dockerService.dockerInfo().catch(() => null);
-      // Where docker keeps its records, read while it answers, for a kill made
-      // while it does not.
-      if (dockerInfo?.DockerRootDir) appKill.usePaths({ dockerRoot: dockerInfo.DockerRootDir });
       // As soon as Docker answers, before the container firewall is applied: a
       // below-floor node stays up holding a sticky DOS, so /flux/info names the
       // version found and the version required.

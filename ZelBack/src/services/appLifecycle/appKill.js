@@ -1,21 +1,13 @@
 'use strict';
 
 /**
- * Kill every process of an app through its cgroups, without docker or the
+ * Kill every process of an app through its slice, without docker or the
  * database, and say whether any of them can still run.
  *
- * An app's containers live in its slice (appSlice), found from the kernel alone.
- * A container created before the slice existed lives in its runtime's scope,
- * `docker-<id>.scope`, outside any app's slice, and which app it belongs to is
- * read from the runtime's own records on disk (readContainers), which stay
- * readable while docker does not answer but not while its disk does not. The
- * records are read once and passed to every call here; null stands for records
- * that could not be read. Then no container outside the slices can be named, so
- * those containers are killed and checked together (killOutsideSlices,
- * stillRunnableOutsideSlices), and an app can be said to be unable to run only
- * once none of them can. Where the records are is read from docker at boot; until
- * then it is docker's default for the node's kind. Where each cgroup is, systemd
- * says (appSlice.controlGroup).
+ * Every app container lives in its app's slice (appSlice; dockerService gives
+ * each one the slice as its cgroup parent), so the kernel alone says which
+ * containers an app has and which of its processes run. Where each cgroup is,
+ * systemd says (appSlice.controlGroup).
  *
  * A process held in the kernel is not removed by a kill: it keeps the kill
  * pending and dies the moment the kernel lets it go, without running the app's
@@ -28,22 +20,19 @@ const path = require('path');
 const log = require('../../lib/log');
 const serviceHelper = require('../serviceHelper');
 const appSlice = require('./appSlice');
-const globalState = require('../utils/globalState');
 
 const SIGKILL_MASK = 1n << 8n;
+const CONTAINER_SCOPE = /^docker-([0-9a-f]{64})\.scope$/;
 
 const DEFAULT_PATHS = {
   cgroupRoot: '/sys/fs/cgroup',
   procRoot: '/proc',
-  // null: docker's data root follows the node's kind, read when it is used -
-  // Arcane keeps it under /dat. Given, it replaces that.
-  dockerRoot: null,
 };
 let paths = { ...DEFAULT_PATHS };
 
 /**
- * @param {{cgroupRoot?: string, procRoot?: string, dockerRoot?: string}} options
- *   Where the cgroup filesystem, /proc and docker's data are; each one given replaces it.
+ * @param {{cgroupRoot?: string, procRoot?: string}} options Where the cgroup
+ *   filesystem and /proc are; each one given replaces it.
  */
 function usePaths(options) {
   paths = { ...paths, ...options };
@@ -51,155 +40,31 @@ function usePaths(options) {
 }
 
 /**
- * Where docker keeps its containers' state on this node.
- * @returns {string}
- */
-function dockerRoot() {
-  if (paths.dockerRoot) return paths.dockerRoot;
-  return globalState.isArcane() ? '/dat/var/lib/docker' : '/var/lib/docker';
-}
-
-/**
- * A file only root may read, read through sudo where FluxOS does not run as root.
- * @param {string} file
- * @returns {Promise<string|null>}
- */
-async function readAsRoot(file) {
-  const { stdout, error } = await serviceHelper.runCommand('cat', { runAsRoot: true, params: [file] });
-  return error ? null : stdout;
-}
-
-// A container made before the runonflux.app label is named with the flux or zel
-// prefix: `<prefix><component>_<app>`, or for an app of one component its name,
-// prefixed with flux unless it already starts with flux or zel.
-const APP_PREFIX = /^(flux|zel)/;
-const legacySingleName = (appName) => (APP_PREFIX.test(appName) ? appName : `flux${appName}`);
-
-/**
- * The app a container belongs to: its runonflux.app label, which FluxOS sets on
- * every container it creates; for a container made before the label, read from
- * its name, `<flux|zel><component>_<app>` or `flux<app>`. A label-less container
- * of an app whose own name starts with flux reads as the name without it.
- * @param {{name: string, app: string|null}} container
- * @returns {string|null} Null for a container that is not an app's.
- */
-function appOf({ name, app }) {
-  if (app) return app;
-  if (!APP_PREFIX.test(name)) return null;
-  if (name.includes('_')) return name.slice(name.indexOf('_') + 1);
-  return name.startsWith('flux') ? name.slice('flux'.length) : name;
-}
-
-/**
- * @param {{name: string, app: string|null}} container
+ * The cgroup of the app's slice.
  * @param {string} appName
+ * @returns {Promise<string|null|undefined>} Its directory; null when the app has
+ *   no slice; undefined when systemd does not answer.
  */
-function belongsTo({ name, app }, appName) {
-  if (app) return app === appName;
-  return name === legacySingleName(appName) || (APP_PREFIX.test(name) && name.endsWith(`_${appName}`));
-}
-
-/**
- * @typedef {{id: string, name: string, app: string|null}} ContainerRecord
- *   The name without its leading '/', and the app its runonflux.app label names.
- */
-
-/**
- * Every container docker has a record of, read from its records on disk. Nothing
- * bounds the read: on a disk that does not answer it never returns.
- * @returns {Promise<ContainerRecord[]|null>} Null when the records cannot be listed.
- */
-async function readContainers() {
-  const listing = await serviceHelper.runCommand('ls', { runAsRoot: true, params: ['-1', path.join(dockerRoot(), 'containers')] });
-  if (listing.error) return null;
-  const ids = listing.stdout.split('\n').map((line) => line.trim()).filter((id) => /^[0-9a-f]{64}$/.test(id));
-  const containers = [];
-  // eslint-disable-next-line no-restricted-syntax
-  for (const id of ids) {
-    // eslint-disable-next-line no-await-in-loop
-    const text = await readAsRoot(path.join(dockerRoot(), 'containers', id, 'config.v2.json'));
-    let parsed = null;
-    try {
-      parsed = JSON.parse(text ?? 'null');
-    } catch {
-      parsed = null;
-    }
-    const name = parsed?.Name;
-    const app = parsed?.Config?.Labels?.['runonflux.app'];
-    if (typeof name === 'string') containers.push({ id, name: name.replace(/^\//, ''), app: typeof app === 'string' && app ? app : null });
-  }
-  return containers;
-}
-
-/**
- * @param {string} appName
- * @param {ContainerRecord[]|null} containers readContainers
- * @returns {ContainerRecord[]} Empty when the records could not be read.
- */
-function recordsOf(appName, containers) {
-  return (containers ?? []).filter((container) => belongsTo(container, appName));
-}
-
-/**
- * The names of the app's containers.
- * @param {string} appName
- * @param {ContainerRecord[]|null} containers readContainers
- * @returns {string[]} Empty when the records could not be read.
- */
-function containersOf(appName, containers) {
-  return recordsOf(appName, containers).map(({ name }) => name);
-}
-
-/**
- * The scope of every container outside the app slices: directly under
- * system.slice, where the runtime puts a container with no slice of its own.
- *
- * Such a container was created before FluxOS gave every app a slice
- * (dockerService sets each container's CgroupParent); FluxOS creates none
- * outside one. Once no node holds one, this, and the part docker's records play
- * in finding an app's processes, can go.
- * @returns {Promise<string[]|null>} Their unit names; null when systemd does not answer.
- */
-async function scopesOutsideSlices() {
-  const parent = await appSlice.controlGroup('system.slice');
-  if (!parent) return null;
-  const entries = await fs.readdir(parent).catch(() => null);
-  return entries === null ? null : entries.filter((entry) => /^docker-[0-9a-f]{64}\.scope$/.test(entry));
-}
-
-/**
- * The cgroups of the named units that exist now, each once: a scope inside a slice
- * also named is read and killed with the slice.
- * @param {string[]} units
- * @returns {Promise<string[]>}
- */
-async function existingCgroups(units) {
-  const found = (await Promise.all(units.map(appSlice.controlGroup))).filter(Boolean);
-  const outermost = [...new Set(found)].filter((dir, _, all) => !all.some((other) => dir.startsWith(`${other}/`)));
-  const present = await Promise.all(outermost.map((dir) => fs.access(path.join(dir, 'cgroup.procs')).then(() => dir, () => null)));
-  return present.filter(Boolean);
-}
-
-/**
- * Every cgroup that holds a container of the app and exists now: its slice, and
- * the scope of each of its containers the records name.
- * @param {string} appName
- * @param {ContainerRecord[]|null} containers readContainers
- * @returns {Promise<string[]>}
- */
-async function cgroupsOf(appName, containers) {
+async function sliceCgroup(appName) {
   const unit = appSlice.sliceName(appName);
-  const scopes = recordsOf(appName, containers).map(({ id }) => `docker-${id}.scope`);
-  return existingCgroups([...(unit ? [unit] : []), ...scopes]);
+  if (!unit) return null;
+  const dir = await appSlice.controlGroupAnswer(unit);
+  if (!dir) return dir;
+  return fs.access(path.join(dir, 'cgroup.procs')).then(() => dir, () => null);
 }
 
 /**
- * The cgroup of every container outside the app slices that exists now.
- * @returns {Promise<string[]|null>} null when systemd does not answer.
+ * The ids of the app's containers: the container scopes in its slice.
+ * @param {string} appName
+ * @returns {Promise<string[]|null>} Empty when the app has no slice; null when
+ *   systemd does not answer.
  */
-async function outsideSliceCgroups() {
-  const scopes = await scopesOutsideSlices();
-  return scopes === null ? null : existingCgroups(scopes);
+async function containersOf(appName) {
+  const dir = await sliceCgroup(appName);
+  if (dir === undefined) return null;
+  if (dir === null) return [];
+  const entries = await fs.readdir(dir).catch(() => []);
+  return entries.map((entry) => entry.match(CONTAINER_SCOPE)?.[1]).filter(Boolean);
 }
 
 /**
@@ -219,23 +84,12 @@ async function killIn(owner, cgroups) {
 /**
  * Send SIGKILL to every process of the app.
  * @param {string} appName
- * @param {ContainerRecord[]|null} containers readContainers
  * @returns {Promise<string[]>} The cgroups it was sent to.
  */
-async function kill(appName, containers) {
-  const cgroups = await cgroupsOf(appName, containers);
+async function kill(appName) {
+  const dir = await sliceCgroup(appName);
+  const cgroups = dir ? [dir] : [];
   await killIn(appName, cgroups);
-  return cgroups;
-}
-
-/**
- * Send SIGKILL to every process of every container outside the app slices.
- * @returns {Promise<string[]|null>} The cgroups it was sent to; null when systemd
- *   does not say which containers are outside the slices.
- */
-async function killOutsideSlices() {
-  const cgroups = await outsideSliceCgroups();
-  if (cgroups !== null) await killIn('containers outside the app slices', cgroups);
   return cgroups;
 }
 
@@ -278,44 +132,26 @@ async function runnableIn(cgroups) {
 }
 
 /**
- * Which processes of the containers outside the app slices could still run.
- * @returns {Promise<string[]|null>} Their pids; null when systemd does not say
- *   which containers are outside the slices.
- */
-async function stillRunnableOutsideSlices() {
-  const cgroups = await outsideSliceCgroups();
-  return cgroups === null ? null : runnableIn(cgroups);
-}
-
-/**
  * Which of the app's processes could still run its code: every one that is
  * neither gone nor has SIGKILL pending.
  * @param {string} appName
- * @param {ContainerRecord[]|null} containers readContainers
  * @returns {Promise<string[]|null>} Their pids; empty when the app can never run
- *   again; null when none was found, the records could not be read, and a
- *   container outside the slices, which may be the app's, can still run or
- *   cannot be found.
+ *   again; null when systemd does not answer.
  */
-async function stillRunnable(appName, containers) {
-  const runnable = await runnableIn(await cgroupsOf(appName, containers));
-  if (runnable.length || containers) return runnable;
-  return (await stillRunnableOutsideSlices())?.length === 0 ? [] : null;
+async function stillRunnable(appName) {
+  const dir = await sliceCgroup(appName);
+  if (dir === undefined) return null;
+  return dir === null ? [] : runnableIn([dir]);
 }
 
 /**
- * Every app with a slice or a container record on this node, found without
- * docker or the database.
- * @param {ContainerRecord[]|null} containers readContainers
+ * Every app with a slice on this node, found without docker or the database.
  * @returns {Promise<string[]>}
  */
-async function appsOnDisk(containers) {
-  const names = new Set();
+async function appsOnDisk() {
   const parent = await appSlice.controlGroup('flux-apps.slice');
   const slices = parent ? await fs.readdir(parent).catch(() => []) : [];
-  slices.map(appSlice.appOfSlice).filter(Boolean).forEach((name) => names.add(name));
-  (containers ?? []).map(appOf).filter(Boolean).forEach((name) => names.add(name));
-  return [...names];
+  return slices.map(appSlice.appOfSlice).filter(Boolean);
 }
 
 /** Restore the default paths. */
@@ -324,12 +160,9 @@ function reset() {
 }
 
 module.exports = {
-  readContainers,
   containersOf,
   kill,
-  killOutsideSlices,
   stillRunnable,
-  stillRunnableOutsideSlices,
   appsOnDisk,
   usePaths,
   reset,

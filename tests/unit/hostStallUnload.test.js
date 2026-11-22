@@ -26,15 +26,12 @@ describe('hostStallUnload', () => {
     bus = { publish: sinon.stub() };
     logStub = { error: sinon.stub(), info: sinon.stub(), warn: sinon.stub() };
     appKill = {
-      readContainers: sinon.stub().resolves([]),
       appsOnDisk: sinon.stub().resolves([]),
-      containersOf: sinon.stub().callsFake((name) => [`flux${name}`]),
+      containersOf: sinon.stub().callsFake(async (name) => [`id-${name}`]),
       stillRunnable: sinon.stub().resolves([]),
       kill: sinon.stub().resolves([]),
-      killOutsideSlices: sinon.stub().resolves([]),
-      stillRunnableOutsideSlices: sinon.stub().resolves([]),
     };
-    dockerService = { appDockerStop: sinon.stub().resolves('stopped') };
+    dockerService = { appDockerStopById: sinon.stub().resolves() };
     uninstallApplication = sinon.stub().resolves({ status: UninstallStatus.REMOVED, reason: null });
     hostedNames = sinon.stub().resolves([]);
     const config = asConfig({ fluxapps: { appRemovalDeadlineMs: DEADLINE }, hostStall: { stopWindowMs: STOP_WINDOW } });
@@ -83,20 +80,20 @@ describe('hostStallUnload', () => {
     });
   });
 
-  it('asks docker to stop every container of every app at once', async () => {
-    appKill.containersOf.withArgs('one').returns(['fluxweb_one', 'fluxdb_one']);
-    dockerService.appDockerStop.callsFake(never);
+  it('asks docker to stop every container of every app at once, by the id its slice holds it under', async () => {
+    appKill.containersOf.withArgs('one').resolves(['web1', 'db1']);
+    dockerService.appDockerStopById.callsFake(never);
 
     const unload = unloader.unloadForHostStall(installed('one', 'two'), sinon.stub().resolves('removed'));
     await clock.tickAsync(0);
 
-    expect(dockerService.appDockerStop.getCalls().map((call) => call.args[0])).to.have.members(['fluxweb_one', 'fluxdb_one', 'fluxtwo']);
+    expect(dockerService.appDockerStopById.getCalls().map((call) => call.args[0])).to.have.members(['web1', 'db1', 'id-two']);
     await clock.tickAsync(STOP_WINDOW);
     await unload;
   });
 
   it('waits one stop window for every app together, then kills what can still run', async () => {
-    dockerService.appDockerStop.callsFake(never);
+    dockerService.appDockerStopById.callsFake(never);
     appKill.stillRunnable.callsFake(async (name) => (appKill.kill.calledWith(name) ? [] : ['41']));
 
     const unload = unloader.unloadForHostStall(installed('a', 'b', 'c'), sinon.stub().resolves('removed'));
@@ -118,7 +115,7 @@ describe('hostStallUnload', () => {
   });
 
   it('removes no app, and so tells the network of none, until every app has stopped or been killed', async () => {
-    dockerService.appDockerStop.callsFake(never);
+    dockerService.appDockerStopById.callsFake(never);
     appKill.stillRunnable.callsFake(async (name) => (appKill.kill.calledWith(name) ? [] : ['41']));
     const remove = sinon.stub().resolves('removed');
 
@@ -150,7 +147,7 @@ describe('hostStallUnload', () => {
 
     await unloader.unloadForHostStall(installed('stuck'), sinon.stub().resolves('removed'));
 
-    sinon.assert.calledOnceWithExactly(appKill.kill, 'stuck', []);
+    sinon.assert.calledOnceWithExactly(appKill.kill, 'stuck');
     sinon.assert.calledWithMatch(logStub.warn, /stuck can no longer run/);
   });
 
@@ -195,103 +192,43 @@ describe('hostStallUnload', () => {
     sinon.assert.calledOnce(remove);
   });
 
-  it('reads docker\'s records once, and finds, stops, checks and kills every app from that one read', async () => {
-    const records = [{ id: '1', name: 'fluxa', app: 'a' }];
-    appKill.readContainers.resolves(records);
-    appKill.stillRunnable.onFirstCall().resolves(['41']);
+  it('stops nothing of an app whose slice systemd does not answer for, and goes on to the others', async () => {
+    appKill.containersOf.withArgs('dark').resolves(null);
 
-    await unloader.unloadForHostStall(installed('a', 'b'), sinon.stub().resolves('removed'));
+    await unloader.unloadForHostStall(installed('dark', 'lit'), sinon.stub().resolves('removed'));
 
-    sinon.assert.calledOnce(appKill.readContainers);
-    sinon.assert.calledWithExactly(appKill.appsOnDisk, records);
-    ['containersOf', 'stillRunnable'].forEach((call) => appKill[call].getCalls().forEach(({ args }) => expect(args[1], call).to.equal(records)));
-    sinon.assert.calledOnceWithExactly(appKill.kill, 'a', records);
+    expect(dockerService.appDockerStopById.getCalls().map((call) => call.args[0])).to.deep.equal(['id-lit']);
   });
 
-  it('stops and kills every app through its slice when docker\'s records do not answer within the stop window', async () => {
-    appKill.readContainers.callsFake(never);
-    appKill.appsOnDisk.withArgs(null).resolves(['ondisk']);
-    dockerService.appDockerStop.callsFake(never);
-    appKill.stillRunnable.callsFake(async (name) => (appKill.kill.calledWith(name) ? [] : ['41']));
+  it('goes on with the apps the database lists when the slices do not answer within the stop window', async () => {
+    appKill.appsOnDisk.callsFake(never);
+    const remove = sinon.stub().resolves('removed');
 
-    const unload = unloader.unloadForHostStall(installed('a'), sinon.stub().resolves('removed'));
-    await clock.tickAsync(STOP_WINDOW * 2);
-
-    sinon.assert.calledWithMatch(logStub.error, /container records could not be read \(no answer\)/);
-    expect(appKill.kill.getCalls().map(({ args }) => args)).to.deep.equal([['a', null], ['ondisk', null]]);
-    sinon.assert.calledWithMatch(bus.publish, 'hostStall:appsStopped');
+    const unload = unloader.unloadForHostStall(installed('a'), remove);
+    await clock.tickAsync(STOP_WINDOW);
     await unload;
+
+    sinon.assert.calledOnceWithMatch(remove, 'a');
   });
 
-  it('reads the installed apps and docker\'s records at once, so a stall that holds both delays the stop by one wait', async () => {
+  it('reads the installed apps and the slices at once, so a stall that holds both delays the stop by one wait', async () => {
     const after = (ms, value) => () => new Promise((resolve) => { setTimeout(resolve, ms, value); });
     const listNames = sinon.stub().callsFake(after(STOP_WINDOW - 1, ['a']));
-    appKill.readContainers.callsFake(after(STOP_WINDOW - 1, []));
-    dockerService.appDockerStop.callsFake(never);
+    appKill.appsOnDisk.callsFake(after(STOP_WINDOW - 1, []));
+    dockerService.appDockerStopById.callsFake(never);
 
     const unload = unloader.unloadForHostStall(listNames, sinon.stub().resolves('removed'));
     await clock.tickAsync(STOP_WINDOW - 1);
 
-    sinon.assert.calledWith(dockerService.appDockerStop, 'fluxa');
+    sinon.assert.calledWith(dockerService.appDockerStopById, 'id-a');
     await clock.tickAsync(STOP_WINDOW);
     await unload;
   });
 
-  describe('when docker\'s records cannot be read', () => {
-    beforeEach(() => {
-      appKill.readContainers.resolves(null);
-    });
-
-    // A disk the database and docker share stalls both: no app is listed, and the
-    // containers made before the slices are found by no name.
-    it('kills every container outside the slices though no app is found, and says what can still run of them', async () => {
-      appKill.killOutsideSlices.resolves(['/sys/fs/cgroup/system.slice/docker-1.scope']);
-      appKill.stillRunnableOutsideSlices.resolves([]);
-
-      const unload = unloader.unloadForHostStall(sinon.stub().callsFake(never), sinon.stub().resolves('removed'));
-      await clock.tickAsync(DEADLINE + STOP_WINDOW);
-      await unload;
-
-      sinon.assert.calledOnce(appKill.killOutsideSlices);
-      sinon.assert.calledWithExactly(bus.publish, 'hostStall:appsStopped', { apps: [], outsideSlices: { containers: 1, runnable: [] } });
-    });
-
-    it('kills them once whatever the number of apps, after the stop window', async () => {
-      dockerService.appDockerStop.callsFake(never);
-
-      const unload = unloader.unloadForHostStall(installed('a', 'b', 'c'), sinon.stub().resolves('removed'));
-      await clock.tickAsync(STOP_WINDOW - 1);
-      sinon.assert.notCalled(appKill.killOutsideSlices);
-      await clock.tickAsync(1);
-      await unload;
-
-      sinon.assert.calledOnce(appKill.killOutsideSlices);
-    });
-
-    it('names what of them can still run, or that it cannot be known', async () => {
-      appKill.stillRunnableOutsideSlices.onFirstCall().resolves(['77']);
-
-      await unloader.unloadForHostStall(installed('a'), sinon.stub().resolves('removed'));
-
-      sinon.assert.calledWithMatch(logStub.error, /processes 77 of containers outside the app slices can still run/);
-      sinon.assert.calledWithMatch(bus.publish, 'hostStall:appsStopped', { outsideSlices: { runnable: ['77'] } });
-    });
-  });
-
-  it('kills nothing outside the slices when docker\'s records name every container', async () => {
+  it('publishes every app it stopped, and what of each can still run', async () => {
     await unloader.unloadForHostStall(installed('a'), sinon.stub().resolves('removed'));
 
-    sinon.assert.notCalled(appKill.killOutsideSlices);
     sinon.assert.calledWithExactly(bus.publish, 'hostStall:appsStopped', { apps: [{ app: 'a', killed: false, runnable: [] }] });
-  });
-
-  it('names a refusal to list docker\'s records', async () => {
-    appKill.readContainers.resolves(null);
-
-    await unloader.unloadForHostStall(installed('a'), sinon.stub().resolves('removed'));
-
-    sinon.assert.calledWithMatch(logStub.error, /container records could not be read \(refused\)/);
-    sinon.assert.calledWithExactly(appKill.appsOnDisk, null);
   });
 
   it('reports an app whose processes cannot all be found as unknown, never as unable to run', async () => {
@@ -326,7 +263,7 @@ describe('hostStallUnload', () => {
   });
 
   it('has the node while it runs, so every other removal gives way', async () => {
-    dockerService.appDockerStop.callsFake(never);
+    dockerService.appDockerStopById.callsFake(never);
 
     const unload = unloader.unloadForHostStall(installed('a'), sinon.stub().resolves('removed'));
     await clock.tickAsync(0);

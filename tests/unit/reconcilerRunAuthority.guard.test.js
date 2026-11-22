@@ -93,9 +93,10 @@ describe('reconciler run-authority guard', () => {
       // The machine going down: every Flux app container is stopped, and killed
       // if the stop fails, before the process exits (handleSigterm).
       'nodeProcess.js': 2,
-      // A stalled host: every app is asked to stop at once, within one shared
-      // window, before each is removed (stopApp). The removal itself goes through
-      // appUninstaller; this is the window's stop, which must not wait on a pass.
+      // A stalled host: every app is asked to stop at once, by container id,
+      // within one shared window, before each is removed (stopApp). The removal
+      // itself goes through appUninstaller, and the reconciler starts nothing
+      // while the stall holds the node out of service.
       'appLifecycle/hostStallUnload.js': 1,
       // The move of an app onto the identity its registration mints, at boot
       // before the reconciler actuates anything. The container under the app's
@@ -105,8 +106,9 @@ describe('reconciler run-authority guard', () => {
       // creates under the identity is left for the reconciler to start.
       'appLifecycle/appIdentityMove.js': 2,
     };
-    // No `\(` — a bare reference is a mutation too; see the header.
-    const call = /\.appDocker(Start|Stop|Restart|Kill|ForceRemove)\b/;
+    // No `\(` — a bare reference is a mutation too; see the header. A primitive
+    // that takes a container id is the same mutation.
+    const call = /\.appDocker(Start|Stop|Restart|Kill|ForceRemove)(ById)?\b/;
     const offenders = [];
     const counts = {};
     for (const file of files) {
