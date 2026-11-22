@@ -209,8 +209,10 @@ describe('a crossing dial keeps the connection the lower address dialed', functi
     await release(xOpening);
 
     await expectXHeld();
-    expect(delta(await crossings(high), highBefore), 'H met X holding Y, and took X').to.deep.equal({ inbound: 1 });
-    expect(decisions(delta(await crossings(low), lowBefore)), 'L decided at most once').to.be.at.most(1);
+    // X completes at its dialer first: L meets it holding Y and closes Y, so H holds
+    // no Y by the time it takes X.
+    expect(delta(await crossings(low), lowBefore), 'L met X holding Y, and kept X').to.deep.equal({ outbound: 1 });
+    expect(decisions(delta(await crossings(high), highBefore)), 'H decided at most once').to.be.at.most(1);
   });
 
   it("keeps L's dial when both ends decide before hearing the other's verdict", async function () {
