@@ -1,4 +1,4 @@
-// fleet: 6
+// fleet: 3
 /*
  * Two nodes dial each other at once, and the pair keeps the connection the lower
  * address dialed - at both ends, in every order the two dials can meet.
@@ -28,10 +28,11 @@
  * Both openings are held before either node is asked to dial, so no
  * connection can form until both have initiated theirs, whichever request
  * reached its node first; each case then releases them in the order it tests.
- * L and H are a pair the peer rings do not connect, found after boot as two
- * nodes holding nothing with each other: the ring reconciler re-dials a pair it
- * owes a connection, and dials none between these. A link target of 0 opens no
- * authenticated link either. Every case asserts that each connection the pair
+ * The peer rings connect every pair of a small fleet, and the ring reconciler
+ * re-dials a pair it owes a connection. Each case holds both nodes' ring passes
+ * (ringReconciler:beforePass) before it parts the pair, and waits for each pass
+ * to park, so no ring dial is in flight while it dials; a link target of 0 opens
+ * no authenticated link either. Every case asserts that each connection the pair
  * holds is one it dialed by hand, so the only dials between L and H are the
  * ones it makes.
  */
@@ -48,6 +49,7 @@ import { hold, release, releaseAll } from '../framework/packet-hold.js';
 import { authenticate } from '../auth.js';
 
 const API_PORT = 16127;
+const RING_PASS = 'ringReconciler:beforePass';
 // Longer than the inbound path's deferred duplicate refusal (1s) plus the close
 // handshake, so a connection that is going to be dropped has been dropped.
 const SETTLE_MS = 2500;
@@ -94,7 +96,11 @@ describe('a crossing dial keeps the connection the lower address dialed', functi
     return [...l.outbound, ...h.outbound].every((p) => p.source === 'manual');
   };
 
+  // Holds both nodes' ring passes, parts the pair, and waits for the pass the
+  // parting schedules to park at each end.
   async function disconnectPair() {
+    const anchors = [low.getLastEventId(), high.getLastEventId()];
+    await Promise.all([low.holdCheckpoint(RING_PASS), high.holdCheckpoint(RING_PASS)]);
     await Promise.all([
       call(low, `/flux/removepeer/${high.ip}:${API_PORT}`),
       call(low, `/flux/removeincomingpeer/${high.ip}:${API_PORT}`),
@@ -105,6 +111,7 @@ describe('a crossing dial keeps the connection the lower address dialed', functi
       const [l, h] = [await heldWith(low, high), await heldWith(high, low)];
       return !l.outbound.length && !l.inbound.length && !h.outbound.length && !h.inbound.length;
     }, { timeout: 15000, interval: 200, label: 'the pair holds no connection' });
+    await Promise.all([low, high].map((client, i) => client.waitForEvent('checkpoint:held', (d) => d.name === RING_PASS, 30000, { afterId: anchors[i] })));
   }
 
   // Both nodes initiate their dial while both openings are held, so neither dial
@@ -145,22 +152,13 @@ describe('a crossing dial keeps the connection the lower address dialed', functi
     this.timeout(600000);
     env = await createTestEnv({
       hookCtx: this,
-      nodes: 6,
-      // No authenticated link: the only dials between L and H are the ring's, which
-      // makes none between them, and the case's.
+      nodes: 3,
+      // No authenticated link: with the rings held, every dial between L and H is
+      // one a case made.
       configOverrides: { fluxapps: { admissionLinkTarget: 0 } },
     });
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1 });
-    // The pair: two nodes holding nothing with each other once the rings stand.
-    const holds = await Promise.all(env.clients.map(async (client) => {
-      const { outbound, inbound } = await client.getTestState('peers');
-      return new Set([...outbound, ...inbound].map((p) => p.ip));
-    }));
-    const pairs = env.clients.flatMap((a, i) => env.clients.slice(i + 1)
-      .filter((b, j) => !holds[i].has(b.ip) && !holds[i + 1 + j].has(a.ip))
-      .map((b) => [a, b]));
-    expect(pairs, 'fixture: the rings connect every pair of this fleet, so no pair is left for the case').to.not.be.empty;
-    const [a, b] = pairs[0];
+    const [a, b] = env.clients;
     [low, high] = lowerIp(a.ip, b.ip) ? [a, b] : [b, a];
     for (const client of [low, high]) {
       // eslint-disable-next-line no-await-in-loop
@@ -174,7 +172,10 @@ describe('a crossing dial keeps the connection the lower address dialed', functi
 
   afterEach(async function () {
     this.timeout(30000);
-    if (low && high) await Promise.all([releaseAll(low), releaseAll(high)]);
+    if (low && high) {
+      await Promise.all([releaseAll(low), releaseAll(high)]);
+      await Promise.all([low.releaseCheckpoint(RING_PASS), high.releaseCheckpoint(RING_PASS)]);
+    }
   });
 
   after(async function () {
