@@ -93,7 +93,6 @@ describe('fluxNetworkHelper tests', () => {
     };
 
     afterEach(() => {
-      serviceHelper.axiosGet.restore();
       sinon.restore();
     });
 
