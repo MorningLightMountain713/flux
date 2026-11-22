@@ -151,7 +151,10 @@ describe('a content update racing a sale, on the real FluxDrive', function () {
     expect(registration.status, `the registration is accepted: ${JSON.stringify(registration).slice(0, 300)}`).to.equal('success');
     await confirmOnChain(registration.data, RUNNING.map((i) => env.clients[i]));
     await decidedEverywhere(registration.data, 'every node decides the registration applied');
-    expect(await fluxDrivePending(harnessNow()), 'the registration\'s manifest put applies').to.include({ applied: 1 });
+    // FluxDrive asks the nodes about a write as it arrives, and applies it then when
+    // its message is already applied; the pass applies it otherwise.
+    await fluxDrivePending(harnessNow());
+    expect((await fluxDriveManifests(name)).map((m) => m.version), 'FluxDrive serves the registration\'s manifest').to.deep.equal([1]);
     await waitForInstallSettled(env.clients[host], name, CONVERGE_MS);
     await waitFor(async () => (await Promise.all(RUNNING.map(standingOn))).every((s) => s?.version === 1), {
       timeout: CONVERGE_MS, interval: 3000, label: 'every node stands on the registration\'s manifest',
