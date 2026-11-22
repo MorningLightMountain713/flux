@@ -2112,7 +2112,7 @@ describe('explorerService tests', () => {
 
       await explorerService.handleChainReorg({ fork: { height: 1001 }, depth: 1 });
 
-      sinon.assert.calledWith(messages.removePaymentsAbove, 1000);
+      sinon.assert.calledWith(messages.replacePaymentsAbove, 1000);
     });
 
     it('leaves the chain alone for a reorg above every block the scan has written', async () => {

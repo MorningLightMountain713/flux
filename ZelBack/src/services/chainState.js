@@ -145,20 +145,23 @@ async function setScannedHeight(database, height) {
 }
 
 /**
- * Deletes every chain-derived row above a height: the app payments (the
- * contents a message holds stay, as the pool's), the decisions of the messages
- * they paid for, the fluxnode address record's blocks, and the legacy and v9
- * soft-fork rows. The registry follows
- * the decisions at the next full pass. The soft-fork deletes take whole
- * collections: they run on the maintenance client.
+ * Deletes every chain-derived row above a height but the app payments: the
+ * decisions of the messages they paid for, the fluxnode address record's blocks,
+ * and the legacy and v9 soft-fork rows. Each app payment above it is marked
+ * replaced at the tip the rewind leaves, and stands until a block pays its hash
+ * again or its transaction will not be mined (replacedPayments), so the full pass
+ * after the rewind decides its name as before. The registry follows the decisions
+ * at that pass. The soft-fork deletes take whole collections: they run on the
+ * maintenance client.
  * @param {number} height
+ * @param {number} tip the scan cursor the rewind leaves
  */
-async function deleteAbove(height) {
+async function deleteAbove(height, tip) {
   const dbopen = dbHelper.databaseConnection();
   const databaseUpdates = dbHelper.onMaintenanceClient(dbopen.db(config.get('database.chainparams.database')));
   const query = { height: { $gt: height } };
 
-  await appRecords.messages().removePaymentsAbove(height);
+  await appRecords.messages().replacePaymentsAbove(height, tip);
   await appRecords.decisions().undecideAbove(height);
   await fluxnodeAddressRecord.restoreToHeight(height, dbHelper.onMaintenanceClient(daemonDatabase()));
   await dbHelper.removeDocumentsFromCollection(databaseUpdates, chainParamsMessagesCollection, query);
@@ -219,7 +222,7 @@ function rewind(reason, target) {
     log.info(`Chain state - rewinding from ${cursor} to ${height}: ${reason}`);
 
     await setScannedHeight(database, height);
-    await deleteAbove(height);
+    await deleteAbove(height, cursor);
     await Promise.all(rewindListeners.map((fn) => fn(height)));
     await buildHistories();
     await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.CHAINSTATE_BEFORE_CONSISTENT);

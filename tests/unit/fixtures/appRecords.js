@@ -179,6 +179,8 @@ const MESSAGE_ANSWERS = {
   recordPayments: { recorded: [], standing: [], replaced: [] },
   awaitingContents: [],
   removePaymentsAbove: { kept: 0, removed: 0 },
+  replacePaymentsAbove: 0,
+  replacedPayments: [],
   clearPayments: { kept: 0, removed: 0 },
   resetSyncState: 0,
   storeContents: { record: null, stored: false },

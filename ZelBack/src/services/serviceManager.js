@@ -54,6 +54,7 @@ const ordinalRegisterSeam = require('./appMesh/ordinalRegisterSeam');
 const meshOrdinals = require('./appMesh/meshOrdinals');
 const messageStore = require('./appMessaging/messageStore');
 const temporaryPoolSweep = require('./appMessaging/temporaryPoolSweep');
+const replacedPayments = require('./appMessaging/replacedPayments');
 const appJanitor = require('./appLifecycle/appJanitor');
 const meshReconciler = require('./appMesh/meshReconciler');
 const foundingCommittee = require('./appMesh/foundingCommittee');
@@ -589,6 +590,7 @@ async function startFluxFunctions() {
           appRegistry.start();
           decider.start();
           temporaryPoolSweep.start();
+          replacedPayments.start();
         });
       }),
       runOwner('apps', async () => {

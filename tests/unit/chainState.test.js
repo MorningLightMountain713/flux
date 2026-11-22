@@ -120,11 +120,14 @@ describe('chainState', () => {
       expect(capabilities.isUp('chainStateConsistent')).to.equal(true);
     });
 
-    it('takes the app payments off, and deletes their decisions, the address record\'s blocks, legacy rows and every v9 soft-fork row above the height', async () => {
+    // A reorganisation's payments stand, marked replaced at the tip the rewind
+    // leaves, until the chain pays them again or they will not be mined.
+    it('marks the app payments above the height replaced at the cursor, and deletes their decisions, the address record\'s blocks, legacy rows and every v9 soft-fork row above it', async () => {
       await chainState.rewind('test', 900);
 
       const query = { height: { $gt: 900 } };
-      sinon.assert.calledOnceWithExactly(messages.removePaymentsAbove, 900);
+      sinon.assert.calledOnceWithExactly(messages.replacePaymentsAbove, 900, 1000);
+      sinon.assert.notCalled(messages.removePaymentsAbove);
       sinon.assert.calledOnceWithExactly(decisions.undecideAbove, 900);
       sinon.assert.calledOnceWithMatch(fluxnodeAddressRecord.restoreToHeight, 900);
       for (const collection of ['chainmessages', ...V9_SOFT_FORK_COLLECTIONS]) {
@@ -167,7 +170,7 @@ describe('chainState', () => {
       const height = await chainState.rewind('test', 900);
 
       expect(height).to.equal(800);
-      sinon.assert.calledOnceWithExactly(messages.removePaymentsAbove, 800);
+      sinon.assert.calledOnceWithExactly(messages.replacePaymentsAbove, 800, 800);
     });
 
     it('asks a target function with the cursor it read under the lock', async () => {
