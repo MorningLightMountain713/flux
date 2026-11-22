@@ -6,7 +6,7 @@ import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import { bootAndPeer, installOnNodes, holdSpawnerExcept } from '../framework/reconciler-suite.js';
 import { waitFor, waitForAppInstalled } from '../framework/wait.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -82,6 +82,8 @@ describe('a node takes an app again once its removal has finished', function () 
     await installOnNodes(env, app, [REMOVER]);
     await waitFor(listedHere, { timeout: 180000, interval: 2000, label: 'the node lists itself as holding the app' });
     await deliverApp(env, await buildSeedableUpdate(app, (spec) => { spec.expire = SPAWNABLE_EXPIRE; }), [REMOVER]);
+    // The update reaches every node; only the remover is free to take the app.
+    await holdSpawnerExcept(env, appName, [REMOVER]);
   });
 
   afterTeardown(async function () {
@@ -106,8 +108,10 @@ describe('a node takes an app again once its removal has finished', function () 
 
     const released = remover().getLastEventId();
     await remover().releaseCheckpoint(BEFORE_ROW_DELETE, appName);
+    // The removal answers once its teardown has finished; app:removed was published
+    // as it was committed, before the hold.
     await removal;
-    await remover().waitForEvent('app:removed', (d) => d.name === appName, 120000, { afterId: released });
+    await remover().waitForEvent('app:removed', (d) => d.name === appName, 120000, { afterId: from });
 
     const installed = await waitForAppInstalled(remover(), appName, 600000, { afterId: released }).catch(() => null);
     expect(installed, 'the node that removed the app took it again while it was short').to.not.equal(null);
