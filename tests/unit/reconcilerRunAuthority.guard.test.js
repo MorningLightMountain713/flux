@@ -93,6 +93,10 @@ describe('reconciler run-authority guard', () => {
       // The machine going down: every Flux app container is stopped, and killed
       // if the stop fails, before the process exits (handleSigterm).
       'nodeProcess.js': 2,
+      // A stalled host: every app is asked to stop at once, within one shared
+      // window, before each is removed (stopApp). The removal itself goes through
+      // appUninstaller; this is the window's stop, which must not wait on a pass.
+      'appLifecycle/hostStallUnload.js': 1,
       // The move of an app onto the identity its registration mints, at boot
       // before the reconciler actuates anything. The container under the app's
       // former name is one the reconciler never knows by name once the row names
