@@ -3,6 +3,7 @@ import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { openIngressNote } from '@runonflux/flux-spec-backend';
+import { X25519SealProvider } from '@runonflux/flux-spec-crypto';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import {
@@ -52,7 +53,7 @@ function getAttestationsByApp(node, name, zelidauth) {
 
 // fluxteam-only: recover { observed, asserted } from a record's sealed note.
 async function decryptSource(record) {
-  return openIngressNote(record.sealed, ftPrivateKey);
+  return openIngressNote(record.sealed, ftPrivateKey, { provider: new X25519SealProvider() });
 }
 
 async function submitUpdate(node, adminKeypair, spec) {
