@@ -252,6 +252,13 @@ export function stubPeerClient(ip) {
       return res.json();
     },
 
+    // The NAKs nodes answered this peer with, in arrival order:
+    // [{ ip, reason, at }], reason 'STALE', 'DUPLICATE' or 'INVALID'.
+    async naksReceived() {
+      const res = await controlFetch(`${controlUrl}/naks`);
+      return res.json();
+    },
+
     // The app messages nodes gossiped or proposed to this peer, in arrival order:
     // [{ hash, type, name, timestamp }].
     async appMessagesReceived() {

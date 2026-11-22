@@ -177,6 +177,12 @@ let broadcastsSent = 0;
 // every other node refuses enters a fleet from the one node that sent it.
 const APP_MESSAGE_TYPES = Object.freeze(new Set(['zelappregister', 'zelappupdate', 'fluxappregister', 'fluxappupdate']));
 const appMessagesReceived = new Map();
+// The signed envelope each proposed app message came in, by hash: relayed as
+// it arrived, as a peer that took it forwards it.
+const proposalEnvelopes = new Map();
+// The NAKs nodes answered this peer with: [{ ip, reason, at }].
+const naksReceived = [];
+const NAK_REASON_NAMES = Object.fromEntries(Object.entries(peerCodec.NAK_REASON).map(([name, code]) => [code, name]));
 
 function hash256(data) {
   return sha256(sha256(data));
@@ -443,6 +449,11 @@ async function handleMessage(ws, received) {
     else if (msg) handleLinkConfirm(ws, msg);
     return;
   }
+  if (rawData[0] === peerCodec.MSG_TYPE.NAK) {
+    const { reason } = peerCodec.decodeNak(rawData);
+    naksReceived.push({ ip: ws.remoteIp, reason: NAK_REASON_NAMES[reason] ?? String(reason), at: Date.now() });
+    return;
+  }
   // Binary frames are the peer protocol's own encoding - hash traffic and the
   // app-state sync requests. This stub speaks the second only when asked to,
   // and a JSON parse error per incoming request is noise rather than a finding.
@@ -460,6 +471,7 @@ async function handleMessage(ws, received) {
     const proposed = msg.type === 'appproposal' ? msg.envelope?.data : null;
     if (proposed && APP_MESSAGE_TYPES.has(proposed.type) && typeof proposed.hash === 'string') {
       if (!appMessagesReceived.has(proposed.hash)) appMessagesReceived.set(proposed.hash, proposed);
+      if (!proposalEnvelopes.has(proposed.hash)) proposalEnvelopes.set(proposed.hash, msg.envelope);
       return;
     }
 
@@ -1071,6 +1083,12 @@ const controlServer = http.createServer(async (req, res) => {
     // never get wrong.
     // What this peer was gossiped or proposed: each app message's hash, type, app
     // name and signed timestamp, in arrival order.
+    if (req.method === 'GET' && req.url === '/naks') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(naksReceived));
+      return;
+    }
+
     if (req.method === 'GET' && req.url === '/app-messages') {
       const received = [...appMessagesReceived.values()].map((m) => ({
         hash: m.hash, type: m.type, name: m.appSpecifications?.name ?? null, timestamp: m.timestamp,
@@ -1080,8 +1098,9 @@ const controlServer = http.createServer(async (req, res) => {
       return;
     }
 
-    // Relay an app message this peer was gossiped or proposed, unchanged, signed
-    // into this peer's own broadcast to every node connected to it.
+    // Relay an app message this peer was gossiped or proposed to every node
+    // connected to it: a proposed one in the envelope it came in, unchanged; a
+    // gossiped one signed into this peer's own broadcast.
     if (req.method === 'POST' && req.url === '/relay-app-message') {
       const { hash } = JSON.parse(await readBody(req));
       const message = appMessagesReceived.get(hash);
@@ -1090,10 +1109,11 @@ const controlServer = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ status: 'error', error: `no app message ${hash} was gossiped to this peer` }));
         return;
       }
-      const wire = await serialiseAndSignBroadcast(message);
+      const envelope = proposalEnvelopes.get(hash);
+      const wire = envelope ? JSON.stringify(envelope) : await serialiseAndSignBroadcast(message);
       let sent = 0;
       for (const ws of connectedNodes) {
-        if (ws.readyState === 1) { ws.send(wire); sent++; }
+        if (ws.readyState === 1) { sendTo(ws, wire); sent++; }
       }
       broadcastsSent += sent;
       res.writeHead(200, { 'Content-Type': 'application/json' });
