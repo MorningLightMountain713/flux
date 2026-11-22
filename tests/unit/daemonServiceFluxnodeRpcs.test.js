@@ -638,7 +638,7 @@ describe('daemonServiceFluxnodeRpcs tests', () => {
       await daemonServiceFluxnodeRpcs.startFluxNode(req, res);
 
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
-      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'startzelnode', ['set1', 'true']);
+      sinon.assert.calledOnceWithExactly(daemonServiceUtilsStub, 'startzelnode', ['set1', true]);
     });
 
     it('should trigger rpc, even without params', async () => {
