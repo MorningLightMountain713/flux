@@ -19,6 +19,7 @@ const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const { stubMessages, inMemoryMessages, stubDecisions } = require('./fixtures/appRecords');
+const messageVerifier = require('../../ZelBack/src/services/appMessaging/messageVerifier');
 const log = require('../../ZelBack/src/lib/log');
 const fluxnodeAddressRecord = require('../../ZelBack/src/services/fluxnodeAddressRecord');
 
@@ -2026,39 +2027,6 @@ describe('explorerService tests', () => {
       sinon.assert.calledWith(addressRecord.restoreToHeight, 1000);
     });
 
-    it('drops the payment records it buffered for blocks a rewind takes away', async () => {
-      const PAYMENT_HEIGHT = 983_001;
-      cursor = PAYMENT_HEIGHT - 1;
-      daemonStatus.daemonSyncState.returns({ synced: true, height: PAYMENT_HEIGHT + 3 });
-      blockAt = (height) => ({
-        height,
-        time: 1_700_000_000,
-        tx: height !== PAYMENT_HEIGHT ? [] : [{
-          version: 3,
-          txid: 'payment',
-          vin: [],
-          vout: [{
-            n: 0,
-            scriptPubKey: {
-              addresses: ['t1LUs6quf7TB2zVZmexqPQdnqmrFMGZGjV6'],
-              asm: 'OP_RETURN 5468697320737472696e672069732065786163746c792036342063686172616374657273206c6f6e672e20496e636c7564696e67207468697320737472696e67',
-            },
-            valueSat: 20_000_000,
-          }],
-        }],
-      });
-      let rewound = null;
-      onFetch = (height) => {
-        if (height === PAYMENT_HEIGHT + 1 && !rewound) rewound = chainState.rewind('test', PAYMENT_HEIGHT - 1);
-      };
-
-      await explorerService.startScanning();
-      await rewound;
-
-      const inserted = messages.recordPayments.getCalls().flatMap((call) => call.args[0]);
-      expect(inserted.map((record) => record.txid)).to.deep.equal(['payment']);
-    });
-
     function paymentTx(txid, valueSat = 20_000_000) {
       return {
         version: 3,
@@ -2075,7 +2043,46 @@ describe('explorerService tests', () => {
       };
     }
 
-    it('records a hash paid twice as its first payment only, in one block and across blocks', async () => {
+    it('records a payment at the block that finds it, behind the tip', async () => {
+      const PAYMENT_HEIGHT = 983_001;
+      cursor = PAYMENT_HEIGHT - 1;
+      daemonStatus.daemonSyncState.returns({ synced: true, height: PAYMENT_HEIGHT + 3 });
+      blockAt = (height) => ({ height, time: 1_700_000_000, tx: height === PAYMENT_HEIGHT ? [paymentTx('payment')] : [] });
+      let recordedBeforeNextBlock = null;
+      let cursorThen = null;
+      onFetch = (height) => {
+        if (height !== PAYMENT_HEIGHT + 1) return;
+        recordedBeforeNextBlock = messages.recordPayments.getCalls().flatMap((call) => call.args[0]);
+        cursorThen = cursor;
+      };
+
+      await explorerService.startScanning();
+
+      expect(recordedBeforeNextBlock.map((record) => record.txid)).to.deep.equal(['payment']);
+      expect(cursorThen, 'the cursor had not moved: the block was behind the tip').to.equal(PAYMENT_HEIGHT - 1);
+    });
+
+    it('asks for the message of a payment found behind the tip once the scan reaches the tip', async () => {
+      const PAYMENT_HEIGHT = 983_001;
+      cursor = PAYMENT_HEIGHT - 1;
+      daemonStatus.daemonSyncState.returns({ synced: true, height: PAYMENT_HEIGHT + 2 });
+      blockAt = (height) => ({ height, time: 1_700_000_000, tx: height === PAYMENT_HEIGHT ? [paymentTx('payment')] : [] });
+      messages.recordPayments.callsFake(async (payments) => ({ recorded: payments.map((payment) => payment.hash), standing: [], replaced: [] }));
+      const asked = sinon.stub(messageVerifier, 'checkAndRequestApp').resolves(true);
+      let askedBeforeTheTip = null;
+      onFetch = (height) => {
+        if (height === PAYMENT_HEIGHT + 2) askedBeforeTheTip = asked.callCount;
+      };
+
+      await explorerService.startScanning();
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+
+      expect(askedBeforeTheTip).to.equal(0);
+      sinon.assert.calledOnce(asked);
+      expect(asked.firstCall.args[0]).to.equal(messages.recordPayments.firstCall.args[0][0].hash);
+    });
+
+    it('keeps a hash\'s first payment in a block, and hands a later block\'s payment of it to the store', async () => {
       const PAYMENT_HEIGHT = 983_001;
       cursor = PAYMENT_HEIGHT - 1;
       daemonStatus.daemonSyncState.returns({ synced: true, height: PAYMENT_HEIGHT + 1 });
@@ -2087,8 +2094,8 @@ describe('explorerService tests', () => {
 
       await explorerService.startScanning();
 
-      const inserted = messages.recordPayments.getCalls().flatMap((call) => call.args[0]);
-      expect(inserted.map((record) => [record.txid, record.txIndex, record.blockTime])).to.deep.equal([['first', 1, 1_700_000_000]]);
+      const perBlock = messages.recordPayments.getCalls().map((call) => call.args[0].map((record) => [record.txid, record.txIndex]));
+      expect(perBlock).to.deep.equal([[['first', 1]], [['third', 0]]]);
     });
 
     it('has a hash\'s name decided again when it records its payment in place of one the chain does not hold', async () => {

@@ -52,7 +52,12 @@ const policyGroupMessagesCollection = config.get('database.chainparams.collectio
 
 let isInInitiationOfBP = false;
 let explorerReadyEmitted = false;
-let appsTransactions = [];
+// The app payments of the block being processed, recorded by that block.
+let blockPayments = [];
+// The payments recorded since the scan was last at the tip: their messages are
+// asked for when it reaches the tip. A cursor write behind the tip drops them,
+// and hash sync finds what they paid for.
+let paymentsToRequest = [];
 // The last block the scan processed in this process: the chain-derived records hold
 // the chain up to it, so the next block must name its hash as parent. The durable
 // cursor moves only every `cursorBatchSize()` blocks while catching up, so it can be
@@ -633,13 +638,13 @@ async function processInsight(blockDataVerbose) {
         chain, height: blockDataVerbose.height, txIndex, blockTime: blockDataVerbose.time, priceCards,
       });
       if (payment) {
-        // A hash's payment is its first in chain order. One already buffered
-        // stands here; one already stored stands by recordPayments, which also
-        // places again a payment a reorganisation replaced.
-        if (appsTransactions.some((record) => record.hash === payment.hash)) {
+        // A hash's payment is its first in chain order. One found earlier in
+        // this block stands here; one already stored stands by recordPayments,
+        // which also places again a payment a reorganisation replaced.
+        if (blockPayments.some((record) => record.hash === payment.hash)) {
           log.info(`Explorer - hash ${payment.hash} is paid again at ${blockDataVerbose.height} by ${tx.txid}; its first payment stands`);
         } else {
-          appsTransactions.push(payment);
+          blockPayments.push(payment);
         }
       }
       // check for softForks — coarse filter: a recognized signer self-send. Every
@@ -664,28 +669,25 @@ async function processInsight(blockDataVerbose) {
 }
 
 /**
- * Records the buffered payments. Each hash's payment is its first in chain
- * order: one the collection already holds stands, and one it holds as not on
- * the chain is replaced. A payment that could not be recorded rejects, and the
- * scan's error recovery rewinds: a payment with no record is never resolved,
- * and the app message it paid for never reaches this node.
+ * Records payments. Each hash's payment is its first in chain order: one the
+ * collection already holds stands, and one it holds as not on the chain, or as
+ * a reorganisation replaced, takes the position given. A payment that could not
+ * be recorded rejects, and the scan's error recovery rewinds: a payment with no
+ * record is never resolved, and the app message it paid for never reaches this
+ * node.
  * @param {object[]} transactions
+ * @returns {Promise<object[]>} the payments recorded, not those that stand
  */
 async function insertTransactions(transactions) {
-  if (transactions.length > 0) {
-    log.info(`Explorer - insertTransactions - Recording ${transactions.length} payments`);
-    const { standing, replaced } = await appRecords.messages().recordPayments(transactions);
-    if (standing.length) log.info(`Explorer - insertTransactions - ${standing.length} payment(s) already recorded stand`);
-    await decider.paymentsChanged(replaced);
-    appsTransactions = [];
-  }
+  if (transactions.length === 0) return [];
+  log.info(`Explorer - insertTransactions - Recording ${transactions.length} payments`);
+  const { recorded, standing, replaced } = await appRecords.messages().recordPayments(transactions);
+  if (standing.length) log.info(`Explorer - insertTransactions - ${standing.length} payment(s) already recorded stand`);
+  await decider.paymentsChanged(replaced);
+  const recordedHashes = new Set(recorded);
+  return transactions.filter((payment) => recordedHashes.has(payment.hash));
 }
 
-/**
- * To process transactions inserts on database and calling app messages.
- * @param {array} apps array with appstransactions to be processed.
- * @param {string} database Database.
- */
 /**
  * Stores or requests the messages of a block's app payments. Runs from a timer
  * nothing awaits, so it logs its own failure: the hashes it leaves unresolved
@@ -724,13 +726,6 @@ async function requestAppHashes(apps) {
   }
 }
 
-async function insertAndRequestAppHashes(apps) {
-  if (apps.length > 0) {
-    await insertTransactions(apps);
-    setTimeout(requestAppHashes, 1, apps);
-  }
-}
-/**
 /**
  * The time of a block at or below the tip, from the tip itself when it is that block.
  * @param {{height: number, time: number}} tipBlock the block being processed at the tip
@@ -856,7 +851,10 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
       // speed up sync as there were no app messages between these two blocks
       return 862_002;
     }
+    blockPayments = [];
     await processInsight(blockDataVerbose);
+    paymentsToRequest.push(...await insertTransactions(blockPayments));
+    blockPayments = [];
     await fluxnodeAddressRecord.recordBlock(blockDataVerbose);
 
     const speedMultiplier = speedMultiplierAt(blockHeight);
@@ -921,7 +919,10 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
       if (blockWorkDue('benchUpnp', blockDataVerbose.height, benchPeriod)) {
         await scheduleUpnpBench(blockDataVerbose, benchPeriod);
       }
-      await insertAndRequestAppHashes(appsTransactions);
+      if (paymentsToRequest.length) {
+        setTimeout(requestAppHashes, 1, paymentsToRequest);
+        paymentsToRequest = [];
+      }
       await dbHelper.updateOneInDatabase(database, scannedHeightCollection, query, update, options);
       await chainState.blockScanned({ height: scannedHeight, time: blockDataVerbose.time });
       fluxEventBus.publish('block:processed', { height: scannedHeight });
@@ -929,8 +930,7 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
       // height in response to this event would otherwise read the previous block.
       blockEmitter.emit('blocksProcessed', scannedHeight);
     } else if (blockDataVerbose.height % cursorBatchSize() === 0) {
-      log.info(`Processing Explorer Number of Transactions: ${appsTransactions.length}.`);
-      await insertTransactions(appsTransactions);
+      paymentsToRequest = [];
       await dbHelper.updateOneInDatabase(database, scannedHeightCollection, query, update, options);
       await chainState.blockScanned({ height: scannedHeight, time: blockDataVerbose.time });
       fluxEventBus.publish('block:processed', { height: scannedHeight });
@@ -1962,10 +1962,11 @@ function setIsInInitiationOfBP(value) {
   isInInitiationOfBP = value;
 }
 
-// A rewind invalidates what the scan holds for blocks above its height: the buffered
-// payment records, the last block it processed, and whether it is near the daemon's tip.
+// A rewind invalidates what the scan holds for blocks above its height: the payments
+// it holds, the last block it processed, and whether it is near the daemon's tip.
 chainState.onRewind((height) => {
-  appsTransactions = [];
+  blockPayments = [];
+  paymentsToRequest = paymentsToRequest.filter((payment) => payment.height <= height);
   lastScannedBlock = null;
   capabilities.claim('explorerSynced', 'explorerService').lower(`chain state rewound to ${height}`);
 });
