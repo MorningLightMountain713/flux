@@ -11,6 +11,7 @@ import { driveUntil, stopTicker } from '../framework/daemon-control.js';
 import { isDaemonUp, isFolderSynced, getFolderConfig } from '../framework/syncthing-real.js';
 import { gComponent, watchGComponents } from '../framework/g-components.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { componentIdentifier } from '../framework/container.js';
 
 // A specification update that changes only the plain sibling of an app's single
 // single-writer (g:) component, on real syncthing daemons.
@@ -54,7 +55,7 @@ describe('an update applied in place leaves a standby\'s g: component stopped', 
     && e.event === 'app:componentRedeployed' && e.data?.name === appName && e.data?.component === 'web');
   // Whether node i has restarted each named component on request since event `from`.
   const restartedSince = (i, names, from) => names.every((name) => client(i).getEventBuffer().some((e) => e.id > from
-    && e.event === 'reconciler:actuated' && e.data?.identifier === `${name}_${appName}`
+    && e.event === 'reconciler:actuated' && e.data?.identifier === componentIdentifier(app, name)
     && e.data?.action === 'restarted' && e.data?.reason === 'operatorRequested'));
   // What each holder runs, and so restarts when the update ends.
   const RUNS = { [PRIMARY]: ['db', 'web'], [STANDBY]: ['web'] };

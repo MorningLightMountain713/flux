@@ -11,6 +11,7 @@ import { driveUntil, stopTicker } from '../framework/daemon-control.js';
 import { isDaemonUp, isFolderSynced, getFolderConfig } from '../framework/syncthing-real.js';
 import { gComponent, watchGComponents } from '../framework/g-components.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { componentIdentifier } from '../framework/container.js';
 
 // Specification updates move the first single-writer (g:) component of a running
 // app with two, on real syncthing daemons: one reverses the components, the next
@@ -49,7 +50,7 @@ describe('an update that moves the first g: component runs the app on one node',
 
   // Whether node i has restarted each named component on request since event `from`.
   const restartedSince = (i, names, from) => names.every((name) => client(i).getEventBuffer().some((e) => e.id > from
-    && e.event === 'reconciler:actuated' && e.data?.identifier === `${name}_${appName}`
+    && e.event === 'reconciler:actuated' && e.data?.identifier === componentIdentifier(app, name)
     && e.data?.action === 'restarted' && e.data?.reason === 'operatorRequested'));
 
   // Seeds the update and drives blocks until both holders are at it and one runs
