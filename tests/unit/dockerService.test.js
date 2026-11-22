@@ -1082,6 +1082,49 @@ describe('dockerService tests', () => {
     });
   });
 
+  describe('appDockerStopById tests', () => {
+    const id = 'a'.repeat(64);
+    let dockerStopStub;
+    let dockerInspectStub;
+    let listContainersSpy;
+
+    beforeEach(() => {
+      dockerStopStub = sinon.stub(Dockerode.Container.prototype, 'stop').resolves();
+      dockerInspectStub = sinon.stub(Dockerode.Container.prototype, 'inspect').resolves({ State: { Running: true } });
+      listContainersSpy = sinon.spy(Dockerode.prototype, 'listContainers');
+    });
+
+    afterEach(() => {
+      dockerStopStub.restore();
+      dockerInspectStub.restore();
+      listContainersSpy.restore();
+    });
+
+    it('asks docker to stop the container by its id, and asks it nothing else', async () => {
+      await dockerService.appDockerStopById(id);
+
+      sinon.assert.calledOnce(dockerStopStub);
+      expect(dockerStopStub.firstCall.thisValue.id).to.equal(id);
+      expect(dockerStopStub.firstCall.args[0].abortSignal).to.be.an.instanceOf(AbortSignal);
+      sinon.assert.notCalled(dockerInspectStub);
+      sinon.assert.notCalled(listContainersSpy);
+    });
+
+    it('resolves for a container already stopped', async () => {
+      dockerStopStub.rejects(Object.assign(new Error('container already stopped'), { statusCode: 304 }));
+
+      await dockerService.appDockerStopById(id);
+    });
+
+    it('rejects for any other refusal', async () => {
+      dockerStopStub.rejects(Object.assign(new Error('no such container'), { statusCode: 404 }));
+
+      let error = null;
+      await dockerService.appDockerStopById(id).catch((e) => { error = e; });
+      expect(error?.statusCode).to.equal(404);
+    });
+  });
+
   describe('appDockerStop tests', () => {
     const appName = 'website';
     // AbortSignal.timeout exposes no duration, so the budget is read where it is

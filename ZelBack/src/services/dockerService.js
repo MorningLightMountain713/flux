@@ -1758,6 +1758,24 @@ async function appDockerStop(idOrName, timeout) {
 }
 
 /**
+ * Stops a container named by its id, asking docker nothing else first: no list,
+ * no inspect, so a docker slow to answer anything but the stop costs nothing more
+ * (hostStallUnload). No transition lease is taken, as the lease is keyed by the
+ * name this does not read. A container already stopped resolves.
+ *
+ * @param {string} id
+ * @returns {Promise<void>}
+ */
+async function appDockerStopById(id) {
+  try {
+    // Bounded as appDockerStop bounds a stop: docker's own SIGKILL deadline plus slack.
+    await docker.getContainer(id).stop({ abortSignal: deadline((DEFAULT_STOP_SECONDS * 1000) + STOP_SLACK_MS) });
+  } catch (error) {
+    if (error.statusCode !== 304) throw error;
+  }
+}
+
+/**
  * Restarts app's docker.
  * If the container is stopped, it will be started instead of restarted.
  *
@@ -3082,6 +3100,7 @@ module.exports = {
   appDockerRestart,
   appDockerStart,
   appDockerStop,
+  appDockerStopById,
   appDockerSignal,
   appDockerTop,
   applyContainerFirewall,
