@@ -8,7 +8,6 @@ const { EventEmitter } = require('node:events');
 
 const axios = require('axios');
 const config = require('config');
-const qs = require('qs');
 const { XMLParser } = require('fast-xml-parser');
 
 const { AsyncLock } = require('./utils/asyncLock');
@@ -758,6 +757,18 @@ async function getFolderIdErrors(folderid) {
 // === DATABASE ENDPOINTS ===
 
 /**
+ * A query string for syncthing's REST API: an undefined parameter left out, null
+ * as empty.
+ * @param {object} params
+ * @returns {string}
+ */
+function query(params) {
+  const entries = Object.entries(params).filter(([, value]) => value !== undefined)
+    .map(([key, value]) => [key, value === null ? '' : String(value)]);
+  return new URLSearchParams(entries).toString();
+}
+
+/**
  * How complete a folder is, optionally as one device sees it.
  *
  * `remoteState` is only set when a device is named, and it is the connectivity
@@ -770,8 +781,8 @@ async function getFolderIdErrors(folderid) {
  */
 async function getDbCompletion({ folder, device } = {}) {
   let apiPath = '/rest/db/completion';
-  const query = qs.stringify({ folder, device });
-  if (query) apiPath += `?${query}`;
+  const search = query({ folder, device });
+  if (search) apiPath += `?${search}`;
   return request('get', apiPath);
 }
 
@@ -972,7 +983,7 @@ async function getDbLocalChanged(folder, page = 1, perpage = LOCAL_CHANGED_PAGE_
  * @returns {Promise<object>} syncthing's `progress`, `queued` and `rest` lists, or `files`
  */
 async function getDbRemoteNeed(folder, device, page = 1, perpage = LOCAL_CHANGED_PAGE_SIZE) {
-  return request('get', `/rest/db/remoteneed?${qs.stringify({
+  return request('get', `/rest/db/remoteneed?${query({
     folder, device, page, perpage,
   })}`);
 }
@@ -985,7 +996,7 @@ async function getDbRemoteNeed(folder, device, page = 1, perpage = LOCAL_CHANGED
  * @returns {Promise<{local: object, global: object, availability: Array<object>}>}
  */
 async function getDbFile(folder, file) {
-  return request('get', `/rest/db/file?${qs.stringify({ folder, file })}`);
+  return request('get', `/rest/db/file?${query({ folder, file })}`);
 }
 
 /**
@@ -1194,10 +1205,10 @@ async function getEvents({
   events, since, limit, timeout, signal,
 } = {}) {
   let apiPath = '/rest/events';
-  const query = qs.stringify({
+  const search = query({
     events, since, limit, timeout,
   });
-  if (query) apiPath += `?${query}`;
+  if (search) apiPath += `?${search}`;
   const holdS = Number(timeout);
   const config = {};
   if (Number.isFinite(holdS) && holdS > 0) config.timeout = (holdS + 10) * 1000;

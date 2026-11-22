@@ -180,4 +180,43 @@ describe('messageHelper tests', () => {
       sinon.assert.calledOnce(res.write);
     });
   });
+  // The frontend reads these replies with qs.parse and query-string; each
+  // expected string is what qs.stringify wrote for the same message.
+  describe('socketFrame', () => {
+    it('writes a login reply as qs did', () => {
+      const frame = messageHelper.socketFrame(messageHelper.createDataMessage({
+        zelid: '1Abc',
+        loginPhrase: '1700000000000abc',
+        signature: 'H+/x=',
+        privilage: 'user',
+        message: 'Successfully logged in',
+        createdAt: new Date('2026-11-22T08:00:00.000Z'),
+      }));
+
+      expect(frame).to.equal('status=success&data%5Bzelid%5D=1Abc&data%5BloginPhrase%5D=1700000000000abc&data%5Bsignature%5D=H%2B%2Fx%3D'
+        + '&data%5Bprivilage%5D=user&data%5Bmessage%5D=Successfully%20logged%20in&data%5BcreatedAt%5D=2026-11-22T08%3A00%3A00.000Z');
+    });
+
+    it('leaves out an undefined field, as qs did', () => {
+      const frame = messageHelper.socketFrame(messageHelper.createErrorMessage('Signed message is no longer valid. Please request a new one.'));
+
+      expect(frame).to.equal('status=error&data%5Bmessage%5D=Signed%20message%20is%20no%20longer%20valid.%20Please%20request%20a%20new%20one.');
+    });
+
+    it('writes null as empty, and a boolean and a number as text, as qs did', () => {
+      expect(messageHelper.socketFrame({ status: 'success', data: { a: null, b: true, c: 0 } }))
+        .to.equal('status=success&data%5Ba%5D=&data%5Bb%5D=true&data%5Bc%5D=0');
+    });
+
+    it('encodes every character qs encoded, keys included', () => {
+      expect(messageHelper.socketFrame({ status: 'success', data: { m: "a b!'()*~-_.é&=+/?#[]", 'k y': 'v' } }))
+        .to.equal('status=success&data%5Bm%5D=a%20b%21%27%28%29%2A~-_.%C3%A9%26%3D%2B%2F%3F%23%5B%5D&data%5Bk%20y%5D=v');
+    });
+
+    it('refuses a field that is an object or a list', () => {
+      expect(() => messageHelper.socketFrame({ status: 'success', data: { _id: { buffer: 'x' } } })).to.throw(/data\[_id\]/);
+      expect(() => messageHelper.socketFrame({ status: 'success', data: { list: [1] } })).to.throw(/data\[list\]/);
+      expect(() => messageHelper.socketFrame({ status: 'success', data: [1] })).to.throw(/list/);
+    });
+  });
 });

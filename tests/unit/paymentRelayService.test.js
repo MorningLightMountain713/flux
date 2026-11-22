@@ -1,12 +1,22 @@
 const chai = require('chai');
 const sinon = require('sinon');
 const { readStructured } = require('../../ZelBack/src/lib/routeInputs');
-const qs = require('qs');
 
 const routeTable = require('../../ZelBack/src/routeTableV1');
 const paymentRelayService = require('../../ZelBack/src/services/paymentRelayService');
 const cacheManager = require('../../ZelBack/src/services/utils/cacheManager').default;
 const config = require('config');
+
+// A socket reply read back as the frontend reads it: each `data[key]` under data.
+function readFrame(text) {
+  const message = { data: {} };
+  new URLSearchParams(text).forEach((value, key) => {
+    const field = key.match(/^data\[(.+)\]$/);
+    if (field) message.data[field[1]] = value;
+    else message[key] = value;
+  });
+  return message;
+}
 
 const { expect } = chai;
 
@@ -253,7 +263,7 @@ describe('paymentRelayService tests', () => {
 
       paymentRelayService.wsRespondPayment(ws, paymentId);
 
-      const sent = qs.parse(ws.send.firstCall.args[0]);
+      const sent = readFrame(ws.send.firstCall.args[0]);
       expect(sent.status).to.equal('success');
       expect(sent.data.txid).to.equal('abc123');
       sinon.assert.calledWith(ws.close, 4012);
@@ -271,7 +281,7 @@ describe('paymentRelayService tests', () => {
       expect(pending.has(paymentId)).to.equal(false);
       const ws2 = fakeSocket();
       paymentRelayService.wsRespondPayment(ws2, paymentId);
-      expect(qs.parse(ws2.send.firstCall.args[0]).status).to.equal('error');
+      expect(readFrame(ws2.send.firstCall.args[0]).status).to.equal('error');
     });
 
     it('carries nothing the wallet claimed beyond the transaction id', () => {
@@ -281,7 +291,7 @@ describe('paymentRelayService tests', () => {
 
       paymentRelayService.wsRespondPayment(ws, paymentId);
 
-      const sent = qs.parse(ws.send.firstCall.args[0]);
+      const sent = readFrame(ws.send.firstCall.args[0]);
       expect(Object.keys(sent.data).sort()).to.deep.equal(['message', 'paymentId', 'txid']);
     });
 
@@ -290,7 +300,7 @@ describe('paymentRelayService tests', () => {
 
       paymentRelayService.wsRespondPayment(ws, `${Date.now()}_deadbeefdeadbeefdeadbeefdeadbeef`);
 
-      const sent = qs.parse(ws.send.firstCall.args[0]);
+      const sent = readFrame(ws.send.firstCall.args[0]);
       expect(sent.status).to.equal('error');
       expect(sent.data.message).to.equal('Payment request is no longer valid. Please request a new one.');
       sinon.assert.calledWith(ws.close, undefined);
@@ -309,7 +319,7 @@ describe('paymentRelayService tests', () => {
         pending.set(paymentId, { txid: 'late-arrival' });
         clock.tick(500);
 
-        const sent = qs.parse(ws.send.firstCall.args[0]);
+        const sent = readFrame(ws.send.firstCall.args[0]);
         expect(sent.data.txid).to.equal('late-arrival');
         sinon.assert.calledWith(ws.close, 4012);
       } finally {
@@ -333,7 +343,7 @@ describe('paymentRelayService tests', () => {
         pending.delete(paymentId);
         clock.tick(500);
 
-        const sent = qs.parse(ws.send.firstCall.args[0]);
+        const sent = readFrame(ws.send.firstCall.args[0]);
         expect(sent.status).to.equal('error');
         expect(sent.data.message).to.include('no longer valid');
       } finally {

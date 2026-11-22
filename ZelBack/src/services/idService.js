@@ -2,7 +2,6 @@
 
 const { EventEmitter } = require('node:events');
 const config = require('config');
-const qs = require('qs');
 const log = require('../lib/log');
 const messageHelper = require('./messageHelper');
 const dbHelper = require('./dbHelper');
@@ -594,7 +593,7 @@ async function wsRespondLoginPhrase(ws, loginphrase) {
     if (settled) return;
     stop();
     try {
-      ws.send(qs.stringify(message));
+      ws.send(messageHelper.socketFrame(message));
       ws.close(code);
     } catch (error) {
       log.error(error);
@@ -715,17 +714,17 @@ async function wsRespondSignature(ws, message) {
     try {
       const result = await dbHelper.findOneInDatabase(database, collection, query, projection).catch((error) => {
         const errMessage = messageHelper.createErrorMessage(error.message, error.name, error.code);
-        ws.send(qs.stringify(errMessage));
+        ws.send(messageHelper.socketFrame(errMessage));
         ws.close(4014);
         throw error;
       });
 
       if (result) {
         // signature exists
-        const response = messageHelper.createDataMessage(result);
+        const response = messageHelper.createDataMessage({ signature: result.signature });
         if (!connclosed) {
           try {
-            ws.send(qs.stringify(response));
+            ws.send(messageHelper.socketFrame(response));
             ws.close(4015);
           } catch (e) {
             log.error(e);

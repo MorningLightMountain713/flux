@@ -1,7 +1,6 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const qs = require('qs');
 const log = require('../lib/log');
 const { callerAddress } = require('./utils/apiSocket');
 const messageHelper = require('./messageHelper');
@@ -184,7 +183,7 @@ function wsRespondPayment(ws, paymentid) {
   // second check here: the send sites are all reached through that one.
   function send(message, code) {
     try {
-      ws.send(qs.stringify(message));
+      ws.send(messageHelper.socketFrame(message));
       ws.close(code);
     } catch (error) {
       log.error(error);

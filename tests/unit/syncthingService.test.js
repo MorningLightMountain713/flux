@@ -395,6 +395,45 @@ describe('syncthingService tests', () => {
   });
 
 
+  describe('the query strings sent to syncthing', () => {
+    const metaBody = 'var metadata = {"authenticated":true,"deviceID":"AEYDK6D-2U3U5AI-MEDDSIE-5WC7F0K-FDLAOJQ-24AFG44-Z2B749L-BOUX3QM","deviceIDShort":"AEYDK6D"};\n';
+    let fakeGet;
+    beforeEach(() => {
+      syncthingService.getAxiosCache().reset();
+      syncthingService.resetDeviceIdCache();
+      syncthingService.setSyncthingRunningState(true);
+      sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: '' });
+      sinon.stub(fs, 'readFile').resolves(syncthingFixtures.configFile);
+      fakeGet = sinon.fake(async (reqPath) => {
+        if (reqPath === '/meta.js') return { status: 'success', data: metaBody };
+        return { data: {} };
+      });
+      sinon.stub(axios, 'create').returns({ get: fakeGet, post: sinon.fake.resolves({ data: '' }) });
+    });
+    const asked = (prefix) => fakeGet.getCalls().map((call) => call.args[0]).find((reqPath) => reqPath.startsWith(prefix));
+
+    it('leaves out a parameter that is not given', async () => {
+      await syncthingService.getDbCompletion({ folder: 'fluxa_app' });
+
+      expect(asked('/rest/db/completion')).to.equal('/rest/db/completion?folder=fluxa_app');
+    });
+
+    it('asks for no parameters when none is given', async () => {
+      await syncthingService.getDbCompletion();
+
+      expect(asked('/rest/db/completion')).to.equal('/rest/db/completion');
+    });
+
+    it('encodes a value syncthing reads back as it was given', async () => {
+      const file = 'photos/a b&c=d+e?.jpg';
+      await syncthingService.getDbFile('fluxa_app', file);
+
+      const search = new URLSearchParams(asked('/rest/db/file').split('?')[1]);
+      expect(search.get('folder')).to.equal('fluxa_app');
+      expect(search.get('file')).to.equal(file);
+    });
+  });
+
   describe('drainFoldersToPeers', () => {
     const deviceId = 'AEYDK6D-2U3U5AI-MEDDSIE-5WC7F0K-FDLAOJQ-24AFG44-Z2B749L-BOUX3QM';
     const peer = 'PEER111-2U3U5AI-MEDDSIE-5WC7F0K-FDLAOJQ-24AFG44-Z2B749L-BOUX3QM';

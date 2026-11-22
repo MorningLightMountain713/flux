@@ -163,6 +163,53 @@ function writeStatus(res, message) {
   if (res.flush) res.flush();
 }
 
+// RFC 3986: encodeURIComponent leaves !'()* as they are.
+const encodeComponent = (text) => encodeURIComponent(text).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/**
+ * One field's value as the socket form carries it.
+ * @param {string} key
+ * @param {*} value
+ * @returns {string|undefined} undefined for a field left out
+ */
+function socketValue(key, value) {
+  if (value === undefined) return undefined;
+  if (value === null) return '';
+  if (value instanceof Date) return value.toISOString();
+  if (['string', 'number', 'boolean'].includes(typeof value)) return String(value);
+  throw new Error(`socket reply field ${key} is not a plain value`);
+}
+
+/**
+ * A browser socket's reply (/ws/id, /ws/sign, /ws/payment), in the form the
+ * frontend reads with qs.parse and query-string: `status=success&data%5Bkey%5D=value`.
+ * One level of fields under the message: each key and value percent-encoded
+ * (RFC 3986), an undefined field left out, null as empty, a date as its ISO string.
+ * A nested object or array throws: a reply names its fields.
+ *
+ * TODO: switch these sockets to JSON, as the rest of the API is. The frontend has
+ * to read both forms first, as nodes on earlier releases keep sending this one, and
+ * every reader of /ws/payment has to be known.
+ * @param {{status: string, data?: object}} message
+ * @returns {string}
+ */
+function socketFrame(message) {
+  const fields = [];
+  const add = (key, value) => {
+    const text = socketValue(key, value);
+    if (text !== undefined) fields.push(`${encodeComponent(key)}=${encodeComponent(text)}`);
+  };
+  Object.entries(message).forEach(([key, value]) => {
+    if (key === 'data' && value !== null && typeof value === 'object' && !(value instanceof Date)) {
+      if (Array.isArray(value)) throw new Error('socket reply data is a list');
+      Object.entries(value).forEach(([field, inner]) => add(`data[${field}]`, inner));
+    } else {
+      add(key, value);
+    }
+  });
+  return fields.join('&');
+}
+
 module.exports = {
   answerOf,
   createDataMessage,
@@ -171,5 +218,6 @@ module.exports = {
   createWarningMessage,
   errUnauthorizedMessage,
   messageOf,
+  socketFrame,
   writeStatus,
 };

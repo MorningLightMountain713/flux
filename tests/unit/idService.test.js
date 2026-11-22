@@ -1167,19 +1167,16 @@ describe('idService tests', () => {
       sinon.assert.calledOnceWithExactly(ws.send, 'status=error&data%5Bname%5D=myerrromessage&data%5Bmessage%5D=Unknown%20error');
     });
 
-    it('should return proper message if user is fluxTeamFluxID', async () => {
-      dbStub.resolves('found');
+    it('answers the signature, and nothing else of the stored record', async () => {
+      dbStub.resolves({
+        _id: 'stored-id', identifier: 'message', signature: 'H+/x=', createdAt: new Date(0), expireAt: new Date(1),
+      });
       const ws = generateWebsocket();
-      const req = {
-        params: {
-          message: 'message',
-        },
-      };
 
-      await idService.wsRespondSignature(ws, req);
+      await idService.wsRespondSignature(ws, 'message');
       await serviceHelper.delay(150);
 
-      sinon.assert.calledOnceWithExactly(ws.send, 'status=success&data=found');
+      sinon.assert.calledOnceWithExactly(ws.send, 'status=success&data%5Bsignature%5D=H%2B%2Fx%3D');
     });
   });
 
