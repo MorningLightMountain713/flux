@@ -57,10 +57,10 @@ describe('an update that moves the first g: component runs the app on one node',
 
   // Seeds the update and drives blocks until both holders are at it and one runs
   // exactly `expected`, then holds that. Returns the node that runs it. An update
-  // applied in place ends in a restart of the app, which the reconciler carries
-  // out once the update has finished; with `inPlace` the hold starts after the
-  // node that runs the app has restarted what it runs.
-  const settlesOnOneNode = async (updated, expected, { inPlace }) => {
+  // that changes a component ends in a restart of the app, which the reconciler
+  // carries out once the update has finished; with `restarts` the hold starts
+  // after the node that runs the app has restarted what it runs.
+  const settlesOnOneNode = async (updated, expected, { restarts }) => {
     const from = Object.fromEntries(HOLDERS.map((i) => [i, client(i).getLastEventId()]));
     await deliverApp(env, updated, HOLDERS);
     await stopTicker();
@@ -74,7 +74,7 @@ describe('an update that moves the first g: component runs the app on one node',
         const hashes = await Promise.all(HOLDERS.map(installedHash));
         return settled !== null && JSON.stringify(running[settled]) === JSON.stringify(expected)
           && hashes.every((hash) => hash === updated.hash)
-          && (!inPlace || restartedSince(settled, expected, from[settled]));
+          && (!restarts || restartedSince(settled, expected, from[settled]));
       } catch (error) {
         if (error?.name !== 'AssertionError') throw error;
         breach = error;
@@ -133,8 +133,9 @@ describe('an update that moves the first g: component runs the app on one node',
     // Each component keeps the port it was registered with.
     app = await buildSeedableUpdate(app, (spec) => { spec.compose.reverse(); });
     expect(app.spec.compose.map((c) => c.name), 'fixture: the update\'s components').to.deep.equal(['web', 'db']);
-    // The same components in another order: applied in place.
-    await settlesOnOneNode(app, COMPONENTS, { inPlace: true });
+    // The same components in another order: no component changes, so nothing is
+    // recreated or restarted.
+    await settlesOnOneNode(app, COMPONENTS, { restarts: false });
   });
 
   it('runs the app on one node once an update removes the g: component that is first', async function () {
@@ -142,6 +143,6 @@ describe('an update that moves the first g: component runs the app on one node',
     app = await buildSeedableUpdate(app, (spec) => { spec.compose = spec.compose.filter((c) => c.name !== 'web'); });
     expect(app.spec.compose.map((c) => c.name), 'fixture: the update\'s components').to.deep.equal(['db']);
     // A component removed: the app is rebuilt, not restarted.
-    await settlesOnOneNode(app, ['db'], { inPlace: false });
+    await settlesOnOneNode(app, ['db'], { restarts: false });
   });
 });
