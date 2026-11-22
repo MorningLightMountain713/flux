@@ -410,6 +410,9 @@ describe('syncthingService tests', () => {
       });
       sinon.stub(axios, 'create').returns({ get: fakeGet, post: sinon.fake.resolves({ data: '' }) });
     });
+    afterEach(() => {
+      sinon.restore();
+    });
     const asked = (prefix) => fakeGet.getCalls().map((call) => call.args[0]).find((reqPath) => reqPath.startsWith(prefix));
 
     it('leaves out a parameter that is not given', async () => {
