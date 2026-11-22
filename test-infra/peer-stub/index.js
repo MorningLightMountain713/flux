@@ -466,6 +466,12 @@ async function handleMessage(ws, received) {
     const msg = JSON.parse(rawData);
     const { data } = msg;
 
+    // A NAK to a peer that does not take binary frames.
+    if (msg.type === 'nak') {
+      naksReceived.push({ ip: ws.remoteIp, reason: String(msg.reason).toUpperCase(), at: Date.now() });
+      return;
+    }
+
     // An admission proposal carries the app message an entry node proposes: kept
     // as a gossiped one is. This peer answers no proposal.
     const proposed = msg.type === 'appproposal' ? msg.envelope?.data : null;
