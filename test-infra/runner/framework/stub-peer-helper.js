@@ -252,15 +252,15 @@ export function stubPeerClient(ip) {
       return res.json();
     },
 
-    // The app messages nodes gossiped to this peer, in arrival order:
+    // The app messages nodes gossiped or proposed to this peer, in arrival order:
     // [{ hash, type, name, timestamp }].
     async appMessagesReceived() {
       const res = await controlFetch(`${controlUrl}/app-messages`);
       return res.json();
     },
 
-    // Relay an app message this peer was gossiped, unchanged, as a peer that took
-    // it would. A message every other node refuses enters a fleet this way from
+    // Relay an app message this peer was gossiped or proposed, unchanged, as a
+    // peer that took it would. A message every other node refuses enters a fleet this way from
     // the one node that sent it. Resolves { status, sent, connected }.
     async relayAppMessage(hash) {
       const res = await controlFetch(`${controlUrl}/relay-app-message`, {

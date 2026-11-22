@@ -455,6 +455,14 @@ async function handleMessage(ws, received) {
     const msg = JSON.parse(rawData);
     const { data } = msg;
 
+    // An admission proposal carries the app message an entry node proposes: kept
+    // as a gossiped one is. This peer answers no proposal.
+    const proposed = msg.type === 'appproposal' ? msg.envelope?.data : null;
+    if (proposed && APP_MESSAGE_TYPES.has(proposed.type) && typeof proposed.hash === 'string') {
+      if (!appMessagesReceived.has(proposed.hash)) appMessagesReceived.set(proposed.hash, proposed);
+      return;
+    }
+
     // A node telling its peers what it adopted. Counted and not answered: an announcement
     // asks for nothing.
     if (data && data.type === 'fluxpolicyseq') {
@@ -1061,8 +1069,8 @@ const controlServer = http.createServer(async (req, res) => {
     // other peer. The caller supplies the whole message, because what makes a
     // message interesting to a suite is usually the field a real peer would
     // never get wrong.
-    // What this peer was gossiped: each app message's hash, type, app name and
-    // signed timestamp, in arrival order.
+    // What this peer was gossiped or proposed: each app message's hash, type, app
+    // name and signed timestamp, in arrival order.
     if (req.method === 'GET' && req.url === '/app-messages') {
       const received = [...appMessagesReceived.values()].map((m) => ({
         hash: m.hash, type: m.type, name: m.appSpecifications?.name ?? null, timestamp: m.timestamp,
@@ -1072,8 +1080,8 @@ const controlServer = http.createServer(async (req, res) => {
       return;
     }
 
-    // Relay an app message this peer was gossiped, unchanged, signed into this
-    // peer's own broadcast to every node connected to it.
+    // Relay an app message this peer was gossiped or proposed, unchanged, signed
+    // into this peer's own broadcast to every node connected to it.
     if (req.method === 'POST' && req.url === '/relay-app-message') {
       const { hash } = JSON.parse(await readBody(req));
       const message = appMessagesReceived.get(hash);

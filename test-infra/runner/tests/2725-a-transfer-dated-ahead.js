@@ -4,18 +4,19 @@
  *
  * One node's clock runs an hour ahead of the others'. The owner of a v9 app
  * with a content slot signs a sale at that node's time and submits it there.
- * The node takes it by its own clock and gossips it, and every node on the
- * network's clock refuses the gossip, an hour ahead of theirs. A peer that
- * took it relays it into the fleet: each node judges the sale against its own
- * clock, finds it dated an hour ahead, and refuses it at intake, so none of
- * them holds a transfer waiting for payment, and the owner's content update
- * through one of them applies on each of them.
+ * The node proposes it to its peers for admission, and every node on the
+ * network's clock refuses the proposal as dated ahead of its clock, so the
+ * node ahead refuses the sale. A peer that took it relays it into the fleet:
+ * each node judges the sale against its own clock, finds it dated an hour
+ * ahead, and refuses it at intake, so none of them holds a transfer waiting
+ * for payment, and the owner's content update through one of them applies on
+ * each of them.
  *
  * The relaying peer is a stub (index 5), connected to the node ahead (4) and
- * to node 3. The node ahead also takes, and the stub relays after the sale, a
- * message dated within every node's clock; every node on the network's clock
- * holding it shows the relay reaches them, so the sale's absence is a refusal
- * and not a silence.
+ * to node 3; it keeps what it is proposed and answers no proposal. The node
+ * ahead also takes, and the stub relays after the sale, a message dated within
+ * every node's clock; every node on the network's clock holding it shows the
+ * relay reaches them, so the sale's absence is a refusal and not a silence.
  */
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
@@ -80,8 +81,8 @@ describe('a transfer dated ahead', function () {
   const holds = async (index, hash) => (await env.clients[index].getTempMessages(hash)).data?.length > 0;
   const standingVersions = (indices) => Promise.all(indices.map(async (i) => (await manifestStanding(url(i), name)).standing?.version));
 
-  // The hash of the app message of `type` for `app` the stub was gossiped.
-  async function gossipedToStub(type, app, label) {
+  // The app message of `type` for `app` the stub was proposed or gossiped.
+  async function receivedByStub(type, app, label) {
     let found = null;
     await waitFor(async () => {
       found = (await stub.appMessagesReceived()).find((m) => m.type === type && m.name === app);
@@ -121,25 +122,25 @@ describe('a transfer dated ahead', function () {
     await setNodeClockSkew(AHEAD, HOUR_S);
     const named = (await manifestStanding(url(AHEAD), name)).standing;
     const signedAt = harnessNodeNow(AHEAD);
-    // The node ahead gossips the sale and then waits for a peer to hold it; none
-    // on the network's clock takes its gossip, so it answers that it could not.
-    await transferApp(url(AHEAD), seller, { spec: { name } }, clients(), {
+    const submitted = await transferApp(url(AHEAD), seller, { spec: { name } }, clients(), {
       sellerKey: seller,
       buyerKey: buyer,
       standsOn: { manifest: named.hash },
       v9: { ...shape(), timestamp: signedAt },
       pay: false,
     });
-    const gossiped = await gossipedToStub('fluxappupdate', name, 'the node ahead gossips the sale');
-    sale = gossiped.hash;
-    expect(gossiped.timestamp, 'the sale is signed at the node ahead\'s time').to.equal(signedAt);
+    expect(submitted.status, `the node ahead refuses the sale: ${JSON.stringify(submitted).slice(0, 400)}`).to.equal('error');
+    expect(submitted.data?.message, 'the network refused it as dated ahead').to.include('dated ahead of this node\'s clock');
+    const proposed = await receivedByStub('fluxappupdate', name, 'the node ahead proposes the sale');
+    sale = proposed.hash;
+    expect(proposed.timestamp, 'the sale is signed at the node ahead\'s time').to.equal(signedAt);
 
     // dated within every node's clock: inside the node ahead's hour, and within
     // the allowance ahead of every other node's
     await registerCleartextV9App(url(AHEAD), {
       name: canaryName, ownerKey: seller, instances: 1, components: components(false), timestamp: harnessNow() + 3 * 60000,
     });
-    const canary = await gossipedToStub('fluxappregister', canaryName, 'the node ahead gossips the message after the sale');
+    const canary = await receivedByStub('fluxappregister', canaryName, 'the node ahead proposes the message after the sale');
 
     const relayedSale = await stub.relayAppMessage(sale);
     expect(relayedSale.sent, `the stub relays the sale: ${JSON.stringify(relayedSale)}`).to.be.at.least(1);
