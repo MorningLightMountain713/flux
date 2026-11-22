@@ -2118,6 +2118,7 @@ control.delete('/journal', (req, res) => {
 // Rewinds to a fork point and rebuilds above it on a different chain, then tells both
 // channels the same story: chainreorg names the old tip, the new tip and the fork, and
 // every block RPC above the fork answers with the new chain's hashes from here on.
+// The abandoned blocks' headers stay answerable, as fluxd keeps them.
 //
 // body: { forkHeight? | depth?, newHeight? }
 //   forkHeight  the last block both chains share. Defaults to currentHeight - depth.
@@ -2142,6 +2143,10 @@ control.post('/reorg', (req, res) => {
   // The fork block belongs to both chains, so its hash is read before the new era
   // exists — the era starts at the first block that differs.
   const forkPoint = { height: fork, hash: blockHash(fork) };
+  for (let height = fork + 1; height <= oldTip.height; height += 1) {
+    const pending = pendingBlocks.find((b) => b.height === height);
+    staleHeaders.set(pending?.hash ?? hashAt(height), { height, previousblockhash: pending?.previousblockhash ?? hashAt(height - 1) });
+  }
 
   // Everything above the fork belonged to the chain just abandoned, so those eras go
   // with it — otherwise a later, deeper reorg would leave a discarded chain's hashes
