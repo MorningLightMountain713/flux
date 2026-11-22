@@ -1,0 +1,11 @@
+[
+  {
+    "name": "first-arrival-wins",
+    "breaks": "a crossing keeps the connection the lower address dialed, at both ends",
+    "edits": [{ "file": "ZelBack/src/services/utils/FluxPeerManager.js", "from": "return order < 0 ? DIRECTION.OUTBOUND : DIRECTION.INBOUND;", "to": "return null;" }],
+    "red": [
+      "keeps L's dial when H's completes at both ends first",
+      "keeps L's dial when both ends decide before hearing the other's verdict"
+    ]
+  }
+]
