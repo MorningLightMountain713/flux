@@ -12,6 +12,7 @@ const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 // The real registry (dependency-free singleton): the engine under test reads
 // it directly, so the drift tests write it and every test resets it.
 const meshIdentityDrift = require('../../ZelBack/src/services/appMesh/meshIdentityDrift');
+const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 const { appsFolder } = require('../../ZelBack/src/services/utils/appConstants');
 const {
   loadSpecLibrary, V9_SUBMISSION, V8_SUBMISSION, v1Spec, v8Spec, v8SpecFromChain, v9Spec,
@@ -1416,6 +1417,42 @@ describe('appReconciler tests', () => {
       installNothing();
       const verdict = await appReconciler.desiredRunState('www_app');
       expect(verdict).to.deep.equal({ desired: false, reason: 'notInstalled', force: false });
+    });
+  });
+
+  // A stalled host's apps are stopped, killed and removed by its unload; the
+  // reconciler starts and stops none of them while the stall holds the node out
+  // of service.
+  describe('while a host stall holds the node out of service', () => {
+    const { HOST_STALL } = nodeDosState.StickyDosOwner;
+    beforeEach(() => { nodeDosState.setStickyDos(HOST_STALL, 'the host stalled'); });
+    afterEach(() => { nodeDosState.clearStickyDos(HOST_STALL); });
+
+    it('holds every component as it is', async () => {
+      expect(await appReconciler.desiredRunState('www_app')).to.deep.equal({ desired: null, reason: 'hostStall' });
+    });
+
+    it('starts no stopped component', async () => {
+      stubs.appsRuntimeState.getState.withArgs('www_app').resolves({ hasSuccessfullyStarted: true });
+
+      await appReconciler.reconcile('www_app');
+
+      sinon.assert.notCalled(stubs.dockerService.appDockerStart);
+    });
+
+    it('still tears down a condemned component', async () => {
+      stubs.appsRuntimeState.isCondemned.withArgs('www_app').resolves(true);
+
+      expect(await appReconciler.desiredRunState('www_app')).to.deep.include({ desired: false, reason: 'condemned' });
+    });
+
+    it('starts it again once the stall releases the node', async () => {
+      stubs.appsRuntimeState.getState.withArgs('www_app').resolves({ hasSuccessfullyStarted: true });
+      nodeDosState.clearStickyDos(HOST_STALL);
+
+      await appReconciler.reconcile('www_app');
+
+      sinon.assert.calledWith(stubs.dockerService.appDockerStart, 'www_app');
     });
   });
 

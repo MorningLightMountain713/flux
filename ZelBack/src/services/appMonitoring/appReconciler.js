@@ -9,6 +9,7 @@ const volumeService = require('../utils/volumeService');
 const dockerOperations = require('../appManagement/dockerOperations');
 const globalState = require('../utils/globalState');
 const capabilities = require('../utils/capabilities');
+const nodeDosState = require('../nodeDosState');
 const operationRegistry = require('../utils/operationRegistry');
 const specLibs = require('../utils/specLibs');
 const appInspector = require('../appManagement/appInspector');
@@ -761,6 +762,10 @@ async function effectiveDesiredRunning(identifier, spec, exitCode) {
   // (the deferred teardown worker removes it once the reconciler has stopped it) and
   // must never be started, even where the operator lock or a controller would run it.
   if (await appsRuntimeState.isCondemned(identifier)) return { desired: false, reason: 'condemned' };
+  // A stalled host's apps are stopped, killed and removed by its unload
+  // (hostStallUnload): while the stall holds the node out of service, nothing
+  // else starts or stops one. A condemned component, above, is still torn down.
+  if (nodeDosState.isStickyDosHeldBy(nodeDosState.StickyDosOwner.HOST_STALL)) return { desired: null, reason: 'hostStall' };
   const operatorStop = await appsRuntimeState.operatorStopState(identifier);
   if (operatorStop.stopped) {
     // A start the election has yet to decide keeps the lock, and is reported as
@@ -2893,6 +2898,8 @@ async function start() {
   });
   // hand the boot-held queue to the scheduling seam to drain, now that daemon/DB are ready
   reconcilerQueue.beginBootDrain();
+  // A component held while the node was out of service is decided again once it is back.
+  nodeDosState.onNodeDosCleared(() => { enqueueAll('dosCleared'); });
 }
 
 /**
