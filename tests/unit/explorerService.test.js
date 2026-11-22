@@ -18,7 +18,7 @@ const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonSta
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
-const { stubMessages, stubDecisions } = require('./fixtures/appRecords');
+const { stubMessages, inMemoryMessages, stubDecisions } = require('./fixtures/appRecords');
 const log = require('../../ZelBack/src/lib/log');
 const fluxnodeAddressRecord = require('../../ZelBack/src/services/fluxnodeAddressRecord');
 
@@ -2078,18 +2078,25 @@ describe('explorerService tests', () => {
       sinon.assert.callOrder(messages.recordPayments, paymentsChanged);
     });
 
-    it('fails the block, rather than dropping the payment, when the record lookup fails', async () => {
+    it('places a payment a rewind replaced at the block that pays its hash again', async () => {
       const PAYMENT_HEIGHT = 983_001;
+      const { messages: stored } = await inMemoryMessages();
+      sinon.stub(decider, 'paymentsChanged').resolves([]);
       cursor = PAYMENT_HEIGHT - 1;
       daemonStatus.daemonSyncState.returns({ synced: true, height: PAYMENT_HEIGHT });
-      blockAt = (height) => ({ height, time: 1_700_000_000, tx: [paymentTx('only')] });
-      messages.byHash.rejects(new Error('test: mongo read failed'));
-      const errorSpy = sinon.spy(log, 'error');
+      let minedBy = 'first';
+      blockAt = (height) => ({ height, time: 1_700_000_000, tx: [paymentTx('coinbase', 0), paymentTx(minedBy)] });
 
       await explorerService.startScanning();
+      await chainState.rewind('test', PAYMENT_HEIGHT - 1);
+      const [replaced] = await stored.replacedPayments(PAYMENT_HEIGHT + 1);
+      expect(replaced?.txid, 'the rewind replaced the payment').to.equal('first');
 
-      expect(messages.recordPayments.called).to.equal(false);
-      expect(errorSpy.calledWithMatch(sinon.match.has('message', 'test: mongo read failed'))).to.equal(true);
+      minedBy = 'again';
+      await explorerService.startScanning();
+
+      expect(await stored.replacedPayments(PAYMENT_HEIGHT + 1), 'no payment stands replaced').to.deep.equal([]);
+      expect((await stored.byHash(replaced.hash)).payment).to.include({ txid: 'again', height: PAYMENT_HEIGHT });
     });
 
     it('writes no block while chain state is down, and its recovery rewinds', async () => {

@@ -587,14 +587,10 @@ async function processInsight(blockDataVerbose) {
         chain, height: blockDataVerbose.height, txIndex, blockTime: blockDataVerbose.time, priceCards,
       });
       if (payment) {
-        // A hash's payment is its first in chain order: a later payment of a
-        // hash already recorded, or already buffered from an earlier block or
-        // an earlier transaction of this one, is not recorded.
-        // eslint-disable-next-line no-await-in-loop
-        // A record whose transaction the chain does not hold is no payment.
-        const held = appsTransactions.some((record) => record.hash === payment.hash) || await appRecords.messages().byHash(payment.hash);
-        const recorded = held === true || (Boolean(held?.payment) && held.payment.notOnChain !== true);
-        if (recorded) {
+        // A hash's payment is its first in chain order. One already buffered
+        // stands here; one already stored stands by recordPayments, which also
+        // places again a payment a reorganisation replaced.
+        if (appsTransactions.some((record) => record.hash === payment.hash)) {
           log.info(`Explorer - hash ${payment.hash} is paid again at ${blockDataVerbose.height} by ${tx.txid}; its first payment stands`);
         } else {
           appsTransactions.push(payment);
