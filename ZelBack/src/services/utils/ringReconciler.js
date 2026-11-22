@@ -170,6 +170,7 @@ class RingReconciler {
     }
     this.#passRunning = true;
     try {
+      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.RING_BEFORE_PASS);
       await this.#pass(reason);
     } catch (error) {
       log.error(`ringReconciler pass failed: ${error.message}`);

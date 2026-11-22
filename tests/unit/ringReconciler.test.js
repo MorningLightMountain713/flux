@@ -8,6 +8,7 @@ const sinon = require('sinon');
 const { RingReconciler } = require('../../ZelBack/src/services/utils/ringReconciler');
 const { FlapLadder, DIAL_PLAN, FLAP_WINDOW_BLOCKS } = require('../../ZelBack/src/services/utils/flapLadder');
 const log = require('../../ZelBack/src/lib/log');
+const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 
 const tick = () => new Promise((resolve) => { setImmediate(() => setImmediate(resolve)); });
 
@@ -94,6 +95,28 @@ describe('ringReconciler', () => {
     expect(snap.duties['b:0']).to.equal('connected');
     expect(snap.duties['c:0']).to.equal('connected');
     expect(snap.duties['a:0']).to.equal('pending');
+  });
+
+  it('runs no pass while its checkpoint is held, and one pass once it is released', async () => {
+    let release;
+    const checkpoint = sinon.stub(fluxEventBus, 'checkpoint').callsFake((name) => (name === fluxEventBus.Checkpoint.RING_BEFORE_PASS
+      ? new Promise((resolve) => { release = resolve; })
+      : Promise.resolve()));
+    try {
+      const world = makeWorld({ duties: ['a:0', 'b:0'] });
+      world.inbound = 99;
+      reconciler = makeReconciler(world);
+      await tick();
+      await reconciler.schedule('held meanwhile');
+      expect(world.dials, 'nothing dialed while held').to.deep.equal([]);
+
+      release();
+      await tick();
+      await tick();
+      expect(world.dials.map((d) => d.socketAddress).sort()).to.deep.equal(['addr-a:0', 'addr-b:0']);
+    } finally {
+      checkpoint.restore();
+    }
   });
 
   it('pending dials count toward the floor — no top-up fires while they are in flight', async () => {

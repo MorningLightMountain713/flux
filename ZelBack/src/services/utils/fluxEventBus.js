@@ -213,6 +213,9 @@ const Checkpoint = Object.freeze({
   // chainStateConsistent still down: nothing is scanned, decided or served from
   // the list until it is released.
   CHAINSTATE_BEFORE_CONSISTENT: 'chainState:beforeConsistent',
+  // The ring reconciler is about to run a pass. Held, it dials, drops and asks for
+  // nothing; every pass scheduled meanwhile runs once, after the release.
+  RING_BEFORE_PASS: 'ringReconciler:beforePass',
 });
 const CHECKPOINT_NAMES = new Set(Object.values(Checkpoint));
 // Holds a key for every key of its checkpoint.
