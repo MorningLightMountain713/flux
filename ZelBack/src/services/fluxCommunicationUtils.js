@@ -104,6 +104,9 @@ const BROADCAST_CLOCK_SKEW_MS = CLOCK_SKEW_ALLOWANCE_MS;
 const VerifyResult = Object.freeze({
   OK: 'ok',
   MALFORMED: 'malformed',
+  // Stamped beyond BROADCAST_CLOCK_SKEW_MS ahead of this node's clock: a timing
+  // verdict, as a broadcast past its window is, and nothing of the peer relaying it.
+  FROM_FUTURE: 'fromFuture',
   NODE_NOT_FOUND: 'nodeNotFound',
   BAD_SIGNATURE: 'badSignature',
   PUBKEY_MISMATCH: 'pubkeyMismatch',
@@ -328,9 +331,8 @@ async function checkBeforeSignature(broadcast, now) {
   if (version !== 1 || !payload || !pubKey || !timestamp || !signature) return { refused: { result: VerifyResult.MALFORMED } };
   if (!payload.type) return { refused: { result: VerifyResult.MALFORMED } };
   const message = JSON.stringify(payload);
-  // message was broadcasted in the future. Allow 120 sec clock sync
   if (now < timestamp - BROADCAST_CLOCK_SKEW_MS) {
-    return { refused: { result: VerifyResult.MALFORMED, reason: 'VerifyBroadcast: Message from future, rejecting' } };
+    return { refused: { result: VerifyResult.FROM_FUTURE, reason: 'it is dated ahead of this node\'s clock' } };
   }
 
   const {
@@ -423,8 +425,8 @@ async function verifyFluxBroadcast(broadcast) {
   }
 
   const [{ result, reason, announcer }] = await verifyBroadcasts([broadcast]);
-  if (reason) log.warn(reason);
-  return { result, announcer };
+  if (reason) log.warn(`VerifyBroadcast: ${reason}`);
+  return { result, reason, announcer };
 }
 
 /**

@@ -835,9 +835,9 @@ describe('fluxCommunicationUtils tests', () => {
     // future-timestamp test used a fixed +5 min and so would have passed at any
     // allowance below that, leaving the actual value unguarded.
     [
-      { label: 'just inside', offset: -1000, expectMalformed: false },
-      { label: 'just outside', offset: 1000, expectMalformed: true },
-    ].forEach(({ label, offset, expectMalformed }) => {
+      { label: 'just inside', offset: -1000, expectAhead: false },
+      { label: 'just outside', offset: 1000, expectAhead: true },
+    ].forEach(({ label, offset, expectAhead }) => {
       it(`should treat a timestamp ${label} the clock-skew allowance accordingly`, async () => {
         const nodeIp = '192.168.1.100:16127';
         const data = {
@@ -856,12 +856,12 @@ describe('fluxCommunicationUtils tests', () => {
 
         const { result } = await fluxCommunicationUtils.verifyFluxBroadcast(dataToSend);
 
-        if (expectMalformed) expect(result).to.equal(VerifyResult.MALFORMED);
-        else expect(result).to.not.equal(VerifyResult.MALFORMED);
+        if (expectAhead) expect(result).to.equal(VerifyResult.FROM_FUTURE);
+        else expect(result).to.not.equal(VerifyResult.FROM_FUTURE);
       });
     });
 
-    it('should return false for fluxappremoved message from future', async () => {
+    it('answers a message dated ahead of this node\'s clock as dated ahead, and says so', async () => {
       const nodeIp = '192.168.1.100:16127';
       const broadcastedAt = Date.now();
       const data = {
@@ -885,9 +885,10 @@ describe('fluxCommunicationUtils tests', () => {
 
       networkStateStub.withArgs(nodeIp).resolves({ ip: nodeIp, tier: 'CUMULUS' });
 
-      const { result: isValid } = await fluxCommunicationUtils.verifyFluxBroadcast(dataToSend);
+      const { result, reason } = await fluxCommunicationUtils.verifyFluxBroadcast(dataToSend);
 
-      expect(isValid).to.equal(VerifyResult.MALFORMED);
+      expect(result).to.equal(VerifyResult.FROM_FUTURE);
+      expect(reason).to.equal('it is dated ahead of this node\'s clock');
     });
   });
 });

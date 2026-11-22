@@ -395,7 +395,7 @@ describe('unpaidAdmission tests', () => {
 
       const admission = await unpaidAdmission.admitUnpaid(tagged({ clientTag: OTHER_TAG, origin: originBy() }), { daemonHeight: TIP });
 
-      expect(admission).to.deep.equal({ refused: 'its origin does not verify (badSignature)' });
+      expect(admission).to.deep.equal({ refused: 'its origin does not verify: badSignature' });
     });
 
     [

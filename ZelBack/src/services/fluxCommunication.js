@@ -196,9 +196,9 @@ async function handleAppProposal(msg, peer) {
   if (!admissionQuorum.openProposal(appHash, peer)) return;
   const refuse = (reason) => admissionQuorum.answerProposal(appHash, RECEIPT_STATE.REFUSED, reason);
 
-  const { result: verdict } = await fluxCommunicationUtils.verifyFluxBroadcast(envelope);
+  const { result: verdict, reason } = await fluxCommunicationUtils.verifyFluxBroadcast(envelope);
   if (verdict !== fluxCommunicationUtils.VerifyResult.OK) {
-    refuse(`its envelope does not verify: ${verdict}`);
+    refuse(`its envelope does not verify: ${reason ?? verdict}`);
     return;
   }
   if (!fluxCommunicationUtils.verifyTimestampInFluxBroadcast(envelope, Date.now())) {
@@ -1407,7 +1407,7 @@ async function verifyHandshakeFrame(msgObj, peerSocket) {
   const { VerifyResult } = fluxCommunicationUtils;
   const { result: verifyResult } = await fluxCommunicationUtils.verifyFluxBroadcast(msgObj);
   if (verifyResult === VerifyResult.OK) return fluxCommunicationUtils.verifyTimestampInFluxBroadcast(msgObj, now) === true;
-  if (verifyResult !== VerifyResult.UNREADABLE && verifyResult !== VerifyResult.NODE_NOT_FOUND) noteBadMessage(peerSocket, verifyResult);
+  if (![VerifyResult.UNREADABLE, VerifyResult.NODE_NOT_FOUND, VerifyResult.FROM_FUTURE].includes(verifyResult)) noteBadMessage(peerSocket, verifyResult);
   return false;
 }
 
@@ -1651,6 +1651,12 @@ async function dispatchFluxMessage(msgObj, peerSocket) {
     // The relay peer is not at fault. Drop the message, don't punish the relay.
     log.warn(`Dropping message from ${peerSocket.direction} peer ${peerSocket.key}: originator pubkey ${pubKey} not found in node list`);
     fluxEventBus.publish('network:originatorNotListed', { type: msgObj.data?.type, pubKey, relay: peerSocket.key });
+  } else if (verifyResult === VerifyResult.FROM_FUTURE) {
+    // Dated ahead of this node's clock: answered as a broadcast past its window is,
+    // and the relay peer is not at fault.
+    releaseSlot();
+    if (claimedSlot) announcementFetch.rejected(messageHash);
+    peerSocket.sendNak(messageHash, NAK_REASON.STALE);
   } else {
     releaseSlot();
     if (claimedSlot) announcementFetch.rejected(messageHash);

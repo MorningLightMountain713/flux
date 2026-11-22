@@ -130,7 +130,7 @@ async function resolveOrigin(message, frame) {
   if (result === fluxCommunicationUtils.VerifyResult.UNREADABLE) {
     throw new Error(`The origin of ${message.hash} could not be verified: ${reason}`);
   }
-  if (result !== fluxCommunicationUtils.VerifyResult.OK) return { refused: `its origin does not verify (${result})` };
+  if (result !== fluxCommunicationUtils.VerifyResult.OK) return { refused: `its origin does not verify: ${reason ?? result}` };
   return { origin, originKey: origin.pubKey };
 }
 

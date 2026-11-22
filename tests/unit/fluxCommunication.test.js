@@ -56,6 +56,7 @@ const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 const contentManifestSyncService = require('../../ZelBack/src/services/appMessaging/contentManifestSyncService');
 const ingressAttestationSyncService = require('../../ZelBack/src/services/appMessaging/ingressAttestationSyncService');
 const policyStore = require('../../ZelBack/src/services/policyStore');
+const admissionQuorum = require('../../ZelBack/src/services/appMessaging/admissionQuorum');
 
 let localWsServer;
 let localWsUrl;
@@ -3727,6 +3728,74 @@ describe('the flood filter cannot be talked out of deduplicating', () => {
     await peerManager.messageDispatcher(envelope(data), peerSocket);
 
     expect(cacheManager.announcementSeen.has(objectHash(data))).to.equal(true);
+  });
+});
+
+// A broadcast dated ahead of this node's clock is a timing verdict, as one past its
+// window is: the peer that relayed it, or whose clock runs ahead, is not at fault.
+describe('a broadcast dated ahead of this node\'s clock', () => {
+  const AHEAD = { result: fluxCommunicationUtils.VerifyResult.FROM_FUTURE, reason: 'it is dated ahead of this node\'s clock' };
+  let peerSocket;
+  let verify;
+  let n = 0;
+  const envelope = () => {
+    n += 1;
+    return {
+      version: 1, pubKey: '0400', timestamp: Date.now(), signature: 'sig', data: { type: 'fluxapprunning', version: 2, apps: [], ip: '1.2.3.4:16127', broadcastedAt: n },
+    };
+  };
+
+  beforeEach(() => {
+    cacheManager.announcementSeen.clear();
+    peerSocket = {
+      ip: '127.0.0.11', port: '16127', key: '127.0.0.11:16127', direction: 'outgoing', badMessageTimestamps: [], close: sinon.stub(), sendNak: sinon.stub(),
+    };
+    verify = sinon.stub(fluxCommunicationUtils, 'verifyFluxBroadcast').resolves(AHEAD);
+    capabilities.resetForTests();
+    capabilities.setForTests('localDbPrepared', true);
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    capabilities.resetForTests();
+  });
+
+  it('counts no bad message against the peer that relayed it, and answers it stale', async () => {
+    for (let i = 0; i < 6; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await peerManager.messageDispatcher(envelope(), peerSocket);
+    }
+
+    expect(peerSocket.badMessageTimestamps).to.deep.equal([]);
+    sinon.assert.notCalled(peerSocket.close);
+    expect(peerSocket.sendNak.callCount).to.equal(6);
+  });
+
+  // The canary: the same path counts a message whose signature does not verify.
+  it('counts a bad signature against the peer that relayed it', async () => {
+    verify.resolves({ result: fluxCommunicationUtils.VerifyResult.BAD_SIGNATURE });
+
+    await peerManager.messageDispatcher(envelope(), peerSocket);
+
+    expect(peerSocket.badMessageTimestamps).to.have.lengthOf(1);
+  });
+
+  it('counts no bad message against a peer whose handshake is dated ahead', async () => {
+    expect(await peerManager.handshakeFrameVerifier(envelope(), peerSocket)).to.equal(false);
+
+    expect(peerSocket.badMessageTimestamps).to.deep.equal([]);
+  });
+
+  it('refuses a proposal dated ahead saying it is dated ahead', async () => {
+    capabilities.setForTests('appRegistryConsistent', true);
+    sinon.stub(admissionQuorum, 'sendReceipt');
+    sinon.stub(admissionQuorum, 'openProposal').returns(true);
+    const answer = sinon.stub(admissionQuorum, 'answerProposal');
+    const hash = 'a'.repeat(64);
+
+    await fluxCommunication.handleAppProposal({ type: 'appproposal', envelope: { ...envelope(), data: { type: 'fluxappupdate', hash } } }, peerSocket);
+
+    sinon.assert.calledOnceWithExactly(answer, hash, admissionQuorum.RECEIPT_STATE.REFUSED, 'its envelope does not verify: it is dated ahead of this node\'s clock');
   });
 });
 
