@@ -10,7 +10,6 @@ const { createFluxdSubscriber } = require('../utils/fluxdSubscriber');
 
 const TOPICS = {
   hashBlockHeight: 'hashblockheight',
-  chainReorg: 'chainreorg',
   fluxnodeListDelta: 'fluxnodelistdelta',
   fluxnodeStatus: 'fluxnodestatus',
 };

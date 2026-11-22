@@ -1072,12 +1072,11 @@ async function enableFluxdZmq(zmqEndpoint) {
     return false;
   }
 
-  // Mirrors the topic set flux_configd writes on Arcane nodes. hashblock is included
-  // because it is the key other code reads to decide whether this daemon publishes zmq.
+  // The topics FluxOS subscribes to. hashblock is included because it is the key
+  // other code reads to decide whether this daemon publishes zmq.
   const topics = [
     'zmqpubhashblock',
     'zmqpubhashblockheight',
-    'zmqpubchainreorg',
     'zmqpubfluxnodestatus',
     'zmqpubfluxnodelistdelta',
   ];

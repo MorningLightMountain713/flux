@@ -2116,7 +2116,6 @@ describe('fluxService tests', () => {
         subscriptions: {
           chainTip: 'unstarted',
           fluxnodeStatus: 'unstarted',
-          reorg: 'unstarted',
           nodeList: 'unstarted',
         },
       });

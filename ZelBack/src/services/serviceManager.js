@@ -78,7 +78,6 @@ const daemonServiceBlockchainRpcs = require('./daemonService/daemonServiceBlockc
 const daemonSubscriptionService = require('./daemonService/daemonSubscriptionService');
 const fluxnodeStatusSource = require('./daemonService/fluxnodeStatusSource');
 const daemonUsageReporter = require('./daemonService/daemonUsageReporter');
-const reorgSource = require('./daemonService/reorgSource');
 const daemonServiceUtils = require('./daemonService/daemonServiceUtils');
 const enterpriseRows = require('./migrations/enterpriseRows');
 const fluxService = require('./fluxService');
@@ -450,7 +449,6 @@ async function startDaemon() {
   // daemon actually publishes. Consumers registered their interest at require
   // time, so the socket opens with them already attached.
   daemonSubscriptionService.start();
-  reorgSource.start();
 
   // awaited so daemonSyncState is populated before hash sync reads it. Takes the push
   // path where the daemon offers it, and the old 30s poll where it does not.

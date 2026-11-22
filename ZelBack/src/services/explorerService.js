@@ -11,13 +11,11 @@ const { compareChainOrder } = require('./utils/chainOrder');
 const migrations = require('./migrations');
 const { appPaymentPositions } = require('./appPaymentPositions');
 const daemonSubscriptionService = require('./daemonService/daemonSubscriptionService');
-const reorgSource = require('./daemonService/reorgSource');
 const dbHelper = require('./dbHelper');
 const verificationHelper = require('./verificationHelper');
 const messageHelper = require('./messageHelper');
 const daemonStatus = require('./daemonService/daemonStatus');
 const capabilities = require('./utils/capabilities');
-const daemonServiceControlRpcs = require('./daemonService/daemonServiceControlRpcs');
 const daemonServiceBlockchainRpcs = require('./daemonService/daemonServiceBlockchainRpcs');
 const daemonServiceUtils = require('./daemonService/daemonServiceUtils');
 const chainUtilities = require('./utils/chainUtilities');
@@ -55,10 +53,21 @@ const policyGroupMessagesCollection = config.get('database.chainparams.collectio
 let isInInitiationOfBP = false;
 let explorerReadyEmitted = false;
 let appsTransactions = [];
-// The last block the scan has written, in this process. The durable cursor moves
-// only every `cursorBatchSize()` blocks while catching up, so it can be behind.
-let scanPosition = 0;
+// The last block the scan processed in this process: the chain-derived records hold
+// the chain up to it, so the next block must name its hash as parent. The durable
+// cursor moves only every `cursorBatchSize()` blocks while catching up, so it can be
+// behind. Null after a rewind, when the cursor answers instead.
+let lastScannedBlock = null;
 let isSynced = false;
+
+// fluxd refuses a reorganisation of this many blocks or more (MAX_REORG_LENGTH, main.h).
+const MAX_REORG_BLOCKS = 40;
+// fluxd refuses a call outright while it starts and while its RPC work queue is
+// full, so the bootstrap asks again before it gives up.
+const DAEMON_ATTEMPTS = 5;
+const DAEMON_RETRY_MS = 2000;
+// How long after a bootstrap fails the block processor starts again.
+const BOOTSTRAP_RETRY_MS = 60_000;
 
 // `explorerSynced` rises when the scan is within this many blocks of the daemon's
 // tip, and falls once it is more than EXPLORER_BEHIND_BEYOND behind: the gap
@@ -77,7 +86,6 @@ function publishExplorerSynced(scannedHeight, daemonHeight) {
   if (behind <= EXPLORER_SYNCED_WITHIN) handle.raise(`scan at ${scannedHeight}, daemon at ${daemonHeight}`);
   else if (behind > EXPLORER_BEHIND_BEYOND) handle.lower(`scan ${behind} blocks behind the daemon`);
 }
-let cachedDaemonVersion = null;
 
 // When the work below that is paced by the chain is due.
 let cadence = new BlockCadence();
@@ -153,27 +161,65 @@ function getBlockEmitter() {
 }
 
 /**
- * To get and cache the daemon version
- * @returns {Promise<number>} Daemon version number
+ * What a call to fluxd answers, asked again while it fails.
+ * @param {function(): Promise<*>} call Rejects when fluxd does not answer.
+ * @returns {Promise<*>} Rejects once every attempt has failed.
  */
-async function getDaemonVersion() {
-  if (cachedDaemonVersion !== null) {
-    return cachedDaemonVersion;
-  }
-
-  try {
-    const { value: daemonInfo } = await daemonServiceControlRpcs.getInfo();
-    if (daemonInfo?.version) {
-      cachedDaemonVersion = daemonInfo.version;
-      return cachedDaemonVersion;
+async function askDaemon(call) {
+  let answer = null;
+  let answered = false;
+  for (let attempt = 1; !answered; attempt += 1) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      answer = await call();
+      answered = true;
+    } catch (error) {
+      if (attempt === DAEMON_ATTEMPTS) throw error;
+      // eslint-disable-next-line no-await-in-loop
+      await serviceHelper.delay(DAEMON_RETRY_MS);
     }
-  } catch (error) {
-    log.warn(`Failed to get daemon version: ${error.message}`);
   }
+  return answer;
+}
 
-  // Default to 0 if unable to get version
-  cachedDaemonVersion = 0;
-  return cachedDaemonVersion;
+/**
+ * The verbose transactions with these ids, from one batch call. The ones fluxd
+ * does not return are asked for again, alone.
+ * @param {string[]} txids
+ * @returns {Promise<object[]>} In the order of `txids`; rejects once a
+ *   transaction has failed every attempt.
+ */
+async function getRawTransactions(txids) {
+  const transactions = [];
+  let pending = txids.map((txid, index) => ({ txid, index }));
+  let failure = null;
+  for (let attempt = 1; pending.length; attempt += 1) {
+    if (attempt > DAEMON_ATTEMPTS) {
+      throw new Error(`getrawtransaction failed for ${pending.length} transaction(s), ${pending[0].txid} first: ${failure}`);
+    }
+    if (attempt > 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await serviceHelper.delay(DAEMON_RETRY_MS);
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const batch = await daemonServiceUtils.executeBatchCall(pending.map(({ txid }) => ({ method: 'getrawtransaction', params: [txid, 1] })));
+    if (batch.status !== 'success') {
+      failure = batch.data?.message ?? batch.data;
+    } else {
+      const failed = [];
+      pending.forEach((transaction, i) => {
+        const { result, error } = batch.data[i] ?? {};
+        if (result && !error) {
+          transactions[transaction.index] = result;
+        } else {
+          failed.push(transaction);
+          failure = error?.message ?? 'no transaction returned';
+        }
+      });
+      pending = failed;
+    }
+  }
+  return transactions;
 }
 
 /**
@@ -767,9 +813,30 @@ function speedMultiplierAt(blockHeight) {
   return chain.blockTimes[0].seconds / chain.blockSecondsAt(blockHeight);
 }
 
+/**
+ * The processed block at a height, when its hash is known: the last block this
+ * process scanned, or the durable cursor's.
+ * @param {number} height
+ * @returns {Promise<{height: number, hash: string}|null>}
+ */
+async function scannedBlockAt(height) {
+  if (lastScannedBlock?.height === height) return lastScannedBlock;
+  const stored = await chainState.getScannedBlock();
+  return stored.height === height && stored.hash ? { height, hash: stored.hash } : null;
+}
+
+/**
+ * Processes one block, holding the chain-state lock.
+ * @param {number} blockHeight
+ * @param {boolean} isInsightExplorer
+ * @param {{atTip?: boolean}} [loopOptions]
+ * @returns {Promise<number|{parent: {height: number, hash: string}}>} the height
+ *   to process next, or the processed block this one does not follow: the chain
+ *   reorganised, and nothing of this block was written.
+ */
 async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
   {
-    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.EXPLORER_BEFORE_BLOCK);
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.EXPLORER_BEFORE_BLOCK, blockHeight);
     // Asked once the block is started: a tip that arrived while it waited
     // leaves it behind, and the work paced by the chain waits for that tip.
     const tipNow = Math.max(daemonStatus.daemonSyncState().height ?? 0, pushedTipHeight);
@@ -779,6 +846,8 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
     // get Block information
     const verbosity = 2;
     const blockDataVerbose = await getVerboseBlock(blockHeight, verbosity);
+    const parent = await scannedBlockAt(blockDataVerbose.height - 1);
+    if (parent && blockDataVerbose.previousblockhash !== parent.hash) return { parent };
     cadence.processed(blockDataVerbose.height);
     if (blockDataVerbose.height % 50 === 0) {
       log.info(`Processing Explorer Block Height: ${blockDataVerbose.height}`);
@@ -795,7 +864,7 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
     const scannedHeight = blockDataVerbose.height;
     // update scanned Height in scannedBlockHeightCollection
     const query = { generalScannedHeight: { $gte: 0 } };
-    const update = { $set: { generalScannedHeight: scannedHeight } };
+    const update = { $set: { generalScannedHeight: scannedHeight, generalScannedHash: blockDataVerbose.hash } };
     const options = {
       upsert: true,
     };
@@ -867,6 +936,7 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
       fluxEventBus.publish('block:processed', { height: scannedHeight });
       blockEmitter.emit('syncProgress', scannedHeight);
     }
+    lastScannedBlock = { height: scannedHeight, hash: blockDataVerbose.hash };
 
     return blockDataVerbose.height + 1;
   }
@@ -910,7 +980,6 @@ async function resetExplorerCollections() {
   await prepareCollections();
   log.info('Preparation done');
 }
-let lastchainTipCheck = 0;
 /**
  * Removes duplicate scannedheight documents, keeping only the one with the highest block height.
  * This cleans up legacy seeded documents that may exist on nodes.
@@ -961,18 +1030,19 @@ async function cleanupDuplicateScannedHeight(database) {
  * @param {number} startHeight - lower bound for the address-index query
  * @param {number} endHeight - current daemon height
  * @param {string} phase - label for the log lines
- * @returns {Promise<number>} soft-fork messages stored
+ * @returns {Promise<number>} soft-fork messages stored; rejects when fluxd fails a
+ *   call every time it is asked
  */
 async function scanForSoftForks(addresses, startHeight, endHeight, phase) {
-  const deltaResult = await daemonServiceUtils.executeCall('getaddressdeltas', [{
-    addresses,
-    start: startHeight,
-    end: endHeight,
-  }]);
-  if (deltaResult.status !== 'success') {
-    log.warn(`Bootstrap ${phase}: getaddressdeltas failed: ${deltaResult.data?.message || deltaResult.data}`);
-    return 0;
-  }
+  const deltas = await askDaemon(async () => {
+    const result = await daemonServiceUtils.executeCall('getaddressdeltas', [{
+      addresses,
+      start: startHeight,
+      end: endHeight,
+    }]);
+    if (result.status !== 'success') throw new Error(`Bootstrap ${phase}: getaddressdeltas failed: ${result.data?.message ?? result.data}`);
+    return result.data;
+  });
 
   // `blockindex` on a delta record is the transaction's position within its block —
   // fluxd stores it as CAddressIndexKey.txindex, assigned from its loop over
@@ -984,7 +1054,7 @@ async function scanForSoftForks(addresses, startHeight, endHeight, phase) {
   // within the transaction, and getblockdeltas calls the block position `index`.
   const byTx = new Map();
   const blockIndexByTxid = new Map();
-  for (const d of deltaResult.data) {
+  for (const d of deltas) {
     if (!byTx.has(d.txid)) byTx.set(d.txid, []);
     byTx.get(d.txid).push(d);
     if (!blockIndexByTxid.has(d.txid)) blockIndexByTxid.set(d.txid, d.blockindex);
@@ -1003,15 +1073,9 @@ async function scanForSoftForks(addresses, startHeight, endHeight, phase) {
   const signerSet = new Set(addresses);
   let totalForks = 0;
   for (let i = 0; i < selfSendTxids.length; i += BATCH_SIZE) {
-    const batch = selfSendTxids.slice(i, i + BATCH_SIZE);
-    const calls = batch.map((txid) => ({ method: 'getrawtransaction', params: [txid, 1] }));
     // eslint-disable-next-line no-await-in-loop
-    const batchResult = await daemonServiceUtils.executeBatchCall(calls);
-    if (batchResult.status !== 'success') continue;
-
-    for (const response of batchResult.data) {
-      if (response.error || !response.result) continue;
-      const tx = response.result;
+    const transactions = await getRawTransactions(selfSendTxids.slice(i, i + BATCH_SIZE));
+    for (const tx of transactions) {
       let senderRecognized = false;
       let senderIsLegacyAuthority = false;
       let receiverRecognized = false;
@@ -1168,11 +1232,13 @@ function processBootstrapTx(tx, priceSpecs, txIndex) {
  * Records every app payment from the height payments count from to a height, without scanning
  * blocks: each hash's first payment by chain order `(height, txIndex)`.
  * @param {number} currentDaemonHeight
+ * @returns {Promise<void>} Rejects when fluxd fails a call every time it is asked;
+ *   nothing is skipped, and the cursor is written last.
  */
 async function bootstrapAppHashes(currentDaemonHeight) {
   const from = chainUtilities.appPaymentsFrom();
   log.info(`Bootstrap: Fetching app payments from height ${from} to ${currentDaemonHeight}`);
-  const positions = await appPaymentPositions(from, currentDaemonHeight);
+  const positions = await askDaemon(() => appPaymentPositions(from, currentDaemonHeight));
   const allTxids = [...positions.keys()];
   log.info(`Bootstrap: ${allTxids.length} unique txids to process`);
 
@@ -1183,21 +1249,9 @@ async function bootstrapAppHashes(currentDaemonHeight) {
   const records = [];
 
   for (let i = 0; i < allTxids.length; i += BATCH_SIZE) {
-    const batch = allTxids.slice(i, i + BATCH_SIZE);
-    const calls = batch.map((txid) => ({ method: 'getrawtransaction', params: [txid, 1] }));
-
     // eslint-disable-next-line no-await-in-loop
-    const batchResult = await daemonServiceUtils.executeBatchCall(calls);
-    if (batchResult.status !== 'success') {
-      throw new Error(`Batch getrawtransaction failed: ${batchResult.data.message || batchResult.data}`);
-    }
-
-    for (const response of batchResult.data) {
-      if (response.error) {
-        log.warn(`Bootstrap: failed to fetch tx: ${response.error.message || JSON.stringify(response.error)}`);
-        continue;
-      }
-      const tx = response.result;
+    const transactions = await getRawTransactions(allTxids.slice(i, i + BATCH_SIZE));
+    for (const tx of transactions) {
       const record = processBootstrapTx(tx, priceSpecs, positions.get(tx.txid).txIndex);
       if (record) records.push(record);
     }
@@ -1226,9 +1280,7 @@ async function bootstrapAppHashes(currentDaemonHeight) {
     await insertTransactions(firstPayments.slice(i, i + INSERT_BATCH));
   }
 
-  const query = { generalScannedHeight: { $gte: 0 } };
-  const update = { $set: { generalScannedHeight: currentDaemonHeight } };
-  await dbHelper.updateOneInDatabase(database, scannedHeightCollection, query, update, { upsert: true });
+  await chainState.setScannedHeight(database, currentDaemonHeight);
 
   log.info(`Bootstrap complete: ${firstPayments.length} app hashes, scanned to height ${currentDaemonHeight}`);
 }
@@ -1244,73 +1296,48 @@ async function waitForScanPrerequisites() {
 }
 
 /**
- * Rolls the scan back when the daemon reports a reorg.
- *
- * This is what re-homes reorg handling off the poll loop. Polling could only notice a
- * reorg by asking for chain tips, gated to once per 101 blocks and only while the tip
- * was not advancing — so a reorg during normal block flow went unseen until the chain
- * stalled. The event names the fork block outright, so no inference and no safety
- * margin are needed: the daemon has told us the last height both chains agree on.
- *
- * @param {{fork: {height: number}, depth: number}} reorg The reorg event.
- * @returns {Promise<void>} Resolves once any rollback has completed.
+ * The highest processed block still on fluxd's active chain, found by walking
+ * back from `block` along the branch it was on: one getblockhash per height, and
+ * one getblockheader per block left behind, for no more blocks than fluxd
+ * reorganises.
+ * @param {{height: number, hash: string}} block A processed block no longer on the active chain.
+ * @returns {Promise<{height: number, hash: string}|null>} Null when fluxd does not
+ *   answer for a block of the branch, or the walk passes the deepest reorganisation.
  */
-async function handleChainReorg(reorg) {
-  const forkHeight = reorg.fork.height;
-  const rewoundTo = await chainState.rewind(`reorg, fork at ${forkHeight}`, ({ cursor }) => {
-    if (Math.max(cursor, scanPosition) <= forkHeight) {
-      log.info(`Explorer - reorg at ${forkHeight} is above our scan (${Math.max(cursor, scanPosition)}), nothing to roll back`);
-      return null;
-    }
-    return forkHeight;
-  });
-  if (rewoundTo !== null) lastchainTipCheck = rewoundTo;
+async function forkPoint(block) {
+  let { height, hash } = block;
+  const deepest = Math.max(block.height - MAX_REORG_BLOCKS, 0);
+  while (height > 0 && height >= deepest) {
+    // eslint-disable-next-line no-await-in-loop
+    const active = await daemonServiceUtils.executeCall('getBlockHash', [height]);
+    if (active.status !== 'success') return null;
+    if (active.data === hash) return { height, hash };
+    // eslint-disable-next-line no-await-in-loop
+    const header = await daemonServiceUtils.executeCall('getBlockHeader', [hash, true]);
+    if (header.status !== 'success' || !header.data?.previousblockhash) return null;
+    hash = header.data.previousblockhash;
+    height -= 1;
+  }
+  return null;
 }
 
-async function checkAndHandleReorgs(database, scannedBlockHeight) {
-  if (scannedBlockHeight < config.get('daemon.chainValidHeight') || lastchainTipCheck === 0 || lastchainTipCheck + 100 >= scannedBlockHeight) {
-    if (lastchainTipCheck === 0) {
-      lastchainTipCheck = scannedBlockHeight - 1;
-    }
-    return scannedBlockHeight;
-  }
-
-  log.info(`Explorer - Checking for chain reorganisations - lastchainTipCheck: ${lastchainTipCheck} scannedBlockHeight: ${scannedBlockHeight}`);
-  const daemonVersion = await getDaemonVersion();
-  const daemonGetChainTips = await daemonServiceBlockchainRpcs.getChainTips(daemonVersion > 7_020_050 ? lastchainTipCheck + 1 : null);
-  if (daemonGetChainTips.reason) {
-    throw new Error(daemonGetChainTips.reason.message);
-  }
-
-  const reorganisations = daemonGetChainTips.value;
-  let reorgs = reorganisations.filter((reorg) => reorg.status === 'valid-fork' && reorg.height >= lastchainTipCheck + 1);
-  if (reorgs.length > 1) {
-    reorgs = reorgs.sort((a, b) => a.height - b.height);
-  }
-
-  let reorgBlockHeight;
-  let rescanDepth = 0;
-  let finished = false;
-  let index = 0;
-  while (!finished && index < reorgs.length) {
-    const reorg = reorgs[index];
-    if (!reorgBlockHeight || (reorg.height === reorgBlockHeight && reorg.branchlen > rescanDepth)) {
-      rescanDepth = reorg.branchlen;
-      reorgBlockHeight = reorg.height;
-    } else {
-      finished = true;
-    }
-    index += 1;
-  }
-
-  let height = scannedBlockHeight;
-  if (rescanDepth > 0) {
-    rescanDepth += 2;
-    log.warn(`Potential chain reorganisation spotted at height ${reorgBlockHeight}. Rescanning last ${rescanDepth} blocks...`);
-    height = await chainState.rewind('chain tips', Math.max(reorgBlockHeight - rescanDepth, 0));
-  }
-  lastchainTipCheck = scannedBlockHeight;
-  return height;
+/**
+ * Rewinds chain state to the last processed block still on fluxd's active chain,
+ * or explorerDeepRestoreBlocks below `parent` when that block is not found. fluxd
+ * refuses a reorganisation of MAX_REORG_BLOCKS or more, so that rewind lies below
+ * any fork fluxd can make. The payments above the height stay, replaced
+ * (chainState.rewind). Takes the chain-state lock: called outside a block.
+ * @param {{height: number, hash: string}} parent The processed block the next block does not follow.
+ * @returns {Promise<number>} The height rewound to.
+ */
+async function rewindToFork(parent) {
+  const fork = await forkPoint(parent);
+  const height = fork ? fork.height : Math.max(parent.height - config.get('fluxapps.explorerDeepRestoreBlocks'), 0);
+  log.warn(`Explorer - block ${parent.height + 1} does not follow ${parent.hash}: chain reorganised, `
+    + `${fork ? `rewinding to ${fork.height}` : `fork not found, rewinding to ${height}`}`);
+  const rewoundTo = await chainState.rewind(`reorganisation below ${parent.height + 1}`, fork ?? height);
+  fluxEventBus.publish('explorer:reorganised', { parentHeight: parent.height, restoredTo: rewoundTo, forkFound: Boolean(fork) });
+  return rewoundTo;
 }
 
 /**
@@ -1344,6 +1371,23 @@ function scheduleScan(delayMs, reason) {
     scanTimer = null;
     // eslint-disable-next-line no-use-before-define
     requestScan(reason);
+  }, delayMs);
+}
+
+let initiationTimer = null;
+
+/**
+ * Starts the block processor after a delay, replacing a start already
+ * scheduled. Stopping the scan cancels it.
+ * @param {number} delayMs
+ * @returns {void}
+ */
+function scheduleInitiation(delayMs) {
+  clearTimeout(initiationTimer);
+  initiationTimer = setTimeout(() => {
+    initiationTimer = null;
+    // eslint-disable-next-line no-use-before-define
+    initiateBlockProcessor();
   }, delayMs);
 }
 
@@ -1385,13 +1429,6 @@ async function drainToTip() {
 
   if (next > daemonHeight) {
     publishExplorerSynced(next - 1, daemonHeight);
-    // Reorgs normally arrive as an event naming the fork block. A daemon that does not
-    // publish the topic still needs them found, so the chain-tips check remains for
-    // exactly that case, on its own 100-block gate.
-    if (!daemonSubscriptionService.isTopicAvailable(daemonSubscriptionService.TOPICS.chainReorg)) {
-      await checkAndHandleReorgs(database, next - 1);
-    }
-
     return;
   }
 
@@ -1408,14 +1445,16 @@ async function drainToTip() {
       }
       scanBlockInFlight = true;
       try {
-        const following = await processOneBlock(current, isInsightExplorer, { atTip: current >= daemonHeight });
-        if (Number.isInteger(following)) scanPosition = following - 1;
-        return following;
+        return await processOneBlock(current, isInsightExplorer, { atTip: current >= daemonHeight });
       } finally {
         scanBlockInFlight = false;
       }
     });
-    if (advanced === null) {
+    if (advanced?.parent) {
+      // eslint-disable-next-line no-await-in-loop
+      await rewindToFork(advanced.parent);
+    }
+    if (advanced === null || advanced?.parent) {
       scanRequestPending = true;
       return;
     }
@@ -1530,6 +1569,8 @@ async function stopScanning() {
   scanStopped = true;
   scanFallbackPolling = false;
   clearScanTimer();
+  clearTimeout(initiationTimer);
+  initiationTimer = null;
 
   if (scanDrainPromise) await scanDrainPromise;
 }
@@ -1624,23 +1665,27 @@ async function initiateBlockProcessor(options = {}) {
     const daemonHeight = daemonBlockCount.value;
     const isInsightExplorer = daemonStatus.isInsightExplorer();
 
-    if (daemonHeight <= scannedBlockHeight) {
-      if (lastchainTipCheck === 0) {
-        lastchainTipCheck = scannedBlockHeight - 1;
-      }
-    } else if (scannedBlockHeight === 0 && isInsightExplorer) {
-      await chainState.exclusive(async () => {
+    if (daemonHeight > scannedBlockHeight && scannedBlockHeight === 0 && isInsightExplorer) {
+      // A bootstrap that fails leaves nothing scanned, and the processor starts
+      // again later and runs it again.
+      const bootstrapped = await chainState.exclusive(async () => {
         try {
           log.info('Bootstrap: Using address-index fast path');
           await bootstrapAppHashes(daemonHeight);
           log.info('Bootstrap complete, entering steady-state block processing');
+          return true;
         } catch (error) {
-          log.error('Bootstrap failed, falling back to block-by-block scan');
+          log.error(`Bootstrap failed, starting the block processor again in ${BOOTSTRAP_RETRY_MS / 1000}s`);
           log.error(error);
-          await chainState.setScannedHeight(database, chainUtilities.appPaymentsFrom() - 1);
+          return false;
         }
       });
-    } else if (isInsightExplorer && scannedBlockHeight < chainUtilities.appPaymentsFrom() - 1) {
+      if (!bootstrapped) {
+        isInInitiationOfBP = false;
+        scheduleInitiation(BOOTSTRAP_RETRY_MS);
+        return;
+      }
+    } else if (daemonHeight > scannedBlockHeight && isInsightExplorer && scannedBlockHeight < chainUtilities.appPaymentsFrom() - 1) {
       await chainState.exclusive(() => chainState.setScannedHeight(database, chainUtilities.appPaymentsFrom() - 1));
     }
 
@@ -1916,20 +1961,18 @@ function setIsInInitiationOfBP(value) {
 }
 
 // A rewind invalidates what the scan holds for blocks above its height: the buffered
-// payment records, its position, and whether it is near the daemon's tip.
+// payment records, the last block it processed, and whether it is near the daemon's tip.
 chainState.onRewind((height) => {
   appsTransactions = [];
-  scanPosition = height;
+  lastScannedBlock = null;
   capabilities.claim('explorerSynced', 'explorerService').lower(`chain state rewound to ${height}`);
 });
 // A rewind that drops a void gives its hash back to the decider.
 chainState.onRewind((height) => unclaimedPayments.onRewind(height, decider.paymentsChanged));
 
-// Registered at require time so the subscription service opens its socket with these
+// Registered at require time so the subscription service opens its socket with it
 // already attached. A topic the daemon does not publish simply never delivers, and the
 // scan falls back to its own timer.
-reorgSource.onReorg(handleChainReorg);
-
 daemonSubscriptionService.subscribe(daemonSubscriptionService.TOPICS.hashBlockHeight, {
   onMessage: (decoded) => onNewBlock(decoded.height),
 });
@@ -1957,6 +2000,7 @@ module.exports = {
   scheduleUpnpBench,
   // Test seam: each unit test starts from a node that has processed no block.
   resetBlockCadenceForTests: () => { cadence = new BlockCadence(); },
+  forgetScannedBlockForTests: () => { lastScannedBlock = null; },
   processOneBlock,
   reindexExplorer,
   reindexExplorerApi,
@@ -1969,13 +2013,11 @@ module.exports = {
   restartBlockProcessingApi,
   blockInFlight,
   getBlockEmitter,
-  checkAndHandleReorgs,
   onNewBlock,
   requestScan,
   scanning,
   startScanning,
   stopScanning,
-  handleChainReorg,
 
   // exports for testing purposes
   speedMultiplierAt,

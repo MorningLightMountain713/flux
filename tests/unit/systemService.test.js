@@ -1402,7 +1402,6 @@ describe('system Services tests', () => {
       expect(topicsSet).to.have.members([
         'zmqpubhashblock',
         'zmqpubhashblockheight',
-        'zmqpubchainreorg',
         'zmqpubfluxnodestatus',
         'zmqpubfluxnodelistdelta',
       ]);

@@ -44,7 +44,6 @@ const geolocationService = require('./geolocationService');
 // poll interval behind on the chain tip; nothing said so before this.
 const chainTipSource = require('./daemonService/chainTipSource');
 const fluxnodeStatusSource = require('./daemonService/fluxnodeStatusSource');
-const reorgSource = require('./daemonService/reorgSource');
 const nodeListSource = require('./nodeListSource');
 const syncthingService = require('./syncthingService');
 const dockerService = require('./dockerService');
@@ -1784,7 +1783,6 @@ async function getFluxInfo() {
   info.daemon.subscriptions = {
     chainTip: subscriptionMode(chainTipSource),
     fluxnodeStatus: subscriptionMode(fluxnodeStatusSource),
-    reorg: subscriptionMode(reorgSource),
     nodeList: subscriptionMode(nodeListSource),
   };
   info.flux.os = osDistInfo.distribution;

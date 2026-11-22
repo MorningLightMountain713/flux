@@ -27,7 +27,6 @@ const NODE_STATUSES = {
 };
 
 const HASH_BLOCK_HEIGHT_BYTES = 36;
-const CHAIN_REORG_BYTES = 108;
 const DELTA_HEADER_BYTES = 73;
 const FLUXNODE_STATUS_MIN_BYTES = 54;
 const OUTPOINT_BYTES = 36;
@@ -184,32 +183,6 @@ function decodeHashBlockHeight(payload) {
 }
 
 /**
- * Decodes a `chainreorg` payload.
- * @param {Buffer} payload 108 bytes.
- * @returns {object} Old tip, new tip, fork point and the reorg depth.
- */
-function decodeChainReorg(payload) {
-  if (payload.length !== CHAIN_REORG_BYTES) {
-    throw new Error(`chainreorg must be ${CHAIN_REORG_BYTES} bytes, got ${payload.length}`);
-  }
-
-  const oldTip = {
-    hash: payload.subarray(0, 32).toString('hex'),
-    height: payload.readUInt32LE(32),
-  };
-  const newTip = {
-    hash: payload.subarray(36, 68).toString('hex'),
-    height: payload.readUInt32LE(68),
-  };
-  const fork = {
-    hash: payload.subarray(72, 104).toString('hex'),
-    height: payload.readUInt32LE(104),
-  };
-
-  return { oldTip, newTip, fork, depth: oldTip.height - fork.height };
-}
-
-/**
  * Decodes a `fluxnodelistdelta` payload.
  *
  * The transition is identified by both endpoints. `toHeight` may be lower than or equal
@@ -274,7 +247,6 @@ function decodeFluxnodeStatus(payload) {
 
 const DECODERS = {
   hashblockheight: decodeHashBlockHeight,
-  chainreorg: decodeChainReorg,
   fluxnodelistdelta: decodeFluxnodeListDelta,
   fluxnodestatus: decodeFluxnodeStatus,
 };
@@ -293,7 +265,6 @@ function decode(topic, payload) {
 
 module.exports = {
   decode,
-  decodeChainReorg,
   decodeFluxnodeListDelta,
   decodeFluxnodeStatus,
   decodeHashBlockHeight,

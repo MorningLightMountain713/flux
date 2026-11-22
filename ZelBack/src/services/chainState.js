@@ -131,14 +131,31 @@ async function getScannedHeight(database = daemonDatabase()) {
 }
 
 /**
- * Moves the durable scan cursor.
+ * The durable scan cursor with the hash of the block it names, when known.
+ * @param {object} [database] The daemon database handle.
+ * @returns {Promise<{height: number, hash: string|null}>}
+ */
+async function getScannedBlock(database = daemonDatabase()) {
+  const query = { generalScannedHeight: { $gte: 0 } };
+  const projection = { projection: { _id: 0, generalScannedHeight: 1, generalScannedHash: 1 } };
+  const current = await dbHelper.findOneInDatabase(database, scannedHeightCollection, query, projection);
+  return { height: current?.generalScannedHeight ?? 0, hash: current?.generalScannedHash ?? null };
+}
+
+/**
+ * Moves the durable scan cursor. `hash` names the block at that height; without
+ * it the stored hash is removed, and the block after it is processed without a
+ * parent check.
  * @param {object} database The daemon database handle.
  * @param {number} height Height to set the cursor to.
+ * @param {string|null} [hash] The hash of the block at that height.
  * @returns {Promise<void>} Resolves once written.
  */
-async function setScannedHeight(database, height) {
+async function setScannedHeight(database, height, hash = null) {
   const query = { generalScannedHeight: { $gte: 0 } };
-  const update = { $set: { generalScannedHeight: height } };
+  const update = hash
+    ? { $set: { generalScannedHeight: height, generalScannedHash: hash } }
+    : { $set: { generalScannedHeight: height }, $unset: { generalScannedHash: '' } };
   const options = { upsert: true };
 
   await dbHelper.updateOneInDatabase(database, scannedHeightCollection, query, update, options);
@@ -188,11 +205,14 @@ async function buildHistories() {
 /**
  * Rewinds chain-derived state to a height, holding the lock.
  *
- * `target` is a height, or a function of the durable cursor answering one or
- * null for nothing to do; it is evaluated under the lock, so it sees a cursor
- * no scan can move meanwhile. The height is never above the cursor: blocks
- * above it may have rows written and payment records still buffered, and
- * scanning them again is what makes both whole.
+ * `target` is a height, a block `{height, hash}`, or a function of the durable
+ * cursor answering one of those or null for nothing to do; it is evaluated
+ * under the lock, so it sees a cursor no scan can move meanwhile. The height is
+ * never above the cursor: blocks above it may have rows written and payment
+ * records still buffered, and scanning them again is what makes both whole.
+ * The cursor keeps the hash of the block it names when the rewind leaves it
+ * where it is, takes a target block's hash when it moves there, and otherwise
+ * holds no hash.
  *
  * In order: lowers `chainStateConsistent`; writes the cursor (before any
  * deletion, so a crash leaves the cursor low and the blocks are scanned again,
@@ -201,7 +221,7 @@ async function buildHistories() {
  * `chainStateConsistent`.
  *
  * @param {string} reason Why, for the capability and the log.
- * @param {number|((state: {cursor: number}) => (number|null))} target
+ * @param {number|{height: number, hash: string}|((state: {cursor: number}) => (number|{height: number, hash: string}|null))} target
  * @returns {Promise<number|null>} the height rewound to, or null when there was
  *   nothing to do
  */
@@ -211,17 +231,19 @@ function rewind(reason, target) {
     const cursor = await getScannedHeight(database);
     const wanted = typeof target === 'function' ? target({ cursor }) : target;
     if (wanted === null || wanted === undefined) return null;
-    if (!Number.isInteger(wanted) || wanted < 0) {
-      throw new Error(`chainState: '${wanted}' is not a height to rewind to (${reason})`);
+    const block = typeof wanted === 'object' ? wanted : { height: wanted, hash: null };
+    if (!Number.isInteger(block.height) || block.height < 0) {
+      throw new Error(`chainState: '${block.height}' is not a height to rewind to (${reason})`);
     }
-    const height = Math.min(wanted, cursor);
+    const height = Math.min(block.height, cursor);
+    const hash = height === block.height ? block.hash ?? null : null;
 
     rewinds += 1;
     const handle = capabilities.claim('chainStateConsistent', 'chainState');
     handle.lower(`rewinding to ${height}: ${reason}`);
     log.info(`Chain state - rewinding from ${cursor} to ${height}: ${reason}`);
 
-    await setScannedHeight(database, height);
+    if (height !== cursor || hash) await setScannedHeight(database, height, hash);
     await deleteAbove(height, cursor);
     await Promise.all(rewindListeners.map((fn) => fn(height)));
     await buildHistories();
@@ -235,6 +257,7 @@ function rewind(reason, target) {
 module.exports = {
   blockScanned,
   exclusive,
+  getScannedBlock,
   getScannedHeight,
   onBlockScanned,
   onRewind,

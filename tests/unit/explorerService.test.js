@@ -721,30 +721,6 @@ describe('explorerService tests', () => {
       sinon.assert.calledOnce(messages.clearPayments);
     });
 
-    it('should fall back to block-by-block scan when bootstrap fails', async () => {
-      sinon.stub(dbHelper, 'removeDocumentsFromCollection').resolves(true);
-      findInDatabaseStub.returns({ generalScannedHeight: 0 });
-      dropCollectionStub.resolves(true);
-      sinon.stub(dbHelper, 'findInDatabase').resolves([]);
-      sinon.stub(dbHelper, 'countInDatabase').resolves(1);
-      const createIndexFake = sinon.fake.resolves(true);
-      const collectionFake = sinon.fake.returns({ createIndex: createIndexFake, updateMany: sinon.fake.resolves({ modifiedCount: 0 }), indexes: sinon.fake.resolves([]) });
-      const dbFake = sinon.fake.returns({ collection: collectionFake });
-      sinon.stub(dbHelper, 'databaseConnection').returns({ db: dbFake });
-      getBlockCountStub.returns({ value: 200_000 });
-      sinon.stub(daemonStatus, 'isInsightExplorer').returns(true);
-      sinon.stub(daemonServiceUtils, 'executeCall').resolves({ status: 'error', data: { message: 'RPC unavailable' } });
-
-      await explorerService.initiateBlockProcessor({});
-      await serviceHelper.delay(200);
-
-      sinon.assert.calledWithMatch(logErrorSpy, 'Bootstrap failed, falling back to block-by-block scan');
-      // initiateBlockProcessor now leaves the cursor where scanning should resume and
-      // enables scanning; which block gets written next is the drain's business.
-      expect(explorerService.scanning()).to.equal(true);
-      sinon.assert.calledWithMatch(dbHelper.updateOneInDatabase, sinon.match.any, sinon.match.any, sinon.match.any, { $set: { generalScannedHeight: 693_999 } });
-    });
-
     it('should rewind to the cursor and scan, height > 0', async () => {
       sinon.stub(dbHelper, 'removeDocumentsFromCollection').resolves(true);
       sinon.stub(dbHelper, 'updateInDatabase').resolves(true);
@@ -1073,6 +1049,7 @@ describe('explorerService tests', () => {
       executeBatchCallStub = sinon.stub(daemonServiceUtils, 'executeBatchCall');
       sinon.stub(dbHelper, 'insertManyToDatabase').resolves();
       updateOneStub = sinon.stub(dbHelper, 'updateOneInDatabase').resolves();
+      sinon.stub(serviceHelper, 'delay').resolves();
     });
 
     afterEach(() => {
@@ -1123,9 +1100,10 @@ describe('explorerService tests', () => {
       expect(executeBatchCallStub.getCall(0).args[0].map((call) => call.params[0])).to.deep.equal(['pay']);
     });
 
-    it('throws when the address index fails', async () => {
+    it('asks the address index again, and throws once it has failed every time', async () => {
       executeCallStub.resolves({ status: 'error', data: { message: 'RPC failed' } });
       await expect(explorerService.bootstrapAppHashes(2_579_000)).to.be.rejectedWith('getaddressdeltas failed');
+      expect(executeCallStub.callCount).to.equal(5);
     });
 
     it('throws when the address index gives no position', async () => {
@@ -1133,24 +1111,43 @@ describe('explorerService tests', () => {
       await expect(explorerService.bootstrapAppHashes(2_579_000)).to.be.rejectedWith('no blockindex for tx1');
     });
 
-    it('throws on batch getrawtransaction failure', async () => {
+    it('asks a failed batch again, and throws once it has failed every time', async () => {
       addressIndex([delta('tx1', 700_000, 0)]);
       executeBatchCallStub.resolves({ status: 'error', data: { message: 'Batch failed' } });
-      await expect(explorerService.bootstrapAppHashes(2_579_000)).to.be.rejectedWith('Batch getrawtransaction failed');
+      await expect(explorerService.bootstrapAppHashes(2_579_000)).to.be.rejectedWith('getrawtransaction failed for 1 transaction(s), tx1 first: Batch failed');
+      expect(executeBatchCallStub.callCount).to.equal(5);
     });
 
-    it('tolerates individual tx errors in batch', async () => {
+    it('asks again, alone, for a transaction a batch did not return', async () => {
       addressIndex([delta('tx1', 700_000, 0), delta('tx2', 700_001, 0)]);
-      executeBatchCallStub.resolves({
+      executeBatchCallStub.onFirstCall().resolves({
         status: 'success',
         data: [
           { id: 0, result: makeRpcTx('tx1', 700_000, PAY, 500_000_000), error: null },
-          { id: 1, result: null, error: { code: -5, message: 'Not found' } },
+          { id: 1, result: null, error: { code: -28, message: 'Work queue depth exceeded' } },
         ],
       });
+      executeBatchCallStub.onSecondCall().resolves(answer(makeRpcTx('tx2', 700_001, PAY, 500_000_000, hashHex2)));
 
       await explorerService.bootstrapAppHashes(2_579_000);
-      expect(messages.recordPayments.getCall(0).args[0]).to.have.length(1);
+
+      expect(executeBatchCallStub.secondCall.args[0].map((call) => call.params[0])).to.deep.equal(['tx2']);
+      expect(messages.recordPayments.getCall(0).args[0].map((record) => record.txid)).to.deep.equal(['tx1', 'tx2']);
+    });
+
+    it('records nothing and leaves the cursor when a transaction fails every attempt', async () => {
+      addressIndex([delta('tx1', 700_000, 0), delta('tx2', 700_001, 0)]);
+      executeBatchCallStub.callsFake(async (calls) => ({
+        status: 'success',
+        data: calls.map(({ params: [txid] }, id) => (txid === 'tx1'
+          ? { id, result: makeRpcTx('tx1', 700_000, PAY, 500_000_000), error: null }
+          : { id, result: null, error: { code: -5, message: 'No such transaction' } })),
+      }));
+
+      await expect(explorerService.bootstrapAppHashes(2_579_000)).to.be.rejectedWith('tx2 first: No such transaction');
+
+      sinon.assert.notCalled(messages.recordPayments);
+      expect(updateOneStub.getCalls().some((c) => c.args[1] === config.database.daemon.collections.scannedHeight)).to.equal(false);
     });
 
     it('fetches a transaction once when several of its outputs pay', async () => {
@@ -1215,6 +1212,7 @@ describe('explorerService tests', () => {
       executeCallStub = sinon.stub(daemonServiceUtils, 'executeCall');
       executeBatchCallStub = sinon.stub(daemonServiceUtils, 'executeBatchCall');
       updateOneStub = sinon.stub(dbHelper, 'updateOneInDatabase').resolves();
+      sinon.stub(serviceHelper, 'delay').resolves();
     });
 
     afterEach(() => {
@@ -1303,7 +1301,10 @@ describe('explorerService tests', () => {
         deltas.push(makeDelta(`tx${i}`, multisigA, 100));
       }
       executeCallStub.resolves({ status: 'success', data: deltas });
-      executeBatchCallStub.resolves({ status: 'success', data: [] });
+      executeBatchCallStub.callsFake(async (calls) => ({
+        status: 'success',
+        data: calls.map(({ params: [txid] }, id) => ({ id, result: { txid, vin: [], vout: [] }, error: null })),
+      }));
 
       await explorerService.bootstrapSoftForks(2_579_000);
 
@@ -1312,15 +1313,41 @@ describe('explorerService tests', () => {
       expect(executeBatchCallStub.secondCall.args[0]).to.have.lengthOf(100);
     });
 
-    it('should handle getaddressdeltas failure gracefully', async () => {
-      const logWarnStub = sinon.stub(log, 'warn');
+    it('asks the address index again, and rejects once it has failed every time', async () => {
       executeCallStub.resolves({ status: 'error', data: { message: 'RPC unavailable' } });
+
+      await expect(explorerService.bootstrapSoftForks(2_579_000)).to.be.rejectedWith(/getaddressdeltas failed: RPC unavailable/);
+
+      expect(executeCallStub.callCount).to.equal(5);
+      sinon.assert.notCalled(executeBatchCallStub);
+    });
+
+    it('asks again, alone, for a soft-fork transaction a batch did not return', async () => {
+      executeCallStub.resolves({
+        status: 'success',
+        data: [
+          makeDelta('forkTx', multisigA, -500_000),
+          makeDelta('forkTx', multisigA, 500_000),
+          makeDelta('otherTx', multisigA, -500_000),
+          makeDelta('otherTx', multisigA, 500_000),
+        ],
+      });
+      executeBatchCallStub.onFirstCall().resolves({
+        status: 'success',
+        data: [
+          { id: 0, result: null, error: { code: -28, message: 'Work queue depth exceeded' } },
+          { id: 1, result: { txid: 'otherTx', vin: [], vout: [] }, error: null },
+        ],
+      });
+      executeBatchCallStub.onSecondCall().resolves({
+        status: 'success',
+        data: [{ id: 0, result: makeSoftForkTx('forkTx', 1_594_832, priceForkHex), error: null }],
+      });
 
       await explorerService.bootstrapSoftForks(2_579_000);
 
-      expect(logWarnStub.calledWith(sinon.match(/getaddressdeltas failed/))).to.be.true;
-      sinon.assert.notCalled(executeBatchCallStub);
-      logWarnStub.restore();
+      expect(executeBatchCallStub.secondCall.args[0].map((call) => call.params[0])).to.deep.equal(['forkTx']);
+      expect(updateOneStub.getCalls().some((c) => c.args[2]?.txid === 'forkTx')).to.equal(true);
     });
 
     it('should skip transactions without OP_RETURN message', async () => {
@@ -1940,9 +1967,9 @@ describe('explorerService tests', () => {
 
   describe('the scan and every rewind share one lock', () => {
     let cursor;
+    let cursorHash;
     let fetched;
     let onFetch;
-    let removeStub;
     let blockAt;
 
     let addressRecord;
@@ -1951,17 +1978,21 @@ describe('explorerService tests', () => {
       addressRecord = stubAddressRecord();
       capabilities.setForTests('chainStateConsistent', true);
       cursor = 1000;
+      cursorHash = null;
+      explorerService.forgetScannedBlockForTests();
       fetched = [];
       onFetch = null;
       blockAt = (height) => ({ height, tx: [] });
       const db = { collection: () => ({}) };
       sinon.stub(dbHelper, 'databaseConnection').returns({ db: () => db });
       sinon.stub(dbHelper, 'findOneInDatabase').callsFake(async (_db, collection) => (
-        collection === 'scannedheight' ? { generalScannedHeight: cursor } : null));
+        collection === 'scannedheight' ? { generalScannedHeight: cursor, ...(cursorHash ? { generalScannedHash: cursorHash } : {}) } : null));
       sinon.stub(dbHelper, 'updateOneInDatabase').callsFake(async (_db, _collection, _query, update) => {
         if (update.$set && 'generalScannedHeight' in update.$set) cursor = update.$set.generalScannedHeight;
+        if (update.$set && 'generalScannedHash' in update.$set) cursorHash = update.$set.generalScannedHash;
+        if (update.$unset && 'generalScannedHash' in update.$unset) cursorHash = null;
       });
-      removeStub = sinon.stub(dbHelper, 'removeDocumentsFromCollection').resolves();
+      sinon.stub(dbHelper, 'removeDocumentsFromCollection').resolves();
       sinon.stub(dbHelper, 'findInDatabase').resolves([]);
       sinon.stub(dbHelper, 'insertManyToDatabase').resolves();
       sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 1005 });
@@ -2110,40 +2141,98 @@ describe('explorerService tests', () => {
       expect(capabilities.isUp('chainStateConsistent')).to.equal(true);
     });
 
-    it('rolls back a reorg below the blocks the scan has written, though the cursor is below the fork', async () => {
-      onFetch = (height) => {
-        if (height === 1002) explorerService.stopScanning();
-      };
+    // fluxd's chain: the blocks above `branchAbove` are a branch that replaced
+    // the ones the scan saw first. fluxd answers for blocks of either branch, or
+    // for none when `answers` is false.
+    function fluxdHolds(branchAbove, { answers = true } = {}) {
+      const hashAt = (height) => (height > branchAbove ? `x${height}` : `h${height}`);
+      blockAt = (height) => ({
+        height, hash: hashAt(height), previousblockhash: hashAt(height - 1), tx: [],
+      });
+      daemonServiceUtils.executeCall.callsFake(async (rpc, params) => {
+        if (answers && rpc === 'getBlockHash') return { status: 'success', data: hashAt(params[0]) };
+        if (answers && rpc === 'getBlockHeader') {
+          const [hash] = params;
+          return { status: 'success', data: { previousblockhash: `${hash[0]}${Number(hash.slice(1)) - 1}` } };
+        }
+        return { status: 'error', data: { message: `test: fluxd does not answer ${rpc}` } };
+      });
+    }
+
+    async function scannedTo(height) {
+      daemonStatus.daemonSyncState.returns({ synced: true, height });
       await explorerService.startScanning();
-      expect(cursor, 'blocks before the tip leave the cursor where it was').to.equal(1000);
+      fetched = [];
+    }
 
-      await explorerService.handleChainReorg({ fork: { height: 1001 }, depth: 1 });
+    it('rewinds to the fork when a block does not follow the last block processed, and scans the branch from there', async () => {
+      sinon.stub(daemonServiceUtils, 'executeCall');
+      fluxdHolds(Infinity);
+      await scannedTo(1003);
+      expect([cursor, cursorHash], 'the cursor holds the hash of its block').to.deep.equal([1003, 'h1003']);
 
-      sinon.assert.calledWith(messages.replacePaymentsAbove, 1000);
+      fluxdHolds(1002);
+      await scannedTo(1005);
+
+      sinon.assert.calledWith(messages.replacePaymentsAbove, 1002, 1003);
+      sinon.assert.calledWith(addressRecord.restoreToHeight, 1002);
+      expect([cursor, cursorHash]).to.deep.equal([1005, 'x1005']);
     });
 
-    it('leaves the chain alone for a reorg above every block the scan has written', async () => {
-      onFetch = (height) => {
-        if (height === 1002) explorerService.stopScanning();
-      };
+    it('scans the branch from the block after the fork', async () => {
+      sinon.stub(daemonServiceUtils, 'executeCall');
+      fluxdHolds(Infinity);
+      await scannedTo(1003);
+      fluxdHolds(1002);
+      daemonStatus.daemonSyncState.returns({ synced: true, height: 1005 });
+
       await explorerService.startScanning();
 
-      await explorerService.handleChainReorg({ fork: { height: 1002 }, depth: 1 });
-
-      sinon.assert.notCalled(removeStub);
+      expect(fetched).to.deep.equal([1004, 1003, 1004, 1005]);
     });
 
-    it('forgets the blocks a rewind took away when judging the next reorg', async () => {
-      onFetch = (height) => {
-        if (height === 1002) explorerService.stopScanning();
-      };
+    it('checks the first block after a restart against the hash stored with the cursor', async () => {
+      sinon.stub(daemonServiceUtils, 'executeCall');
+      cursor = 1003;
+      cursorHash = 'h1003';
+      fluxdHolds(1002);
+      daemonStatus.daemonSyncState.returns({ synced: true, height: 1005 });
+
       await explorerService.startScanning();
-      await chainState.rewind('test', 1000);
-      removeStub.resetHistory();
 
-      await explorerService.handleChainReorg({ fork: { height: 1001 }, depth: 1 });
+      expect(fetched).to.deep.equal([1004, 1003, 1004, 1005]);
+      sinon.assert.calledWith(messages.replacePaymentsAbove, 1002, 1003);
+    });
 
-      sinon.assert.notCalled(removeStub);
+    it('rewinds explorerDeepRestoreBlocks below a block whose fork fluxd does not answer for', async () => {
+      sinon.stub(daemonServiceUtils, 'executeCall');
+      fluxdHolds(Infinity);
+      await scannedTo(1003);
+      fluxdHolds(1002, { answers: false });
+      daemonStatus.daemonSyncState.returns({ synced: true, height: 1005 });
+
+      await explorerService.startScanning();
+
+      sinon.assert.calledWith(messages.replacePaymentsAbove, 903, 1003);
+      expect(fetched.slice(0, 2)).to.deep.equal([1004, 904]);
+      expect([cursor, cursorHash]).to.deep.equal([1005, 'x1005']);
+    });
+
+    it('writes nothing of a block that does not follow the last block processed', async () => {
+      sinon.stub(daemonServiceUtils, 'executeCall');
+      fluxdHolds(Infinity);
+      await scannedTo(1003);
+      addressRecord.recordBlock.resetHistory();
+      fluxdHolds(1002);
+      onFetch = (height) => {
+        if (height === 1004) explorerService.stopScanning();
+      };
+      daemonStatus.daemonSyncState.returns({ synced: true, height: 1005 });
+
+      await explorerService.startScanning();
+
+      sinon.assert.notCalled(addressRecord.recordBlock);
+      expect(cursor).to.equal(1002);
     });
 
     it('lowers explorerSynced on a rewind, whatever the scan last published', async () => {
@@ -2227,6 +2316,51 @@ describe('explorerService tests', () => {
       expect(errorSpy.calledWithMatch(/Block processor recovery failed/)).to.equal(true);
     });
   });
+  describe('a bootstrap that fails', () => {
+    let clock;
+    let rewind;
+
+    beforeEach(() => {
+      clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      stubAddressRecord();
+      const db = { collection: () => ({}) };
+      sinon.stub(dbHelper, 'databaseConnection').returns({ db: () => db });
+      sinon.stub(dbHelper, 'countInDatabase').resolves(1);
+      sinon.stub(dbHelper, 'dropCollection').resolves();
+      sinon.stub(dbHelper, 'ensureIndexes').resolves();
+      sinon.stub(dbHelper, 'updateOneInDatabase').resolves();
+      rewind = sinon.stub(chainState, 'rewind').resolves(0);
+      sinon.stub(daemonServiceBlockchainRpcs, 'getBlockCount').resolves({ value: 2_600_000 });
+      sinon.stub(daemonStatus, 'isInsightExplorer').returns(true);
+      sinon.stub(daemonServiceUtils, 'executeCall').resolves({ status: 'error', data: { message: 'test: work queue depth exceeded' } });
+      sinon.stub(serviceHelper, 'delay').resolves();
+      messages.clearPayments.resolves({ kept: 0, removed: 0 });
+    });
+
+    afterEach(async () => {
+      await explorerService.stopScanning();
+      explorerService.setIsInInitiationOfBP(false);
+      clock.restore();
+      sinon.restore();
+    });
+
+    it('leaves nothing scanned and does not start the scan', async () => {
+      await explorerService.initiateBlockProcessor();
+
+      sinon.assert.notCalled(dbHelper.updateOneInDatabase);
+      expect(explorerService.scanning()).to.equal(false);
+    });
+
+    it('starts the block processor again after a minute', async () => {
+      await explorerService.initiateBlockProcessor();
+      expect(rewind.callCount).to.equal(1);
+
+      await clock.tickAsync(60_000);
+
+      expect(rewind.callCount).to.equal(2);
+    });
+  });
+
   describe('the hashblockheight subscriber', () => {
     it('carries the pushed height into the scan request, so the drain never trusts the cache alone', async () => {
       // The push handler chain is synchronous and ordered by registration:
@@ -2249,32 +2383,6 @@ describe('explorerService tests', () => {
       handler.onMessage({ height: 2_100_777 });
       expect(fresh.pushedTip(), 'the drain floors on the height the push carried').to.equal(2_100_777);
       await fresh.stopScanning();
-    });
-  });
-
-  describe('checkAndHandleReorgs', () => {
-    const START = 2_000_000;
-
-    // A fresh module: no tip checked yet and no daemon version cached.
-    async function tipsAskedFrom(version) {
-      const getChainTips = sinon.stub().resolves({ value: [] });
-      const fresh = proxyquire('../../ZelBack/src/services/explorerService', {
-        './daemonService/daemonServiceControlRpcs': { getInfo: sinon.stub().resolves({ value: { version } }) },
-        './daemonService/daemonServiceBlockchainRpcs': { ...daemonServiceBlockchainRpcs, getChainTips },
-      });
-      await fresh.checkAndHandleReorgs(null, START);
-      await fresh.checkAndHandleReorgs(null, START + 200);
-      return getChainTips.args;
-    }
-
-    afterEach(() => sinon.restore());
-
-    it('asks a daemon that takes a height for the tips above the last check', async () => {
-      expect(await tipsAskedFrom(7_020_051)).to.deep.equal([[START]]);
-    });
-
-    it('asks an older daemon for every tip', async () => {
-      expect(await tipsAskedFrom(7_020_050)).to.deep.equal([[null]]);
     });
   });
 

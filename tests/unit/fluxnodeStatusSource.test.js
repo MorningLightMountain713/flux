@@ -18,7 +18,6 @@ describe('fluxnodeStatusSource', () => {
 
   const TOPICS = {
     hashBlockHeight: 'hashblockheight',
-    chainReorg: 'chainreorg',
     fluxnodeListDelta: 'fluxnodelistdelta',
     fluxnodeStatus: 'fluxnodestatus',
   };

@@ -15,7 +15,7 @@ describe('daemonSubscriptionService tests', () => {
   let getConfigValueStub;
   let publishStub;
 
-  const ALL_TOPICS = ['hashblockheight', 'chainreorg', 'fluxnodelistdelta', 'fluxnodestatus'];
+  const ALL_TOPICS = ['hashblockheight', 'fluxnodelistdelta', 'fluxnodestatus'];
 
   function publishedAs(name) {
     return publishStub.getCalls().filter((call) => call.args[0] === name).map((call) => call.args[1]);
@@ -93,7 +93,7 @@ describe('daemonSubscriptionService tests', () => {
       expect(service.start()).to.equal(true);
 
       expect(capturedSubscriberOptions.topics).to.eql([
-        'hashblockheight', 'chainreorg', 'fluxnodelistdelta',
+        'hashblockheight', 'fluxnodelistdelta',
       ]);
     });
 
@@ -120,11 +120,11 @@ describe('daemonSubscriptionService tests', () => {
     it('should deliver to every handler registered for a topic', () => {
       const first = sinon.stub();
       const second = sinon.stub();
-      service.subscribe('chainreorg', { onMessage: first });
-      service.subscribe('chainreorg', { onMessage: second });
+      service.subscribe('fluxnodestatus', { onMessage: first });
+      service.subscribe('fluxnodestatus', { onMessage: second });
       service.start();
 
-      capturedSubscriberOptions.onMessage('chainreorg', { depth: 2 }, 1);
+      capturedSubscriberOptions.onMessage('fluxnodestatus', { tier: 'CUMULUS' }, 1);
 
       sinon.assert.calledOnce(first);
       sinon.assert.calledOnce(second);
@@ -135,7 +135,7 @@ describe('daemonSubscriptionService tests', () => {
       service.subscribe('hashblockheight', { onMessage });
       service.start();
 
-      capturedSubscriberOptions.onMessage('chainreorg', {}, 1);
+      capturedSubscriberOptions.onMessage('fluxnodestatus', {}, 1);
 
       sinon.assert.notCalled(onMessage);
     });
@@ -292,7 +292,7 @@ describe('daemonSubscriptionService tests', () => {
     it('should announce nothing for a topic nobody subscribed to', () => {
       service.start();
 
-      capturedSubscriberOptions.onGap('chainreorg', 1);
+      capturedSubscriberOptions.onGap('fluxnodestatus', 1);
 
       expect(publishedAs('daemon:resync')).to.eql([]);
     });
@@ -414,7 +414,7 @@ describe('daemonSubscriptionService tests', () => {
     });
 
     it('should reject a handler with no onMessage', () => {
-      expect(() => service.subscribe('chainreorg', {})).to.throw('needs an onMessage handler');
+      expect(() => service.subscribe('fluxnodestatus', {})).to.throw('needs an onMessage handler');
     });
   });
 });

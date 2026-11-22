@@ -141,27 +141,6 @@ describe('fluxdZmqDecoders tests', () => {
     });
   });
 
-  describe('decodeChainReorg tests', () => {
-    it('should decode all three tips and derive depth', () => {
-      const payload = Buffer.concat([
-        hashBytes(0x0a), uint32(2000),
-        hashBytes(0x0b), uint32(2001),
-        hashBytes(0x0c), uint32(1997),
-      ]);
-
-      const result = decoders.decodeChainReorg(payload);
-
-      expect(result.oldTip).to.eql({ hash: '0a'.repeat(32), height: 2000 });
-      expect(result.newTip).to.eql({ hash: '0b'.repeat(32), height: 2001 });
-      expect(result.fork).to.eql({ hash: '0c'.repeat(32), height: 1997 });
-      expect(result.depth).to.equal(3);
-    });
-
-    it('should reject a payload that is not 108 bytes', () => {
-      expect(() => decoders.decodeChainReorg(Buffer.alloc(76))).to.throw('must be 108 bytes');
-    });
-  });
-
   describe('decodeFluxnodeListDelta tests', () => {
     it('should decode an empty delta', () => {
       const result = decoders.decodeFluxnodeListDelta(deltaBytes());

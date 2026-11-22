@@ -173,6 +173,34 @@ describe('chainState', () => {
       sinon.assert.calledOnceWithExactly(messages.replacePaymentsAbove, 800, 800);
     });
 
+    it('leaves the cursor and the hash of its block alone when it rewinds to the cursor', async () => {
+      await chainState.rewind('restore at start', ({ cursor: at }) => at);
+
+      sinon.assert.notCalled(updateStub);
+    });
+
+    it('writes a target block\'s hash with the cursor', async () => {
+      await chainState.rewind('test', { height: 900, hash: 'h900' });
+
+      sinon.assert.calledOnceWithMatch(updateStub, sinon.match.any, 'scannedheight', sinon.match.any,
+        { $set: { generalScannedHeight: 900, generalScannedHash: 'h900' } });
+    });
+
+    it('removes the stored hash when it moves the cursor to a height alone', async () => {
+      await chainState.rewind('test', 900);
+
+      sinon.assert.calledOnceWithMatch(updateStub, sinon.match.any, 'scannedheight', sinon.match.any,
+        { $set: { generalScannedHeight: 900 }, $unset: { generalScannedHash: '' } });
+    });
+
+    it('writes no hash for a target block above the cursor', async () => {
+      cursor = 800;
+
+      await chainState.rewind('test', { height: 900, hash: 'h900' });
+
+      sinon.assert.notCalled(updateStub);
+    });
+
     it('asks a target function with the cursor it read under the lock', async () => {
       const target = sinon.stub().returns(950);
 
