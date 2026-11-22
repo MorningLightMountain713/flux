@@ -305,7 +305,7 @@ export async function waitForDaemonRecovered(node, timeout = 30000, opts) {
 }
 
 // Daemon subscription layer. `source` is the module name a mode belongs to
-// ('chainTipSource', 'nodeListSource', 'reorgSource', 'fluxnodeStatusSource') and
+// ('chainTipSource', 'nodeListSource', 'fluxnodeStatusSource') and
 // `mode` is 'push' or 'poll'. Reasons are stable tokens, never prose.
 export async function waitForSubscriptionsStarted(node, predicate = () => true, timeout = 60000, opts) {
   return node.waitForEvent('daemon:subscriptionsStarted', predicate, timeout, opts);
@@ -327,8 +327,11 @@ export async function waitForDeltaRefused(node, predicate = () => true, timeout 
   return node.waitForEvent('daemon:deltaRefused', predicate, timeout, opts);
 }
 
-export async function waitForReorg(node, predicate = () => true, timeout = 30000, opts) {
-  return node.waitForEvent('daemon:reorg', predicate, timeout, opts);
+// The explorer found a block that does not follow the last block it processed and
+// rewound to `restoredTo`: the fork when `forkFound`, else explorerDeepRestoreBlocks
+// below `parentHeight`. Seen at the first block mined on the new branch.
+export async function waitForReorganised(node, predicate = () => true, timeout = 120000, opts) {
+  return node.waitForEvent('explorer:reorganised', predicate, timeout, opts);
 }
 
 export async function waitForResync(node, predicate = () => true, timeout = 30000, opts) {

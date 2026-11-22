@@ -13,8 +13,8 @@ import {
   bootPolicyFleet, register, expectAccepted, expectRefused,
 } from '../framework/policy-suite.js';
 import { mintDefinition, policyProcessed } from '../framework/policy-chain.js';
-import { reorgChain, getState } from '../framework/daemon-control.js';
-import { waitForBlockProcessed } from '../framework/wait.js';
+import { advanceBlock, reorgChain, getState } from '../framework/daemon-control.js';
+import { waitForBlockProcessed, waitForReorganised } from '../framework/wait.js';
 
 describe('Policy: a grant a reorg removes from the chain is gone from every node', function () {
   let env;
@@ -41,11 +41,17 @@ describe('Policy: a grant a reorg removes from the chain is gone from every node
     this.timeout(300000);
     const before = await getState();
     const beforeReorg = env.clients.map((c) => c.getLastEventId());
-    // the new branch forks under the grant's block and reaches the same tip height
+    // the new branch forks under the grant's block and reaches the same tip height;
+    // the block at the grant's height on it carries no policy message
     const reorg = await reorgChain({ forkHeight: grantHeight - 1, newHeight: before.currentHeight });
-    // each node processes the new tip; the block at the grant's height on the
-    // new branch carries no policy message
-    await Promise.all(env.clients.map((c) => waitForBlockProcessed(c, (d) => d.height >= reorg.newTip.height, 120000)));
+    // the next block is the first a node can see the new branch from
+    await advanceBlock();
+    await Promise.all(env.clients.map((c, i) => waitForReorganised(
+      c, (d) => d.restoredTo === grantHeight - 1, 120000, { afterId: beforeReorg[i] },
+    )));
+    await Promise.all(env.clients.map((c, i) => waitForBlockProcessed(
+      c, (d) => d.height === reorg.newTip.height + 1, 120000, { afterId: beforeReorg[i] },
+    )));
     // A reorg rewinds the chain state and takes the registry down with it; a
     // route refuses while it is inconsistent, which is not the policy's answer.
     await Promise.all(env.clients.map((c, i) => c.waitForEvent(

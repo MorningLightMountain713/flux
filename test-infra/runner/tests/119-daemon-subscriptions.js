@@ -10,7 +10,7 @@ import {
 } from '../framework/daemon-control.js';
 import {
   waitForDaemonReady, waitForSubscriptionsStarted, waitForSubscriptionMode, waitForBlockProcessed,
-  waitForListAnchored, waitForDeltaApplied, waitForDeltaRefused, waitForReorg,
+  waitForListAnchored, waitForDeltaApplied, waitForDeltaRefused, waitForReorganised,
   waitForResync, waitFor, assertNoEvent, waitForOwnStatus,
 } from '../framework/wait.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
@@ -44,12 +44,15 @@ describe('Daemon subscriptions: the push path', function () {
     await env?.teardown();
   });
 
-  it('should subscribe to every topic the daemon publishes', async function () {
+  // hashblock is the config key FluxOS reads to know the daemon publishes at all;
+  // chainreorg it does not consume, as the explorer finds a reorganisation from the
+  // blocks themselves.
+  it('should subscribe to every topic it consumes that the daemon publishes', async function () {
     this.timeout(60000);
 
     const started = await waitForSubscriptionsStarted(client);
 
-    expect(started.data.topics).to.have.members(ALL_ZMQ_TOPICS.filter((t) => t !== 'hashblock'));
+    expect(started.data.topics).to.have.members(ALL_ZMQ_TOPICS.filter((t) => !['hashblock', 'chainreorg'].includes(t)));
     expect(started.data.endpoint).to.contain(':16123');
   });
 
@@ -60,7 +63,6 @@ describe('Daemon subscriptions: the push path', function () {
     // silently polling while the others push is exactly the failure worth catching.
     await waitForSubscriptionMode(client, 'chainTipSource', 'push');
     await waitForSubscriptionMode(client, 'nodeListSource', 'push');
-    await waitForSubscriptionMode(client, 'reorgSource', 'push');
   });
 
   it('should anchor the node list from the atomic snapshot', async function () {
@@ -302,51 +304,62 @@ describe('Daemon subscriptions: reorgs', function () {
     await env?.teardown();
   });
 
-  it('should report the fork height, which nothing else supplies', async function () {
-    this.timeout(90000);
+  // Every test reorganises a chain whose tip the scan has processed.
+  async function scannedToTip() {
+    const { currentHeight } = await getState();
+    await waitForBlockProcessed(client, (d) => d.height === currentHeight, 120000);
+  }
 
-    const before = await getState();
-    const seen = waitForReorg(client);
+  it('should rewind the scan to the fork once the next block shows it', async function () {
+    this.timeout(180000);
+
+    await scannedToTip();
+    const mark = client.getLastEventId();
     const reorg = await reorgChain({ depth: 3 });
+    await advanceBlock();
 
-    const event = (await seen).data;
-    expect(event.forkHeight).to.equal(reorg.fork.height);
-    expect(event.oldTipHeight).to.equal(before.currentHeight);
-    expect(event.depth).to.be.greaterThan(0);
+    const event = (await waitForReorganised(client, (d) => d.restoredTo === reorg.fork.height, 120000, { afterId: mark })).data;
+    expect(event.forkFound).to.equal(true);
+    expect(event.parentHeight).to.equal(reorg.oldTip.height);
   });
 
-  it('should accept a replacement block at the same height', async function () {
-    this.timeout(90000);
+  it('should take a replacement block at the same height, seen from the block after it', async function () {
+    this.timeout(180000);
 
+    await scannedToTip();
     const before = await getState();
-    // The reorg is driven first and its own fork height identifies the event. The
-    // previous test's reorg also left the tip where it found it, so an unpinned wait
-    // is satisfied by that one and this test proves nothing.
+    const mark = client.getLastEventId();
     const reorg = await reorgChain({ depth: 1, newHeight: before.currentHeight });
-    const event = (await waitForReorg(client, (d) => d.forkHeight === reorg.fork.height)).data;
-
-    expect(event.newTipHeight).to.equal(event.oldTipHeight);
-    expect(event.newTipHeight).to.equal(before.currentHeight);
 
     // Same height, different block — identity is the hash, never the number.
     const after = await getState();
+    expect(after.currentHeight).to.equal(before.currentHeight);
     expect(after.bestBlockHash).to.not.equal(before.bestBlockHash);
+
+    // Nothing above the scan to process: the replacement is not looked at yet.
+    await assertNoEvent(client, 'explorer:reorganised', () => true, 5000, { afterId: mark });
+
+    await advanceBlock();
+    await waitForReorganised(client, (d) => d.restoredTo === reorg.fork.height && d.forkFound, 120000, { afterId: mark });
   });
 
-  it('should accept a chain that got shorter', async function () {
-    this.timeout(90000);
+  it('should keep tracking a chain that got shorter, and rewind the scan once it grows past it', async function () {
+    this.timeout(240000);
 
+    await scannedToTip();
     const before = await getState();
+    const mark = client.getLastEventId();
     const reorg = await reorgChain({ depth: 4, newHeight: before.currentHeight - 2 });
-    const event = (await waitForReorg(client, (d) => d.forkHeight === reorg.fork.height)).data;
-
-    expect(event.newTipHeight).to.be.lessThan(event.oldTipHeight);
 
     // The list has to keep tracking a tip that moved backwards.
     const target = (await getState()).currentHeight + 1;
     const applied = waitForDeltaApplied(client, (d) => d.toHeight === target);
     await advanceBlock();
-    expect((await applied).data.toHeight).to.be.greaterThan(event.newTipHeight);
+    expect((await applied).data.toHeight).to.be.greaterThan(reorg.newTip.height);
+
+    // The scan meets the new branch at the first block above what it processed.
+    await advanceBlocks(2);
+    await waitForReorganised(client, (d) => d.restoredTo === reorg.fork.height && d.forkFound, 120000, { afterId: mark });
   });
 });
 

@@ -41,7 +41,7 @@ import {
   advanceBlocks, getState, queueAppTx, reorgChain, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
 import {
-  assertNoEvent, waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorg,
+  assertNoEvent, waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorganised,
 } from '../framework/wait.js';
 
 const NODES = 6;
@@ -275,8 +275,9 @@ describe('an app with content slots sold while it runs', function () {
 
     const mark = env.clients[registrar].getLastEventId();
     await reorgChain({ forkHeight });
-    await waitForReorg(env.clients[registrar], (d) => d.forkHeight === forkHeight, 60000, { afterId: mark });
+    // The next block is the first a node can see the new branch from.
     await advanceBlocks(1);
+    await waitForReorganised(env.clients[registrar], (d) => d.restoredTo === forkHeight, 120000, { afterId: mark });
     // The resale names the buyer's manifest, so the standing manifest reads the
     // same before the rewind and after it: the row is what shows it undone.
     await view.listedEverywhere(saleHash, nodes, 'every node lists the sale again');

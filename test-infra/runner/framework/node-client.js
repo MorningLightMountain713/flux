@@ -249,7 +249,6 @@ export function nodeClient(nodeNum) {
         'ipLocation:baselineInstalled',
         'ipLocation:baselineAdopted',
         'daemon:recovered',
-        'daemon:reorg',
         'daemon:resync',
         'daemon:resyncSkipped',
         'daemon:socketDropped',

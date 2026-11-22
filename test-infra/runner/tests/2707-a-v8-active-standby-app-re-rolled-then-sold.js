@@ -41,7 +41,7 @@ import {
   advanceBlocks, getState, queueAppTx, reorgChain, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
 import {
-  waitFor, waitForChainFollowed, waitForDaemonReady, waitForReconcileActuated, waitForReorg,
+  waitFor, waitForChainFollowed, waitForDaemonReady, waitForReconcileActuated, waitForReorganised,
 } from '../framework/wait.js';
 import { generationRecordHash } from '@runonflux/flux-spec';
 
@@ -280,8 +280,9 @@ describe('a v8 activeStandby app re-rolled, then sold', function () {
 
     const mark = env.clients[registrar].getLastEventId();
     await reorgChain({ forkHeight });
-    await waitForReorg(env.clients[registrar], (d) => d.forkHeight === forkHeight, 60000, { afterId: mark });
+    // The next block is the first a node can see the new branch from.
     await advanceBlocks(1);
+    await waitForReorganised(env.clients[registrar], (d) => d.restoredTo === forkHeight, 120000, { afterId: mark });
     await view.listedEverywhere(before, nodes, 'every node lists the sale again');
     await standingEverywhere(generationRecordHash(buyersRecord), nodes, 'the buyer\'s record stands again');
     await startTicker();

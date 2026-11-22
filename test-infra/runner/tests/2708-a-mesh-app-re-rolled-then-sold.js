@@ -37,7 +37,7 @@ import { appView } from '../framework/app-view.js';
 import {
   advanceBlocks, getState, queueAppTx, reorgChain, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
-import { waitFor, waitForAppInstalled, waitForChainFollowed, waitForReorg } from '../framework/wait.js';
+import { waitFor, waitForAppInstalled, waitForChainFollowed, waitForReorganised } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid, generationRecordHash } from '@runonflux/flux-spec';
 
 const NODES = 3;
@@ -247,8 +247,9 @@ describe('a mesh app re-rolled, then sold', function () {
 
     const mark = env.clients[registrar].getLastEventId();
     await reorgChain({ forkHeight });
-    await waitForReorg(env.clients[registrar], (d) => d.forkHeight === forkHeight, 60000, { afterId: mark });
+    // The next block is the first a node can see the new branch from.
     await advanceBlocks(1);
+    await waitForReorganised(env.clients[registrar], (d) => d.restoredTo === forkHeight, 120000, { afterId: mark });
     await view.listedEverywhere(buyersUpdate, all(), 'every node lists the buyer\'s update again');
     for (const i of all()) {
       // eslint-disable-next-line no-await-in-loop

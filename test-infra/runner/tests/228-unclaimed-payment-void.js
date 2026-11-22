@@ -11,7 +11,7 @@ import { dbClient } from '../framework/db-client.js';
 import {
   advanceBlocks, getState, queueAppTx, reorgChain, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
-import { waitFor, waitForBlockProcessed, waitForReorg } from '../framework/wait.js';
+import { waitFor, waitForBlockProcessed, waitForReorganised } from '../framework/wait.js';
 import {
   bootstrapAvailabilityKey, publishVoid, VOID_WINDOW_OPENS_AFTER_BLOCKS,
 } from '../framework/unclaimed-payment-helper.js';
@@ -181,9 +181,11 @@ describe('Unclaimed payment void', function () {
   it('gives the hash back on a rewind that drops the void, and decides the contents it holds', async function () {
     this.timeout(240000);
     const forkHeight = voidHeight - 1;
-    const seen = waitForReorg(env.clients[1], (d) => d.forkHeight === forkHeight, 60000);
+    const mark = env.clients[1].getLastEventId();
     await reorgChain({ forkHeight });
-    await seen;
+    // The next block is the first a node can see the new branch from.
+    await advanceBlocks(1);
+    await waitForReorganised(env.clients[1], (d) => d.restoredTo === forkHeight, 120000, { afterId: mark });
 
     await waitFor(
       async () => (await db(1).appHashRecord(withheld.hash))?.voided !== true,

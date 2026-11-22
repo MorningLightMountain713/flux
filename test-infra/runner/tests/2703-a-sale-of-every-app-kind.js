@@ -47,7 +47,7 @@ import {
   advanceBlocks, getState, queueAppTx, reorgChain, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
 import {
-  waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorg,
+  waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorganised,
 } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
 
@@ -441,8 +441,9 @@ describe('a sale of every app kind that carries no content', function () {
 
     const mark = env.clients[registrar].getLastEventId();
     await reorgChain({ forkHeight });
-    await waitForReorg(env.clients[registrar], (d) => d.forkHeight === forkHeight, 60000, { afterId: mark });
+    // The next block is the first a node can see the new branch from.
     await advanceBlocks(1);
+    await waitForReorganised(env.clients[registrar], (d) => d.restoredTo === forkHeight, 120000, { afterId: mark });
     for (const kind of kinds) {
       // eslint-disable-next-line no-await-in-loop
       await listedEverywhere(kind, kind.updated.hash, nodes, 'every node lists the buyer\'s update again');
