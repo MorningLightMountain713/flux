@@ -18,6 +18,7 @@ const ALLOWED = {
   'services/appMessaging/messageStore.js': 'stores a received message\'s contents',
   'services/appMessaging/appHashSyncService.js': 'which paid hashes this node holds',
   'services/appMessaging/temporaryPoolSweep.js': 'the pool\'s payment windows',
+  'services/appMessaging/replacedPayments.js': 'ends a payment a reorganisation replaced once it will not be mined',
   'services/appMessaging/temporaryMessageRecord.js': 'writes an admitted message into the pool',
   'services/appMessaging/tempMessageHold.js': 'whether a held message is paid, and whether a paid one is not yet stored',
   'services/appMessaging/unpaidAdmission.js': 'counts an unpaid sender\'s pooled messages',
