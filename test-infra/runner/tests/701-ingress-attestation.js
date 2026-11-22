@@ -51,7 +51,7 @@ function getAttestationsByApp(node, name, zelidauth) {
 }
 
 // fluxteam-only: recover { observed, asserted } from a record's sealed note.
-function decryptSource(record) {
+async function decryptSource(record) {
   return openIngressNote(record.sealed, ftPrivateKey);
 }
 
@@ -116,7 +116,7 @@ describe('82 ingress attestation - capture, gossip, gating, backfill', function 
     expect(record.sealed, 'record carries the sealed envelope').to.be.an('object');
     expect(record.sealed.kid).to.equal(FT_KID);
     expect(record).to.not.have.property('observed');
-    expect(decryptSource(record).observed.ip, 'fluxteam decrypts the observed source').to.be.a('string').with.length.greaterThan(0);
+    expect((await decryptSource(record)).observed.ip, 'fluxteam decrypts the observed source').to.be.a('string').with.length.greaterThan(0);
 
     // It gossiped to every peer, byte-identical (same ingress node, same sealed source, same signature).
     for (const i of [1, 2, 3, 4]) {
@@ -143,7 +143,7 @@ describe('82 ingress attestation - capture, gossip, gating, backfill', function 
     expect(authed.status).to.equal('success');
     expect(authed.data).to.have.length(1);
     const record = authed.data[0];
-    const sourceIp = decryptSource(record).observed.ip;
+    const sourceIp = (await decryptSource(record)).observed.ip;
 
     // ...but encryption-at-rest: even the fluxteam-served record is ciphertext — the source
     // address is not present in cleartext anywhere in what the node stores and serves.
@@ -235,7 +235,8 @@ describe('82 ingress attestation - capture, gossip, gating, backfill', function 
       expect(group.attestations.length, `group ${group.hash} has attestations`).to.be.greaterThan(0);
       const record = group.attestations[0];
       expect(record).to.not.have.property('observed');
-      expect(decryptSource(record).observed.ip).to.be.a('string').with.length.greaterThan(0);
+      // eslint-disable-next-line no-await-in-loop
+      expect((await decryptSource(record)).observed.ip).to.be.a('string').with.length.greaterThan(0);
     }
   });
 
