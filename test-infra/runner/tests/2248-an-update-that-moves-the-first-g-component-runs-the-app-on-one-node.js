@@ -48,10 +48,12 @@ describe('an update that moves the first g: component runs the app on one node',
     return (res.data ?? []).find((a) => a.name === appName)?.hash ?? null;
   };
 
-  // Whether node i has restarted each named component on request since event `from`.
+  // Whether node i has brought each named component up since event `from`: restarted
+  // on the update's request, or, for a component the update replaced, started anew,
+  // which settles that request.
   const restartedSince = (i, names, from) => names.every((name) => client(i).getEventBuffer().some((e) => e.id > from
     && e.event === 'reconciler:actuated' && e.data?.identifier === componentIdentifier(app, name)
-    && e.data?.action === 'restarted' && e.data?.reason === 'operatorRequested'));
+    && ((e.data?.action === 'restarted' && e.data?.reason === 'operatorRequested') || ['firstStart', 'restart'].includes(e.data?.action))));
 
   // Seeds the update and drives blocks until both holders are at it and one runs
   // exactly `expected`, then holds that. Returns the node that runs it. An update

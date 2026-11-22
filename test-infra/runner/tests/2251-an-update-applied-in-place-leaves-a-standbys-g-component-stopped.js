@@ -53,10 +53,12 @@ describe('an update applied in place leaves a standby\'s g: component stopped', 
   };
   const redeployed = (i, from) => client(i).getEventBuffer().some((e) => e.id > from
     && e.event === 'app:componentRedeployed' && e.data?.name === appName && e.data?.component === 'web');
-  // Whether node i has restarted each named component on request since event `from`.
+  // Whether node i has brought each named component up since event `from`: restarted
+  // on the update's request, or, for a component the update replaced, started anew,
+  // which settles that request.
   const restartedSince = (i, names, from) => names.every((name) => client(i).getEventBuffer().some((e) => e.id > from
     && e.event === 'reconciler:actuated' && e.data?.identifier === componentIdentifier(app, name)
-    && e.data?.action === 'restarted' && e.data?.reason === 'operatorRequested'));
+    && ((e.data?.action === 'restarted' && e.data?.reason === 'operatorRequested') || ['firstStart', 'restart'].includes(e.data?.action))));
   // What each holder runs, and so restarts when the update ends.
   const RUNS = { [PRIMARY]: ['db', 'web'], [STANDBY]: ['web'] };
 
