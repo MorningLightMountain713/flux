@@ -1086,18 +1086,18 @@ describe('dockerService tests', () => {
     const id = 'a'.repeat(64);
     let dockerStopStub;
     let dockerInspectStub;
-    let listContainersSpy;
+    let listing;
 
     beforeEach(() => {
       dockerStopStub = sinon.stub(Dockerode.Container.prototype, 'stop').resolves();
       dockerInspectStub = sinon.stub(Dockerode.Container.prototype, 'inspect').resolves({ State: { Running: true } });
-      listContainersSpy = sinon.spy(Dockerode.prototype, 'listContainers');
+      listing = stubListing([]);
+      listing.resetHistory();
     });
 
     afterEach(() => {
       dockerStopStub.restore();
       dockerInspectStub.restore();
-      listContainersSpy.restore();
     });
 
     it('asks docker to stop the container by its id, and asks it nothing else', async () => {
@@ -1107,7 +1107,7 @@ describe('dockerService tests', () => {
       expect(dockerStopStub.firstCall.thisValue.id).to.equal(id);
       expect(dockerStopStub.firstCall.args[0].abortSignal).to.be.an.instanceOf(AbortSignal);
       sinon.assert.notCalled(dockerInspectStub);
-      sinon.assert.notCalled(listContainersSpy);
+      sinon.assert.notCalled(listing);
     });
 
     it('resolves for a container already stopped', async () => {
