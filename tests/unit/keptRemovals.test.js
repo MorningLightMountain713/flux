@@ -19,6 +19,8 @@ describe('keptRemovals', () => {
   let canSendMessagesStub;
   let hostedKeysStub;
   let logStub;
+  let storeStub;
+  let signStub;
 
   beforeEach(() => {
     holdersStub = sinon.stub().resolves([]);
@@ -30,6 +32,10 @@ describe('keptRemovals', () => {
     canSendMessagesStub = sinon.stub().returns(true);
     hostedKeysStub = sinon.stub().resolves([]);
     logStub = { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() };
+    storeStub = sinon.stub().resolves({});
+    signStub = sinon.stub().callsFake(async (data) => JSON.stringify({
+      version: 1, timestamp: 1, pubKey: OWN_KEY, signature: 'sig', data,
+    }));
     keptRemovals = proxyquire('../../ZelBack/src/services/appLifecycle/keptRemovals', {
       config: asConfig({
         database: {
@@ -49,6 +55,8 @@ describe('keptRemovals', () => {
       '../fluxNetworkHelper': { getFluxNodePublicKey: ownKeyStub },
       '../appDatabase/appRecords': { hostedInstances: () => ({ keys: hostedKeysStub }) },
       '../appDatabase/registryManager': { signedHoldersOf: holdersStub },
+      '../appMessaging/messageStore': { storeAppStateEvent: storeStub, APP_STATE_EVENT_TYPES: { APPREMOVED: 'appremoved' } },
+      '../utils/fluxBroadcastHelper': { serialiseAndSignFluxBroadcast: signStub },
     });
   });
 
@@ -68,6 +76,52 @@ describe('keptRemovals', () => {
       expect(broadcastStub.firstCall.args[0]).to.include({ type: 'fluxappremoved', version: 1, appName: 'app', ip: ADDRESS, replica: 's1' });
       expect(broadcastStub.secondCall.args[0]).to.include({ type: 'fluxappremoved', appName: 'app', ip: ADDRESS });
       expect(broadcastStub.secondCall.args[0]).to.not.have.property('replica');
+    });
+
+    // As a peer records it on receipt: from then this node counts itself as not
+    // running the app.
+    it('records here the signed removal it sends', async () => {
+      broadcastStub.callsFake(async (data) => ({
+        version: 1, timestamp: 2, pubKey: OWN_KEY, signature: 'sig', data,
+      }));
+
+      await keptRemovals.sendRemoval('app', null, ADDRESS);
+
+      sinon.assert.calledOnce(storeStub);
+      const [type, { message, envelope }] = storeStub.firstCall.args;
+      expect(type).to.equal('appremoved');
+      expect(message).to.include({ type: 'fluxappremoved', appName: 'app', ip: ADDRESS });
+      expect(envelope).to.deep.equal({
+        version: 1, timestamp: 2, pubKey: OWN_KEY, signature: 'sig',
+      });
+    });
+
+    it('records nothing when it could not sign the removal', async () => {
+      broadcastStub.resolves(null);
+
+      await keptRemovals.sendRemoval('app', null, ADDRESS);
+
+      sinon.assert.notCalled(storeStub);
+    });
+  });
+
+  describe('recordUnannouncedRemoval', () => {
+    it('records here, signed from this node\'s address, a removal it cannot send', async () => {
+      await keptRemovals.recordUnannouncedRemoval('app', 's1', ADDRESS);
+
+      sinon.assert.notCalled(broadcastStub);
+      const [type, { message, envelope }] = storeStub.firstCall.args;
+      expect(type).to.equal('appremoved');
+      expect(message).to.include({ type: 'fluxappremoved', appName: 'app', ip: ADDRESS, replica: 's1' });
+      expect(envelope).to.include({ pubKey: OWN_KEY, signature: 'sig' });
+    });
+
+    it('logs a removal it cannot record, and does not throw', async () => {
+      storeStub.rejects(new Error('test: store refused'));
+
+      await keptRemovals.recordUnannouncedRemoval('app', null, ADDRESS);
+
+      sinon.assert.calledOnce(logStub.error);
     });
   });
 

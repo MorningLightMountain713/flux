@@ -13,6 +13,8 @@ const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSen
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const appRecords = require('../appDatabase/appRecords');
 const registryManager = require('../appDatabase/registryManager');
+const messageStore = require('../appMessaging/messageStore');
+const { serialiseAndSignFluxBroadcast } = require('../utils/fluxBroadcastHelper');
 
 function keptStore() {
   return {
@@ -21,20 +23,57 @@ function keptStore() {
   };
 }
 
+function removalMessage(appName, replica, ip) {
+  return {
+    type: 'fluxappremoved', version: 1, appName, ip, broadcastedAt: Date.now(),
+    ...(replica != null ? { replica } : {}),
+  };
+}
+
 /**
- * Sends this node's fluxappremoved for an app, from `ip`.
+ * Records this node's own signed fluxappremoved as a peer records one it is
+ * sent: from then on this node counts itself as not running the app.
+ * @param {{version: number, timestamp: number, pubKey: string, signature: string, data: object}} signed
+ * @returns {Promise<void>}
+ */
+async function recordRemoval(signed) {
+  const {
+    version, timestamp, pubKey, signature, data,
+  } = signed;
+  await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPREMOVED, {
+    message: data, envelope: { version, timestamp, pubKey, signature },
+  });
+}
+
+/**
+ * Sends this node's fluxappremoved for an app, from `ip`, and records it here.
  * @param {string} appName
  * @param {string|null} replica The replica removed; null for the loose instance.
  * @param {string} ip This node's socket address now.
  * @returns {Promise<void>}
  */
 async function sendRemoval(appName, replica, ip) {
-  const appRemovedMessage = {
-    type: 'fluxappremoved', version: 1, appName, ip, broadcastedAt: Date.now(),
-    ...(replica != null ? { replica } : {}),
-  };
   log.info(`Broadcasting appremoved message for ${appName} to the network`);
-  await fluxCommunicationMessagesSender.broadcastMessageToAll(appRemovedMessage);
+  const signed = await fluxCommunicationMessagesSender.broadcastMessageToAll(removalMessage(appName, replica, ip));
+  if (signed) await recordRemoval(signed);
+}
+
+/**
+ * Records here, signed from `ip`, a removal this node cannot announce now, so it
+ * counts itself as not running the app while the removal waits to be sent.
+ * Never throws.
+ * @param {string} appName
+ * @param {string|null} replica The replica removed; null for the loose instance.
+ * @param {string} ip This node's socket address now.
+ * @returns {Promise<void>}
+ */
+async function recordUnannouncedRemoval(appName, replica, ip) {
+  try {
+    const serialised = await serialiseAndSignFluxBroadcast(removalMessage(appName, replica, ip));
+    if (serialised) await recordRemoval(JSON.parse(serialised));
+  } catch (error) {
+    log.error(`${appName} removed, and its removal could not be recorded here: ${error.message}`);
+  }
 }
 
 /**
@@ -106,5 +145,6 @@ async function announceKeptRemovals(ip) {
 module.exports = {
   sendRemoval,
   keepRemoval,
+  recordUnannouncedRemoval,
   announceKeptRemovals,
 };

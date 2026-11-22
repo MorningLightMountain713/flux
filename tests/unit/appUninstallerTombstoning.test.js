@@ -276,6 +276,7 @@ describe('appUninstaller tombstoning teardown', () => {
           type: 'fluxappremoved', version: 1, appName, ip, ...(replica != null ? { replica } : {}),
         }),
         keepRemoval: sinon.stub().resolves(),
+        recordUnannouncedRemoval: sinon.stub().resolves(),
       },
       '../appDatabase/appRecords': stubs.appRecords,
       './instanceResourceObserver': stubs.instanceResourceObserver,

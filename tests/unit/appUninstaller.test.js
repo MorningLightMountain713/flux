@@ -29,6 +29,7 @@ describe('appUninstaller tests', () => {
   let broadcastAllStub;
   let canSendMessagesStub;
   let keepRemovalStub;
+  let recordUnannouncedStub;
   let dockerServiceStub;
   let installedStub;
   let registryStub;
@@ -89,6 +90,7 @@ describe('appUninstaller tests', () => {
     broadcastAllStub = sinon.stub().resolves();
     canSendMessagesStub = sinon.stub().returns(true);
     keepRemovalStub = sinon.stub().resolves();
+    recordUnannouncedStub = sinon.stub().resolves();
     globalStateStub = {
       abortInstall: sinon.stub(),
       installAborted: sinon.stub().returns(false),
@@ -212,6 +214,7 @@ describe('appUninstaller tests', () => {
           type: 'fluxappremoved', version: 1, appName, ip, ...(replica != null ? { replica } : {}),
         }),
         keepRemoval: keepRemovalStub,
+        recordUnannouncedRemoval: recordUnannouncedStub,
       },
       '../appDatabase/appRecords': {
         registry: () => registryStub,
@@ -706,6 +709,7 @@ describe('appUninstaller tests', () => {
       sinon.assert.called(canSendMessagesStub);
       sinon.assert.notCalled(broadcast);
       sinon.assert.calledOnceWithExactly(keepRemovalStub, 'leaving', null);
+      sinon.assert.calledOnceWithExactly(recordUnannouncedStub, 'leaving', null, '7.7.7.7:16127');
     });
 
     it('keeps the removal of the replica it names, while this node\'s address is unknown', async () => {
@@ -717,6 +721,7 @@ describe('appUninstaller tests', () => {
 
       sinon.assert.notCalled(broadcast);
       sinon.assert.calledOnceWithExactly(keepRemovalStub, 'pinned', 's1');
+      sinon.assert.notCalled(recordUnannouncedStub);
     });
 
     it('keeps nothing for a removal it sends', async () => {
