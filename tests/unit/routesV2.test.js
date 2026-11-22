@@ -430,6 +430,7 @@ describe('routesV2 - the /v2 surface', () => {
       ['a type that is not a message type', { type: 'zelappregister' }],
       ['no specification', { appSpecification: undefined }],
       ['a specification that is not an object', { appSpecification: 'myapp' }],
+      ['a timestamp given as text', { timestamp: '1760000000000' }],
     ]) {
       it(`refuses ${what} as a bad request, and checks nothing`, async () => {
         const res = await verify(message(over));
@@ -439,6 +440,13 @@ describe('routesV2 - the /v2 surface', () => {
         sinon.assert.notCalled(validateAppUpdate);
       });
     }
+
+    // The surface's bodies are JSON: a field is held to its JSON type, and the
+    // refusal names it.
+    it('names the field a refusal is for', async () => {
+      const res = await verify(message({ timestamp: '1760000000000' }));
+      expect(res.body.error.message).to.equal('timestamp is not a whole number');
+    });
 
     it('answers 422 with the reason for a message its submission would refuse', async () => {
       validateAppRegistration.rejects(new Error('App x requests 5 instances but only 2 eligible nodes exist'));
