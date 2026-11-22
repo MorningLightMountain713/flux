@@ -299,21 +299,42 @@ async function enforceNodePlacement(trigger) {
 }
 
 /**
+ * The placement question, asked every BOOT_STEP_RETRY_MS until the rows can be
+ * read, the first time one step from now: they have just failed to.
+ * @param {string} localSocketAddr
+ * @param {number} deadline ms epoch
+ * @returns {Promise<{placed: boolean, why: string}>}
+ * @throws {BootAppsReconcileTimeout} When the rows have not been read by `deadline`.
+ */
+async function readPlacementBy(localSocketAddr, deadline) {
+  for (;;) {
+    if (Date.now() + BOOT_STEP_RETRY_MS >= deadline) throw new BootAppsReconcileTimeout();
+    // eslint-disable-next-line no-await-in-loop
+    await serviceHelper.delay(BOOT_STEP_RETRY_MS);
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await readPlacement(localSocketAddr);
+    } catch (error) {
+      log.error(`appStartupManager - placement check failed, asking again in ${BOOT_STEP_RETRY_MS / 1000}s: ${error.message}`);
+    }
+  }
+}
+
+/**
  * Decides the apps boot held in globalState.unconfirmedApps because the
- * placement question could not be answered, asking it every BOOT_STEP_RETRY_MS
- * until it can. Placed: each app still held is released and handed to the
- * reconciler. Not placed: every installed app is removed. An app whose hold has
- * ended by then - uninstalled meanwhile, perhaps installed again since - is not
- * this check's to decide, and it does nothing to it.
+ * placement question could not be answered. Placed: each app still held is
+ * released and handed to the reconciler. Not placed: every installed app is
+ * removed. An app whose hold has ended by then - uninstalled meanwhile, perhaps
+ * installed again since - is not this check's to decide, and it does nothing to it.
  * @param {Map<string, symbol>} holds app name -> the hold boot set for it
  * @param {string} localSocketAddr
- * @returns {Promise<void>}
- * @throws {BootAppsReconcileTimeout} When the record has not answered by `deadline`.
+ * @param {number} deadline ms epoch
+ * @returns {Promise<boolean>} Whether the node is placed.
+ * @throws {BootAppsReconcileTimeout} When the rows have not been read by `deadline`.
  */
-async function confirmHeldApps(holds, localSocketAddr) {
+async function confirmHeldApps(holds, localSocketAddr, deadline) {
   const isHeld = (appName) => globalState.unconfirmedApps.get(appName) === holds.get(appName);
-  await serviceHelper.delay(BOOT_STEP_RETRY_MS);
-  const { placed, why } = await untilSucceeds('Placement check', () => readPlacement(localSocketAddr));
+  const { placed, why } = await readPlacementBy(localSocketAddr, deadline);
   // eslint-disable-next-line no-restricted-syntax
   for (const appName of holds.keys()) {
     // eslint-disable-next-line no-await-in-loop
@@ -332,7 +353,7 @@ async function confirmHeldApps(holds, localSocketAddr) {
         appReconciler.enqueueApp(appName);
       }
     }
-    return;
+    return true;
   }
   log.warn(`appStartupManager - placement check (boot): ${why}; removing every app, no broadcast`);
   holds.forEach((hold, appName) => fluxEventBus.publish('boot:appConfirmed', { name: appName, valid: false }));
@@ -342,6 +363,7 @@ async function confirmHeldApps(holds, localSocketAddr) {
   } finally {
     holds.forEach((hold, appName) => { if (isHeld(appName)) globalState.unconfirmedApps.delete(appName); });
   }
+  return false;
 }
 
 /**
@@ -351,8 +373,10 @@ async function confirmHeldApps(holds, localSocketAddr) {
  *   which expands it to per-component reconciles through the deployment layer
  *   (replicated components hold at awaitingController until a decider speaks).
  * - Not placed: every installed app was removed by the question itself.
- * - Unanswerable: each app with a stopped container is held stopped until the
- *   question can be answered, then decided as above (confirmHeldApps).
+ * - Unanswerable: every installed app, running or stopped, is held until the
+ *   question can be answered, then decided as above (confirmHeldApps); this
+ *   returns only once it is. Not answered by system.bootAppsReconcileTimeoutMs,
+ *   it throws BootAppsReconcileTimeout and the caller removes every app.
  * @returns {Promise<Object>} Results of the reconciliation
  */
 async function reconcileAppsOnBoot({ placement: decided = null } = {}) {
@@ -361,7 +385,7 @@ async function reconcileAppsOnBoot({ placement: decided = null } = {}) {
     appsEnqueued: [],
     appsSkippedNotInstalled: [],
     appsRemoved: [],
-    appsUnconfirmed: [], // location unreadable: held stopped until it can be read
+    appsUnconfirmed: [], // placement unanswerable: held until it can be answered
     appsFailed: [],
   };
 
@@ -430,60 +454,49 @@ async function reconcileAppsOnBoot({ placement: decided = null } = {}) {
       return results;
     }
 
-    if (stoppedContainers.length === 0) {
-      log.info('appStartupManager - No stopped containers found');
-      return results;
-    }
-
-    log.info(`appStartupManager - Found ${stoppedContainers.length} stopped Flux containers, belonging to ${appsWithStoppedContainers.size} app(s)`);
-
-    // Whether the network still places this node is not known, so no stopped app
-    // is started or removed until it is.
-    const holds = new Map();
-
-    // Process each app
-    // eslint-disable-next-line no-restricted-syntax
-    for (const appName of appsWithStoppedContainers) {
-      if (Date.now() >= deadline) throw new BootAppsReconcileTimeout();
-      results.appsChecked += 1;
-
-      log.info(`appStartupManager - Checking app ${appName}`);
-
-      // Check if app is installed
-      if (!installedAppNames.has(appName)) {
-        log.warn(`appStartupManager - App ${appName} not in installed apps list, skipping all its containers`);
-        results.appsSkippedNotInstalled.push(appName);
-        // eslint-disable-next-line no-continue
-        continue;
-      }
-
-      if (placement.placed === null) {
-        log.warn(`appStartupManager - App ${appName}: the placement check could not be answered, held stopped until it can be`);
+    // Whether the network still places this node is not known: every installed
+    // app, running or stopped, is held - not started, not announced, no request
+    // about it taken - and boot does not settle until the question answers or
+    // its deadline passes.
+    if (placement.placed === null) {
+      const holds = new Map();
+      installedApps.forEach((appName) => {
+        log.warn(`appStartupManager - App ${appName}: the placement check could not be answered, held until it can be`);
         const hold = Symbol(appName);
         globalState.unconfirmedApps.set(appName, hold);
         holds.set(appName, hold);
         fluxEventBus.publish('boot:appUnconfirmed', { name: appName });
         results.appsUnconfirmed.push(appName);
-        // eslint-disable-next-line no-continue
-        continue;
-      }
-
-      // App has valid location - hand it to the reconciler, which expands it
-      // to per-component reconciles through the deployment layer (component
-      // names for encrypted v9 specs only exist behind decryption, which the
-      // reconciler defer-retries until fluxbenchd serves it). It actuates once
-      // the boot gate opens and applies desired-state + restart policy;
-      // replicated components hold at awaitingController until a decider
-      // speaks.
-      log.info(`appStartupManager - App ${appName} has valid location, queued for reconcile`);
-      appReconciler.enqueueApp(appName);
-      results.appsEnqueued.push(appName);
-    }
-
-    if (holds.size) {
+      });
       const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
-      confirmHeldApps(holds, localSocketAddr)
-        .catch((error) => log.error(`appStartupManager - the placement check of the held apps stopped: ${error.message}`));
+      if (!await confirmHeldApps(holds, localSocketAddr, deadline)) return results;
+    } else {
+      if (stoppedContainers.length === 0) {
+        log.info('appStartupManager - No stopped containers found');
+        return results;
+      }
+      log.info(`appStartupManager - Found ${stoppedContainers.length} stopped Flux containers, belonging to ${appsWithStoppedContainers.size} app(s)`);
+      // eslint-disable-next-line no-restricted-syntax
+      for (const appName of appsWithStoppedContainers) {
+        if (Date.now() >= deadline) throw new BootAppsReconcileTimeout();
+        results.appsChecked += 1;
+        log.info(`appStartupManager - Checking app ${appName}`);
+        if (!installedAppNames.has(appName)) {
+          log.warn(`appStartupManager - App ${appName} not in installed apps list, skipping all its containers`);
+          results.appsSkippedNotInstalled.push(appName);
+          // eslint-disable-next-line no-continue
+          continue;
+        }
+        // Handed to the reconciler, which expands it to per-component reconciles
+        // through the deployment layer (component names for encrypted v9 specs only
+        // exist behind decryption, which the reconciler defer-retries until
+        // fluxbenchd serves it). It actuates once the boot gate opens and applies
+        // desired-state + restart policy; replicated components hold at
+        // awaitingController until a decider speaks.
+        log.info(`appStartupManager - App ${appName} has valid location, queued for reconcile`);
+        appReconciler.enqueueApp(appName);
+        results.appsEnqueued.push(appName);
+      }
     }
 
     log.info(

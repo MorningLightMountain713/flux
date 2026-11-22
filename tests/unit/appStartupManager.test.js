@@ -315,26 +315,50 @@ describe('appStartupManager tests', () => {
     });
 
 
-    it('holds every stopped app when the rows cannot be read, and starts them once the check answers placed', async () => {
+    // A FluxOS restart leaves an app running: it is held as a stopped one is, so
+    // it is not announced, and an announcement cannot answer the node's own question.
+    it('holds every installed app, running or stopped, while the rows cannot be read, returns only once they are decided, and starts them once the check answers placed', async () => {
       dockerServiceStub.dockerListContainers.resolves([{ Names: ['/fluxAppA'], State: 'exited' }]);
-      installedStub.names.resolves(['AppA']);
+      installedStub.names.resolves(['AppA', 'AppB']);
       appsRepositoryStub.appLocationFromEvents.onFirstCall().rejects(new Error('DB error'));
       appsRepositoryStub.appLocationFromEvents.onSecondCall().resolves([{ name: 'AppA' }]);
       const releaseRetry = holdPlacementRetry();
 
-      const results = await appStartupManager.reconcileAppsOnBoot();
+      let returned = false;
+      const reconcile = appStartupManager.reconcileAppsOnBoot().then((results) => { returned = true; return results; });
       await decided();
 
-      expect(results.appsUnconfirmed).to.deep.equal(['AppA']);
-      expect(results.appsEnqueued).to.deep.equal([]);
-      expect(globalStateStub.unconfirmedApps.has('AppA')).to.equal(true);
+      expect(globalStateStub.unconfirmedApps.has('AppA'), 'the stopped app is held').to.equal(true);
+      expect(globalStateStub.unconfirmedApps.has('AppB'), 'the running app is held').to.equal(true);
+      expect(appReconcilerStub.enqueueApp.called).to.equal(false);
+      expect(returned, 'boot does not settle while an app is undecided').to.equal(false);
 
       releaseRetry();
-      await decided();
+      const results = await reconcile;
 
-      sinon.assert.calledOnceWithExactly(appReconcilerStub.enqueueApp, 'AppA');
-      expect(globalStateStub.unconfirmedApps.has('AppA')).to.equal(false);
+      expect(results.appsUnconfirmed).to.deep.equal(['AppA', 'AppB']);
+      sinon.assert.calledWith(appReconcilerStub.enqueueApp, 'AppA');
+      sinon.assert.calledWith(appReconcilerStub.enqueueApp, 'AppB');
+      expect(globalStateStub.unconfirmedApps.size).to.equal(0);
       expect(appUninstallerStub.uninstallApplication.called).to.equal(false);
+    });
+
+    it('stops asking at the boot deadline, and leaves the removal of every app to its caller', async () => {
+      const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
+      try {
+        dockerServiceStub.dockerListContainers.resolves([]);
+        installedStub.names.resolves(['AppA']);
+        appsRepositoryStub.appLocationFromEvents.rejects(new Error('DB error'));
+        serviceHelperStub.delay.callsFake(async (ms) => { clock.tick(ms); });
+
+        let error = null;
+        await appStartupManager.reconcileAppsOnBoot().catch((e) => { error = e; });
+
+        expect(error?.message).to.match(/did not decide its apps within 300s/);
+        expect(appUninstallerStub.uninstallApplication.called, 'its caller removes them').to.equal(false);
+      } finally {
+        clock.restore();
+      }
     });
 
     // The hold ended with an uninstall: what is installed under the name now is a new app.
@@ -345,17 +369,17 @@ describe('appStartupManager tests', () => {
       appsRepositoryStub.appLocationFromEvents.onSecondCall().resolves([]);
       const releaseRetry = holdPlacementRetry();
 
-      await appStartupManager.reconcileAppsOnBoot();
+      const reconcile = appStartupManager.reconcileAppsOnBoot();
       await decided();
       globalStateStub.unconfirmedApps.delete('AppA');
       releaseRetry();
-      await decided();
+      await reconcile;
 
       sinon.assert.neverCalledWith(appUninstallerStub.uninstallApplication, 'AppA');
       sinon.assert.calledWith(appUninstallerStub.uninstallApplication, 'AppB', sinon.match({ broadcastRemoval: false }));
     });
 
-    it('holds every stopped app when the rows cannot be read, and removes every app once the check answers not placed', async () => {
+    it('holds every app when the rows cannot be read, and removes every app once the check answers not placed', async () => {
       dockerServiceStub.dockerListContainers.resolves([{ Names: ['/fluxAppA'], State: 'exited' }]);
       installedStub.names.resolves(['AppA', 'AppB']);
       appsRepositoryStub.appLocationFromEvents.onFirstCall().rejects(new Error('DB error'));
@@ -412,17 +436,16 @@ describe('appStartupManager tests', () => {
 
     // The boot hands in the answer it could not read: the apps are held, not
     // started and not removed.
-    it('holds every stopped app when the boot could not read the rows', async () => {
+    it('holds every app when the boot could not read the rows', async () => {
       dockerServiceStub.dockerListContainers.resolves([{ Names: ['/fluxAppA'], State: 'exited' }]);
       installedStub.names.resolves(['AppA']);
       holdPlacementRetry();
 
-      const results = await appStartupManager.reconcileAppsOnBoot({ placement: { placed: null, removed: [], failed: [] } });
+      appStartupManager.reconcileAppsOnBoot({ placement: { placed: null, removed: [], failed: [] } });
       await decided();
 
-      expect(results.appsUnconfirmed).to.deep.equal(['AppA']);
-      expect(results.appsEnqueued).to.deep.equal([]);
-      expect(results.appsRemoved).to.deep.equal([]);
+      expect(appReconcilerStub.enqueueApp.called).to.equal(false);
+      expect(appUninstallerStub.uninstallApplication.called).to.equal(false);
       expect(globalStateStub.unconfirmedApps.has('AppA')).to.equal(true);
     });
 
@@ -741,19 +764,27 @@ describe('appStartupManager tests', () => {
 
     // No drop to measure from either: the clock answers nothing, and the
     // reconcile holds every stopped app until the rows answer.
-    it('no pull on a boot whose context could not be read: nothing removed, nothing started, the stopped apps held', async () => {
+    it('no pull on a boot whose context could not be read: nothing removed, nothing started, every app held, and boot not settled', async () => {
       statePullNeverCompletes();
       dockerServiceStub.dockerListContainers.resolves([{ Names: ['/fluxAppA'], State: 'exited' }]);
       const runBefore = migrationsTaking(500_000);
       const manager = loadWithMigrations(runBefore, { bootSyncTimeoutMs: 50 });
       serviceHelperStub.delay.callsFake(() => new Promise(() => {}));
 
-      await manager.manageAppsOnBoot({
+      let settled = false;
+      manager.manageAppsOnBoot({
         unreadable: true, machineRebooted: true, downtimeMs: null, cleanShutdown: false, currentBootId: null, firstBoot: false,
-      });
+      }).then(() => { settled = true; });
+      // the state pull's own wait runs first
+      for (let waited = 0; waited < 3000 && !globalStateStub.unconfirmedApps.has('AppA'); waited += 20) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+      }
+      await decided();
 
       expect(appUninstallerStub.uninstallApplication.called).to.equal(false);
       expect(globalStateStub.unconfirmedApps.has('AppA'), 'the stopped app is held').to.equal(true);
+      expect(settled, 'boot does not settle while the app is undecided').to.equal(false);
     });
   });
 
