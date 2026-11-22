@@ -145,7 +145,9 @@ describe('a payment a reorganisation drops leaves the registry only when it will
     await advanceBlock();
     await client.waitForEvent('explorer:paymentsDropped', (d) => d.hashes.includes(hash), 120000, { afterId: dropped });
 
-    expect(await db.globalAppSpec(name), 'an unpaid app stayed listed').to.equal(null);
+    // The decider decides the name again after the drop, and the registry follows it.
+    await waitFor(async () => (await db.globalAppSpec(name)) === null,
+      { timeout: 60000, interval: 1000, label: 'the unpaid app unlisted' });
     expect((await db.appHashRecord(hash)).notOnChain).to.equal(true);
   });
 
@@ -196,6 +198,8 @@ describe('a payment a reorganisation drops leaves the registry only when it will
     await client.waitForEvent('explorer:paymentsDropped', (d) => d.hashes.includes(hash), 120000, { afterId: mark });
 
     expect((await db.appHashRecord(hash)).notOnChain).to.equal(true);
-    expect(await db.globalAppSpec(name), 'an unpaid app stayed listed').to.equal(null);
+    // The decider decides the name again after the drop, and the registry follows it.
+    await waitFor(async () => (await db.globalAppSpec(name)) === null,
+      { timeout: 60000, interval: 1000, label: 'the unpaid app unlisted' });
   });
 });
