@@ -69,10 +69,11 @@ export async function transferApp(nodeUrl, adminKeypair, app, nodes, {
     return sold({ status: 'success', appHash: updateHash, contentHash: submitted.contentHash, ...confirm }, updateHash);
   }
 
-  // Signed over the specification alone: the hash, uuid and identity are what
-  // the registration made, not fields of the spec.
+  // Signed over the specification alone: the hash, height, uuid and identity
+  // are what the registration made, not fields of the spec.
   const spec = { ...app.spec };
   delete spec.hash;
+  delete spec.height;
   delete spec.uuid;
   delete spec.identity;
   const update = { ...spec, owner: buyer.zelid };
