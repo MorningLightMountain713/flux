@@ -1236,6 +1236,7 @@ async function acquireRemovingLease(dockerName, identifier) {
  * so its removal records have no reader left; a sibling keeps them.
  */
 async function finishTeardown(target, status) {
+  await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.REMOVAL_BEFORE_ROW_DELETE, target.name);
   if (target.source === 'legacy') {
     await pendingTeardownStore.clearTeardown(target.legacyKey);
   } else {
