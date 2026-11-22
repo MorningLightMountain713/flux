@@ -2218,6 +2218,24 @@ describe('explorerService tests', () => {
       expect([cursor, cursorHash]).to.deep.equal([1005, 'x1005']);
     });
 
+    it('takes the next block without a parent check when no fork is found and the rewind stays at its parent', async () => {
+      sinon.stub(daemonServiceUtils, 'executeCall');
+      const configGet = sinon.stub(config, 'get').callThrough();
+      configGet.withArgs('fluxapps.explorerDeepRestoreBlocks').returns(0);
+      fluxdHolds(Infinity);
+      await scannedTo(1003);
+      fluxdHolds(1002, { answers: false });
+      onFetch = () => {
+        if (fetched.length > 10) explorerService.stopScanning();
+      };
+      daemonStatus.daemonSyncState.returns({ synced: true, height: 1005 });
+
+      await explorerService.startScanning();
+
+      expect(fetched).to.deep.equal([1004, 1004, 1005]);
+      expect([cursor, cursorHash]).to.deep.equal([1005, 'x1005']);
+    });
+
     it('writes nothing of a block that does not follow the last block processed', async () => {
       sinon.stub(daemonServiceUtils, 'executeCall');
       fluxdHolds(Infinity);

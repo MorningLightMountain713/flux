@@ -210,9 +210,9 @@ async function buildHistories() {
  * under the lock, so it sees a cursor no scan can move meanwhile. The height is
  * never above the cursor: blocks above it may have rows written and payment
  * records still buffered, and scanning them again is what makes both whole.
- * The cursor keeps the hash of the block it names when the rewind leaves it
- * where it is, takes a target block's hash when it moves there, and otherwise
- * holds no hash.
+ * A target block sets the cursor's hash when the rewind reaches its height: its
+ * hash, or none for `hash: null`. Otherwise a cursor the rewind leaves where it
+ * is keeps its hash, and one it moves holds none.
  *
  * In order: lowers `chainStateConsistent`; writes the cursor (before any
  * deletion, so a crash leaves the cursor low and the blocks are scanned again,
@@ -236,14 +236,15 @@ function rewind(reason, target) {
       throw new Error(`chainState: '${block.height}' is not a height to rewind to (${reason})`);
     }
     const height = Math.min(block.height, cursor);
-    const hash = height === block.height ? block.hash ?? null : null;
+    const reached = typeof wanted === 'object' && height === block.height;
+    const hash = reached ? block.hash ?? null : null;
 
     rewinds += 1;
     const handle = capabilities.claim('chainStateConsistent', 'chainState');
     handle.lower(`rewinding to ${height}: ${reason}`);
     log.info(`Chain state - rewinding from ${cursor} to ${height}: ${reason}`);
 
-    if (height !== cursor || hash) await setScannedHeight(database, height, hash);
+    if (height !== cursor || reached) await setScannedHeight(database, height, hash);
     await deleteAbove(height, cursor);
     await Promise.all(rewindListeners.map((fn) => fn(height)));
     await buildHistories();

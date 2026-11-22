@@ -193,6 +193,13 @@ describe('chainState', () => {
         { $set: { generalScannedHeight: 900 }, $unset: { generalScannedHash: '' } });
     });
 
+    it('removes the stored hash for a target block at the cursor that names none', async () => {
+      await chainState.rewind('test', { height: 1000, hash: null });
+
+      sinon.assert.calledOnceWithMatch(updateStub, sinon.match.any, 'scannedheight', sinon.match.any,
+        { $set: { generalScannedHeight: 1000 }, $unset: { generalScannedHash: '' } });
+    });
+
     it('writes no hash for a target block above the cursor', async () => {
       cursor = 800;
 

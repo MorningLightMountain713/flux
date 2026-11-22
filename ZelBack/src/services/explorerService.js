@@ -1335,7 +1335,9 @@ async function rewindToFork(parent) {
   const height = fork ? fork.height : Math.max(parent.height - config.get('fluxapps.explorerDeepRestoreBlocks'), 0);
   log.warn(`Explorer - block ${parent.height + 1} does not follow ${parent.hash}: chain reorganised, `
     + `${fork ? `rewinding to ${fork.height}` : `fork not found, rewinding to ${height}`}`);
-  const rewoundTo = await chainState.rewind(`reorganisation below ${parent.height + 1}`, fork ?? height);
+  // Without the fork the cursor holds no hash: the block after it is processed
+  // without a parent check, whatever height the rewind reaches.
+  const rewoundTo = await chainState.rewind(`reorganisation below ${parent.height + 1}`, fork ?? { height, hash: null });
   fluxEventBus.publish('explorer:reorganised', { parentHeight: parent.height, restoredTo: rewoundTo, forkFound: Boolean(fork) });
   return rewoundTo;
 }
