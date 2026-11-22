@@ -190,10 +190,13 @@ describe('fileSystemManager tests', () => {
       expect(runOptions().noReplace).to.equal(true);
     });
 
-    it('refuses without a folder', async () => {
-      await fileSystemManager.createAppsFolder(req, res);
-      expect(executorStub.run.called).to.equal(false);
-      expect(res.json.firstCall.args[0].status).to.equal('error');
+    // The route parses its inputs (lib/routeInputs): an absent or empty folder
+    // never reaches the handler.
+    it('is routed with appname, component and folder required, replica optional', () => {
+      const route = routeTable.find((entry) => entry.handler === 'appSystem/fileSystemManager#createAppsFolder');
+      expect(route.inputs).to.deep.equal({
+        appname: 'string', component: 'string', folder: 'string', replica: 'string?',
+      });
     });
   });
 
