@@ -2025,20 +2025,29 @@ async function handleNewApp(params) {
 }
 
 /**
- * Ensure container is running if needed
+ * Ensure a syncFirst component whose folder is syncing is desired running:
+ * requested when it is not running, adopted when it already is and this process
+ * holds no opinion. The opinion is in-memory, so after a FluxOS restart the
+ * container runs with none recorded, and the reconciler acts on the component, a
+ * restart its owner asked for included, only once one is.
  * @param {string} appId - App ID
+ * @param {string} identifier - The bare component identifier
  * @param {boolean} requiresSyncBeforeStart - True if the component must finish syncing before its first start (SyncMode.SYNC_FIRST)
  * @returns {Promise<void>}
  */
 async function ensureContainerRunning(appId, identifier, requiresSyncBeforeStart) {
+  if (!requiresSyncBeforeStart) return;
   try {
     // null = docker-confirmed absence (the inspect contract): a missing
     // container is the recreate machinery's to rebuild, not ours to start.
     const containerInspect = await dockerService.dockerContainerInspect(appId);
+    if (!containerInspect) return;
 
-    if (containerInspect && !containerInspect.State.Running && requiresSyncBeforeStart) {
+    if (!containerInspect.State.Running) {
       log.info(`ensureContainerRunning - ${appId} is not running, requesting start`);
       appReconciler.setControllerDesired(identifier, 'running', 'syncthing syncFirst: ensure-running');
+    } else if (!appReconciler.hasControllerOpinion(identifier)) {
+      await appReconciler.adoptControllerDesired(identifier, 'running', 'syncthing syncFirst: running');
     }
   } catch (error) {
     log.error(`ensureContainerRunning - Error checking/starting ${appId}: ${error.message}`);

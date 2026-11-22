@@ -82,6 +82,8 @@ const fsMock = {
 const appReconcilerMock = {
   setControllerDesired: sinon.stub(),
   requestStopAndClearData: sinon.stub(),
+  hasControllerOpinion: sinon.stub(),
+  adoptControllerDesired: sinon.stub(),
 };
 const appTamperingDetectionServiceMock = {
   recordEvent: sinon.stub().resolves(),
@@ -304,6 +306,9 @@ describe('syncthingFolderStateMachine tests', () => {
     appUninstallerMock.uninstallApplication.resolves();
     appReconcilerMock.setControllerDesired.reset();
     appReconcilerMock.requestStopAndClearData.reset();
+    appReconcilerMock.hasControllerOpinion.reset();
+    appReconcilerMock.adoptControllerDesired.reset();
+    appReconcilerMock.adoptControllerDesired.resolves(true);
     appTamperingDetectionServiceMock.recordEvent.reset();
     appTamperingDetectionServiceMock.recordEvent.resolves();
 
@@ -4216,6 +4221,31 @@ describe('syncthingFolderStateMachine tests', () => {
       dockerServiceMock.dockerContainerInspect.resolves({ State: { Running: false } });
       await stateMachine.ensureContainerRunning('test-app', 'bare-app', true);
       sinon.assert.calledWith(appReconcilerMock.setControllerDesired, 'bare-app', 'running');
+    });
+
+    // A FluxOS restart leaves the container running with no opinion in this
+    // process. Nothing needs starting, so the verdict is adopted, not requested.
+    it('adopts running for a running syncFirst container when this process holds no opinion', async () => {
+      dockerServiceMock.dockerContainerInspect.resolves({ State: { Running: true } });
+      appReconcilerMock.hasControllerOpinion.returns(false);
+      await stateMachine.ensureContainerRunning('test-app', 'bare-app', true);
+      sinon.assert.calledWith(appReconcilerMock.hasControllerOpinion, 'bare-app');
+      sinon.assert.calledOnceWithExactly(appReconcilerMock.adoptControllerDesired, 'bare-app', 'running', sinon.match.string);
+      sinon.assert.notCalled(appReconcilerMock.setControllerDesired);
+    });
+    it('leaves an opinion this process holds alone', async () => {
+      dockerServiceMock.dockerContainerInspect.resolves({ State: { Running: true } });
+      appReconcilerMock.hasControllerOpinion.returns(true);
+      await stateMachine.ensureContainerRunning('test-app', 'bare-app', true);
+      sinon.assert.notCalled(appReconcilerMock.adoptControllerDesired);
+      sinon.assert.notCalled(appReconcilerMock.setControllerDesired);
+    });
+    it('leaves a component that is not syncFirst to its own decider', async () => {
+      dockerServiceMock.dockerContainerInspect.resolves({ State: { Running: true } });
+      appReconcilerMock.hasControllerOpinion.returns(false);
+      await stateMachine.ensureContainerRunning('test-app', 'bare-app', false);
+      sinon.assert.notCalled(appReconcilerMock.adoptControllerDesired);
+      sinon.assert.notCalled(appReconcilerMock.setControllerDesired);
     });
     it('treats a null inspect as confirmed absence, not an error (recreate owns missing containers)', async () => {
       const errorSpy = sinon.spy(log, 'error');
