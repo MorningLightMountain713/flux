@@ -108,7 +108,7 @@ describe('reconciler keeps a running syncthing app up across a FluxOS process re
     const adopted = await waitForReconcilerDesiredChanged(client, identifier, 'running', 120000, { afterId: beforeFluxosRestart });
     expect(adopted.data.adopted, 'the verdict is recorded without a start, the container being up already').to.equal(true);
 
-    const before = await startedAt(client, folder);
+    const before = await startedAt(client, appName);
     const auth = await authenticate(client.url, appOwnerKey());
     const beforeRequest = client.getLastEventId();
     const res = await client.getAuthed(`/apps/apprestart/${appName}`, auth.zelidauth);
@@ -117,6 +117,6 @@ describe('reconciler keeps a running syncthing app up across a FluxOS process re
     expect(bounced.data.reason).to.equal('operatorRequested');
     expect(res.data, 'and it is reported only once it has happened').to.equal(`Application ${appName} restarted`);
     await waitFor(() => isUp(client, appName), { timeout: 45000, interval: 2000, label: 'r: app running after the restart' });
-    expect(await startedAt(client, folder), 'the container was restarted').to.not.equal(before);
+    expect(await startedAt(client, appName), 'the container was restarted').to.not.equal(before);
   });
 });
