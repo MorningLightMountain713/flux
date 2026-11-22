@@ -65,7 +65,31 @@ async function handleTestShutdown(testingPort, testHttpServer, options = {}) {
 }
 
 const UPNP_DOS_MESSAGE = 'Not possible to run applications on the node, router returning exceptions when creating UPNP ports mappings';
-const PORTS_DOS_MESSAGE_PREFIX = 'Ports tested not reachable from outside';
+const PORTS_DOS_MESSAGE_PREFIX = 'Ports tested from outside failed';
+
+// What a port test from outside found, by port: no answer over TCP, an answer
+// over TCP from something other than this node, or no answer over UDP heard by
+// two peers.
+const PortFailure = Object.freeze({ TCP: 'tcp', TCP_OTHER: 'tcpOther', UDP: 'udp' });
+const PORT_FAILURE_CLAUSES = [
+  [PortFailure.UDP, 'No answer over UDP'],
+  [PortFailure.TCP, 'No answer over TCP'],
+  [PortFailure.TCP_OTHER, 'Answered by something other than this node over TCP'],
+];
+
+/**
+ * The DOS message for the ports that failed: what each test found, and nothing
+ * the test did not observe.
+ * @param {Map<number, string>} portsNotWorking Port to its PortFailure.
+ * @returns {string}
+ */
+function portsDosMessage(portsNotWorking) {
+  const clauses = PORT_FAILURE_CLAUSES
+    .map(([kind, text]) => [text, [...portsNotWorking].filter(([, failure]) => failure === kind).map(([port]) => port)])
+    .filter(([, ports]) => ports.length)
+    .map(([text, ports]) => ` ${text}: ${JSON.stringify(ports)}.`);
+  return `${PORTS_DOS_MESSAGE_PREFIX}.${clauses.join('')}`;
+}
 
 /**
  * Whether the node's DOS message is this check's. There is one message for every
@@ -228,7 +252,7 @@ function routerRefusedSinceLastPass(dosState) {
  * itself via setImmediate now simply returns how long the caller should wait
  * before the next iteration.
  * @param {object} dosState - DOS state object with getters and setters
- * @param {object} portsNotWorking - Set of ports not working
+ * @param {Map<number, string>} portsNotWorking - Each port not working, to its PortFailure
  * @param {object} failedNodesTestPortsCache - Cache of failed nodes
  * @returns {Promise<number>} ms to wait before the next iteration
  */
@@ -261,7 +285,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
   };
 
   const setRandomPort = () => {
-    const ports = Array.from(portsNotWorking);
+    const ports = [...portsNotWorking.keys()];
     const randomIndex = Math.floor(Math.random() * ports.length);
     // eslint-disable-next-line no-param-reassign
     dosState.nextTestingPort = ports[randomIndex];
@@ -389,26 +413,6 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
       }
     }
 
-    if (isUpnp) {
-      // A router refusing either protocol's mapping for a reason of its own is
-      // a router fault, counted as one.
-      const upnpMapResult = await portReconciler.want(dosState.testingPort, 'Flux_Test_App', { protocols: protocols.map((protocol) => protocol.toUpperCase()), holder });
-      fluxEventBus.publish('availability:testMapping', { port: dosState.testingPort, mapped: upnpMapResult.mapped, reason: upnpMapResult.reason });
-      routerRefused = routerRefusedSinceLastPass(dosState);
-      if (routerRefused) countPortFailure(dosState, thresholds.dos, UPNP_DOS_MESSAGE);
-      if (!upnpMapResult.mapped) {
-        log.info(`checkMyAppsAvailability - Testing port ${dosState.testingPort} failed to create UPnP mapping: ${upnpMapResult.reason}`);
-        setNextPort();
-        await handleTestShutdown(dosState.testingPort, testHttpServer, {
-          skipFirewall: !firewallActive,
-          skipHttpServer: true,
-          protocols,
-          holder,
-        });
-        return dosState.portFailureScore >= thresholds.dos ? timeouts.dos : timeouts.error;
-      }
-    }
-
     let error = null;
     let httpListening = false;
     if (tcpTested) {
@@ -436,7 +440,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
       setNextPort();
       await handleTestShutdown(dosState.testingPort, testHttpServer, {
         skipFirewall: !firewallActive,
-        skipUpnp: !isUpnp,
+        skipUpnp: true,
         skipHttpServer: !httpListening,
         udpTestServer,
         protocols,
@@ -444,11 +448,39 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
       });
       return timeouts.error;
     }
+
+    // Listened on before the router is asked to forward the port, so a port this
+    // node cannot open costs the router no mapping.
+    if (isUpnp) {
+      // A router refusing either protocol's mapping for a reason of its own is
+      // a router fault, counted as one.
+      const upnpMapResult = await portReconciler.want(dosState.testingPort, 'Flux_Test_App', { protocols: protocols.map((protocol) => protocol.toUpperCase()), holder });
+      fluxEventBus.publish('availability:testMapping', { port: dosState.testingPort, mapped: upnpMapResult.mapped, reason: upnpMapResult.reason });
+      routerRefused = routerRefusedSinceLastPass(dosState);
+      if (routerRefused) countPortFailure(dosState, thresholds.dos, UPNP_DOS_MESSAGE);
+      if (!upnpMapResult.mapped) {
+        log.info(`checkMyAppsAvailability - Testing port ${dosState.testingPort} failed to create UPnP mapping: ${upnpMapResult.reason}`);
+        setNextPort();
+        await handleTestShutdown(dosState.testingPort, testHttpServer, {
+          skipFirewall: !firewallActive,
+          skipHttpServer: !httpListening,
+          udpTestServer,
+          protocols,
+          holder,
+        });
+        return dosState.portFailureScore >= thresholds.dos ? timeouts.dos : timeouts.error;
+      }
+    }
+
     await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.AVAILABILITY_LISTENING, dosState.testingPort);
 
     const timeout = 10_000;
     const axiosConfig = {
       timeout,
+      // The pass holds its port claim across this call, and an install of the
+      // port waits on that claim. `timeout` alone is an idle timeout in Node,
+      // restarted by every byte the peer sends; the signal ends the call outright.
+      signal: AbortSignal.timeout(timeout),
       headers: { 'content-type': '' },
     };
 
@@ -516,6 +548,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
     // A pass that does not test TCP reads nothing from the peer's TCP answer: a
     // peer that does not know `protocols` tests TCP anyway, and finds it unmapped.
     let portTestFailed = tcpTested && responseStatus === 'error';
+    let failure = portTestFailed ? PortFailure.TCP : null;
     let tcpOutcome = 'notTested';
     if (tcpTested) tcpOutcome = portTestFailed ? 'unreachable' : 'passed';
 
@@ -525,6 +558,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
     if (tcpTested && !portTestFailed && answered && portManager.portNotOurs([dosState.testingPort], answered, portTestToken) !== null) {
       log.warn(`checkMyAppsAvailability - Port ${dosState.testingPort} answered ${remoteIp}:${remotePort} as something other than this node`);
       portTestFailed = true;
+      failure = PortFailure.TCP_OTHER;
       tcpOutcome = 'notOurs';
     }
 
@@ -552,7 +586,10 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
       // eslint-disable-next-line no-param-reassign
       dosState.udpSuspect = null;
       fluxNetworkHelper.setUdpReachability({ reachable: false, port: dosState.testingPort, peers });
-      if (udpDosEnabled()) portTestFailed = true;
+      if (udpDosEnabled()) {
+        portTestFailed = true;
+        failure = PortFailure.UDP;
+      }
     } else if (udpSuspect && !portTestFailed) {
       udpSuspect.retests += 1;
       retestUdp = udpSuspect.retests < UDP_RETESTS;
@@ -573,7 +610,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
     let passed = false;
 
     if (portTestFailed && portsNotWorking.size < thresholds.portsHighEdge) {
-      portsNotWorking.add(dosState.testingPort);
+      portsNotWorking.set(dosState.testingPort, failure);
       if (!dosState.originalPortFailed) {
         // eslint-disable-next-line no-param-reassign
         dosState.originalPortFailed = dosState.testingPort;
@@ -593,8 +630,9 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
       }
       waitMs = timeouts.failure;
     } else if (portTestFailed) {
-      const failedPorts = setRandomPort();
-      countPortFailure(dosState, thresholds.dos, `${PORTS_DOS_MESSAGE_PREFIX}, DMZ or UPNP required! All ports that have failed: ${JSON.stringify(failedPorts)}`);
+      if (portsNotWorking.has(dosState.testingPort)) portsNotWorking.set(dosState.testingPort, failure);
+      setRandomPort();
+      countPortFailure(dosState, thresholds.dos, portsDosMessage(portsNotWorking));
       waitMs = dosState.portFailureScore >= thresholds.dos ? timeouts.dos : timeouts.failure;
     } else if (!portTestFailed && portsNotWorking.size > thresholds.portsLowEdge) {
       portsNotWorking.delete(dosState.testingPort);
@@ -619,7 +657,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
     }
 
     if (portsNotWorking.size) {
-      log.error(`checkMyAppsAvailability - Count: ${portsNotWorking.size}. portsNotWorking: ${JSON.stringify(Array.from(portsNotWorking))}`);
+      log.error(`checkMyAppsAvailability - Count: ${portsNotWorking.size}. portsNotWorking: ${JSON.stringify(Object.fromEntries(portsNotWorking))}`);
     }
 
     if (retestUdp) {
@@ -663,7 +701,7 @@ async function runAvailabilityCheckOnce(dosState, portsNotWorking, failedNodesTe
  * Continuously check my apps availability, pacing each iteration by the delay it
  * returns. Fire-and-forget — runs for the lifetime of the process.
  * @param {object} dosState - DOS state object with getters and setters
- * @param {object} portsNotWorking - Set of ports not working
+ * @param {Map<number, string>} portsNotWorking - Each port not working, to its PortFailure
  * @param {object} failedNodesTestPortsCache - Cache of failed nodes
  * @returns {Promise<void>}
  */
@@ -677,6 +715,8 @@ async function checkMyAppsAvailability(dosState, portsNotWorking, failedNodesTes
 }
 
 module.exports = {
+  PortFailure,
+  portsDosMessage,
   checkMyAppsAvailability,
   runAvailabilityCheckOnce,
   waitForNextPass,

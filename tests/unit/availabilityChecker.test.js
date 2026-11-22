@@ -144,7 +144,7 @@ describe('availabilityChecker tests', () => {
       originalPortFailed: null,
       routerRefusalsSeen: 0,
     };
-    mockPortsNotWorking = new Set();
+    mockPortsNotWorking = new Map();
     mockFailedNodesCache = new Map();
     waitMs = undefined;
 
@@ -582,6 +582,24 @@ describe('availabilityChecker tests', () => {
         expect(mockDosState.testingProtocol ?? 'tcp').to.equal('tcp');
       });
 
+      it('listens on the port before it asks the router to forward it', async () => {
+        await pass();
+
+        sinon.assert.callOrder(fluxHttpTestServer.FluxHttpTestServer.prototype.listen, wantStub);
+      });
+
+      it('asks the router for no mapping of a port it cannot open', async () => {
+        fluxHttpTestServer.FluxHttpTestServer.prototype.listen.callsFake(function listen() {
+          this.emit('error', new Error('listen EADDRINUSE'));
+          return this;
+        });
+
+        await pass();
+
+        sinon.assert.notCalled(wantStub);
+        sinon.assert.notCalled(portTestStub);
+      });
+
       it('makes no test mapping, opens no port, and counts a failed check while the router has yet to remove a mapping of this node', async () => {
         portReconciler.removalPending.returns(true);
 
@@ -908,6 +926,27 @@ describe('availabilityChecker tests', () => {
         });
       });
 
+      // The pass holds its port claim across the call, and an install of the port
+      // waits on it: axios's timeout restarts with every byte the peer sends.
+      it('ends its call to the observer 10 s after it starts', async () => {
+        const timeout = sinon.spy(AbortSignal, 'timeout');
+
+        await pass();
+
+        const { signal } = portTestStub.firstCall.args[2];
+        expect(signal).to.be.an.instanceOf(AbortSignal);
+        expect(timeout.returnValues).to.include(signal);
+        sinon.assert.calledWith(timeout, 10_000);
+      });
+
+      it('keeps what each failed test found', async () => {
+        portTestStub.resolves({ data: { status: 'error', data: { message: 'Failed port: 1' } } });
+
+        await pass();
+
+        expect([...mockPortsNotWorking.values()]).to.deep.equal([availabilityChecker.PortFailure.TCP]);
+      });
+
       it('asks the peer to read the port and probe it over UDP, answering only that peer', async () => {
         await pass();
 
@@ -988,9 +1027,9 @@ describe('availabilityChecker tests', () => {
 
       // A pass whose TCP passes is a passing pass for TCP, whatever UDP needs next.
       it('clears its failed ports and lifts its DOS on a TCP pass whose first peer heard nothing over UDP, and still retests UDP', async () => {
-        mockPortsNotWorking.add(1234);
+        mockPortsNotWorking.set(1234, availabilityChecker.PortFailure.TCP);
         mockDosState.portFailureScore = 8;
-        mockDosState.dosMessage = 'Ports tested not reachable from outside, DMZ or UPNP required! All ports that have failed: [1234]';
+        mockDosState.dosMessage = 'Ports tested from outside failed. No answer over TCP: [1234].';
         mockDosState.dosStateValue = 100;
         portTestStub.callsFake(reading('ours', null));
 
@@ -1106,8 +1145,28 @@ describe('availabilityChecker tests', () => {
     });
   });
 
+  describe('portsDosMessage', () => {
+    const { PortFailure } = availabilityChecker;
+
+    it('names each kind a test found and its ports, and nothing it did not observe', () => {
+      expect(availabilityChecker.portsDosMessage(new Map([
+        [21_436, PortFailure.UDP], [49_521, PortFailure.TCP], [21_437, PortFailure.UDP], [3921, PortFailure.TCP_OTHER],
+      ]))).to.equal('Ports tested from outside failed. No answer over UDP: [21436,21437]. No answer over TCP: [49521]. Answered by something other than this node over TCP: [3921].');
+      expect(availabilityChecker.portsDosMessage(new Map([[49_521, PortFailure.TCP]])))
+        .to.equal('Ports tested from outside failed. No answer over TCP: [49521].');
+    });
+
+    it('is a message this check recognises as its own', () => {
+      const state = { dosMessage: availabilityChecker.portsDosMessage(new Map([[1, PortFailure.UDP]])), dosStateValue: 100, portFailureScore: 100 };
+
+      availabilityChecker.releaseOwnDos(state);
+
+      expect(state.dosMessage).to.equal(null);
+    });
+  });
+
   describe('releaseOwnDos', () => {
-    const ports = 'Ports tested not reachable from outside, DMZ or UPNP required! All ports that have failed: [1]';
+    const ports = 'Ports tested from outside failed. No answer over TCP: [1].';
 
     it('ends its count, and the node\'s DOS when the message is this check\'s', () => {
       const state = { dosMessage: ports, dosStateValue: 100, portFailureScore: 100 };
@@ -1135,7 +1194,7 @@ describe('availabilityChecker tests', () => {
   });
 
   describe('countPortFailure', () => {
-    const ports = 'Ports tested not reachable from outside, DMZ or UPNP required! All ports that have failed: [1]';
+    const ports = 'Ports tested from outside failed. No answer over TCP: [1].';
 
     it('counts four a failure toward its own threshold, leaving the node\'s DOS alone below it', () => {
       const state = { dosMessage: null, dosStateValue: 3, portFailureScore: 92 };
