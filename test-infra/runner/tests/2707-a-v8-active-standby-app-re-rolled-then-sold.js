@@ -112,6 +112,7 @@ describe('a v8 activeStandby app re-rolled, then sold', function () {
   function specFor(owner) {
     const spec = { ...registered.spec, owner };
     delete spec.hash;
+    delete spec.height;
     delete spec.uuid;
     delete spec.identity;
     return spec;

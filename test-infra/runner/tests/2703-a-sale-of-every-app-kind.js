@@ -163,6 +163,7 @@ describe('a sale of every app kind that carries no content', function () {
       async submit(app, { signerKey, owner, description }) {
         const spec = { ...app.spec, owner, ...(description ? { description } : {}) };
         delete spec.hash;
+        delete spec.height;
         delete spec.uuid;
         delete spec.identity;
         const res = await registerApp(env.clients[registrar].url, seller, spec, 'fluxappupdate', { signerKey });
