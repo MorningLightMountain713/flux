@@ -114,4 +114,36 @@ describe('routeInputs', () => {
       sinon.assert.notCalled(next);
     });
   });
+  // A surface whose bodies are JSON holds each body field to its JSON type; its
+  // path and query inputs, always text, are read as text is.
+  describe('a JSON body', () => {
+    const quote = route({
+      method: 'post', inputs: { name: 'integer?' }, body: { timestamp: 'integer', extend: 'boolean?', share: 'number?', note: 'string?', spec: 'object?' },
+    });
+    const parse = inputParserFor(quote, { jsonBody: true });
+
+    it('takes each field as JSON carries it', () => {
+      expect(parse(request({
+        body: {
+          timestamp: 5, extend: false, share: 0.5, note: 'n', spec: { a: 1 },
+        },
+      })).body).to.deep.equal({
+        timestamp: 5, extend: false, share: 0.5, note: 'n', spec: { a: 1 },
+      });
+    });
+
+    for (const [field, value] of [['timestamp', '5'], ['extend', 'true'], ['extend', 1], ['share', '0.5'], ['note', 5], ['spec', '{"a":1}']]) {
+      it(`refuses ${field} given as ${JSON.stringify(value)}`, () => {
+        expect(() => parse(request({ body: { timestamp: 5, [field]: value } }))).to.throw(new RegExp(field));
+      });
+    }
+
+    it('reads a path or query input as text, as any surface does', () => {
+      expect(parse(request({ params: { name: '7' }, body: { timestamp: 5 } })).name).to.equal(7);
+    });
+
+    it('is read as text on a surface whose bodies are not JSON', () => {
+      expect(inputParserFor(quote)(request({ body: { timestamp: '5', extend: 'true' } })).body).to.deep.include({ timestamp: 5, extend: true });
+    });
+  });
 });

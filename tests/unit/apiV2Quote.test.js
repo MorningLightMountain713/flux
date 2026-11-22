@@ -8,6 +8,8 @@ const sinon = require('sinon');
 const proxyquire = require('proxyquire');
 
 const specLibs = require('../../ZelBack/src/services/utils/specLibs');
+const routeTable = require('../../ZelBack/src/routeTableV2');
+const { inputParserFor, InputError } = require('../../ZelBack/src/lib/routeInputs');
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
@@ -54,7 +56,7 @@ describe('POST /v2/apps/quotes', () => {
 
   it('answers the fee in satoshis, the moment it was priced at, and the time it must be paid by', async () => {
     const res = respond();
-    await apps.quote({ body: body({ extend: true }) }, res);
+    await apps.quote({ inputs: { body: body({ extend: true }) } }, res);
 
     const { PAYMENT_WINDOW_MS } = await specLibs.getSpecBackend();
     sinon.assert.calledOnceWithExactly(messageQuote, SPEC, { timestamp: NOW - 1000, extend: true });
@@ -64,26 +66,26 @@ describe('POST /v2/apps/quotes', () => {
   });
 
   it('quotes a message that does not set extend as one that does not renew', async () => {
-    await apps.quote({ body: body() }, respond());
+    await apps.quote({ inputs: { body: body() } }, respond());
     expect(messageQuote.firstCall.args[1].extend).to.equal(false);
   });
 
-  for (const [what, bad] of [
-    ['no specification', { appSpecification: undefined }],
-    ['a timestamp that is not whole ms', { timestamp: '1760000000000' }],
-    ['an extend that is not a boolean', { extend: 'true' }],
+  // The route parses its JSON body (lib/routeInputs): a field that is not its
+  // JSON type never reaches the handler.
+  for (const [what, bad, field] of [
+    ['no specification', { appSpecification: undefined }, 'appSpecification'],
+    ['a timestamp that is not whole ms', { timestamp: '1760000000000' }, 'timestamp'],
+    ['an extend that is not a boolean', { extend: 'true' }, 'extend'],
   ]) {
-    it(`refuses ${what} as a bad request`, async () => {
-      const res = respond();
-      await apps.quote({ body: body(bad) }, res);
-      expect(res.fail.firstCall.args[0]).to.equal('BAD_REQUEST');
-      sinon.assert.notCalled(messageQuote);
+    it(`is routed to refuse ${what}`, () => {
+      const parse = inputParserFor(routeTable.find((route) => route.handler === 'apiV2/apps#quote'), { jsonBody: true });
+      expect(() => parse({ params: {}, query: {}, body: body(bad) })).to.throw(InputError, new RegExp(field));
     });
   }
 
   it('refuses a timestamp a submission would refuse', async () => {
     const res = respond();
-    await apps.quote({ body: body({ timestamp: NOW - 61 * 60 * 1000 }) }, res);
+    await apps.quote({ inputs: { body: body({ timestamp: NOW - 61 * 60 * 1000 }) } }, res);
     expect(res.fail.firstCall.args.slice(0, 1)).to.deep.equal(['UNPROCESSABLE']);
     expect(res.fail.firstCall.args[1]).to.match(/over 1 hour old/);
     sinon.assert.notCalled(messageQuote);
@@ -92,7 +94,7 @@ describe('POST /v2/apps/quotes', () => {
   it('refuses while another message for the app waits for its payment', async () => {
     getTempMessageByName.resolves({ hash: 'waiting' });
     const res = respond();
-    await apps.quote({ body: body() }, res);
+    await apps.quote({ inputs: { body: body() } }, res);
     expect(res.fail.firstCall.args[0]).to.equal('CONFLICT');
     sinon.assert.calledOnceWithExactly(getTempMessageByName, 'myapp');
     sinon.assert.notCalled(messageQuote);
@@ -101,7 +103,7 @@ describe('POST /v2/apps/quotes', () => {
   it('refuses a specification this node cannot read', async () => {
     resolveSpec.rejects(new Error('ttl: must be 0 or an integer in [86400, 31536000]'));
     const res = respond();
-    await apps.quote({ body: body() }, res);
+    await apps.quote({ inputs: { body: body() } }, res);
     expect(res.fail.firstCall.args).to.deep.equal(['UNPROCESSABLE', 'ttl: must be 0 or an integer in [86400, 31536000]']);
   });
 
@@ -111,7 +113,7 @@ describe('POST /v2/apps/quotes', () => {
       refusal.name = reason;
       messageQuote.rejects(refusal);
       const res = respond();
-      await apps.quote({ body: body() }, res);
+      await apps.quote({ inputs: { body: body() } }, res);
       expect(res.fail.firstCall.args).to.deep.equal(['UNPROCESSABLE', 'refused', { reason }]);
     });
   }
@@ -135,7 +137,7 @@ describe('POST /v2/apps/quotes', () => {
     it('is opened with the type, content hash and time its seal is bound to, and priced as the private spec it opens to', async () => {
       openTransportEnvelope.withArgs(SEALED).resolves(OPENED);
       const res = respond();
-      await apps.quote({ body: sealedBody() }, res);
+      await apps.quote({ inputs: { body: sealedBody() } }, res);
       sinon.assert.calledOnceWithExactly(openTransportEnvelope, SEALED, {
         contentHash: CONTENT_HASH, timestamp: NOW - 1000, type: 'fluxappregister',
       });
@@ -151,7 +153,7 @@ describe('POST /v2/apps/quotes', () => {
         '../appDatabase/appsRepository': { getTempMessageByName },
       });
       const res = respond();
-      await real.quote({ body: sealedBody({ type: undefined }) }, res);
+      await real.quote({ inputs: { body: sealedBody({ type: undefined }) } }, res);
       expect(res.fail.firstCall.args[0]).to.equal('UNPROCESSABLE');
       expect(res.fail.firstCall.args[1]).to.match(/type must be one of TRANSPORT_PURPOSE/);
       sinon.assert.notCalled(messageQuote);
@@ -160,7 +162,7 @@ describe('POST /v2/apps/quotes', () => {
     it('is refused when it does not open on this node', async () => {
       openTransportEnvelope.rejects(new Error('Transport-encrypted submission could not be opened'));
       const res = respond();
-      await apps.quote({ body: sealedBody() }, res);
+      await apps.quote({ inputs: { body: sealedBody() } }, res);
       expect(res.fail.firstCall.args).to.deep.equal(['UNPROCESSABLE', 'Transport-encrypted submission could not be opened']);
       sinon.assert.notCalled(messageQuote);
     });
@@ -168,19 +170,19 @@ describe('POST /v2/apps/quotes', () => {
 
   it('refuses a specification that does not hash to the content hash given', async () => {
     const res = respond();
-    await apps.quote({ body: body({ contentHash: 'd'.repeat(64) }) }, res);
+    await apps.quote({ inputs: { body: body({ contentHash: 'd'.repeat(64) }) } }, res);
     expect(res.fail.firstCall.args).to.deep.equal(['UNPROCESSABLE', 'contentHash does not match appSpecification']);
     sinon.assert.notCalled(messageQuote);
   });
 
   it('prices a specification that hashes to the content hash given', async () => {
     const res = respond();
-    await apps.quote({ body: body({ contentHash: CONTENT_HASH }) }, res);
+    await apps.quote({ inputs: { body: body({ contentHash: CONTENT_HASH }) } }, res);
     sinon.assert.calledOnce(res.ok);
   });
 
   it('lets any other failure out to the surface\'s error handler', async () => {
     messageQuote.rejects(new TypeError('a fault of ours'));
-    await expect(apps.quote({ body: body() }, respond())).to.be.rejectedWith(TypeError, 'a fault of ours');
+    await expect(apps.quote({ inputs: { body: body() } }, respond())).to.be.rejectedWith(TypeError, 'a fault of ours');
   });
 });

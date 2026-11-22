@@ -108,9 +108,13 @@ router.use(envelope);
 // general parser so that one never reads a larger body here.
 const DELIVERY_BODY_LIMIT = 3 * 1024 * 1024;
 
-// A v2 route refused because a capability it reads is down, in the v2 envelope.
+// A v2 route refused because a capability it reads is down, or because an input
+// it declares is not its type (lib/routeInputs), in the v2 envelope.
 const surface = {
   refuse: (res, { message }) => res.fail('UNAVAILABLE', message),
+  reject: (res, message) => res.fail('BAD_REQUEST', message),
+  // Every body here is JSON, so each declared field is held to its JSON type.
+  jsonBody: true,
   guards: {
     deliveryBody: express.json({ limit: DELIVERY_BODY_LIMIT }),
     nodeOperatorOrFluxTeam: requireTier(Privilege.NODE_OPERATOR_OR_FLUX_TEAM),

@@ -110,14 +110,14 @@ function handlerFor(ref, baseDir = SERVICES_DIR) {
  * The middleware chain a route registers, in order: its guards, the capability
  * gate, its inputs (lib/routeInputs), its cache, its handler.
  * @param {object} route a route table entry
- * @param {{refuse: Function, reject?: Function, baseDir?: string, guards?: object}} surface
+ * @param {{refuse: Function, reject?: Function, jsonBody?: boolean, baseDir?: string, guards?: object}} surface
  *   the surface's refusal of a route that is down, its refusal of a request whose
- *   input is not its type, where its handler modules live, and the guards it adds
- *   to the shared ones
+ *   input is not its type, whether its bodies are JSON (lib/routeInputs), where its
+ *   handler modules live, and the guards it adds to the shared ones
  * @returns {Function[]}
  */
 function chainFor(route, {
-  refuse, reject, baseDir, guards = {},
+  refuse, reject, jsonBody = false, baseDir, guards = {},
 }) {
   const chain = (route.guards || []).map((name) => {
     const guard = guards[name] || GUARDS[name];
@@ -125,7 +125,7 @@ function chainFor(route, {
     return guard;
   });
   if (route.needs) chain.push(capabilityGate(route.needs, refuse));
-  const inputs = inputStage(route, reject);
+  const inputs = inputStage(route, reject, { jsonBody });
   if (inputs && !reject) throw new Error(`route ${route.method.toUpperCase()} ${route.path} declares inputs on a surface that cannot refuse one`);
   if (inputs) chain.push(inputs);
   if (route.cache) chain.push(cache(route.cache));

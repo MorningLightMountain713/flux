@@ -17,16 +17,11 @@ const operationsController = require('../appManagement/operationsController');
  * @returns {Promise<*>}
  */
 async function read(req, res) {
-  const sinceRaw = req.query.since;
-  const since = sinceRaw === undefined ? null : Number(sinceRaw);
-  if (since !== null && !Number.isFinite(since)) {
-    return res.fail('BAD_REQUEST', 'since must be a number');
-  }
-
+  const { id, since } = req.inputs;
   const view = await operationsController.readOperation({
-    jobId: req.params.id,
+    jobId: id,
     callerId: await operationsController.callerFluxId(req),
-    sinceSeq: since,
+    sinceSeq: since ?? null,
   });
 
   // Unknown, expired and not-yours are ONE answer: a caller must not be able to

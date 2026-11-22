@@ -14,7 +14,9 @@
  * A type ending in `?` is optional: absent, it is undefined. An input is read from
  * the route's path, then from its query, as v1 clients send it either way. A body
  * is read as JSON, and as a form when it is not JSON: the frontend sends JSON
- * labelled as a form. The handler reads `req.inputs` (and `req.inputs.body`), every
+ * labelled as a form. On a surface whose bodies are JSON (jsonBody), a body field
+ * is held to its JSON type: a number is a number and a boolean is a boolean, never
+ * their text. The handler reads `req.inputs` (and `req.inputs.body`), every
  * value of the type declared; a value that is not one is refused before the
  * handler runs, naming the input.
  */
@@ -85,14 +87,42 @@ const PARSERS = Object.freeze({
 });
 
 /**
+ * Each type's parser for a field of a JSON body: the value as JSON carries it.
+ */
+const JSON_PARSERS = Object.freeze({
+  ...PARSERS,
+  string(value) {
+    if (typeof value === 'string') return value;
+    throw new InputError('is not text');
+  },
+  boolean(value) {
+    if (typeof value === 'boolean') return value;
+    throw new InputError('is not true or false');
+  },
+  integer(value) {
+    if (Number.isSafeInteger(value)) return value;
+    throw new InputError('is not a whole number');
+  },
+  number(value) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    throw new InputError('is not a number');
+  },
+  object(value) {
+    if (isPlainObject(value)) return value;
+    throw new InputError('is not an object');
+  },
+});
+
+/**
  * A declared type, read: its parser and whether the input may be absent.
  * @param {string} declared
  * @param {string} where the route and input, for the error a bad declaration throws
+ * @param {object} [parsers] the parsers it is read with
  * @returns {{parse: function(*): *, optional: boolean}}
  */
-function typeOf(declared, where) {
+function typeOf(declared, where, parsers = PARSERS) {
   const optional = declared.endsWith('?');
-  const parse = PARSERS[optional ? declared.slice(0, -1) : declared];
+  const parse = parsers[optional ? declared.slice(0, -1) : declared];
   if (!parse) throw new Error(`${where} declares unknown input type ${declared}`);
   return { parse, optional };
 }
@@ -118,20 +148,23 @@ function parseInput(name, value, { parse, optional }) {
 /**
  * The parser of a route's declared inputs and body, built once at registration.
  * @param {object} route a route table entry
+ * @param {{jsonBody?: boolean}} [options] jsonBody: the surface's bodies are JSON,
+ *   each field held to its JSON type
  * @returns {function(import('express').Request): object|null} the parsed inputs; null
  *   for a route that declares none. Throws InputError for a value that is not its type.
  */
-function inputParserFor(route) {
+function inputParserFor(route, { jsonBody = false } = {}) {
   const where = `route ${route.method.toUpperCase()} ${route.path}`;
+  const bodyParsers = jsonBody ? JSON_PARSERS : PARSERS;
   const inputs = Object.entries(route.inputs || {}).map(([name, declared]) => [name, typeOf(declared, `${where} input ${name}`)]);
   let readBody = null;
   if (typeof route.body === 'string') {
-    const type = typeOf(route.body, `${where} body`);
+    const type = typeOf(route.body, `${where} body`, bodyParsers);
     readBody = (raw) => parseInput('body', raw, type);
   } else if (isPlainObject(route.body)) {
-    const fields = Object.entries(route.body).map(([name, declared]) => [name, typeOf(declared, `${where} body field ${name}`)]);
+    const fields = Object.entries(route.body).map(([name, declared]) => [name, typeOf(declared, `${where} body field ${name}`, bodyParsers)]);
     readBody = (raw) => {
-      const body = isAbsent(raw) ? {} : parseInput('body', raw, { parse: PARSERS.object, optional: false });
+      const body = isAbsent(raw) ? {} : parseInput('body', raw, { parse: bodyParsers.object, optional: false });
       return Object.fromEntries(fields.map(([name, type]) => [name, parseInput(name, body[name], type)]));
     };
   }
@@ -149,10 +182,11 @@ function inputParserFor(route) {
  * @param {object} route
  * @param {function(import('express').Response, string): *} reject answers a bad
  *   request in the surface's envelope
+ * @param {{jsonBody?: boolean}} [options] as inputParserFor's
  * @returns {Function|null}
  */
-function inputStage(route, reject) {
-  const parse = inputParserFor(route);
+function inputStage(route, reject, options) {
+  const parse = inputParserFor(route, options);
   if (!parse) return null;
   return function routeInputs(req, res, next) {
     try {

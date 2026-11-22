@@ -15,9 +15,10 @@ const temporaryPoolSweep = require('../appMessaging/temporaryPoolSweep');
  * @returns {Promise<*>}
  */
 async function deliver(req, res) {
-  const { outcome, reason } = await messageDelivery.deliverMessage(req.body);
-  if (outcome === 'stored') return res.created({ hash: req.body.hash });
-  if (outcome === 'held') return res.ok({ hash: req.body.hash, held: true });
+  const message = req.inputs.body;
+  const { outcome, reason } = await messageDelivery.deliverMessage(message);
+  if (outcome === 'stored') return res.created({ hash: message.hash });
+  if (outcome === 'held') return res.ok({ hash: message.hash, held: true });
   if (outcome === 'unpaid') return res.fail('NOT_FOUND', 'this node has recorded no payment for this hash');
   return res.fail('UNPROCESSABLE', reason);
 }
@@ -35,7 +36,7 @@ async function deliver(req, res) {
  * @returns {Promise<*>}
  */
 async function decision(req, res) {
-  const { hash } = req.params;
+  const { hash } = req.inputs;
   const decided = (await appRecords.decisions().byHashes([hash])).get(hash);
   if (decided && !decided.isApplied) return res.ok({ hash, decision: decided.decision, reason: decided.reason });
   if (decided) {

@@ -41,9 +41,10 @@ async function activeStandby(req, res) {
  * @returns {Promise<*>}
  */
 async function ownerships(req, res) {
-  const record = await appHistory.ownershipRecord(req.params.name);
+  const { name } = req.inputs;
+  const record = await appHistory.ownershipRecord(name);
   if (!record) return res.fail('NOT_FOUND', 'no app holding this name has applied');
-  return res.ok({ name: req.params.name, ...record });
+  return res.ok({ name, ...record });
 }
 
 /**
@@ -68,12 +69,7 @@ async function ownerships(req, res) {
 async function quote(req, res) {
   const {
     type, appSpecification, contentHash, extend = false, timestamp,
-  } = req.body ?? {};
-  if (!appSpecification || typeof appSpecification !== 'object') {
-    return res.fail('BAD_REQUEST', 'appSpecification is the message\'s specification');
-  }
-  if (!Number.isInteger(timestamp)) return res.fail('BAD_REQUEST', 'timestamp is the message\'s signed time in ms');
-  if (typeof extend !== 'boolean') return res.fail('BAD_REQUEST', 'extend is a boolean');
+  } = req.inputs.body;
   try {
     assertSubmittableTimestamp(timestamp);
   } catch (error) {
@@ -128,8 +124,7 @@ async function quote(req, res) {
  * @returns {Promise<*>}
  */
 async function prices(req, res) {
-  const timestamp = req.query.timestamp === undefined ? Date.now() : Number(req.query.timestamp);
-  if (!Number.isInteger(timestamp)) return res.fail('BAD_REQUEST', 'timestamp is a signed time in ms');
+  const timestamp = req.inputs.timestamp ?? Date.now();
   try {
     assertSubmittableTimestamp(timestamp);
   } catch (error) {
@@ -157,11 +152,8 @@ async function prices(req, res) {
 async function verification(req, res) {
   const {
     type, appSpecification, contentHash, timestamp,
-  } = req.body ?? {};
+  } = req.inputs.body;
   if (!MESSAGE_TYPES.has(type)) return res.fail('BAD_REQUEST', 'type is fluxappregister or fluxappupdate');
-  if (!appSpecification || typeof appSpecification !== 'object') {
-    return res.fail('BAD_REQUEST', 'appSpecification is the message\'s specification');
-  }
 
   const validate = type === 'fluxappregister' ? appSubmission.validateAppRegistration : appSubmission.validateAppUpdate;
   try {
@@ -185,7 +177,7 @@ async function verification(req, res) {
 async function submission(req, res) {
   const {
     type, version, appSpecification, contentHash, timestamp, extend, signature,
-  } = req.body ?? {};
+  } = req.inputs.body;
   if (!MESSAGE_TYPES.has(type)) return res.fail('BAD_REQUEST', 'type is fluxappregister or fluxappupdate');
   if (!appSubmission.holdsEnoughPeersToSubmit()) {
     return res.fail('UNAVAILABLE', 'this node does not hold enough peer connections to broadcast an app message');
