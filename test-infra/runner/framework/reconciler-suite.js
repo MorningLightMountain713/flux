@@ -37,6 +37,7 @@ import {
   folderIdOf,
 } from './container.js';
 import { bootstrapPricing } from './price-helper.js';
+import { waitForCapabilityState } from './capability-state.js';
 import { partition, healPartition } from './partition.js';
 
 // A folder the suite pins "synced" (setSynced reports a non-zero global index)
@@ -620,18 +621,17 @@ export async function bootAndPeer(env, { minOutbound, minInbound, pricing = fals
   if (pricing) {
     await bootstrapPricing(pricing === true ? {} : pricing);
     // The bootstrap mines two soft-fork gaps of blocks at once, and a node whose
-    // scan is behind the daemon by that much lowers explorerSynced until it has
-    // caught up; the routes that price and take a registration refuse while it
-    // is down. Waited per node to the height the bootstrap left the chain at, so
-    // the first registration a suite submits meets a node that can take it.
+    // scan is behind the daemon by that much lowers explorerSynced, and with it
+    // appRegistryConsistent, until it has caught up; the routes that price and
+    // take a registration refuse while it is down. Waited per node to its scan
+    // at the height the bootstrap left the chain at and its registry up, so the
+    // first registration a suite submits meets a node that can take it.
     const { currentHeight } = await getState();
     for (const client of nodes) {
-      await Promise.any([
-        waitForBlockProcessed(client, (d) => d.height >= currentHeight, 120000),
-        waitForDeltaApplied(client, (d) => d.toHeight >= currentHeight, 120000),
-      ]).catch(() => {
+      await waitForBlockProcessed(client, (d) => d.height >= currentHeight, 120000).catch(() => {
         throw new Error(`bootAndPeer: node never scanned the pricing bootstrap's blocks to ${currentHeight} within 120000ms`);
       });
+      await waitForCapabilityState(client, 'appRegistryConsistent', 'up', { timeout: 120000 });
     }
   }
   // "Chain is up" is not "node is up": boot recovery is still deciding which
