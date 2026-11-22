@@ -61,7 +61,7 @@ function minimumPaymentAt(height) {
  * @returns {Promise<number>}
  */
 async function quote(client, specification) {
-  // The price route reads its body as a stream, and a JSON content type is not one.
+  // Sent as the frontend sends it: JSON text under a text content type.
   const response = await fetch(`${client.url}/apps/calculateprice`, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
