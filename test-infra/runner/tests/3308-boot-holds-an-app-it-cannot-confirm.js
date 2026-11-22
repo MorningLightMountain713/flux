@@ -1,11 +1,11 @@
 // fleet: 3
 /*
- * At boot a node reads its location record of each app whose containers are stopped,
- * which is every app a machine reboot leaves. One whose record has expired was placed
- * elsewhere while the node was down and is removed; one whose record is valid is
- * started. When the record cannot be read the node cannot tell, so boot reads it
- * again until it answers and does not settle before then: the node announces
- * nothing, starts nothing and takes no app request until every app is decided.
+ * At boot a node asks one question of its location rows: whether the network still
+ * places it. Placed, its apps are kept and started; not placed - no live row of its
+ * own - every app is removed and nothing is broadcast. When the rows cannot be read
+ * the node cannot tell, so boot holds every installed app, running or stopped, asks
+ * again until the question answers, and does not settle before then: the node
+ * announces nothing, starts nothing and takes no app request until it is decided.
  * Past bootAppsReconcileTimeoutMs boot removes every app and settles.
  *
  * Here FluxOS is killed and held down, the apps' containers are stopped, and the
@@ -13,10 +13,9 @@
  * holder's records are made to outlive the restart, as a production record does and
  * the harness's compressed one would not.
  *
- * A record that has expired is one the holder last renewed longer ago than its TTL,
- * everywhere: the holder stays down that long. A node down that long whose boot
- * history says so removes every app at once; one with no boot history - a FluxOS
- * that never wrote one - decides app by app, which is the path tested here.
+ * Rows that have expired are ones the holder last renewed longer ago than their TTL,
+ * everywhere: the holder stays down that long, its boot history forgotten, so the
+ * rows decide rather than the boot history.
  *
  * The mixed app pairs an active-standby component, which only the election starts,
  * with a plain one boot starts. Boot holds the first of the two it reads and reads
@@ -27,8 +26,8 @@
  * Every app asks for as many instances as the fleet has nodes and is installed on
  * every node, the holder first so it is the mixed app's primary, before the holder
  * goes down: none is placed anew while the holder is away. A standby may take over
- * the mixed app's active-standby component in that time. The deadline case runs
- * last: it removes every app on the holder.
+ * the mixed app's active-standby component in that time. The expired case removes
+ * every app on the holder; the deadline case installs the plain app on it again.
  */
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
@@ -100,6 +99,7 @@ describe('boot holds an app whose location it cannot read', function () {
   let web;
   let plain;
   let lapsed;
+  let plainSeed;
   const components = new Map();
   let holder;
   let holderDb;
@@ -187,6 +187,7 @@ describe('boot holds an app whose location it cannot read', function () {
     db = componentIdentifier(apps[0], 'db');
     web = componentIdentifier(apps[0], 'web');
     [plain, lapsed] = apps.slice(1).map((app) => componentIdentifier(app));
+    [, plainSeed] = apps;
     components.set(db, { appName: mixedApp, component: 'db' });
     components.set(web, { appName: mixedApp, component: 'web' });
     [[plain, plainApp], [lapsed, lapsedApp]].forEach(([identifier, appName]) => {
@@ -344,7 +345,8 @@ describe('boot holds an app whose location it cannot read', function () {
       await heard('boot:appConfirmed', (d) => d.name === lapsedApp && d.valid === false, 120000, answeredFrom);
       removed = Boolean(await heard('app:removed', (d) => d.name === lapsedApp, 120000, answeredFrom));
       settled = Boolean(await heard('boot:settled', () => true, 120000, answeredFrom));
-      announcement = (await heard('app:running', () => true, 180000, answeredFrom))?.data ?? null;
+      // no snapshot of nothing goes out
+      announcement = (await heard('app:running', () => true, 60000, answeredFrom))?.data ?? null;
       installedAfter = await installedNames();
     });
 
@@ -363,21 +365,17 @@ describe('boot holds an app whose location it cannot read', function () {
       expect(settledWhileUnreadable, 'boot settled with an app it could not confirm').to.equal(false);
     });
 
-    it('removes the app once its record reads expired, then settles', function () {
+    it('removes every app once its rows read expired, the node no longer placed, then settles', function () {
       expect(removed, 'the app whose record expired was not removed').to.equal(true);
-      expect(installedAfter, 'the app whose record expired is still installed').to.not.include(lapsedApp);
+      expect(installedAfter, 'an app is still installed on a node the network no longer places').to.deep.equal([]);
       expect(settled, 'boot did not settle once every app was decided').to.equal(true);
     });
 
-    it('announces without the app, and tells the network nothing of the removal', async function () {
-      this.timeout(120000);
-      expect(announcement, 'the node announced nothing once boot settled').to.not.equal(null);
-      expect(announcement.apps.map((a) => a.name)).to.not.include(lapsedApp);
-      // the plain app runs throughout, so boot does not check it and the holder names it
-      await waitFor(() => heardRunning(plainApp, anchors), {
-        timeout: 100000, interval: 2000, label: 'a peer heard the holder announce once boot settled',
+    it('announces nothing, and tells the network nothing of the removals', function () {
+      expect(announcement, 'the node announced apps it no longer holds').to.equal(null);
+      [lapsedApp, plainApp, mixedApp].forEach((appName) => {
+        expect(heardRemoved(appName, anchors), `a peer was told of the removal of ${appName}`).to.equal(false);
       });
-      expect(heardRemoved(lapsedApp, anchors), 'a peer was told of the removal of an app whose record had expired').to.equal(false);
     });
   });
 
@@ -392,6 +390,9 @@ describe('boot holds an app whose location it cannot read', function () {
 
     before(async function () {
       this.timeout(900000);
+      step('installing the plain app on the holder again');
+      await installOnNodes(env, plainSeed, [HOLDER]);
+      await waitFor(() => isUp(plain), { timeout: 300000, interval: 3000, label: 'the plain app runs on the holder' });
       step('taking the node down, its location reads refused for longer than boot waits');
       ({ anchors, release } = await rebootUnreadable([plain], { keep: [plainApp] }));
       heldAtBoot = Boolean(await heard('boot:appUnconfirmed', (d) => d.name === plainApp, 120000, anchors[HOLDER]));
