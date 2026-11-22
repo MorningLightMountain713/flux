@@ -2030,17 +2030,18 @@ async function handleNewApp(params) {
  * holds no opinion. The opinion is in-memory, so after a FluxOS restart the
  * container runs with none recorded, and the reconciler acts on the component, a
  * restart its owner asked for included, only once one is.
- * @param {string} appId - App ID
- * @param {string} identifier - The bare component identifier
+ * @param {string} appId - The component's syncthing folder id
+ * @param {string} identifier - The bare component identifier, which names its container
  * @param {boolean} requiresSyncBeforeStart - True if the component must finish syncing before its first start (SyncMode.SYNC_FIRST)
  * @returns {Promise<void>}
  */
 async function ensureContainerRunning(appId, identifier, requiresSyncBeforeStart) {
   if (!requiresSyncBeforeStart) return;
   try {
+    // The container is named by its identifier; appId is its syncthing folder.
     // null = docker-confirmed absence (the inspect contract): a missing
     // container is the recreate machinery's to rebuild, not ours to start.
-    const containerInspect = await dockerService.dockerContainerInspect(appId);
+    const containerInspect = await dockerService.dockerContainerInspect(identifier);
     if (!containerInspect) return;
 
     if (!containerInspect.State.Running) {

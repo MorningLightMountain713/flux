@@ -4222,6 +4222,12 @@ describe('syncthingFolderStateMachine tests', () => {
       await stateMachine.ensureContainerRunning('test-app', 'bare-app', true);
       sinon.assert.calledWith(appReconcilerMock.setControllerDesired, 'bare-app', 'running');
     });
+    it('inspects the container by its identifier, not its folder id', async () => {
+      dockerServiceMock.dockerContainerInspect.resetHistory();
+      dockerServiceMock.dockerContainerInspect.resolves({ State: { Running: false } });
+      await stateMachine.ensureContainerRunning('fluxbare-app_bare-app', 'bare-app', true);
+      sinon.assert.calledOnceWithExactly(dockerServiceMock.dockerContainerInspect, 'bare-app');
+    });
 
     // A FluxOS restart leaves the container running with no opinion in this
     // process. Nothing needs starting, so the verdict is adopted, not requested.
