@@ -2488,7 +2488,18 @@ async function enqueueOwedTeardowns(reason) {
  *   were asked, of how many.
  */
 async function requestRestartOf(installed, reason, key) {
-  const ids = await componentIdsOf(installed);
+  return requestRestartOfComponents(await componentIdsOf(installed), reason, key);
+}
+
+/**
+ * Ask these components to restart, as requestRestartOf does for whole apps.
+ * @param {string[]} ids Component identifiers.
+ * @param {string} reason Why, for the log.
+ * @param {string} [key] What the restart is for: a repeat of the key restarts
+ *   nothing again (appsRuntimeState.requestRestart).
+ * @returns {Promise<{asked: number, components: number}>}
+ */
+async function requestRestartOfComponents(ids, reason, key) {
   let asked = 0;
   // eslint-disable-next-line no-restricted-syntax
   for (const id of ids) {
@@ -2931,6 +2942,7 @@ module.exports = {
   applyIntent,
   enqueueAll,
   requestRestartOf,
+  requestRestartOfComponents,
   enqueueDependents,
   awaitConvergence,
   drive,

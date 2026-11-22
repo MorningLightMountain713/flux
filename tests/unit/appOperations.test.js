@@ -1614,8 +1614,10 @@ describe('appOperations tests', () => {
     let stageContentStub;
     let provisionContentSlotsStub;
     let ensureSourcesStub;
+    let requestRestartStub;
 
     function setup({ teardownOwed = false } = {}) {
+      requestRestartStub = sinon.stub(appReconciler, 'requestRestartOfComponents').resolves({ asked: 0, components: 0 });
       instanceResources = stubInstanceResources();
       // The content service and the host's filesystem: every file is to be had,
       // and every mount source can be made.
@@ -1897,6 +1899,55 @@ describe('appOperations tests', () => {
 
         expect(failure?.message).to.equal('create refused');
         expect(redeployed(publish)).to.deep.equal([]);
+      });
+    });
+
+    describe('an update that changes a component ends with a restart of the app', () => {
+      it('asks every component of the identity to restart once the replacement is built, keyed by the specification', async () => {
+        setup();
+        const webOnly = deploymentFor(await specWithComponents('myapp', {
+          web: { cpu: 0.5, ports: { p80: { containerPort: 80, hostPort: 80 } } },
+          db: { ports: { p81: { containerPort: 81, hostPort: 81 } } },
+        }));
+        const webChanged = deploymentFor(await specWithComponents('myapp', {
+          web: { cpu: 0.7, ports: { p80: { containerPort: 80, hostPort: 80 } } },
+          db: { ports: { p81: { containerPort: 81, hostPort: 81 } } },
+        }));
+        deploymentProvider.planDeployment.resolves(webChanged);
+        const installComponent = sinon.stub(componentProvisioner, 'installComponent').resolves();
+
+        await appOperations.reconcileComponents('myapp', webOnly, webChanged, registrySpec, namingOf(webChanged));
+
+        expect(installComponent.getCalls().map((call) => call.args[0].name), 'the fixture replaces web alone').to.deep.equal(['web']);
+        sinon.assert.calledOnce(requestRestartStub);
+        const [ids, , key] = requestRestartStub.firstCall.args;
+        expect(ids.sort()).to.deep.equal(webChanged.componentEntries().map(([, comp]) => comp.identifier).sort());
+        expect(key).to.equal(`update:${registrySpec.hash}`);
+        sinon.assert.callOrder(installComponent, requestRestartStub);
+      });
+
+      it('asks nothing to restart when the update changes no component', async () => {
+        setup();
+        const oldDeployment = await makeDeployment({ hostPorts: [80], storage: 5 });
+        const newDeployment = await makeDeployment({ hostPorts: [80], storage: 5 });
+        deploymentProvider.planDeployment.resolves(newDeployment);
+        sinon.stub(componentProvisioner, 'installComponent').resolves();
+
+        await appOperations.reconcileComponents('myapp', oldDeployment, newDeployment, registrySpec, namingOf(newDeployment));
+
+        sinon.assert.notCalled(requestRestartStub);
+      });
+
+      it('asks nothing to restart when a replacement is not built', async () => {
+        setup();
+        const oldDeployment = await makeDeployment({ hostPorts: [80], storage: 5 });
+        const newDeployment = await makeDeployment({ hostPorts: [80], storage: 5, cpu: 0.7 });
+        deploymentProvider.planDeployment.resolves(newDeployment);
+        sinon.stub(componentProvisioner, 'installComponent').rejects(new Error('create refused'));
+
+        await appOperations.reconcileComponents('myapp', oldDeployment, newDeployment, registrySpec, namingOf(newDeployment)).catch(() => {});
+
+        sinon.assert.notCalled(requestRestartStub);
       });
     });
 

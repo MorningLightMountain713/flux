@@ -1904,7 +1904,9 @@ async function contentBlobServeApi(req, res) {
  *
  * An update that only names another owner changes no component, so it
  * recreates nothing: a sale restarts nothing. Nothing on a container says who
- * owns its app.
+ * owns its app. An update that changes a component ends with every component
+ * of the identity asked to restart, so the app comes up together on the new
+ * specification; a component the node keeps stopped is not started by it.
  *
  * @param {string} appName
  * @param {object} oldDeployment - the installed view of this identity
@@ -2158,6 +2160,11 @@ async function reconcileComponents(appName, oldDeployment, newDeployment, regist
     } else {
       await fluxShutdowndClient.deleteAppPlanBestEffort(freshDeployment.identity, freshDeployment.replica ?? null);
     }
+  }
+
+  if (removed.length || added.length || replaced.length) {
+    const ids = newDeployment.componentEntries().map(([, comp]) => comp.identifier);
+    await appReconciler.requestRestartOfComponents(ids, `${appName} updated in place to ${registrySpec.hash}`, `update:${registrySpec.hash}`);
   }
 
   // Each component the update replaced, once the whole update is applied: the
