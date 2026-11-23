@@ -65,6 +65,15 @@ const migrations = [
     run: () => appMessagesMigration.migrateAppMessages(),
   },
   {
+    id: 'hash-retry-windows',
+    // After the move, before the hash sync first looks: a payment's contents are
+    // looked for for a year from this node's first look, and a payment whose
+    // looking was counted from its payment instead looks afresh.
+    before: 'localDbPrepared',
+    description: 'look afresh for the messages of payments whose looking was counted from the payment',
+    run: () => appRecords.messages().restartLooking(),
+  },
+  {
     id: 'content-manifest-rows',
     // After the retired unique index is dropped, before the preparation asserts
     // the index on identity and hash, which a hashless row would collide on.

@@ -64,7 +64,7 @@ describe('the app-messages migration', function () {
           hash: 'confirmed', txid: 't1', height: 100, txIndex: 2, value: 10, blockTime: 1_700_000_100, message: true, syncAttempts: 0, nextRetryHeight: 100, retryFromHeight: 100,
         },
         {
-          hash: 'awaiting', txid: 't2', height: 200, value: 20, blockTime: null, message: false, syncAttempts: 3, nextRetryHeight: 900, retryFromHeight: 200, messageNotFound: true,
+          hash: 'awaiting', txid: 't2', height: 200, value: 20, blockTime: null, message: false, syncAttempts: 3, nextRetryHeight: 900, retryFromHeight: 650, messageNotFound: true,
         },
         {
           hash: 'gone', txid: 't3', height: 300, value: 30, message: false, notOnChain: true,
@@ -97,10 +97,13 @@ describe('the app-messages migration', function () {
       const awaiting = await messages.byHash('awaiting');
       expect(awaiting.isPaid).to.equal(true);
       expect(awaiting.isHeld).to.equal(false);
-      expect(awaiting.payment).to.include({ syncAttempts: 3, nextRetryHeight: 900, messageNotFound: true });
+      expect(awaiting.payment).to.include({
+        syncAttempts: 3, nextRetryHeight: 900, retryFromHeight: 650, messageNotFound: true,
+      }, 'the height this node first looked for the message is kept');
 
       expect((await messages.byHash('gone')).isPaid, 'a payment the chain does not hold is no payment').to.equal(false);
       expect((await messages.payment('voided')).voided).to.equal(true);
+      expect(await messages.payment('voided'), 'a payment never looked for has no start').to.not.have.property('retryFromHeight');
       expect(await messages.byHash('broken-row')).to.equal(null);
 
       const orphan = await messages.byHash('orphan');

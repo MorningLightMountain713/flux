@@ -368,7 +368,7 @@ async function syncMissingHashes(options = {}) {
           minNextRetry = nextRetry;
         }
         // eslint-disable-next-line no-await-in-loop
-        await appRecords.messages().markSyncAttempt(hashDoc.hash, { syncAttempts: attempts, nextRetryHeight: nextRetry })
+        await appRecords.messages().markSyncAttempt(hashDoc.hash, { syncAttempts: attempts, nextRetryHeight: nextRetry, retryFromHeight })
           .catch((err) => log.error(`syncMissingHashes backoff update: ${err.message}`));
         backoffOps.push(hashDoc.hash);
       }

@@ -75,7 +75,9 @@ async function recordOne(messages, { hash, payment, contents, termStart }) {
       if (payment.notOnChain === true) await messages.markNotOnChain(hash);
       if (payment.messageNotFound === true) await messages.markNotFound(hash);
       if (Number.isInteger(payment.syncAttempts) && Number.isInteger(payment.nextRetryHeight)) {
-        await messages.markSyncAttempt(hash, { syncAttempts: payment.syncAttempts, nextRetryHeight: payment.nextRetryHeight });
+        await messages.markSyncAttempt(hash, {
+          syncAttempts: payment.syncAttempts, nextRetryHeight: payment.nextRetryHeight, retryFromHeight: payment.retryFromHeight,
+        });
       }
     }
   }
@@ -120,6 +122,8 @@ async function movePaymentsAndMessages(present, moved) {
           ...(row.messageNotFound === true ? { messageNotFound: true } : {}),
           ...(Number.isInteger(row.syncAttempts) && Number.isInteger(row.nextRetryHeight)
             ? { syncAttempts: row.syncAttempts, nextRetryHeight: row.nextRetryHeight } : {}),
+          // the height this node first looked for the message
+          ...(Number.isInteger(row.retryFromHeight) ? { retryFromHeight: row.retryFromHeight } : {}),
         });
       }
     }

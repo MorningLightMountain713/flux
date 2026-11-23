@@ -703,14 +703,16 @@ describe('appHashSyncService tests', () => {
       expect(op.filter).to.deep.equal({ hash: 'h1' });
       expect(op.update.$set.syncAttempts).to.equal(1);
       expect(op.update.$set.nextRetryHeight).to.equal(2_555_000 + HASH_RETRY_BACKOFF[0]);
+      expect(op.update.$set.retryFromHeight, 'the looking counts from this first look').to.equal(2_555_000);
     });
 
     it('the second failure takes the second rung', async () => {
       const op = await failedRun({
-        hash: 'h1', txid: 'tx1', height: 100, value: 10, message: false, syncAttempts: 1,
+        hash: 'h1', txid: 'tx1', height: 100, value: 10, message: false, syncAttempts: 1, retryFromHeight: 2_554_000,
       }, 2_555_000);
       expect(op.update.$set.syncAttempts).to.equal(2);
       expect(op.update.$set.nextRetryHeight).to.equal(2_555_000 + HASH_RETRY_BACKOFF[1]);
+      expect(op.update.$set.retryFromHeight, 'the first look stands').to.equal(2_554_000);
     });
 
     it('a failure past the ladder takes its last rung', async () => {

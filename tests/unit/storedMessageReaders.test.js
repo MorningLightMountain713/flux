@@ -30,6 +30,7 @@ const ALLOWED = {
   'services/chainState.js': 'a rewind takes the payments above its height',
   'services/explorerService.js': 'records the chain\'s payments; a reindex takes them all off',
   'services/migrations/appMessages.js': 'folds the old collections in',
+  'services/migrations/index.js': 'restarts the looking for payments counted from their payment',
   'services/migrations/paymentPositions.js': 'records a payment\'s chain position',
   'services/serviceManager.js': 'prepares the collection\'s indexes',
 };

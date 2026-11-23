@@ -21,6 +21,7 @@ describe('migrations tests', () => {
       retiredSchema: { dropRetiredSchema: sinon.stub().resolves({ collections: [], indexes: [] }) },
       appMessagesMigration: { migrateAppMessages: sinon.stub().resolves({ payments: 0, permanent: 0, pooled: 0 }) },
       manifests: { dropHashless: sinon.stub().resolves(0) },
+      messages: { restartLooking: sinon.stub().resolves(0) },
       paymentPositions: { backfillPaymentPositions: sinon.stub().resolves({ positioned: 0, unresolved: 0 }) },
     };
     migrations = proxyquire('../../ZelBack/src/services/migrations', {
@@ -32,7 +33,7 @@ describe('migrations tests', () => {
       '../appLifecycle/componentKeyMap': stubs.componentKeyMap,
       './retiredSchema': stubs.retiredSchema,
       './appMessages': stubs.appMessagesMigration,
-      '../appDatabase/appRecords': { manifests: () => stubs.manifests },
+      '../appDatabase/appRecords': { manifests: () => stubs.manifests, messages: () => stubs.messages },
       './paymentPositions': stubs.paymentPositions,
     });
   });
@@ -129,7 +130,7 @@ describe('migrations tests', () => {
       const results = await migrations.runBefore('localDbPrepared');
 
       expect(results).to.deep.equal([
-        { id: 'node-identity', ok: false }, { id: 'retired-schema', ok: true }, { id: 'app-messages', ok: true }, { id: 'content-manifest-rows', ok: true },
+        { id: 'node-identity', ok: false }, { id: 'retired-schema', ok: true }, { id: 'app-messages', ok: true }, { id: 'hash-retry-windows', ok: true }, { id: 'content-manifest-rows', ok: true },
       ]);
       sinon.assert.calledWithMatch(stubs.log.error, /node-identity failed/);
     });
@@ -170,6 +171,7 @@ describe('migrations tests', () => {
           migrateAppMessages: async () => { order.push('third'); },
         },
         '../appDatabase/appRecords': {
+          messages: () => ({ restartLooking: async () => { order.push('looking'); } }),
           manifests: () => ({ dropHashless: async () => { order.push('fourth'); } }),
         },
         './paymentPositions': {
@@ -183,8 +185,8 @@ describe('migrations tests', () => {
 
       const results = await rebuilt.runBefore('localDbPrepared');
 
-      expect(order).to.deep.equal(['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth']);
-      expect(results.map((r) => r.ok)).to.deep.equal([false, true, true, true, true, true, true, true, true]);
+      expect(order).to.deep.equal(['first', 'second', 'third', 'looking', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth']);
+      expect(results.map((r) => r.ok)).to.deep.equal([false, true, true, true, true, true, true, true, true, true]);
     });
   });
 });
