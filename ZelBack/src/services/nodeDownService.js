@@ -1094,6 +1094,23 @@ function requestPass(reason) {
   if (reconciler) reconciler.schedule(reason);
 }
 
+// For each listed node that is a mutual duty of this one, which end is the
+// pair's designated dialer, by the rings alone: 'self' or 'peer' - harness-only,
+// see fluxEventBus.js.
+fluxEventBus.snapshot('pairOwners', () => {
+  const topology = networkStateService.nodeDownTopology();
+  const me = myOutpoint();
+  if (!topology?.designatedDialer || !me) return {};
+  refreshIndex();
+  const owners = {};
+  index.bySocket.forEach((outpoint, socketAddress) => {
+    if (outpoint === me) return;
+    const dialer = topology.designatedDialer(me, outpoint);
+    if (dialer) owners[socketAddress] = dialer;
+  });
+  return owners;
+});
+
 module.exports = {
   setPlacementCheck,
   start,

@@ -1,26 +1,29 @@
 // fleet: 3
 /*
- * Two nodes dial each other at once, and the pair keeps the connection the lower
- * address dialed - at both ends, in every order the two dials can meet.
+ * Two nodes dial each other at once, and the pair keeps the connection its owner
+ * dialed - at both ends, in every order the two dials can meet. Every pair of a
+ * small fleet is a mutual duty, and its owner is its designated dialer (the
+ * rings' rule, read from the node's pairOwners state), whichever address is
+ * lower.
  *
- * Call the lower address L and the higher H, L's dial X and H's dial Y. A
- * crossing reaches each end in one of three orders, and this suite forces each
- * with packet holds rather than waiting for the network to produce it:
+ * Call the owner O and the other P, O's dial X and P's dial Y. A crossing
+ * reaches each end in one of three orders, and this suite forces each with
+ * packet holds rather than waiting for the network to produce it:
  *
- *   1. X completes at both ends before Y opens. L holds X when Y arrives (the
- *      inbound path decides); H holds X when Y opens (the outbound path).
+ *   1. X completes at both ends before Y opens. O holds X when Y arrives (the
+ *      inbound path decides); P holds X when Y opens (the outbound path).
  *   2. Y completes at both ends before X opens - the mirror.
  *   3. Both dials reach their servers before either dialer hears back, and each
  *      end decides while still holding the other's dial, before it hears the
  *      other end's verdict. This is the order in which a rule each end applies
  *      to the order IT saw - keeping whichever connection established first -
- *      has L and H each keep a different connection and close the one the
+ *      has O and P each keep a different connection and close the one the
  *      other kept, leaving the pair with nothing.
  *
- * (The fourth combination - L holding X first while H holds Y first - needs
+ * (The fourth combination - O holding X first while P holds Y first - needs
  * each dial to complete before the other began, which cannot happen.)
  *
- * Every case must end with L holding X as its outbound connection and H holding
+ * Every case must end with O holding X as its outbound connection and P holding
  * it as inbound, alive and alone, after longer than the inbound path's deferred
  * duplicate refusal takes to land; and each node's `peers:crossing` counter must
  * show the decisions the case forces, so a case that never crossed cannot pass.
@@ -33,7 +36,7 @@
  * (ringReconciler:beforePass) before it parts the pair, and waits for each pass
  * to park, so no ring dial is in flight while it dials; a link target of 0 opens
  * no authenticated link either. Every case asserts that each connection the pair
- * holds is one it dialed by hand, so the only dials between L and H are the
+ * holds is one it dialed by hand, so the only dials between O and P are the
  * ones it makes.
  */
 import {
@@ -57,18 +60,11 @@ const SETTLE_MS = 2500;
 // the harness's 5s handshake timeout; every wait on a held dial fits in that.
 const HOLD_BUDGET_MS = 4000;
 
-const octets = (ip) => ip.split('.').map(Number);
-const lowerIp = (a, b) => {
-  const [x, y] = [octets(a), octets(b)];
-  for (let i = 0; i < 4; i += 1) if (x[i] !== y[i]) return x[i] < y[i];
-  return false;
-};
-
-describe('a crossing dial keeps the connection the lower address dialed', function () {
+describe('a crossing dial keeps the connection the pair\'s owner dialed', function () {
   let env;
   dumpLogsOnFailure(() => env);
-  let low;
-  let high;
+  let owner;
+  let other;
   const auth = new Map();
 
   const call = async (client, path) => {
@@ -92,59 +88,59 @@ describe('a crossing dial keeps the connection the lower address dialed', functi
   const decisions = (d) => Object.values(d).reduce((sum, n) => sum + n, 0);
   // Every connection either end dialed to the other: the case's, by hand.
   const dialedByHand = async () => {
-    const [l, h] = [await heldWith(low, high), await heldWith(high, low)];
-    return [...l.outbound, ...h.outbound].every((p) => p.source === 'manual');
+    const [ownerHeld, otherHeld] = [await heldWith(owner, other), await heldWith(other, owner)];
+    return [...ownerHeld.outbound, ...otherHeld.outbound].every((p) => p.source === 'manual');
   };
 
   // Holds both nodes' ring passes, parts the pair, and waits for the pass the
   // parting schedules to park at each end.
   async function disconnectPair() {
-    const anchors = [low.getLastEventId(), high.getLastEventId()];
-    await Promise.all([low.holdCheckpoint(RING_PASS), high.holdCheckpoint(RING_PASS)]);
+    const anchors = [owner.getLastEventId(), other.getLastEventId()];
+    await Promise.all([owner.holdCheckpoint(RING_PASS), other.holdCheckpoint(RING_PASS)]);
     await Promise.all([
-      call(low, `/flux/removepeer/${high.ip}:${API_PORT}`),
-      call(low, `/flux/removeincomingpeer/${high.ip}:${API_PORT}`),
-      call(high, `/flux/removepeer/${low.ip}:${API_PORT}`),
-      call(high, `/flux/removeincomingpeer/${low.ip}:${API_PORT}`),
+      call(owner, `/flux/removepeer/${other.ip}:${API_PORT}`),
+      call(owner, `/flux/removeincomingpeer/${other.ip}:${API_PORT}`),
+      call(other, `/flux/removepeer/${owner.ip}:${API_PORT}`),
+      call(other, `/flux/removeincomingpeer/${owner.ip}:${API_PORT}`),
     ]);
     await waitFor(async () => {
-      const [l, h] = [await heldWith(low, high), await heldWith(high, low)];
-      return !l.outbound.length && !l.inbound.length && !h.outbound.length && !h.inbound.length;
+      const [ownerHeld, otherHeld] = [await heldWith(owner, other), await heldWith(other, owner)];
+      return !ownerHeld.outbound.length && !ownerHeld.inbound.length && !otherHeld.outbound.length && !otherHeld.inbound.length;
     }, { timeout: 15000, interval: 200, label: 'the pair holds no connection' });
-    await Promise.all([low, high].map((client, i) => client.waitForEvent('checkpoint:held', (d) => d.name === RING_PASS, 30000, { afterId: anchors[i] })));
+    await Promise.all([owner, other].map((client, i) => client.waitForEvent('checkpoint:held', (d) => d.name === RING_PASS, 30000, { afterId: anchors[i] })));
   }
 
   // Both nodes initiate their dial while both openings are held, so neither dial
   // can complete before the other has been made. Returns the two holds: X's
-  // opening (held at H) and Y's (held at L).
+  // opening (held at P) and Y's (held at O).
   async function dialBothHeld() {
     const holds = await Promise.all([
-      hold(high, { from: low.ip, dport: API_PORT, syn: true }),
-      hold(low, { from: high.ip, dport: API_PORT, syn: true }),
+      hold(other, { from: owner.ip, dport: API_PORT, syn: true }),
+      hold(owner, { from: other.ip, dport: API_PORT, syn: true }),
     ]);
     await dialBoth();
     return { xOpening: holds[0], yOpening: holds[1] };
   }
 
   async function dialBoth() {
-    const [fromLow, fromHigh] = await Promise.all([
-      call(low, `/flux/addpeer/${high.ip}:${API_PORT}`),
-      call(high, `/flux/addpeer/${low.ip}:${API_PORT}`),
+    const [fromOwner, fromOther] = await Promise.all([
+      call(owner, `/flux/addpeer/${other.ip}:${API_PORT}`),
+      call(other, `/flux/addpeer/${owner.ip}:${API_PORT}`),
     ]);
-    expect(fromLow.status, `L initiates its dial: ${JSON.stringify(fromLow)}`).to.equal('success');
-    expect(fromHigh.status, `H initiates its dial: ${JSON.stringify(fromHigh)}`).to.equal('success');
+    expect(fromOwner.status, `O initiates its dial: ${JSON.stringify(fromOwner)}`).to.equal('success');
+    expect(fromOther.status, `P initiates its dial: ${JSON.stringify(fromOther)}`).to.equal('success');
   }
 
   // The one outcome every order must reach: X, alone and alive, at both ends.
   async function expectXHeld() {
-    await waitFor(async () => (await holdsAs(low, high, 'outbound')) && (await holdsAs(high, low, 'inbound')),
-      { timeout: 10000, interval: 200, label: "L's dial held at both ends" });
+    await waitFor(async () => (await holdsAs(owner, other, 'outbound')) && (await holdsAs(other, owner, 'inbound')),
+      { timeout: 10000, interval: 200, label: "O's dial held at both ends" });
     await new Promise((resolve) => { setTimeout(resolve, SETTLE_MS); });
-    const [l, h] = [await heldWith(low, high), await heldWith(high, low)];
-    expect(l.inbound, 'L holds no connection H dialed').to.deep.equal([]);
-    expect(h.outbound, 'H holds no connection it dialed').to.deep.equal([]);
-    expect(l.outbound.map((p) => p.alive), 'L holds exactly its own dial, alive').to.deep.equal([true]);
-    expect(h.inbound.map((p) => p.alive), "H holds exactly L's dial, alive").to.deep.equal([true]);
+    const [ownerHeld, otherHeld] = [await heldWith(owner, other), await heldWith(other, owner)];
+    expect(ownerHeld.inbound, 'O holds no connection P dialed').to.deep.equal([]);
+    expect(otherHeld.outbound, 'P holds no connection it dialed').to.deep.equal([]);
+    expect(ownerHeld.outbound.map((p) => p.alive), 'O holds exactly its own dial, alive').to.deep.equal([true]);
+    expect(otherHeld.inbound.map((p) => p.alive), "P holds exactly O's dial, alive").to.deep.equal([true]);
     expect(await dialedByHand(), 'a connection between the pair was dialed by something other than the case').to.equal(true);
   }
 
@@ -153,28 +149,31 @@ describe('a crossing dial keeps the connection the lower address dialed', functi
     env = await createTestEnv({
       hookCtx: this,
       nodes: 3,
-      // No authenticated link: with the rings held, every dial between L and H is
+      // No authenticated link: with the rings held, every dial between O and P is
       // one a case made.
       configOverrides: { fluxapps: { admissionLinkTarget: 0 } },
     });
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1 });
     const [a, b] = env.clients;
-    [low, high] = lowerIp(a.ip, b.ip) ? [a, b] : [b, a];
-    for (const client of [low, high]) {
+    // The pair's owner, by the rings both nodes hold.
+    const owns = (await a.getTestState('pairOwners'))[`${b.ip}:${API_PORT}`];
+    expect(owns, 'the pair is a mutual duty with a designated dialer').to.be.oneOf(['self', 'peer']);
+    [owner, other] = owns === 'self' ? [a, b] : [b, a];
+    for (const client of [owner, other]) {
       // eslint-disable-next-line no-await-in-loop
       auth.set(client, (await authenticate(client.url, fluxTeamKey())).zelidauth);
     }
-    // The rule orders the pair by the addresses the nodes know themselves by.
-    await waitFor(async () => (await low.getTestState('peers')).self === `${low.ip}:${API_PORT}`
-      && (await high.getTestState('peers')).self === `${high.ip}:${API_PORT}`,
+    // A pair's connections are told apart by the addresses the nodes know themselves by.
+    await waitFor(async () => (await owner.getTestState('peers')).self === `${owner.ip}:${API_PORT}`
+      && (await other.getTestState('peers')).self === `${other.ip}:${API_PORT}`,
     { timeout: 60000, interval: 1000, label: 'both nodes know their own address' });
   });
 
   afterEach(async function () {
     this.timeout(30000);
-    if (low && high) {
-      await Promise.all([releaseAll(low), releaseAll(high)]);
-      await Promise.all([low.releaseCheckpoint(RING_PASS), high.releaseCheckpoint(RING_PASS)]);
+    if (owner && other) {
+      await Promise.all([releaseAll(owner), releaseAll(other)]);
+      await Promise.all([owner.releaseCheckpoint(RING_PASS), other.releaseCheckpoint(RING_PASS)]);
     }
   });
 
@@ -183,64 +182,64 @@ describe('a crossing dial keeps the connection the lower address dialed', functi
     await env?.teardown();
   });
 
-  it("keeps L's dial when it completes at both ends before H's opens", async function () {
+  it("keeps O's dial when it completes at both ends before P's opens", async function () {
     this.timeout(120000);
     await disconnectPair();
-    const [lowBefore, highBefore] = [await crossings(low), await crossings(high)];
+    const [ownerBefore, otherBefore] = [await crossings(owner), await crossings(other)];
     const { xOpening, yOpening } = await dialBothHeld();
     await release(xOpening);
-    await waitFor(async () => (await holdsAs(low, high, 'outbound')) && (await holdsAs(high, low, 'inbound')),
+    await waitFor(async () => (await holdsAs(owner, other, 'outbound')) && (await holdsAs(other, owner, 'inbound')),
       { timeout: HOLD_BUDGET_MS, interval: 50, label: 'X up at both ends while Y is held' });
     await release(yOpening);
 
     await expectXHeld();
-    expect(delta(await crossings(low), lowBefore), 'L met Y holding X, and kept X').to.deep.equal({ outbound: 1 });
-    expect(decisions(delta(await crossings(high), highBefore)), 'H decided at most once').to.be.at.most(1);
+    expect(delta(await crossings(owner), ownerBefore), 'O met Y holding X, and kept X').to.deep.equal({ outbound: 1 });
+    expect(decisions(delta(await crossings(other), otherBefore)), 'P decided at most once').to.be.at.most(1);
   });
 
-  it("keeps L's dial when H's completes at both ends first", async function () {
+  it("keeps O's dial when P's completes at both ends first", async function () {
     this.timeout(120000);
     await disconnectPair();
-    const [lowBefore, highBefore] = [await crossings(low), await crossings(high)];
+    const [ownerBefore, otherBefore] = [await crossings(owner), await crossings(other)];
     const { xOpening, yOpening } = await dialBothHeld();
     await release(yOpening);
-    await waitFor(async () => (await holdsAs(high, low, 'outbound')) && (await holdsAs(low, high, 'inbound')),
+    await waitFor(async () => (await holdsAs(other, owner, 'outbound')) && (await holdsAs(owner, other, 'inbound')),
       { timeout: HOLD_BUDGET_MS, interval: 50, label: 'Y up at both ends while X is held' });
     await release(xOpening);
 
     await expectXHeld();
-    // X completes at its dialer first: L meets it holding Y and closes Y, so H holds
+    // X completes at its dialer first: O meets it holding Y and closes Y, so P holds
     // no Y by the time it takes X.
-    expect(delta(await crossings(low), lowBefore), 'L met X holding Y, and kept X').to.deep.equal({ outbound: 1 });
-    expect(decisions(delta(await crossings(high), highBefore)), 'H decided at most once').to.be.at.most(1);
+    expect(delta(await crossings(owner), ownerBefore), 'O met X holding Y, and kept X').to.deep.equal({ outbound: 1 });
+    expect(decisions(delta(await crossings(other), otherBefore)), 'P decided at most once').to.be.at.most(1);
   });
 
-  it("keeps L's dial when both ends decide before hearing the other's verdict", async function () {
+  it("keeps O's dial when both ends decide before hearing the other's verdict", async function () {
     this.timeout(120000);
     await disconnectPair();
-    const [lowBefore, highBefore] = [await crossings(low), await crossings(high)];
+    const [ownerBefore, otherBefore] = [await crossings(owner), await crossings(other)];
     // Each server's reply to the other's dial, held, so both servers accept
     // before either dialer opens.
-    const xReply = await hold(low, { from: high.ip, sport: API_PORT, syn: false });
-    const yReply = await hold(high, { from: low.ip, sport: API_PORT, syn: false });
+    const xReply = await hold(owner, { from: other.ip, sport: API_PORT, syn: false });
+    const yReply = await hold(other, { from: owner.ip, sport: API_PORT, syn: false });
     const { xOpening, yOpening } = await dialBothHeld();
     await Promise.all([release(xOpening), release(yOpening)]);
-    await waitFor(async () => (await holdsAs(low, high, 'inbound')) && (await holdsAs(high, low, 'inbound')),
+    await waitFor(async () => (await holdsAs(owner, other, 'inbound')) && (await holdsAs(other, owner, 'inbound')),
       { timeout: HOLD_BUDGET_MS, interval: 50, label: "both servers hold the other's dial" });
     // Each dialer's frames toward the other's server, held, so neither end hears
     // the other close anything until both have decided.
     await Promise.all([
-      hold(high, { from: low.ip, dport: API_PORT, syn: false }),
-      hold(low, { from: high.ip, dport: API_PORT, syn: false }),
+      hold(other, { from: owner.ip, dport: API_PORT, syn: false }),
+      hold(owner, { from: other.ip, dport: API_PORT, syn: false }),
     ]);
     await Promise.all([release(xReply), release(yReply)]);
-    await waitFor(async () => decisions(delta(await crossings(low), lowBefore)) > 0
-      && decisions(delta(await crossings(high), highBefore)) > 0,
+    await waitFor(async () => decisions(delta(await crossings(owner), ownerBefore)) > 0
+      && decisions(delta(await crossings(other), otherBefore)) > 0,
     { timeout: HOLD_BUDGET_MS, interval: 50, label: "each end decides while holding the other's dial" });
-    await Promise.all([releaseAll(low), releaseAll(high)]);
+    await Promise.all([releaseAll(owner), releaseAll(other)]);
 
     await expectXHeld();
-    expect(delta(await crossings(low), lowBefore), 'L kept its own dial').to.deep.equal({ outbound: 1 });
-    expect(delta(await crossings(high), highBefore), "H kept L's dial").to.deep.equal({ inbound: 1 });
+    expect(delta(await crossings(owner), ownerBefore), 'O kept its own dial').to.deep.equal({ outbound: 1 });
+    expect(delta(await crossings(other), otherBefore), "P kept O's dial").to.deep.equal({ inbound: 1 });
   });
 });
