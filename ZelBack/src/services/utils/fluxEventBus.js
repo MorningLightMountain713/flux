@@ -46,6 +46,10 @@ const RING_BUFFER_SIZE = 1024;
 // window it otherwise cannot reach. Each is named here, so holding a name no
 // code path passes is refused rather than waited on for ever.
 const Checkpoint = Object.freeze({
+  // A system shutdown has drained its folders to the connected peers and has
+  // not yet paused them: its peer connections are closed, its syncthing is
+  // connected and complete.
+  SHUTDOWN_BEFORE_PAUSE: 'shutdown:beforePause',
   // A node is becoming the primary of an activeStandby component: committed, not yet running.
   MASTERSLAVE_BEFORE_START: 'masterSlave:beforeStart',
   // A node has recorded its running announcement where the state sync serves it

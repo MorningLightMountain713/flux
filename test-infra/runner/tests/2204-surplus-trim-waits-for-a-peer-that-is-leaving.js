@@ -14,7 +14,7 @@ import {
 import { loadSharedConfig, PON_SPEED_MULTIPLIER } from '../framework/coupled-knobs.js';
 import { waitFor, waitForUp, waitForAppRemoved } from '../framework/wait.js';
 import {
-  isDaemonUp, isFolderSynced, stopDaemon, startDaemon,
+  getFolderConfig, isDaemonUp, isFolderSynced, stopDaemon, startDaemon,
 } from '../framework/syncthing-real.js';
 import { dbClient } from '../framework/db-client.js';
 import { socketAddr } from '../framework/state-events.js';
@@ -42,6 +42,8 @@ const APP_UID = 1000;
 // The location lifetime is widened above it so the ordering holds.
 const NODE_DOWN_GRACE_MS = loadSharedConfig().fluxapps.nodeDownGraceS * 1000;
 const LOCATION_TTL_S = 600;
+// A system shutdown that has drained its folders and not yet paused them.
+const SHUTDOWN_BEFORE_PAUSE = 'shutdown:beforePause';
 // The trim pass runs on the heights divisible by this (explorerService).
 const TRIM_PERIOD = loadSharedConfig().fluxapps.removeFluxAppsPeriod * PON_SPEED_MULTIPLIER;
 
@@ -169,13 +171,21 @@ describe('a surplus trim waits for a peer that is leaving', function () {
     await alignToTrimPass();
     shutdownFrom = client(SURPLUS).getLastEventId();
     shutdownAt = Date.now();
-    // Held down with its syncthing still running: connected, and complete.
-    await shutdownFluxosGracefully(client(PRIMARY).container, { hold: true });
+    // The shutdown is held once it has drained its folders and before it pauses
+    // them: its peer connections are closed, its syncthing connected and
+    // complete - the state a trim pass meets on a peer that is going away.
+    const parkedFrom = client(PRIMARY).getLastEventId();
+    await client(PRIMARY).holdCheckpoint(SHUTDOWN_BEFORE_PAUSE);
+    const shutdown = shutdownFluxosGracefully(client(PRIMARY).container, { hold: true, exitTimeoutMs: 600000 });
+    await client(PRIMARY).waitForEvent('checkpoint:held', (d) => d.name === SHUTDOWN_BEFORE_PAUSE, 120000, { afterId: parkedFrom });
     expect(await isDaemonUp(client(PRIMARY)), 'fixture: the primary\'s syncthing still runs').to.equal(true);
+    expect((await getFolderConfig(client(PRIMARY), folder))?.paused, 'fixture: the primary\'s folder is not paused').to.equal(false);
 
     const verdict = await nextSafetyVerdict(SURPLUS);
     expect(Date.now() - shutdownAt, 'fixture: the pass ran after the shutdown\'s grace, when a certificate may stand')
       .to.be.below(NODE_DOWN_GRACE_MS);
+    await client(PRIMARY).releaseCheckpoint(SHUTDOWN_BEFORE_PAUSE);
+    await shutdown;
     expect(verdict.safe, `the surplus copy was given up to a peer that is leaving: ${JSON.stringify(verdict)}`).to.equal(false);
     expect(await client(SURPLUS).getInstalledApps().then((r) => r.data.map((a) => a.name)), 'the surplus copy')
       .to.include(appName);

@@ -398,6 +398,7 @@ async function shutDown() {
     log.warn(`Shutdown drain failed: ${error.message}`);
   }
 
+  await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SHUTDOWN_BEFORE_PAUSE);
   // syncthing keeps a folder's pause across its own restart, so the next start
   // sends nothing until the election has decided who holds each folder.
   await pauseFoldersForShutdown();
