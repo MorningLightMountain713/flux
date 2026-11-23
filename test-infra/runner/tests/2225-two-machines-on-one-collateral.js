@@ -53,6 +53,8 @@ describe('two machines on one collateral', function () {
       collateralOf: { [COPY + 1]: LISTED + 1 },
       tickerAutostart: false,
       configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1 } },
+      // The copy starts discovery at boot, as a production node does.
+      nodeConfigOverrides: { [COPY]: { fluxapps: { discoveryAutostart: true } } },
     });
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1 });
     await env.startNode(COPY);
