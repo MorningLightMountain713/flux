@@ -55,6 +55,24 @@ describe('quorumGrant ownerGenerationRecord', () => {
       expect(await ownerGenerationRecord.verify({ ...record, ownedFrom: OWNED_FROM + 1 }, OWNER)).to.equal(false);
     });
 
+    it('verifies against an owner that is an Ethereum address', async () => {
+      // personal_sign over the canonical text of this record, by the key of ETH_OWNER
+      const ETH_OWNER = '0x156571ed7899a13c392e19cace07ff560d485884';
+      const record = {
+        identity: 'myapp',
+        role: 'founder',
+        generation: 2,
+        height: 500_100,
+        at: 1_750_000_000_000,
+        ownedFrom: OWNED_FROM,
+        signature: '0x2cacbd1fd133b821193b36e7277c6661b6ba835d0dc59deb9e55493c5a2fb0f30cc81f9b1c91783dad673ca196ddd1745a3c3a2f49b1a84945bd34a471f6f0f71b',
+      };
+      expect(await ownerGenerationRecord.canonical(record)).to.equal('fluxgrantgeneration:myapp|founder|2|500100|1750000000000|500000');
+      expect(await ownerGenerationRecord.verify(record, ETH_OWNER)).to.equal(true);
+      expect(await ownerGenerationRecord.verify({ ...record, generation: 3 }, ETH_OWNER)).to.equal(false);
+      expect(await ownerGenerationRecord.verify(record, '0x0000000000000000000000000000000000000001')).to.equal(false);
+    });
+
     it('is valid for the app it names only: never for another app registered under the same name', async () => {
       const record = await signedRecord({ identity: 'ab12cd34ef56' });
       expect(await ownerGenerationRecord.verify(record, OWNER)).to.equal(true);
