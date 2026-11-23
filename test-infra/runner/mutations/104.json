@@ -11,7 +11,7 @@
     ],
     "red": [
       "Confirmation state: unconfirmed boot starts discovery as every boot does, and dials none of its duties",
-      "Confirmation state: unconfirmed boot holds no peer: its dials are refused, and the confirmed node is refused at its door"
+      "Confirmation state: unconfirmed boot never holds a peer: its dials are refused, and the confirmed node is refused at its door"
     ]
   }
 ]

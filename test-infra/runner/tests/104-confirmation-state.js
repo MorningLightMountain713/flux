@@ -74,11 +74,15 @@ describe('Confirmation state: unconfirmed boot', function () {
       });
   });
 
-  it('holds no peer: its dials are refused, and the confirmed node is refused at its door', async function () {
+  it('never holds a peer: its dials are refused, and the confirmed node is refused at its door', async function () {
     this.timeout(30000);
     await env.clients[1].waitForEvent('discovery:started', () => true, 20000);
-    const res = await env.clients[0].getPeers();
-    expect(res.data).to.have.length(0);
+    // every peering since boot, not the count now: a link the node opened and
+    // trimmed has come and gone by the time a count is read
+    const peeringsAdded = (index) => env.clients[index].getEventBuffer().filter((e) => e.event === 'peers:added');
+    expect(peeringsAdded(0), 'peerings on the unconfirmed node').to.deep.equal([]);
+    expect(peeringsAdded(1).filter((e) => e.data.ip === subnet.nodeIp(1)), 'peerings with it on the confirmed node').to.deep.equal([]);
+    expect((await env.clients[0].getPeers()).data).to.have.length(0);
   });
 });
 
