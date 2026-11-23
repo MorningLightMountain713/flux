@@ -165,7 +165,7 @@ describe('a node maps through UPnP only when it says so, and is ready once its r
     });
     const app = await buildSeedableApp({
       name: appName,
-      nodes: pinnedTo([SUBJECT]),
+      nodes: pinnedTo([SUBJECT], env),
       compose: [{
         name: appName,
         description: 'an app the node gives up',

@@ -735,9 +735,14 @@ export async function seedAndInstallMany(env, app, minCount, { timeout = 150000 
 
 // The socket addresses that pin an app to these node indices: buildSeedableApp's
 // `nodes`, which is signed with the spec and so is set when the app is built.
-export function pinnedTo(indices) {
+// Given the fleet, each is the address the node's client is at now; without it,
+// the node's IP at the default api port.
+export function pinnedTo(indices, env = null) {
   const subnet = getSubnetConfig();
-  return indices.map((i) => `${subnet.nodeIp(i + 1)}:16127`);
+  return indices.map((i) => {
+    const url = env?.clients[i]?.url;
+    return url ? new URL(url).host : `${subnet.nodeIp(i + 1)}:16127`;
+  });
 }
 
 // SPAWNER path: deliver an app to every running node (deliverToFleet) so each node's
@@ -754,7 +759,7 @@ export async function seedSpawnerApp(env, app, indices = null) {
     return;
   }
   const pinned = new Set(app.spec.nodes ?? []);
-  const wanted = pinnedTo(indices);
+  const wanted = pinnedTo(indices, env);
   if (pinned.size !== wanted.length || !wanted.every((address) => pinned.has(address))) {
     throw new Error(`seedSpawnerApp: ${app.spec.name} is for nodes ${indices.join(',')} and must be built pinned to them (nodes: pinnedTo([${indices.join(', ')}])), not to [${[...pinned].join(', ')}]`);
   }
