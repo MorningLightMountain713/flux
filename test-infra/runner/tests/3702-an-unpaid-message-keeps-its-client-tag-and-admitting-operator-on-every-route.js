@@ -84,6 +84,8 @@ describe('an unpaid app message keeps its client tag and admitting operator on e
       // answered whichever of them it peers with.
       syncedNodes: REAL,
       configOverrides: { fdmAddresses: [getSubnetConfig().gateway] },
+      // The late node starts discovery at boot, as a production node does.
+      nodeConfigOverrides: { [LATE]: { fluxapps: { discoveryAutostart: true } } },
     });
     await bootAndPeer(env);
     stub = env.stubPeerClients.get(STUB);
@@ -156,17 +158,17 @@ describe('an unpaid app message keeps its client tag and admitting operator on e
     ['a relay putting another tag on the message than its origin signed', async (app, other, clientTagHeight) => {
       const origin = await admittingSignature(pendingMessage(app, { clientTag: freshClientTag(), clientTagHeight }), nodeKey(ADMITTER + 1));
       return pendingMessage(app, { clientTag: freshClientTag(), clientTagHeight, origin });
-    }, 'its origin does not verify (badSignature)'],
+    }, 'its origin does not verify: badSignature'],
     ['a signature over another message', async (app, other, clientTagHeight) => {
       const clientTag = freshClientTag();
       const origin = await admittingSignature(pendingMessage(other, { clientTag, clientTagHeight }), nodeKey(ADMITTER + 1));
       return pendingMessage(app, { clientTag, clientTagHeight, origin });
-    }, 'its origin does not verify (badSignature)'],
+    }, 'its origin does not verify: badSignature'],
     ['a signature by a key that is no node\'s', async (app, other, clientTagHeight) => {
       const clientTag = freshClientTag();
       const origin = await admittingSignature(pendingMessage(app, { clientTag, clientTagHeight }), owner);
       return pendingMessage(app, { clientTag, clientTagHeight, origin });
-    }, 'its origin does not verify (nodeNotFound)'],
+    }, 'its origin does not verify: No node belonging to'],
     ['a signature whose timestamp is not a number', async (app, other, clientTagHeight) => {
       const clientTag = freshClientTag();
       const origin = await admittingSignature(pendingMessage(app, { clientTag, clientTagHeight }), nodeKey(ADMITTER + 1));
