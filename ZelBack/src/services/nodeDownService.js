@@ -61,6 +61,10 @@ let unsubscribeList = null;
 let unsubscribeFloorDown = null;
 let unsubscribeFloorUp = null;
 let unsubscribeSynced = null;
+let unsubscribeCapable = null;
+// The trigger of an alive record owed while peers would not accept this node's
+// messages; sent once they would.
+let aliveOwed = null;
 // The membership the duty memories were last pruned against.
 let prunedFingerprint;
 // This node's own lockout as last read — by the reconciler's pass, or the
@@ -436,9 +440,17 @@ async function settleStoredCertificate(certificate, source, stored) {
  * This node's alive record: the refutation of every certificate about it
  * stamped at or before now, sent whether or not the node runs an app. It
  * touches no app row, so placement is unaffected by it. Stored here too, so
- * this node serves it over sync like any other record it holds.
+ * this node serves it over sync like any other record it holds. While peers
+ * would not accept this node's messages (nodeConfirmationService.canSendMessages)
+ * it is owed, and sent once they would.
  */
 async function announceAlive(trigger) {
+  if (!nodeConfirmationService.canSendMessages()) {
+    aliveOwed = trigger;
+    log.info(`nodeDownService: alive record (${trigger}) owed until peers accept this node's messages`);
+    return;
+  }
+  aliveOwed = null;
   const outpoint = myOutpoint();
   const ip = await fluxNetworkHelper.getLocalSocketAddress();
   if (!transport || !outpoint || !ip) {
@@ -1036,6 +1048,10 @@ function start(injectedTransport) {
   unsubscribeFloorDown = capabilities.onDown('peersAboveFloor', onFloorLost);
   unsubscribeFloorUp = capabilities.onUp('peersAboveFloor', maybeReturn);
   unsubscribeSynced = capabilities.onUp('appStateSynced', maybeReturn);
+  unsubscribeCapable = capabilities.onUp('nodeMessageCapable', () => {
+    if (aliveOwed === null) return;
+    announceAlive(aliveOwed).catch((error) => log.warn(`nodeDownService: owed alive record failed: ${error.message}`));
+  });
   unsubscribeList = networkStateService.onUpdated(() => {
     onListMoved().catch((error) => log.warn(`nodeDownService: list move failed: ${error.message}`));
   });
@@ -1056,6 +1072,9 @@ function stop() {
   if (unsubscribeFloorDown) unsubscribeFloorDown();
   if (unsubscribeFloorUp) unsubscribeFloorUp();
   if (unsubscribeSynced) unsubscribeSynced();
+  if (unsubscribeCapable) unsubscribeCapable();
+  unsubscribeCapable = null;
+  aliveOwed = null;
   unsubscribeFloorDown = null;
   unsubscribeFloorUp = null;
   unsubscribeSynced = null;

@@ -58,7 +58,7 @@ function makeHarness(opts = {}) {
       : { ok: false, why: 'malformed' })),
   };
   const world = {
-    height: 100, ownStatus: null, listReady: true, listWaiters: [],
+    height: 100, ownStatus: null, listReady: true, listWaiters: [], canSend: true,
   };
   const listEvents = new EventEmitter();
   const networkStateServiceStub = {
@@ -104,7 +104,7 @@ function makeHarness(opts = {}) {
       getLocalSocketAddress: sinon.stub().resolves(MY_IP),
       getFluxNodePrivateKey: sinon.stub().resolves('L1x'),
     },
-    './nodeConfirmationService': { getNodeStatus: () => world.ownStatus },
+    './nodeConfirmationService': { getNodeStatus: () => world.ownStatus, canSendMessages: () => world.canSend },
     './verificationHelper': { signMessage: stubs.signMessage },
     './signatureVerifier': { verifySignatures: stubs.verifySignatures },
     './utils/fluxBroadcastHelper': { serialiseAndSignFluxBroadcast: stubs.sign },
@@ -1216,6 +1216,32 @@ describe('nodeDownService', () => {
     await tick();
     expect(stubs.enforcePlacement.callCount).to.equal(0);
     expect(stubs.announce.callCount).to.equal(0);
+    service.stop();
+  });
+
+  it('owes its alive record while peers would not accept its messages, and sends it once they would', async () => {
+    const { service, transport, world } = makeHarness();
+    world.canSend = false;
+    service.start(transport);
+    await tick();
+    floor().raise('2 peers');
+    floor().lower('0 peers');
+    transport.peerManager.emit('peer:added', {});
+    await tick();
+    floor().raise('2 peers');
+    synced().raise('ephemeral state sync complete');
+    await tick();
+    expect(aliveSent(transport), 'sent while it cannot be heard').to.deep.equal([]);
+
+    world.canSend = true;
+    capabilities.setForTests('nodeMessageCapable', true);
+    await tick();
+    expect(aliveSent(transport).map((m) => m.ip), 'sent once it can be heard').to.deep.equal([MY_IP]);
+
+    capabilities.setForTests('nodeMessageCapable', false);
+    capabilities.setForTests('nodeMessageCapable', true);
+    await tick();
+    expect(aliveSent(transport), 'owed once, sent once').to.have.lengthOf(1);
     service.stop();
   });
 
