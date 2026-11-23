@@ -3,6 +3,7 @@ const { expect } = require('chai');
 const config = require('config');
 const sinon = require('sinon');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
+const nodeSignatures = require('../../ZelBack/src/services/utils/nodeSignatures');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const { FluxHttpTestServer } = require('../../ZelBack/src/services/utils/fluxHttpTestServer');
 const { FluxUdpTestServer } = require('../../ZelBack/src/services/utils/fluxUdpTestServer');
@@ -217,7 +218,7 @@ describe('checkAppAvailability probes the address that asked', () => {
     // A listed Fluxnode signed the body. That is all this endpoint has ever
     // established, and it is not a statement about the address.
     sandbox.stub(fluxCommunicationUtils, 'deterministicFluxList').resolves([{ ip: '198.51.100.7:16127' }]);
-    sandbox.stub(verificationHelper, 'verifyMessage').returns(true);
+    sandbox.stub(nodeSignatures, 'verify').resolves(true);
     sandbox.stub(verificationHelper, 'verifyPrivilege').resolves(false);
   });
 
@@ -481,7 +482,7 @@ describe('keepUPNPPortsOpen pokes the address that asked', () => {
   beforeEach(() => {
     sandbox = sinon.createSandbox();
     sandbox.stub(fluxCommunicationUtils, 'deterministicFluxList').resolves([{ ip: `${HERE}:16127` }]);
-    sandbox.stub(verificationHelper, 'verifyMessage').returns(true);
+    sandbox.stub(nodeSignatures, 'verify').resolves(true);
     sandbox.stub(verificationHelper, 'verifyPrivilege').resolves(false);
     // The connect-back to the caller's API port is the one observable that
     // carries the address; the pokes themselves return nothing to anyone.
@@ -541,7 +542,7 @@ describe('keepUPNPPortsOpen pokes the address that asked', () => {
   });
 
   it('refuses an ask that is neither signed by a listed Fluxnode nor from Flux team', async () => {
-    verificationHelper.verifyMessage.returns(false);
+    nodeSignatures.verify.resolves(false);
 
     const res = await ask(signedBody(), HERE);
 

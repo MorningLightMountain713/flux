@@ -1,7 +1,7 @@
 'use strict';
 
 const log = require('../lib/log');
-const verificationHelper = require('./verificationHelper');
+const nodeSignatures = require('./utils/nodeSignatures');
 const networkStateService = require('./networkStateService');
 const fluxnodeAddressRecord = require('./fluxnodeAddressRecord');
 const { CLOCK_SKEW_ALLOWANCE_MS } = require('./utils/appConstants');
@@ -347,10 +347,6 @@ async function checkBeforeSignature(broadcast, now) {
   };
 }
 
-function verifySignaturesInline(items) {
-  return items.map(({ messageToVerify, pubKey, signature }) => verificationHelper.verifyMessage(messageToVerify, pubKey, signature));
-}
-
 /**
  * Verify Flux broadcasts: that each speaks for a listed node, and that the node
  * signed it.
@@ -364,16 +360,13 @@ function verifySignaturesInline(items) {
  * peer that relayed the broadcast: the list is cached, and can lag the chain,
  * and UNREADABLE is this node's database not answering, which says nothing of
  * the broadcast.
+ * Signatures are checked together, in the verify pool (nodeSignatures).
  * @param {FluxNetworkMessage[]} broadcasts
- * @param {object} [options]
- * @param {function(object[]): (boolean[]|Promise<boolean[]>)} [options.verifySignatures]
- *   Whether each item's `signature` over `messageToVerify` is `pubKey`'s, in
- *   order. Checked here, one by one, unless given: a batch passes a worker pool.
  * @returns {Promise<Array<{result: string, reason?: string, announcer: object|null}>>}
  *   A VerifyResult per broadcast, in order, why when it was refused, and the
  *   node it speaks for (resolveBroadcastAnnouncer) when it was not.
  */
-async function verifyBroadcasts(broadcasts, { verifySignatures = verifySignaturesInline } = {}) {
+async function verifyBroadcasts(broadcasts) {
   const now = Date.now();
   const verdicts = new Array(broadcasts.length);
   const unsigned = [];
@@ -384,7 +377,7 @@ async function verifyBroadcasts(broadcasts, { verifySignatures = verifySignature
     else unsigned.push({ index: i, ...item });
   }
 
-  const signed = await verifySignatures(unsigned);
+  const signed = await nodeSignatures.verifyAll(unsigned);
 
   // The moves are judged together, so their waits for the explorer share one
   // RECORD_WAIT_MS however many a batch carries.

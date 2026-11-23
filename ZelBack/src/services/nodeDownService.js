@@ -4,6 +4,7 @@ const config = require('config');
 const serviceHelper = require('./serviceHelper');
 const fluxNetworkHelper = require('./fluxNetworkHelper');
 const verificationHelper = require('./verificationHelper');
+const signatureVerifier = require('./signatureVerifier');
 const { serialiseAndSignFluxBroadcast } = require('./utils/fluxBroadcastHelper');
 const { BOOT_STEP_RETRY_MS } = require('./utils/untilSucceeds');
 const networkStateService = require('./networkStateService');
@@ -581,7 +582,7 @@ async function onCertificateSyncEvent(event) {
 // well-formed one, so the fault is logged on its edge and not per message.
 const malformedVerdictSenders = new Set();
 
-function onVerdictMessage(msgObj) {
+async function onVerdictMessage(msgObj) {
   if (!juror) return;
   const verdict = msgObj?.data?.verdict;
   const sender = msgObj?.pubKey ?? '?';
@@ -593,7 +594,7 @@ function onVerdictMessage(msgObj) {
     return;
   }
   malformedVerdictSenders.delete(sender);
-  const result = juror.onVerdictArrived(verdict);
+  const result = await juror.onVerdictArrived(verdict);
   fluxEventBus.publish('nodedown:verdict', {
     subject: verdict.subject ?? null,
     juror: verdict.juror ?? null,
@@ -982,8 +983,10 @@ function start(injectedTransport) {
         return undefined;
       }
     },
-    verifySignature: (owner, payload, signature) => verificationHelper
-      .verifyMessage(payload.toString(), owner, signature) === true,
+    verifySignatures: (entries) => signatureVerifier.verifySignatures(
+      entries.map(({ owner, payload, signature }) => ({ message: payload.toString(), address: owner, signature })),
+      { allowLegacyEncoding: true },
+    ),
     pushVerdict,
     pushNote,
     isLie: stopStatements.isLie,

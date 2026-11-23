@@ -208,7 +208,7 @@ describe('quorumGrant grantorController', () => {
       const fields = signedEnvelope.fieldsFor('termaccept', {
         key: 'myapp/master', fingerprint: FINGERPRINT, generation: 0, epoch: 3, grantee: ASKER,
       });
-      expect(signedEnvelope.verify('termaccept', fields, acceptance.signature, PUBKEY)).to.equal(true);
+      expect(await signedEnvelope.verify('termaccept', fields, acceptance.signature, PUBKEY)).to.equal(true);
     });
 
     it('a renewed term carries the same acceptance, at the term\'s epoch and generation', async () => {
@@ -219,7 +219,7 @@ describe('quorumGrant grantorController', () => {
       const fields = signedEnvelope.fieldsFor('termaccept', {
         key: 'myapp/master', fingerprint: FINGERPRINT, generation: 0, epoch: 4, grantee: ASKER,
       });
-      expect(signedEnvelope.verify('termaccept', fields, acceptance.signature, PUBKEY)).to.equal(true);
+      expect(await signedEnvelope.verify('termaccept', fields, acceptance.signature, PUBKEY)).to.equal(true);
     });
 
     it('the acceptance names the world the term stands in: after a sale, the sale\'s height with the generation', async () => {
@@ -231,8 +231,8 @@ describe('quorumGrant grantorController', () => {
       const inWorld = (generationHeight) => signedEnvelope.fieldsFor('termaccept', {
         key: 'myapp/master', fingerprint: FINGERPRINT, generation: 0, generationHeight, epoch: 3, grantee: ASKER,
       });
-      expect(signedEnvelope.verify('termaccept', inWorld(50), acceptance.signature, PUBKEY)).to.equal(true);
-      expect(signedEnvelope.verify('termaccept', inWorld(null), acceptance.signature, PUBKEY), 'not the world before the sale').to.equal(false);
+      expect(await signedEnvelope.verify('termaccept', inWorld(50), acceptance.signature, PUBKEY)).to.equal(true);
+      expect(await signedEnvelope.verify('termaccept', inWorld(null), acceptance.signature, PUBKEY), 'not the world before the sale').to.equal(false);
     });
 
     it('a refusal carries no acceptance, and a referee that cannot sign refuses rather than half-accepts', async () => {
@@ -923,7 +923,7 @@ describe('quorumGrant grantorController', () => {
       const fields = signedEnvelope.fieldsFor('rosteraccept', {
         key: 'myapp/master', fingerprint: FINGERPRINT, generation: 0, seq: 1, remove: REMOVE, add: ADD,
       });
-      expect(signedEnvelope.verify('rosteraccept', fields, acceptance.signature, PUBKEY)).to.equal(true);
+      expect(await signedEnvelope.verify('rosteraccept', fields, acceptance.signature, PUBKEY)).to.equal(true);
     });
 
     it('refuses malformed seats and seqs outright', async () => {
@@ -1014,16 +1014,20 @@ describe('quorumGrant grantorController', () => {
     const bare = {
       seq: 1, remove: outpointOf(removed), add: outpointOf(added), at: 1000,
     };
-    const chain = [{
-      ...bare,
-      acceptances: base.members.slice(0, base.quorum).map((signer) => {
-        const fields = signedEnvelope.fieldsFor('rosteraccept', {
-          key: 'myapp/master', fingerprint: FINGERPRINT, generation: 0, seq: 1, remove: bare.remove, add: bare.add,
-        });
-        const signed = signedEnvelope.sign('rosteraccept', fields, wifOf.get(outpointOf(signer)));
-        return { grantor: outpointOf(signer), signature: signed.signature };
-      }),
-    }];
+    // Signed once flux-spec is loaded, which is after every test file is.
+    let chain;
+    before(() => {
+      chain = [{
+        ...bare,
+        acceptances: base.members.slice(0, base.quorum).map((signer) => {
+          const fields = signedEnvelope.fieldsFor('rosteraccept', {
+            key: 'myapp/master', fingerprint: FINGERPRINT, generation: 0, seq: 1, remove: bare.remove, add: bare.add,
+          });
+          const signed = signedEnvelope.sign('rosteraccept', fields, wifOf.get(outpointOf(signer)));
+          return { grantor: outpointOf(signer), signature: signed.signature };
+        }),
+      }];
+    });
 
     beforeEach(() => {
       fluxCommunicationUtils.deterministicFluxList.resolves(realFleet);

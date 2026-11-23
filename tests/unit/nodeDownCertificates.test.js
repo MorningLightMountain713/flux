@@ -28,6 +28,8 @@ const {
 // injected and exercised by the matrix below.
 const fixture = require('./fixtures/rings-fixture.json');
 
+const allValid = async (entries) => entries.map(() => true);
+
 describe('nodeDownCertificates canonical form (fixture: rings-fixture.json)', () => {
   it('encodes every signed verdict vector byte-for-byte', () => {
     let vectors = 0;
@@ -118,7 +120,7 @@ describe('nodeDownCertificates verification — the rejection matrix', () => {
   const SAME_JURY = new Set(['fpA', 'fpA2']);
   const NOW = 100;
   const MAX_AGE = 10;
-  const acceptAll = () => true;
+  const acceptAll = allValid;
 
   const verdict = (juror, over = {}) => ({
     subject: 'sub:0',
@@ -134,31 +136,31 @@ describe('nodeDownCertificates verification — the rejection matrix', () => {
     { subject: 'sub:0', verdicts },
     over.watchers !== undefined ? over.watchers : watchers,
     over.sameJury || SAME_JURY,
-    over.verifySignature || acceptAll,
+    over.verifySignatures || acceptAll,
     over.nowHeight !== undefined ? over.nowHeight : NOW,
     over.maxAgeBlocks !== undefined ? over.maxAgeBlocks : MAX_AGE,
     over.cotenants || new Set(),
   );
 
-  it('accepts H distinct owners and nothing is discarded', () => {
-    const result = verify([verdict('w1'), verdict('w2'), verdict('w3'), verdict('w4')]);
+  it('accepts H distinct owners and nothing is discarded', async () => {
+    const result = await verify([verdict('w1'), verdict('w2'), verdict('w3'), verdict('w4')]);
     expect(result).to.deep.equal({
       accepted: true, reason: REASON.ACCEPTED, counted: 4, needed: NEEDED, discarded: {},
     });
   });
 
-  it('an empty certificate is malformed', () => {
-    expect(verify([]).reason).to.equal(REASON.MALFORMED);
+  it('an empty certificate is malformed', async () => {
+    expect((await verify([])).reason).to.equal(REASON.MALFORMED);
   });
 
-  it('an unrebuildable fingerprint rejects whole — never applied, never relayed', () => {
-    const result = verify([verdict('w1')], { watchers: null });
+  it('an unrebuildable fingerprint rejects whole — never applied, never relayed', async () => {
+    const result = await verify([verdict('w1')], { watchers: null });
     expect(result.accepted).to.equal(false);
     expect(result.reason).to.equal(REASON.UNKNOWN_FINGERPRINT);
   });
 
-  it('discards: unencodable or unsigned verdicts are malformed', () => {
-    const result = verify([
+  it('discards: unencodable or unsigned verdicts are malformed', async () => {
+    const result = await verify([
       verdict('w|1'),
       verdict('w2', { signature: '' }),
       ...[verdict('w1'), verdict('w3'), verdict('w4'), verdict('w5')],
@@ -167,48 +169,48 @@ describe('nodeDownCertificates verification — the rejection matrix', () => {
     expect(result.accepted).to.equal(true);
   });
 
-  it('discards: a verdict about a different subject', () => {
-    const result = verify([verdict('w1', { subject: 'other:0' })]);
+  it('discards: a verdict about a different subject', async () => {
+    const result = await verify([verdict('w1', { subject: 'other:0' })]);
     expect(result.discarded[DISCARDED.WRONG_SUBJECT]).to.equal(1);
   });
 
-  it('discards: reachable and abstain never contribute to a certificate', () => {
-    const result = verify([
+  it('discards: reachable and abstain never contribute to a certificate', async () => {
+    const result = await verify([
       verdict('w1', { judgement: JUDGEMENT.REACHABLE }),
       verdict('w2', { judgement: JUDGEMENT.ABSTAIN }),
     ]);
     expect(result.discarded[DISCARDED.NOT_UNREACHABLE]).to.equal(2);
   });
 
-  it('ages verdicts in blocks, both directions, exact at the boundaries', () => {
-    const boundaryOld = verify([verdict('w1', { height: NOW - MAX_AGE })]);
+  it('ages verdicts in blocks, both directions, exact at the boundaries', async () => {
+    const boundaryOld = await verify([verdict('w1', { height: NOW - MAX_AGE })]);
     expect(boundaryOld.counted).to.equal(1);
-    const tooOld = verify([verdict('w1', { height: NOW - MAX_AGE - 1 })]);
+    const tooOld = await verify([verdict('w1', { height: NOW - MAX_AGE - 1 })]);
     expect(tooOld.discarded[DISCARDED.STALE]).to.equal(1);
-    const boundaryFuture = verify([verdict('w1', { height: NOW + FUTURE_BLOCKS_TOLERANCE })]);
+    const boundaryFuture = await verify([verdict('w1', { height: NOW + FUTURE_BLOCKS_TOLERANCE })]);
     expect(boundaryFuture.counted).to.equal(1);
-    const tooFuture = verify([verdict('w1', { height: NOW + FUTURE_BLOCKS_TOLERANCE + 1 })]);
+    const tooFuture = await verify([verdict('w1', { height: NOW + FUTURE_BLOCKS_TOLERANCE + 1 })]);
     expect(tooFuture.discarded[DISCARDED.STALE]).to.equal(1);
   });
 
-  it('discards: a foreign jury before the watcher lookup, so a splice is never called a forgery', () => {
-    const result = verify([verdict('stranger', { fingerprint: 'fpB' })]);
+  it('discards: a foreign jury before the watcher lookup, so a splice is never called a forgery', async () => {
+    const result = await verify([verdict('stranger', { fingerprint: 'fpB' })]);
     expect(result.discarded[DISCARDED.FOREIGN_JURY]).to.equal(1);
     expect(result.discarded[DISCARDED.NOT_A_WATCHER]).to.equal(undefined);
   });
 
-  it('discards: a signer the fingerprint never assigned', () => {
-    const result = verify([verdict('stranger')]);
+  it('discards: a signer the fingerprint never assigned', async () => {
+    const result = await verify([verdict('stranger')]);
     expect(result.discarded[DISCARDED.NOT_A_WATCHER]).to.equal(1);
   });
 
-  it('discards: a watcher sharing the subject address on the counter\'s list', () => {
-    const result = verify([verdict('w1')], { cotenants: new Set(['w1']) });
+  it('discards: a watcher sharing the subject address on the counter\'s list', async () => {
+    const result = await verify([verdict('w1')], { cotenants: new Set(['w1']) });
     expect(result.discarded[DISCARDED.CO_TENANT]).to.equal(1);
   });
 
-  it('discards: the same juror twice, and a second juror of one owner', () => {
-    const result = verify([
+  it('discards: the same juror twice, and a second juror of one owner', async () => {
+    const result = await verify([
       verdict('w1'), verdict('w1'),
       verdict('w5'), verdict('w6'),
     ]);
@@ -217,18 +219,48 @@ describe('nodeDownCertificates verification — the rejection matrix', () => {
     expect(result.counted).to.equal(2);
   });
 
-  it('discards: a signature the injected seam refuses', () => {
-    const rejectO2 = (owner) => owner !== 'o2';
-    const result = verify(
+  it('discards: a signature the injected seam refuses', async () => {
+    const rejectO2 = async (entries) => entries.map(({ owner }) => owner !== 'o2');
+    const result = await verify(
       [verdict('w1'), verdict('w2'), verdict('w3'), verdict('w4')],
-      { verifySignature: rejectO2 },
+      { verifySignatures: rejectO2 },
     );
     expect(result.discarded[DISCARDED.BAD_SIGNATURE]).to.equal(1);
     expect(result).to.include({ accepted: false, reason: REASON.SUB_QUORUM, counted: 3 });
   });
 
-  it('a second same-jury fingerprint counts — the jury is the unit of agreement', () => {
-    const result = verify([
+  it('asks the seam once, for every verdict that reaches the signature check, in the certificate\'s order', async () => {
+    const asked = [];
+    const seam = async (entries) => {
+      asked.push(entries.map(({ owner, signature }) => [owner, signature]));
+      return entries.map(({ signature }) => signature !== 'forged');
+    };
+    const result = await verify([
+      verdict('w2', { signature: 'forged' }),
+      verdict('stranger'),
+      verdict('w1'),
+      verdict('w2'),
+      verdict('w1'),
+      verdict('w3'),
+      verdict('w4'),
+    ], { verifySignatures: seam });
+    expect(asked).to.deep.equal([[
+      ['o2', 'forged'], ['o1', 'sig'], ['o2', 'sig'], ['o1', 'sig'], ['o3', 'sig'], ['o4', 'sig'],
+    ]]);
+    // a juror's forged copy costs nothing to its genuine one after it
+    expect(result).to.deep.equal({
+      accepted: true,
+      reason: REASON.ACCEPTED,
+      counted: 4,
+      needed: NEEDED,
+      discarded: {
+        [DISCARDED.BAD_SIGNATURE]: 1, [DISCARDED.NOT_A_WATCHER]: 1, [DISCARDED.DUPLICATE_SIGNER]: 1,
+      },
+    });
+  });
+
+  it('a second same-jury fingerprint counts — the jury is the unit of agreement', async () => {
+    const result = await verify([
       verdict('w1'), verdict('w2', { fingerprint: 'fpA2' }),
       verdict('w3'), verdict('w4', { fingerprint: 'fpA2' }),
     ]);
@@ -281,11 +313,11 @@ describe('nodeDownCertificates assembly mirrors verification', () => {
       .to.deep.equal([['w3', 5], ['w1', 5]]);
   });
 
-  it('what assembly builds, verification accepts', () => {
+  it('what assembly builds, verification accepts', async () => {
     const certificate = assemble(
       'sub:0', 'w2', 6, 'fpA', [verdict('w1'), verdict('w2'), verdict('w3')], jury, SAME_JURY,
     );
-    const result = verifyCertificate(certificate, jury, SAME_JURY, () => true, 6, 10);
+    const result = await verifyCertificate(certificate, jury, SAME_JURY, allValid, 6, 10);
     expect(result.accepted).to.equal(true);
     expect(result.counted).to.equal(3);
     expect(result.discarded).to.deep.equal({});
@@ -371,30 +403,30 @@ describe('nodeDownCertificates — the drop the verdict answers, and the certifi
     expect(certificate.reason).to.equal('unannounced');
   });
 
-  it('verification re-derives since and reason and refuses a certificate that says otherwise', () => {
+  it('verification re-derives since and reason and refuses a certificate that says otherwise', async () => {
     const verdicts = [v('w1', { droppedAt: T, reason: 'restart' }), v('w2'), v('w3'), v('w4')];
-    const ok = verifyCertificate({ subject: 'sub:0', verdicts, since: T, reason: 'restart' }, watchers, sameJury, () => true, 100, 10);
+    const ok = await verifyCertificate({ subject: 'sub:0', verdicts, since: T, reason: 'restart' }, watchers, sameJury, allValid, 100, 10);
     expect(ok.accepted).to.equal(true);
-    const moved = verifyCertificate({ subject: 'sub:0', verdicts, since: T + 60_000, reason: 'restart' }, watchers, sameJury, () => true, 100, 10);
+    const moved = await verifyCertificate({ subject: 'sub:0', verdicts, since: T + 60_000, reason: 'restart' }, watchers, sameJury, allValid, 100, 10);
     expect(moved).to.include({ accepted: false, reason: 'since_mismatch' });
-    const relabelled = verifyCertificate({ subject: 'sub:0', verdicts, since: T, reason: 'shutdown' }, watchers, sameJury, () => true, 100, 10);
+    const relabelled = await verifyCertificate({ subject: 'sub:0', verdicts, since: T, reason: 'shutdown' }, watchers, sameJury, allValid, 100, 10);
     expect(relabelled).to.include({ accepted: false, reason: 'since_mismatch' });
-    const stripped = verifyCertificate({ subject: 'sub:0', verdicts }, watchers, sameJury, () => true, 100, 10);
+    const stripped = await verifyCertificate({ subject: 'sub:0', verdicts }, watchers, sameJury, allValid, 100, 10);
     expect(stripped).to.include({ accepted: false, reason: 'since_mismatch' });
   });
 
-  it('a certificate with no drop in it verifies with since absent, null, or reason unannounced alike', () => {
+  it('a certificate with no drop in it verifies with since absent, null, or reason unannounced alike', async () => {
     const verdicts = [v('w1'), v('w2'), v('w3'), v('w4')];
-    expect(verifyCertificate({ subject: 'sub:0', verdicts }, watchers, sameJury, () => true, 100, 10).accepted).to.equal(true);
-    expect(verifyCertificate({ subject: 'sub:0', verdicts, since: null, reason: 'unannounced' }, watchers, sameJury, () => true, 100, 10).accepted).to.equal(true);
-    expect(verifyCertificate({ subject: 'sub:0', verdicts, since: T, reason: 'unannounced' }, watchers, sameJury, () => true, 100, 10))
+    expect((await verifyCertificate({ subject: 'sub:0', verdicts }, watchers, sameJury, allValid, 100, 10)).accepted).to.equal(true);
+    expect((await verifyCertificate({ subject: 'sub:0', verdicts, since: null, reason: 'unannounced' }, watchers, sameJury, allValid, 100, 10)).accepted).to.equal(true);
+    expect(await verifyCertificate({ subject: 'sub:0', verdicts, since: T, reason: 'unannounced' }, watchers, sameJury, allValid, 100, 10))
       .to.include({ accepted: false, reason: 'since_mismatch' });
   });
 
-  it('what assembly builds with drops in it, verification accepts', () => {
+  it('what assembly builds with drops in it, verification accepts', async () => {
     const verdicts = [v('w1', { droppedAt: T - 5000, reason: 'unannounced' }), v('w2', { droppedAt: T, reason: 'shutdown' }), v('w3'), v('w4')];
     const certificate = assemble('sub:0', 'w1', 100, 'fpA', verdicts, watchers, sameJury);
-    expect(verifyCertificate(certificate, watchers, sameJury, () => true, 100, 10).accepted).to.equal(true);
+    expect((await verifyCertificate(certificate, watchers, sameJury, allValid, 100, 10)).accepted).to.equal(true);
   });
 });
 
@@ -436,24 +468,24 @@ describe('nodeDownCertificates — the death the verdict names, and the certific
     expect(deathOf([v('w1'), v('w2')])).to.equal(null);
   });
 
-  it('assembly stamps the number, and verification refuses a certificate that says otherwise than its verdicts', () => {
+  it('assembly stamps the number, and verification refuses a certificate that says otherwise than its verdicts', async () => {
     const certificate = assemble('sub:0', 'w1', 100, 'fpA', [
       v('w1', { death: 4 }), v('w2', { death: 4 }), v('w3', { death: 100 }), v('w4', { death: 3 }),
     ], watchers, sameJury);
     expect(certificate.death).to.equal(4);
-    expect(verifyCertificate(certificate, watchers, sameJury, () => true, 100, 10).accepted).to.equal(true);
+    expect((await verifyCertificate(certificate, watchers, sameJury, allValid, 100, 10)).accepted).to.equal(true);
 
     const inflated = { ...certificate, death: 100 };
-    expect(verifyCertificate(inflated, watchers, sameJury, () => true, 100, 10))
+    expect(await verifyCertificate(inflated, watchers, sameJury, allValid, 100, 10))
       .to.include({ accepted: false, reason: 'death_mismatch' });
     const stripped = { ...certificate };
     delete stripped.death;
-    expect(verifyCertificate(stripped, watchers, sameJury, () => true, 100, 10))
+    expect(await verifyCertificate(stripped, watchers, sameJury, allValid, 100, 10))
       .to.include({ accepted: false, reason: 'death_mismatch' });
 
     // no juror named one: the certificate names none, and that verifies
     const unnumbered = assemble('sub:0', 'w1', 100, 'fpA', [v('w1'), v('w2'), v('w3'), v('w4')], watchers, sameJury);
     expect(unnumbered.death).to.equal(null);
-    expect(verifyCertificate(unnumbered, watchers, sameJury, () => true, 100, 10).accepted).to.equal(true);
+    expect((await verifyCertificate(unnumbered, watchers, sameJury, allValid, 100, 10)).accepted).to.equal(true);
   });
 });

@@ -1,7 +1,6 @@
 'use strict';
 
 const { parentPort } = require('worker_threads');
-const bitcoinMessage = require('./bitcoinMessage');
 const { load } = require('@runonflux/flux-spec-cjs');
 const { pubKeyToAddr } = require('./fluxCryptoUtils');
 const { nativeRecoveryCurve } = require('./nativeRecoveryCurve');
@@ -11,19 +10,23 @@ const BTC_PUBKEY_HASH = '00';
 const library = load();
 
 /**
+ * Whether each item was signed by its node's key: flux-spec's Bitcoin
+ * signed-message rule over the key's P2PKH address. A node message is judged on
+ * who signed it, not on how the signature is spelled.
+ *
  * @param {Array<{messageToVerify: string, pubKey: string, signature: string}>} items
- * @returns {boolean[]}
+ * @returns {Promise<boolean[]>}
  */
-function verify(items) {
+async function verify(items) {
+  const { verifyBtcMessage } = await library;
+  const options = { allowLegacyEncoding: true, curve: nativeRecoveryCurve };
   const results = new Array(items.length);
   for (let i = 0; i < items.length; i++) {
     const { messageToVerify, pubKey, signature } = items[i];
     try {
-      let address = pubKey;
-      if (pubKey.length > 36) {
-        address = pubKeyToAddr(pubKey, BTC_PUBKEY_HASH);
-      }
-      results[i] = bitcoinMessage.verify(messageToVerify, address, signature);
+      const address = pubKey.length > 36 ? pubKeyToAddr(pubKey, BTC_PUBKEY_HASH) : pubKey;
+      // eslint-disable-next-line no-await-in-loop
+      results[i] = await verifyBtcMessage(messageToVerify, address, signature, options);
     } catch {
       results[i] = false;
     }

@@ -1,8 +1,7 @@
 'use strict';
 
 const { pubKeyToAddr, decodeWIF } = require('./utils/fluxCryptoUtils');
-const bitcoinMessage = require('./utils/bitcoinMessage');
-const { randomBytes } = require('crypto');
+const specLibrary = require('./utils/specLibrary');
 
 const log = require('../lib/log');
 
@@ -99,33 +98,6 @@ function verifyZelID(address) {
 }
 
 /**
- * Verifies if the message was properly signed.
- *
- * @param {object} message
- * @param {string} address
- * @param {string} signature
- *
- * @returns {bool} isValid
- */
-function verifyMessage(message, address, signature) {
-  let isValid = false;
-  let signingAddress = address;
-  try {
-    if (!address || !message || !signature) {
-      throw new Error('Missing parameters for message verification');
-    }
-
-    if (address.length > 36) {
-      const btcPubKeyHash = '00';
-      const sigAddress = pubKeyToAddr(address, btcPubKeyHash);
-      signingAddress = sigAddress;
-    }
-    isValid = bitcoinMessage.verify(message, signingAddress, signature);
-  } catch { /* not a valid signature */ }
-  return isValid;
-}
-
-/**
  * Signs the message with the private key.
  *
  * @param {object} message
@@ -141,9 +113,7 @@ function signMessage(message, pk) {
     }
     const { privateKey, compressed } = decodeWIF(pk);
 
-    signature = bitcoinMessage.sign(message, Buffer.from(privateKey, 'hex'), compressed, randomBytes(32));
-    signature = signature.toString('base64');
-    // => different (but valid) signature each time
+    signature = specLibrary.loaded().signBtcMessage(message, Buffer.from(privateKey, 'hex'), { compressed });
   } catch (e) {
     log.error(e);
     // Null, not the Error, for the reason getFluxNodePublicKey gives: an Error
@@ -158,5 +128,4 @@ module.exports = {
   verifyPrivilege,
   verifyZelID,
   signMessage,
-  verifyMessage,
 };

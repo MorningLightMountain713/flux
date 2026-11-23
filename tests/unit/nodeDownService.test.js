@@ -48,7 +48,7 @@ function makeHarness(opts = {}) {
     enforcePlacement: sinon.stub().resolves({ placed: true, removed: [] }),
     storeState: sinon.stub().resolves({ isNewer: true }),
     signMessage: sinon.stub().returns('sig-me'),
-    verifyMessage: sinon.stub().returns(true),
+    verifySignatures: sinon.stub().callsFake(async (entries) => entries.map(() => true)),
     certificatesFor: sinon.stub().resolves([]),
     sign: sinon.stub().callsFake(async (message) => JSON.stringify(message)),
     // A statement is accepted when it names a process id; tests that refuse
@@ -105,7 +105,8 @@ function makeHarness(opts = {}) {
       getFluxNodePrivateKey: sinon.stub().resolves('L1x'),
     },
     './nodeConfirmationService': { getNodeStatus: () => world.ownStatus },
-    './verificationHelper': { signMessage: stubs.signMessage, verifyMessage: stubs.verifyMessage },
+    './verificationHelper': { signMessage: stubs.signMessage },
+    './signatureVerifier': { verifySignatures: stubs.verifySignatures },
     './utils/fluxBroadcastHelper': { serialiseAndSignFluxBroadcast: stubs.sign },
     './utils/stopStatements': {
       verifyStop: stubs.verifyStop,

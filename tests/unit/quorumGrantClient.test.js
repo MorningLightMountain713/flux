@@ -137,7 +137,7 @@ describe('quorumGrant grantClient', () => {
     return clockNow;
   }
 
-  function dispatchToGrantor(host, type, ask) {
+  async function dispatchToGrantor(host, type, ask) {
     if (!registers.has(host)) registers.set(host, new Map()); // a cell of a widened world
     const store = registers.get(host);
     const record = store.get(ask.key) ?? null;
@@ -158,7 +158,7 @@ describe('quorumGrant grantClient', () => {
       // clock so the rate window is test arithmetic, not wall time.
       let verifiedCarriedChain;
       if (Array.isArray(ask.chain) && ask.chain.length) {
-        const verified = rosterOverlay.verifyChain(
+        const verified = await rosterOverlay.verifyChain(
           membership, ask.key, ask.fingerprint, ask.generation, COMMITTEE_SIZE, ask.chain,
         );
         if (!verified) return { ok: false, code: 'bad_chain' };
@@ -213,11 +213,11 @@ describe('quorumGrant grantClient', () => {
     // D2/D3): this cell first serves the new generation NOW, so a stranger waits
     // one lock-delay and only a candidate carrying the retired committee's
     // signed acceptances, verified here with real signatures, is let in at once
-    const seatTunables = () => {
+    const seatTunables = async () => {
       if ((ask.generation ?? 0) < 1 && !freshSeats) return REGISTER_TUNABLES;
       const expected = predecessorWorld === undefined ? { generation: 0, height: null } : predecessorWorld;
       const carriedIncumbent = ask.carried && expected !== null
-        ? rosterOverlay.verifyTermCredential(activeMembership, ask.key, ask.carried, {
+        ? await rosterOverlay.verifyTermCredential(activeMembership, ask.key, ask.carried, {
           committeeSize: COMMITTEE_SIZE, candidate: ask.candidate, expectedWorld: expected,
         })
         : null;
@@ -228,11 +228,11 @@ describe('quorumGrant grantClient', () => {
       };
     };
     const handlers = {
-      probe: () => ({ reply: registerCore.onProbe(record, request, Date.now(), seatTunables()), record: null }),
-      prepare: () => registerCore.onPrepare(record, request, Date.now(), seatTunables()),
-      accept: () => (refuseAccept
+      probe: async () => ({ reply: registerCore.onProbe(record, request, Date.now(), await seatTunables()), record: null }),
+      prepare: async () => registerCore.onPrepare(record, request, Date.now(), await seatTunables()),
+      accept: async () => (refuseAccept
         ? { reply: { ok: false, code: 'unavailable' }, record: null }
-        : termAcceptance(registerCore.onAccept(record, request, Date.now(), seatTunables()))),
+        : termAcceptance(registerCore.onAccept(record, request, Date.now(), await seatTunables()))),
       renew: () => termAcceptance(registerCore.onRenew(record, request, Date.now(), REGISTER_TUNABLES)),
       // the controller's role rule: only an ordinal row may be given back
       release: () => registerCore.onRelease(record, {
@@ -244,7 +244,7 @@ describe('quorumGrant grantClient', () => {
         ? registerCore.onVacate(record, { subject: ask.cert.subject }, Date.now())
         : { reply: { ok: false, code: 'bad_certificate' }, record: null }),
     };
-    const outcome = handlers[type]();
+    const outcome = await handlers[type]();
     if (outcome.record) store.set(ask.key, outcome.record);
     return outcome.reply;
   }
@@ -282,12 +282,12 @@ describe('quorumGrant grantClient', () => {
         // the honest shape of a partition that isolates the whole app side
         return { data: { status: 'success', data: { replies: [] } } };
       }
-      const replies = committee.members
+      const replies = await Promise.all(committee.members
         .filter((member) => !dark.has(member.ip.split(':')[0]))
-        .map((member) => ({
+        .map(async (member) => ({
           member: `${member.txhash}:${member.outidx}`,
-          reply: dispatchToGrantor(member.ip.split(':')[0], body.type, body.ask),
-        }));
+          reply: await dispatchToGrantor(member.ip.split(':')[0], body.type, body.ask),
+        })));
       return { data: { status: 'success', data: { replies } } };
     }
 
@@ -321,7 +321,7 @@ describe('quorumGrant grantClient', () => {
     // a draining cell refuses every ask under the standing generation until
     // the drain lifts (the controller's "generation X is draining until height Y")
     if (draining.has(host) && (body?.generation ?? 0) === standingGen()) throw drainingRefusal();
-    return { data: { status: 'success', data: dispatchToGrantor(host, type, body) } };
+    return { data: { status: 'success', data: await dispatchToGrantor(host, type, body) } };
   }
 
   beforeEach(() => {
@@ -1267,14 +1267,15 @@ describe('quorumGrant grantClient', () => {
       expect(credential.fingerprint).to.equal(fingerprint);
       expect(credential.generation).to.equal(0);
       expect(credential.acceptances.length).to.be.at.least(committee.quorum);
-      credential.acceptances.forEach(({ grantor, signature }) => {
+      const verified = await Promise.all(credential.acceptances.map(({ grantor, signature }) => {
         const node = committee.members.find((m) => `${m.txhash}:${m.outidx}` === grantor);
         expect(node, `acceptance from a committee member: ${grantor}`).to.be.an('object');
         const fields = signedEnvelope.fieldsFor('termaccept', {
           key: KEY, fingerprint, generation: 0, epoch: holder.epoch, grantee: SELF,
         });
-        expect(signedEnvelope.verify('termaccept', fields, signature, node.pubkey)).to.equal(true);
-      });
+        return signedEnvelope.verify('termaccept', fields, signature, node.pubkey);
+      }));
+      expect(verified.every((holds) => holds === true)).to.equal(true);
     });
 
     it('a renewal records the acceptance too, and below a quorum there is no credential; an acceptance naming another grantor is ignored', async () => {

@@ -102,6 +102,12 @@ class NodeDownJuror {
   /** Subjects with a probe currently in flight — one look at a time. */
   #probing = new Set();
 
+  /** Subjects whose assembly is being verified, and those whose pile changed
+   *  meanwhile and are assembled again once it settles. */
+  #verifying = new Set();
+
+  #assembleAgain = new Set();
+
   /**
    * The honoured drops: subject → {reason, droppedAt, height, lookAt}. One
    * per subject — a newer coded drop replaces an older one, and the grace
@@ -140,7 +146,9 @@ class NodeDownJuror {
    *   addresses here would be dead code
    * @param {(socketAddress: string) => boolean} deps.isHeld
    * @param {(payload: Buffer) => (string|Promise<string>)} deps.signVerdict
-   * @param {(owner: string, payload: Buffer, signature: string) => boolean} deps.verifySignature
+   * @param {(entries: Array<{owner: string, payload: Buffer, signature: string}>) => Promise<boolean[]>} deps.verifySignatures
+   *   each entry's signature over its payload checked against its owner, one
+   *   boolean per entry
    * @param {(socketAddress: string, verdict: object) => void} deps.pushVerdict
    *   one-way, over an EPHEMERAL connection — never a peering
    * @param {(socketAddress: string, statement: object) => void} [deps.pushNote]
@@ -459,7 +467,7 @@ class NodeDownJuror {
     const myAddress = this.#deps.myAddress();
     const shareAddress = myAddress !== null && extractIp(socketAddress) === myAddress;
     if (!this.#deps.healthy() || shareAddress) {
-      this.#record(subject, {
+      await this.#record(subject, {
         subject, juror: myOutpoint, judgement: JUDGEMENT.ABSTAIN, height, fingerprint,
       });
       return;
@@ -478,7 +486,7 @@ class NodeDownJuror {
     if (reachable) {
       // The loss was local — record it so later arrivals don't send us
       // probing again, and send nothing: a blip costs the network zero.
-      this.#record(subject, {
+      await this.#record(subject, {
         subject, juror: myOutpoint, judgement: JUDGEMENT.REACHABLE, height, fingerprint,
       });
       return;
@@ -501,7 +509,7 @@ class NodeDownJuror {
     const payload = verdictPayload(verdict);
     if (payload === null) return;
     verdict.signature = await this.#deps.signVerdict(payload);
-    this.#record(subject, verdict);
+    await this.#record(subject, verdict);
     log.info(`nodeDownJuror: ${subject} unreachable at ${height} (${reason}${drop ? `, ${drop.reason} drop` : ''}); pushing to its jury`);
 
     // Push one-way to the other jurors, ephemeral transport (wire contract:
@@ -513,22 +521,25 @@ class NodeDownJuror {
     });
   }
 
-  #record(subject, verdict) {
+  async #record(subject, verdict) {
     // A pile that aged below H since it last assembled re-arms before this
     // verdict lands, so the verdict that refills it assembles again.
-    this.#maybeAssemble(subject);
+    await this.#maybeAssemble(subject);
     this.#pileFor(subject).set(verdict.juror, verdict);
-    this.#maybeAssemble(subject);
+    await this.#maybeAssemble(subject);
   }
 
   /**
    * Step 6: validate an arriving verdict, pile it, and let it wake us
    * (step 5 — load-bearing: pure push stalls below H without it).
    *
+   * Resolves once the verdict is piled and any assembly it completes is
+   * verified and handed on.
+   *
    * @param {object} verdict
-   * @returns {{piled: boolean, reason: string}}
+   * @returns {Promise<{piled: boolean, reason: string}>}
    */
-  onVerdictArrived(verdict) {
+  async onVerdictArrived(verdict) {
     const topology = this.#deps.topology();
     const myOutpoint = this.#deps.myOutpoint();
     if (!topology || !myOutpoint) return { piled: false, reason: 'not_ready' };
@@ -560,11 +571,10 @@ class NodeDownJuror {
     if (watchers === null) return { piled: false, reason: 'unknown_fingerprint' };
     const signer = watchers.find((watcher) => watcher.outpoint === verdict.juror);
     if (!signer) return { piled: false, reason: 'not_a_watcher' };
-    if (!this.#deps.verifySignature(signer.owner, payload, verdict.signature)) {
-      return { piled: false, reason: 'bad_signature' };
-    }
+    const [signed] = await this.#deps.verifySignatures([{ owner: signer.owner, payload, signature: verdict.signature }]);
+    if (signed !== true) return { piled: false, reason: 'bad_signature' };
 
-    this.#record(verdict.subject, verdict);
+    await this.#record(verdict.subject, verdict);
 
     // The wake-up: an arrival triggers our own look, once per standing answer.
     this.look(verdict.subject, 'wake-up');
@@ -588,7 +598,7 @@ class NodeDownJuror {
   /** Step 7: whoever's pile first holds H valid verdicts from distinct owners
    *  assembles — the pile IS the certificate. Re-arms when aging drops it
    *  below H. */
-  #maybeAssemble(subject) {
+  async #maybeAssemble(subject) {
     this.#prune(subject);
     const topology = this.#deps.topology();
     const myOutpoint = this.#deps.myOutpoint();
@@ -611,6 +621,10 @@ class NodeDownJuror {
       return;
     }
     if (this.#assembled.has(subject)) return;
+    if (this.#verifying.has(subject)) {
+      this.#assembleAgain.add(subject);
+      return;
+    }
 
     const sameJury = topology.sameJuryFor(subject, fingerprint);
     const cotenants = topology.cotenants(subject, jury);
@@ -628,22 +642,28 @@ class NodeDownJuror {
 
     // A node must never gossip what it would itself refuse (assembly mirrors
     // verification; this is the belt on that mirror).
-    const verdictOk = verifyCertificate(
-      certificate,
-      jury,
-      sameJury || new Set([fingerprint]),
-      this.#deps.verifySignature,
-      this.#deps.currentHeight(),
-      this.maxAgeBlocks,
-      cotenants,
-    );
+    this.#verifying.add(subject);
+    let verdictOk;
+    try {
+      verdictOk = await verifyCertificate(
+        certificate,
+        jury,
+        sameJury || new Set([fingerprint]),
+        this.#deps.verifySignatures,
+        this.#deps.currentHeight(),
+        this.maxAgeBlocks,
+        cotenants,
+      );
+    } finally {
+      this.#verifying.delete(subject);
+    }
     if (!verdictOk.accepted) {
       log.warn(`nodeDownJuror: own assembly for ${subject} failed verification (${verdictOk.reason}) — not gossiped`);
-      return;
+    } else {
+      this.#assembled.add(subject);
+      this.#deps.onCertificate(certificate);
     }
-
-    this.#assembled.add(subject);
-    this.#deps.onCertificate(certificate);
+    if (this.#assembleAgain.delete(subject)) await this.#maybeAssemble(subject);
   }
 
   /** Observability. */

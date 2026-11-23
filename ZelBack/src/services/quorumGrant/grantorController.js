@@ -475,7 +475,7 @@ async function readAsk(req, type) {
     ...(announcement !== undefined ? { announcement } : {}),
   };
   const fields = signedEnvelope.fieldsFor(type, ask);
-  if (!fields || !signedEnvelope.verify(type, fields, signature, askerNode.pubkey)) {
+  if (!fields || !await signedEnvelope.verify(type, fields, signature, askerNode.pubkey)) {
     return bad(403, 'signature does not verify');
   }
 
@@ -626,7 +626,7 @@ async function selfOnCommittee(key, mode, fingerprint, generation, carriedChain,
     members = rosterOverlay.rosterAfter(committee.members, membership, journaled) ?? members;
   }
   if (Array.isArray(carriedChain) && carriedChain.length > journaled.length) {
-    const verified = rosterOverlay.verifyChain(
+    const verified = await rosterOverlay.verifyChain(
       membership, key, fingerprint, generation, committeeSize('held'), carriedChain,
     );
     if (verified) {
@@ -649,7 +649,7 @@ async function selfOnCommittee(key, mode, fingerprint, generation, carriedChain,
   if (Array.isArray(carriedCancels)
     && carriedCancels.length > journaledCancels.length
     && rosterOverlay.extendsCancelChain(journaledCancels, carriedCancels)) {
-    const verified = rosterOverlay.verifyCancelChain(
+    const verified = await rosterOverlay.verifyCancelChain(
       membership, carriedCancels, downCertificates.verifiers(), journaledCancels.length,
     );
     if (verified) {
@@ -1051,7 +1051,7 @@ async function serve(req, res, type, operate) {
       const slash = ask.key.indexOf('/');
       const before = await messageStore.predecessorWorld(ask.key.slice(0, slash), ask.key.slice(slash + 1));
       carriedIncumbent = basis
-        ? rosterOverlay.verifyTermCredential(basis, ask.key, ask.carried, {
+        ? await rosterOverlay.verifyTermCredential(basis, ask.key, ask.carried, {
           committeeSize: committeeSize('held'), candidate: ask.candidate, expectedWorld: before,
         })
         : null;
@@ -1191,7 +1191,7 @@ async function release(req, res) {
  */
 async function vacate(req, res) {
   return serve(req, res, 'vacate', async (ask) => {
-    const verdict = downCertificates.verifiers().certificate(ask.cert);
+    const verdict = await downCertificates.verifiers().certificate(ask.cert);
     if (!verdict?.valid || typeof verdict.subject !== 'string') {
       return { ok: false, code: 'bad_certificate', promisedEpoch: 0, accepted: null };
     }
@@ -1215,7 +1215,7 @@ async function operateRoster(ask) {
 
   let verifiedCarriedChain;
   if (Array.isArray(ask.chain) && ask.chain.length) {
-    const verified = rosterOverlay.verifyChain(
+    const verified = await rosterOverlay.verifyChain(
       membership, ask.key, ask.fingerprint, ask.generation, committeeSize('held'), ask.chain,
     );
     if (!verified) {

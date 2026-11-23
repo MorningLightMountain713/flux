@@ -9,8 +9,10 @@ const sinon = require('sinon');
 
 const verificationHelperUtils = require('../../ZelBack/src/services/verificationHelperUtils');
 const {
-  verifyPrivilege, verifyZelID, verifyMessage, signMessage,
+  verifyPrivilege, verifyZelID, signMessage,
 } = require('../../ZelBack/src/services/verificationHelper');
+const specLibrary = require('../../ZelBack/src/services/utils/specLibrary');
+const { pubKeyToAddr } = require('../../ZelBack/src/services/utils/fluxCryptoUtils');
 const { Privilege, APP_SCOPED, authOf } = require('../../ZelBack/src/services/utils/privileges');
 const { sameKey } = require('./data/wifFixtures');
 
@@ -141,57 +143,26 @@ describe('verificationHelper tests', () => {
     });
   });
 
-  describe('verifyMessage tests', () => {
-    const message = 'test';
-    const publicKey = '0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab';
-    const validSignature = 'G6wvdaMqtuQYqa5BAtKsLHFCYQwB4PXoTwG0YSGtWU6ude/brDNM5MraSBfT64HU3XPhObGohFjLLo6KjtMgnlc=';
-    const address = '1KoXq8mLxpNt3BSnNLq2HzKC39Ne2pVJtF';
-
-    it('should return true if message is signed properly with a public key', () => {
-      const verification = verifyMessage(message, publicKey, validSignature);
-      expect(verification).to.be.true;
-    });
-
-    it('should return true if message is signed properly with an address', () => {
-      const verification = verifyMessage(message, address, validSignature);
-      expect(verification).to.be.true;
-    });
-
-    it('should return false if the address is invalid', () => {
-      const verification = verifyMessage(message, '12355', validSignature);
-      expect(verification).to.be.false;
-    });
-
-    it('should return false if the publicKey is invalid', () => {
-      const verification = verifyMessage(message, '0474eb4690689bb408139249eda7f361b7881c4254ccbe30', validSignature);
-      expect(verification).to.be.false;
-    });
-
-    it('should return false if there is no signature', () => {
-      const verification = verifyMessage(message, address);
-      expect(verification).to.be.false;
-    });
-
-    it('should return false if the address is wrong', () => {
-      const verification = verifyMessage(message, '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2', validSignature);
-      expect(verification).to.be.false;
-    });
-
-    it('should return false if the signature is invalid', () => {
-      const verification = verifyMessage(message, address, '1234567ASDFG');
-      expect(verification).to.be.false;
-    });
-  });
-
   describe('signMessage tests', () => {
+    // flux-spec's rule over the key's P2PKH address, as a node checks it
+    const verifies = (message, pubKey, signature) => specLibrary.loaded()
+      .verifyBtcMessage(message, pubKeyToAddr(pubKey, '00'), signature);
+
     sameKey.forEach(({
       network, wif, compressed, pubKey,
     }) => {
-      it(`should sign so that the ${compressed ? 'compressed' : 'uncompressed'} key of a ${network} WIF verifies`, () => {
+      it(`should sign so that the ${compressed ? 'compressed' : 'uncompressed'} key of a ${network} WIF verifies`, async () => {
         const signature = signMessage('abc', wif);
 
-        expect(verifyMessage('abc', pubKey, signature)).to.be.true;
+        expect(await verifies('abc', pubKey, signature)).to.equal(true);
+        expect(await verifies('abd', pubKey, signature)).to.equal(false);
       });
+    });
+
+    it('signs one message one way', () => {
+      const privKey = '5JTeg79dTLzzHXoJPALMWuoGDM8QmLj4n5f6MeFjx8dzsirvjAh';
+
+      expect(signMessage('abc', privKey)).to.equal(signMessage('abc', privKey));
     });
 
     it('should sign a message', async () => {

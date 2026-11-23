@@ -209,7 +209,7 @@ async function committeeFor(key, mode, fingerprint) {
     && published.fingerprint === fingerprint
     && published.generation === generation;
   if (sameBasis && published.chain.length) {
-    const verified = rosterOverlay.verifyChain(
+    const verified = await rosterOverlay.verifyChain(
       membership, key, fingerprint, generation, committeeSizeFor('held'), published.chain,
     );
     if (verified) {
@@ -1333,11 +1333,12 @@ class Holder {
       seq, remove: targetOutpoint, add: outpointOf(expected), at: signed.ask.at, acceptances: [],
     };
     const preChange = new Map(this.#committee.members.map((member) => [outpointOf(member), member]));
-    replies.forEach((reply, outpoint) => {
+    // eslint-disable-next-line no-restricted-syntax
+    for (const [outpoint, reply] of replies) {
       const acceptance = reply?.ok ? reply.acceptance : null;
-      if (!acceptance || acceptance.grantor !== outpoint) return;
-      const signer = preChange.get(acceptance.grantor);
-      if (!signer) return;
+      const signer = acceptance && acceptance.grantor === outpoint ? preChange.get(acceptance.grantor) : null;
+      // eslint-disable-next-line no-continue
+      if (!signer) continue;
       const fields = signedEnvelope.fieldsFor('rosteraccept', {
         key: this.#key,
         fingerprint: this.#committee.fingerprint,
@@ -1346,9 +1347,11 @@ class Holder {
         remove: entry.remove,
         add: entry.add,
       });
-      if (!signedEnvelope.verify('rosteraccept', fields, acceptance.signature, signer.pubkey)) return;
-      entry.acceptances.push({ grantor: acceptance.grantor, signature: acceptance.signature });
-    });
+      // eslint-disable-next-line no-await-in-loop
+      if (await signedEnvelope.verify('rosteraccept', fields, acceptance.signature, signer.pubkey)) {
+        entry.acceptances.push({ grantor: acceptance.grantor, signature: acceptance.signature });
+      }
+    }
     if (entry.acceptances.length < this.#committee.quorum) return;
 
     this.#committee.chain.push(entry);
@@ -2042,7 +2045,7 @@ async function carryAsk(type, ask, signature) {
       if (Array.isArray(ask.chain)
         && ask.chain.length > committee.chain.length
         && rosterOverlay.chainWellFormed(ask.chain)) {
-        const verified = rosterOverlay.verifyChain(
+        const verified = await rosterOverlay.verifyChain(
           membership, ask.key, ask.fingerprint, ask.generation ?? 0, committeeSizeFor('held'), ask.chain,
         );
         if (verified) {

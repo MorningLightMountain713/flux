@@ -11,7 +11,7 @@ const verificationHelper = require('../../ZelBack/src/services/verificationHelpe
 const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 const { asConfig } = require('./fixtures/config');
 const crypto = require('crypto');
-const bitcoinMessage = require('../../ZelBack/src/services/utils/bitcoinMessage');
+const specLibrary = require('../../ZelBack/src/services/utils/specLibrary');
 const secp256k1 = require('secp256k1');
 const { load } = require('@runonflux/flux-spec-cjs');
 const { pubKeyToAddr } = require('../../ZelBack/src/services/utils/fluxCryptoUtils');
@@ -47,7 +47,10 @@ function createSignedBroadcast(data) {
 const REAL_WORK_MS = 20_000;
 
 describe('verifyPool tests', () => {
+  // Every node-signature check in the suite runs in this pool, so it may
+  // already be running, at any size; these tests size it from a fresh start.
   before(() => {
+    verifyPool.stop();
     verifyPool.start(2);
   });
 
@@ -281,10 +284,13 @@ describe('verifyPool signer recovery', function () {
   }
 
   function signed(message, key) {
-    return bitcoinMessage.sign(message, key.privateKey, key.compressed).toString('base64');
+    return specLibrary.loaded().signBtcMessage(message, key.privateKey, { compressed: key.compressed });
   }
 
-  before(() => verifyPool.start(1));
+  before(() => {
+    verifyPool.stop();
+    verifyPool.start(1);
+  });
   after(() => verifyPool.stop());
 
   it('recovers the address that signed, for a compressed and an uncompressed key', async () => {

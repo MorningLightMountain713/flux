@@ -151,35 +151,35 @@ describe('stopStatements', () => {
 
     it('verifies against the listed subject', async () => {
       const certificate = lieCertificate('s:0', await statement({}, NOW - 5000), await statement());
-      expect(verifyLieCertificate(certificate, LISTED)).to.deep.equal({ valid: true, reason: 'accepted' });
+      expect(await verifyLieCertificate(certificate, LISTED)).to.deep.equal({ valid: true, reason: 'accepted' });
     });
 
     it('refuses a proof that is not two well-formed statements', async () => {
       const a = await statement({}, NOW - 5000);
-      expect(verifyLieCertificate({ proof: [a] }, LISTED).reason).to.equal('malformed');
-      expect(verifyLieCertificate({ proof: [a, { data: {} }] }, LISTED).reason).to.equal('malformed');
-      expect(verifyLieCertificate({}, LISTED).reason).to.equal('malformed');
+      expect((await verifyLieCertificate({ proof: [a] }, LISTED)).reason).to.equal('malformed');
+      expect((await verifyLieCertificate({ proof: [a, { data: {} }] }, LISTED)).reason).to.equal('malformed');
+      expect((await verifyLieCertificate({}, LISTED)).reason).to.equal('malformed');
     });
 
     it('refuses a subject the list does not hold', async () => {
       const certificate = lieCertificate('s:0', await statement({}, NOW - 5000), await statement());
-      expect(verifyLieCertificate(certificate, null).reason).to.equal('not_listed');
+      expect((await verifyLieCertificate(certificate, null)).reason).to.equal('not_listed');
     });
 
     it('refuses the same stop twice: no lie', async () => {
       const a = await statement();
-      expect(verifyLieCertificate(lieCertificate('s:0', a, a), LISTED).reason).to.equal('no_lie');
+      expect((await verifyLieCertificate(lieCertificate('s:0', a, a), LISTED)).reason).to.equal('no_lie');
     });
 
     it('refuses a since that is not the later statement\'s time', async () => {
       const certificate = lieCertificate('s:0', await statement({}, NOW - 5000), await statement());
-      expect(verifyLieCertificate({ ...certificate, since: NOW - 5000 }, LISTED).reason).to.equal('since');
+      expect((await verifyLieCertificate({ ...certificate, since: NOW - 5000 }, LISTED)).reason).to.equal('since');
     });
 
     it('refuses a statement whose signature does not hold', async () => {
       const a = await statement({}, NOW - 5000);
       const b = { ...(await statement()), signature: a.signature };
-      expect(verifyLieCertificate(lieCertificate('s:0', a, b), LISTED).reason).to.equal('bad_signature');
+      expect((await verifyLieCertificate(lieCertificate('s:0', a, b), LISTED)).reason).to.equal('bad_signature');
     });
   });
 });

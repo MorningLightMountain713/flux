@@ -211,10 +211,10 @@ function rosterAfter(baseMembers, membership, chain) {
  *   reshape a re-rolled committee
  * @param {number} committeeSize the mode's configured size
  * @param {object[]} chain carried entries, seq order
- * @returns {{members: object[], quorum: number}|null} the effective roster,
+ * @returns {Promise<{members: object[], quorum: number}|null>} the effective roster,
  *   or null when anything fails to verify
  */
-function verifyChain(membership, key, fingerprint, generation, committeeSize, chain) {
+async function verifyChain(membership, key, fingerprint, generation, committeeSize, chain) {
   if (!Array.isArray(chain)) return null;
   const walkKey = walkKeyFor(key, generation);
   const base = selectCommittee(membership, walkKey, { size: committeeSize });
@@ -245,7 +245,8 @@ function verifyChain(membership, key, fingerprint, generation, committeeSize, ch
       const fields = signedEnvelope.fieldsFor('rosteraccept', {
         key, fingerprint, generation, seq: entry.seq, remove: entry.remove, add: entry.add,
       });
-      if (signedEnvelope.verify('rosteraccept', fields, acceptance.signature, signer.pubkey)) {
+      // eslint-disable-next-line no-await-in-loop -- a signer counts once, in order
+      if (await signedEnvelope.verify('rosteraccept', fields, acceptance.signature, signer.pubkey)) {
         signers.add(acceptance.grantor);
       }
     }
@@ -336,17 +337,17 @@ function cancelChainWellFormed(chain) {
  * @param {object[]} membership the membership the fingerprint names
  * @param {object[]} chain carried entries, seq order
  * @param {{certificate: Function, refutation: Function}} verifiers the
- *   node-down store's cold-verification seam: `certificate(cert)` answers
+ *   node-down store's cold-verification seam: `certificate(cert)` resolves
  *   `{valid, subject}`; `refutation(refutation, cert)` answers whether the
  *   subject's alive announcement supersedes the certificate
  * @param {number} [trustedPrefixLength] entries below this index skip
  *   certificate and refutation re-verification — a grantor's own journal,
  *   verified when first taught, whose certificates may since have aged past
  *   the store's retention. Shape and sequence stay checked throughout.
- * @returns {{cancelled: Set<string>}|null} the currently cancelled
+ * @returns {Promise<{cancelled: Set<string>}|null>} the currently cancelled
  *   outpoints, or null when anything fails to verify
  */
-function verifyCancelChain(membership, chain, verifiers, trustedPrefixLength = 0) {
+async function verifyCancelChain(membership, chain, verifiers, trustedPrefixLength = 0) {
   if (!cancelChainWellFormed(chain)) return null;
   if (typeof verifiers?.certificate !== 'function' || typeof verifiers?.refutation !== 'function') {
     return null;
@@ -360,14 +361,16 @@ function verifyCancelChain(membership, chain, verifiers, trustedPrefixLength = 0
     if (entry.cancel) {
       if (!listed.has(entry.cancel) || standing.has(entry.cancel)) return null;
       if (!trusted) {
-        const verdict = verifiers.certificate(entry.cert);
+        // eslint-disable-next-line no-await-in-loop -- each entry applies in order
+        const verdict = await verifiers.certificate(entry.cert);
         if (!verdict?.valid || verdict.subject !== entry.cancel) return null;
       }
       standing.set(entry.cancel, entry.cert);
     } else {
       const cert = standing.get(entry.reinstate);
       if (!cert) return null;
-      if (!trusted && !verifiers.refutation(entry.refutation, cert)) return null;
+      // eslint-disable-next-line no-await-in-loop -- each entry applies in order
+      if (!trusted && !await verifiers.refutation(entry.refutation, cert)) return null;
       standing.delete(entry.reinstate);
     }
   }
@@ -477,9 +480,9 @@ function credentialWellFormed(carried) {
  * proves nothing about who held the term there, and a sale can repeat a
  * generation in a new world.
  *
- * @returns {string|null} the verified incumbent (the candidate) or null
+ * @returns {Promise<string|null>} the verified incumbent (the candidate) or null
  */
-function verifyTermCredential(membership, key, carried, {
+async function verifyTermCredential(membership, key, carried, {
   committeeSize, candidate, expectedWorld,
 }) {
   if (!credentialWellFormed(carried)) return null;
@@ -490,7 +493,7 @@ function verifyTermCredential(membership, key, carried, {
   if (!expectedWorld) return null;
   const carriedWorld = { generation: carried.generation, height: carried.generationHeight ?? null };
   if (!generationWorld.sameWorld(carriedWorld, expectedWorld)) return null;
-  const committee = verifyChain(
+  const committee = await verifyChain(
     membership, key, carried.fingerprint, carried.generation, committeeSize, carried.roster?.chain ?? [],
   );
   if (!committee) return null;
@@ -509,7 +512,8 @@ function verifyTermCredential(membership, key, carried, {
     const acceptance = carried.acceptances[i];
     const signer = members.get(acceptance.grantor);
     if (!signer || signers.has(acceptance.grantor)) continue; // eslint-disable-line no-continue
-    if (signedEnvelope.verify('termaccept', fields, acceptance.signature, signer.pubkey)) {
+    // eslint-disable-next-line no-await-in-loop -- a signer counts once, in order
+    if (await signedEnvelope.verify('termaccept', fields, acceptance.signature, signer.pubkey)) {
       signers.add(acceptance.grantor);
     }
   }

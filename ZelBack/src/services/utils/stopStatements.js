@@ -1,6 +1,6 @@
 'use strict';
 
-const verificationHelper = require('../verificationHelper');
+const nodeSignatures = require('./nodeSignatures');
 const fluxCommunicationUtils = require('../fluxCommunicationUtils');
 const { normalizeSocketAddress } = require('./socketAddressUtils');
 const { DROP_REASON } = require('./nodeDownCertificates');
@@ -48,14 +48,14 @@ function wellFormed(statement) {
 /**
  * Whether the statement's signature is good under its own key.
  * @param {object} statement well-formed
- * @returns {boolean}
+ * @returns {Promise<boolean>}
  */
 function signatureHolds(statement) {
-  return verificationHelper.verifyMessage(
+  return nodeSignatures.verify(
     `${statement.version}${JSON.stringify(statement.data)}${statement.timestamp}`,
     statement.pubKey,
     statement.signature,
-  ) === true;
+  );
 }
 
 /**
@@ -85,7 +85,7 @@ async function verifyStop(statement, {
   if (Math.abs(now - statement.timestamp) > maxAgeMs) return { ok: false, why: 'age' };
   const { result } = await fluxCommunicationUtils.resolveBroadcastAnnouncer(data, statement.pubKey);
   if (result !== fluxCommunicationUtils.VerifyResult.OK) return { ok: false, why: result };
-  if (!signatureHolds(statement)) return { ok: false, why: 'badSignature' };
+  if (!await signatureHolds(statement)) return { ok: false, why: 'badSignature' };
   return {
     ok: true, ip, processId: data.processId, reason: data.reason, stoppedAt: statement.timestamp,
   };
@@ -121,16 +121,15 @@ function lieCertificate(subject, a, b) {
 }
 
 /**
- * Cold verification of a lie certificate, synchronous and CPU-only like the
- * jury certificate's: both statements well formed and signed by the listed
- * subject's key at its listed address, one process saying two things, and
- * `since` the later of the two.
+ * Cold verification of a lie certificate, like the jury certificate's: both
+ * statements well formed and signed by the listed subject's key at its listed
+ * address, one process saying two things, and `since` the later of the two.
  *
  * @param {object} certificate
  * @param {{ip: string, pubkey: string}|null} listed the subject's list entry
- * @returns {{valid: boolean, reason: string}}
+ * @returns {Promise<{valid: boolean, reason: string}>}
  */
-function verifyLieCertificate(certificate, listed) {
+async function verifyLieCertificate(certificate, listed) {
   const proof = certificate?.proof;
   if (!Array.isArray(proof) || proof.length !== 2 || !proof.every(wellFormed)) {
     return { valid: false, reason: 'malformed' };
@@ -144,7 +143,7 @@ function verifyLieCertificate(certificate, listed) {
   if (certificate.since !== Math.max(proof[0].timestamp, proof[1].timestamp)) {
     return { valid: false, reason: 'since' };
   }
-  if (!proof.every(signatureHolds)) return { valid: false, reason: 'bad_signature' };
+  if (!(await Promise.all(proof.map(signatureHolds))).every(Boolean)) return { valid: false, reason: 'bad_signature' };
   return { valid: true, reason: 'accepted' };
 }
 

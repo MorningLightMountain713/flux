@@ -125,30 +125,30 @@ describe('nodeDownStore', () => {
     await collection.deleteMany({ outpoint: S });
   });
 
-  describe('verifyNodeDownCertificate — cold, synchronous, real signatures', () => {
-    it('accepts a quorum of real signatures and refuses one short', () => {
+  describe('verifyNodeDownCertificate — cold, real signatures', () => {
+    it('accepts a quorum of real signatures and refuses one short', async () => {
       // jury of 6 → H = 4
-      const good = store.verifyNodeDownCertificate(world.certificate(['j1', 'j2', 'j3', 'j4']));
+      const good = await store.verifyNodeDownCertificate(world.certificate(['j1', 'j2', 'j3', 'j4']));
       expect(good).to.include({ valid: true, subject: S, counted: 4, needed: 4 });
 
-      const short = store.verifyNodeDownCertificate(world.certificate(['j1', 'j2', 'j3']));
+      const short = await store.verifyNodeDownCertificate(world.certificate(['j1', 'j2', 'j3']));
       expect(short).to.include({ valid: false, reason: 'sub_quorum' });
     });
 
-    it('a tampered verdict fails its signature and costs the quorum', () => {
+    it('a tampered verdict fails its signature and costs the quorum', async () => {
       const certificate = world.certificate(['j1', 'j2', 'j3', 'j4']);
       certificate.verdicts[0].height += 1; // signed bytes no longer match
-      const result = store.verifyNodeDownCertificate(certificate);
+      const result = await store.verifyNodeDownCertificate(certificate);
       expect(result.valid).to.equal(false);
       expect(result.discarded.bad_signature).to.equal(1);
     });
 
-    it('an unrebuildable fingerprint refuses whole', () => {
+    it('an unrebuildable fingerprint refuses whole', async () => {
       const certificate = world.certificate(['j1', 'j2', 'j3', 'j4'], { fingerprint: 'f'.repeat(64) });
-      expect(store.verifyNodeDownCertificate(certificate).reason).to.equal('unknown_fingerprint');
+      expect((await store.verifyNodeDownCertificate(certificate)).reason).to.equal('unknown_fingerprint');
     });
 
-    it('a late reader verifies verdict freshness at the certificate, not at itself', () => {
+    it('a late reader verifies verdict freshness at the certificate, not at itself', async () => {
       // The fleet-run shape: certificate formed at height 1000, reader syncs
       // it 13 blocks later. The record stands for six hours; a reader
       // measuring verdict age against its own height can never restore a
@@ -156,28 +156,28 @@ describe('nodeDownStore', () => {
       // record for almost all of its life.
       const certificate = world.certificate(['j1', 'j2', 'j3', 'j4']);
       world.height = 1013;
-      const result = store.verifyNodeDownCertificate(certificate);
+      const result = await store.verifyNodeDownCertificate(certificate);
       expect(result).to.include({ valid: true, subject: S, counted: 4 });
     });
 
-    it('formation freshness still binds: verdicts stale against the certificate height stay dead', () => {
+    it('formation freshness still binds: verdicts stale against the certificate height stay dead', async () => {
       world.height = 1015; // reader well past both heights
       const certificate = world.certificate(['j1', 'j2', 'j3', 'j4'], { height: 1011 });
       // verdicts signed at 1000 under a certificate claiming 1011 — outside
       // the lifetime window AT FORMATION, whenever the reader looks.
-      const result = store.verifyNodeDownCertificate(certificate);
+      const result = await store.verifyNodeDownCertificate(certificate);
       expect(result.valid).to.equal(false);
       expect(result.discarded.stale).to.equal(4);
     });
 
-    it('a certificate from the reader\'s future is refused whole', () => {
+    it('a certificate from the reader\'s future is refused whole', async () => {
       const certificate = world.certificate(['j1', 'j2', 'j3', 'j4'], { height: world.height + 2 });
-      expect(store.verifyNodeDownCertificate(certificate).reason).to.equal('future_height');
+      expect((await store.verifyNodeDownCertificate(certificate)).reason).to.equal('future_height');
     });
 
-    it('a certificate without a numeric height is malformed', () => {
+    it('a certificate without a numeric height is malformed', async () => {
       const certificate = world.certificate(['j1', 'j2', 'j3', 'j4'], { height: 'soon' });
-      expect(store.verifyNodeDownCertificate(certificate).reason).to.equal('malformed');
+      expect((await store.verifyNodeDownCertificate(certificate)).reason).to.equal('malformed');
     });
   });
 
@@ -262,7 +262,7 @@ describe('nodeDownStore', () => {
     it('is verified cold against the subject\'s listed key and stored as one row per lying process', async () => {
       const now = Date.now();
       const certificate = lie(stop(now - 60_000), stop(now - 1000));
-      expect(store.verifyNodeDownCertificate(certificate)).to.deep.equal({ valid: true, subject: S, reason: 'accepted' });
+      expect(await store.verifyNodeDownCertificate(certificate)).to.deep.equal({ valid: true, subject: S, reason: 'accepted' });
 
       const result = await store.handleNodeDownEvent({ message: { certificate, broadcastedAt: now } });
       expect(result).to.include({ accepted: true, rebroadcast: true });
@@ -288,11 +288,11 @@ describe('nodeDownStore', () => {
       expect(await store.placementFreezeFor(S)).to.include({ frozen: true, count: 2 });
     });
 
-    it('a proof signed by another key, or naming another address, is refused', () => {
+    it('a proof signed by another key, or naming another address, is refused', async () => {
       const now = Date.now();
-      expect(store.verifyNodeDownCertificate(lie(stop(now - 60_000, { signer: 'j1' }), stop(now - 1000, { signer: 'j1' }))))
+      expect(await store.verifyNodeDownCertificate(lie(stop(now - 60_000, { signer: 'j1' }), stop(now - 1000, { signer: 'j1' }))))
         .to.include({ valid: false, reason: 'not_the_subject' });
-      expect(store.verifyNodeDownCertificate(lie(stop(now - 60_000, { ip: '10.9.0.11:16127' }), stop(now - 1000, { ip: '10.9.0.11:16127' }))))
+      expect(await store.verifyNodeDownCertificate(lie(stop(now - 60_000, { ip: '10.9.0.11:16127' }), stop(now - 1000, { ip: '10.9.0.11:16127' }))))
         .to.include({ valid: false, reason: 'not_the_subject' });
     });
 
@@ -755,7 +755,7 @@ describe('nodeDownStore', () => {
       const standing = await downCertificates.standingCertificateFor(S);
       expect(standing.subject).to.equal(S);
       const { certificate: verify } = downCertificates.verifiers();
-      expect(verify(standing).valid).to.equal(true);
+      expect((await verify(standing)).valid).to.equal(true);
     });
   });
 });

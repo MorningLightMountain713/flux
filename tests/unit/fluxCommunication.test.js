@@ -17,6 +17,7 @@ const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper'
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const { requireMongo } = require('./dbTestHelper');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
+const nodeSignatures = require('../../ZelBack/src/services/utils/nodeSignatures');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const nodeConfirmationService = require('../../ZelBack/src/services/nodeConfirmationService');
@@ -3970,7 +3971,7 @@ describe('the state-sync request throttle', () => {
 
   beforeEach(() => {
     sinon.stub(networkStateService, 'getFluxnodesByPubkey').resolves([{ pubkey: 'pk' }]);
-    sinon.stub(verificationHelper, 'verifyMessage').returns(true);
+    sinon.stub(nodeSignatures, 'verify').resolves(true);
   });
 
   afterEach(() => sinon.restore());

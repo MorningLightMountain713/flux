@@ -80,7 +80,7 @@ const announcementFetch = require('./utils/announcementFetch');
 const networkPath = require('./utils/networkPath');
 const { signedBroadcast } = require('./utils/fluxBroadcastHelper');
 const { wellFormed } = require('./utils/broadcastShape');
-const verifyPool = require('./utils/verifyPool');
+const nodeSignatures = require('./utils/nodeSignatures');
 const { Privilege, authOf } = require('./utils/privileges');
 const clockDrift = require('./clockDrift');
 // RELEASED-FLEET COMPATIBILITY: delete with appMessaging/releasedFleetSigterm.
@@ -320,9 +320,7 @@ async function batchVerifyBroadcasts(broadcasts, label) {
   if (broadcasts.length === 0) return { verified: [], announcers: new Map() };
 
   const { VerifyResult } = fluxCommunicationUtils;
-  const verdicts = await fluxCommunicationUtils.verifyBroadcasts(broadcasts, {
-    verifySignatures: (items) => verifyPool.verify(items),
-  });
+  const verdicts = await fluxCommunicationUtils.verifyBroadcasts(broadcasts);
   const unreadable = verdicts.filter(({ result }) => result === VerifyResult.UNREADABLE).length;
   if (unreadable > 0) throw new Error(`${label} - ${unreadable} broadcasts could not be verified, the database did not answer`);
   const verified = [];
@@ -1312,10 +1310,11 @@ const duplicateVerdictSenders = new Set();
  * found.
  * @param {object} msgObj
  * @param {import('./utils/FluxPeerSocket').FluxPeerSocket} peerSocket
+ * @returns {Promise<void>}
  */
-function handleNodeDownVerdictMessage(msgObj, peerSocket) {
+async function handleNodeDownVerdictMessage(msgObj, peerSocket) {
   if (peerSocket.source === PEER_SOURCE.EPHEMERAL) {
-    nodeDownService.onVerdictMessage(msgObj);
+    await nodeDownService.onVerdictMessage(msgObj);
   } else if (!peerSocket.verdictOnPeeringSeen) {
     peerSocket.verdictOnPeeringSeen = true;
     log.warn(`Verdict from ${msgObj.pubKey} arrived on a ${peerSocket.direction} peering (${peerSocket.key}), ignored: verdicts ride ephemeral connections only`);
@@ -1950,7 +1949,7 @@ async function verifySyncRequest(peer, decoded) {
     log.warn(`Sync request from ${peer.key} rejected: fields cannot be encoded for signing`);
     return false;
   }
-  const verified = verificationHelper.verifyMessage(msg, pubkey, signature);
+  const verified = await nodeSignatures.verify(msg, pubkey, signature);
   if (!verified) {
     log.warn(`Sync request from ${peer.key} rejected: bad signature`);
     fluxEventBus.count('sync:refused', peer.key, 'badSignature');

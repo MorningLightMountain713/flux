@@ -1,8 +1,8 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const bs58check = require('bs58check').default;
 const secp256k1 = require('secp256k1');
-const createHash = require('create-hash');
 
 function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex');

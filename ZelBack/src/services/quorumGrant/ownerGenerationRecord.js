@@ -1,6 +1,6 @@
 'use strict';
 
-const verificationHelper = require('../verificationHelper');
+const signatureVerifier = require('../signatureVerifier');
 const { getSpec } = require('../utils/specLibs');
 
 // The owner generation record: one signed object that retires a grant key's
@@ -48,7 +48,9 @@ async function verify(record, owner) {
   if (!payload || !owner || typeof record?.signature !== 'string' || !record.signature) {
     return false;
   }
-  return verificationHelper.verifyMessage(payload, owner, record.signature) === true;
+  // An owner's word, held to the owner rule; a stored record is judged on who
+  // signed it, not on how the signature is spelled.
+  return signatureVerifier.verifySignature(payload, owner, record.signature, { allowLegacyEncoding: true });
 }
 
 /** Shape validation, shared by every intake. */

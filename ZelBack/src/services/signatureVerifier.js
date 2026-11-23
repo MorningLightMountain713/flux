@@ -3,6 +3,7 @@
 const bs58check = require('bs58check').default;
 const { pubKeyToAddr } = require('./utils/fluxCryptoUtils');
 const { getSpecBackend } = require('./utils/specLibs');
+const { nativeRecoveryCurve } = require('./utils/nativeRecoveryCurve');
 const log = require('../lib/log');
 
 const base58Chars = /^[1-9a-km-zA-HJ-NP-Z]+$/;
@@ -93,13 +94,13 @@ function includesSigningIdentity(identities, identity) {
  * be re-encoded while still verifying gives one signed message several
  * identities — each accepted as genuinely signed, none deduplicated against
  * the others, and all mintable by anyone who observed the first without the
- * owner's key. `utils/bitcoinMessage` accepts the high-S twin, and the bare 0/1
+ * owner's key. Bitcoin recovery accepts the high-S twin, and the bare 0/1
  * spelling of `v` is accepted by most Ethereum recovery code.
  *
  * The rule itself lives in flux-spec (`signature/canonical.js`) and is reached
  * through the CJS bridge, so this verifier and the library's enforce identical
  * code. Do not reimplement it here — a consensus rule written twice is one that
- * eventually disagrees with itself.
+ * eventually disagrees with itself. Recovery runs on the native curve.
  *
  * It is an INGRESS rule. A live message is held to it, because that is where a
  * second identity would be minted. A message the chain already carries is
@@ -140,7 +141,7 @@ async function verifySignature(message, address, signature, options = {}) {
       // The replay flag is not leniency: the encoding question was settled
       // above for both address types, so what is asked for here is recovery
       // alone.
-      isValid = await verifyEthMessage(message, address, signature, { allowLegacyEncoding: true });
+      isValid = await verifyEthMessage(message, address, signature, { allowLegacyEncoding: true, curve: nativeRecoveryCurve });
     } else {
       if (address.length > 36) {
         // An owner given as a public key signs as its P2PKH address.
@@ -151,7 +152,7 @@ async function verifySignature(message, address, signature, options = {}) {
       // of the message digest and the header rules, held against every
       // Bitcoin-signed message on chain by its corpus replay suite. The replay
       // flag asks for recovery alone, as above.
-      isValid = await verifyBtcMessage(message, signingAddress, signature, { allowLegacyEncoding: true });
+      isValid = await verifyBtcMessage(message, signingAddress, signature, { allowLegacyEncoding: true, curve: nativeRecoveryCurve });
     }
   } catch (e) {
     log.error(e);
@@ -159,9 +160,20 @@ async function verifySignature(message, address, signature, options = {}) {
   return isValid;
 }
 
+/**
+ * verifySignature over many entries, one answer per entry in the order given.
+ * @param {Array<{message: string, address: string, signature: string}>} entries
+ * @param {{allowLegacyEncoding?: boolean}} [options] as verifySignature
+ * @returns {Promise<boolean[]>}
+ */
+async function verifySignatures(entries, options = {}) {
+  return Promise.all(entries.map(({ message, address, signature }) => verifySignature(message, address, signature, options)));
+}
+
 module.exports = {
   includesSigningIdentity,
   isValidSigningIdentity,
   sameSigningIdentity,
   verifySignature,
+  verifySignatures,
 };

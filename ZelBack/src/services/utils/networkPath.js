@@ -17,8 +17,8 @@
 // naming the address the hop before it was sent to.
 
 const hash = require('object-hash');
-const bitcoinMessage = require('./bitcoinMessage');
-const secp256k1 = require('secp256k1');
+const specLibrary = require('./specLibrary');
+const { nativeRecoveryCurve } = require('./nativeRecoveryCurve');
 const { normalizeSocketAddress } = require('./socketAddressUtils');
 
 const MAX_HOPS = 16;
@@ -80,7 +80,7 @@ function recoverKey(text, signature) {
     const raw = Buffer.from(signature, 'base64');
     const header = raw[0] - 27;
     if (raw.length !== 65 || header < 0 || header > 7) return null;
-    const key = secp256k1.ecdsaRecover(raw.subarray(1), header % 4, bitcoinMessage.magicHash(text), header >= 4);
+    const key = nativeRecoveryCurve.recoverPublicKey(raw.subarray(1), header % 4, specLibrary.loaded().btcMagicHash(text), header >= 4);
     return Buffer.from(key).toString('hex');
   } catch {
     return null;

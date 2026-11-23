@@ -12,8 +12,8 @@
 // its fingerprint names, inside the store's retention window. Readers past
 // that window never re-verify — they adopt the published record (the
 // contract's R1 clause) — so these calls are only ever made about standing,
-// currently-verifiable objects, and they are synchronous like every other
-// verify in this plane.
+// currently-verifiable objects, and they are async like every other verify in
+// this plane.
 
 const CONTRACT = Object.freeze([
   // (outpoint) -> Promise<cert|null>: the standing certificate for a node
@@ -25,7 +25,7 @@ const CONTRACT = Object.freeze([
   // What justifies a reinstatement; a certificate that merely lapsed has
   // none and its cancellation stands
   'refutationFor',
-  // (cert) -> {valid, subject}: cold verification of one certificate
+  // (cert) -> Promise<{valid, subject}>: cold verification of one certificate
   'verifyCertificate',
   // (refutation, cert) -> boolean: does the subject's alive announcement
   // supersede the certificate
@@ -35,7 +35,7 @@ const CONTRACT = Object.freeze([
 const inert = Object.freeze({
   standingCertificateFor: async () => null,
   refutationFor: async () => null,
-  verifyCertificate: () => ({ valid: false, subject: null }),
+  verifyCertificate: async () => ({ valid: false, subject: null }),
   verifyRefutation: () => false,
 });
 

@@ -203,65 +203,65 @@ describe('quorumGrant rosterOverlay', () => {
     });
     const opts = { committeeSize: SIZE, candidate: GRANTEE, expectedWorld: { generation: GENERATION, height: TAKEOVER } };
 
-    it('a quorum of the retired committee\'s signatures over this candidate\'s term names it the incumbent', () => {
-      const verified = rosterOverlay.verifyTermCredential(membership, KEY, credential(base.members.slice(0, base.quorum)), opts);
+    it('a quorum of the retired committee\'s signatures over this candidate\'s term names it the incumbent', async () => {
+      const verified = await rosterOverlay.verifyTermCredential(membership, KEY, credential(base.members.slice(0, base.quorum)), opts);
       expect(verified).to.equal(GRANTEE);
     });
 
-    it('below a quorum, or with a forged signature, or signed by outsiders, it names nobody', () => {
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, credential(base.members.slice(0, base.quorum - 1)), opts)).to.equal(null);
+    it('below a quorum, or with a forged signature, or signed by outsiders, it names nobody', async () => {
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, credential(base.members.slice(0, base.quorum - 1)), opts)).to.equal(null);
       const forged = credential(base.members.slice(0, base.quorum));
       forged.acceptances[0] = { ...forged.acceptances[0], signature: forged.acceptances[1].signature };
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, forged, opts)).to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, forged, opts)).to.equal(null);
       const outsiders = membership.filter((node) => !base.members.includes(node));
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, credential(outsiders.slice(0, base.quorum)), opts)).to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, credential(outsiders.slice(0, base.quorum)), opts)).to.equal(null);
       const repeated = credential(base.members.slice(0, base.quorum));
       repeated.acceptances = Array(base.quorum).fill(repeated.acceptances[0]);
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, repeated, opts), 'one signer counted once').to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, repeated, opts), 'one signer counted once').to.equal(null);
     });
 
-    it('only the world it is proved against, and only for the grantee the signatures name', () => {
+    it('only the world it is proved against, and only for the grantee the signatures name', async () => {
       const good = credential(base.members.slice(0, base.quorum));
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, good, { ...opts, expectedWorld: { generation: GENERATION + 1, height: TAKEOVER } })).to.equal(null);
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, good, { ...opts, expectedWorld: { generation: GENERATION, height: null } }), 'the same generation in another world').to.equal(null);
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, good, { ...opts, expectedWorld: null }), 'no world stood before').to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, good, { ...opts, expectedWorld: { generation: GENERATION + 1, height: TAKEOVER } })).to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, good, { ...opts, expectedWorld: { generation: GENERATION, height: null } }), 'the same generation in another world').to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, good, { ...opts, expectedWorld: null }), 'no world stood before').to.equal(null);
       const claimed = { ...good, generationHeight: null };
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, claimed, { ...opts, expectedWorld: { generation: GENERATION, height: null } }), 'a world the signatures do not name').to.equal(null);
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, good, { ...opts, candidate: outpointOf(membership[10]) }), 'presented by someone else').to.equal(null);
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, { ...good, epoch: EPOCH + 1 }, opts), 'another epoch is another term').to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, claimed, { ...opts, expectedWorld: { generation: GENERATION, height: null } }), 'a world the signatures do not name').to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, good, { ...opts, candidate: outpointOf(membership[10]) }), 'presented by someone else').to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, { ...good, epoch: EPOCH + 1 }, opts), 'another epoch is another term').to.equal(null);
     });
 
-    it('a healed committee signs through its roster chain: the seat the chain added counts, the seat it removed does not', () => {
+    it('a healed committee signs through its roster chain: the seat the chain added counts, the seat it removed does not', async () => {
       const { entry, added, survivors } = buildEntry(1, base.members, new Set());
       const removed = base.members[0];
       const healed = [...survivors, added];
       const withChain = credential(healed.slice(0, base.quorum), { roster: { chain: [entry] } });
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, withChain, opts)).to.equal(GRANTEE);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, withChain, opts)).to.equal(GRANTEE);
       const staleSigners = [removed, ...survivors.slice(0, base.quorum - 1)];
       const stale = credential(staleSigners, { roster: { chain: [entry] } });
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, stale, opts)).to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, stale, opts)).to.equal(null);
     });
 
-    it('a malformed credential is refused as malformed, never verified', () => {
+    it('a malformed credential is refused as malformed, never verified', async () => {
       expect(rosterOverlay.credentialWellFormed(credential(base.members.slice(0, base.quorum)))).to.equal(true);
       expect(rosterOverlay.credentialWellFormed(null)).to.equal(false);
       expect(rosterOverlay.credentialWellFormed({ fingerprint: FINGERPRINT, generation: 0, epoch: 1, acceptances: 'x' })).to.equal(false);
       expect(rosterOverlay.credentialWellFormed({ fingerprint: FINGERPRINT, generation: 0, epoch: 1, roster: { chain: 'x' }, acceptances: [] })).to.equal(false);
-      expect(rosterOverlay.verifyTermCredential(membership, KEY, null, opts)).to.equal(null);
+      expect(await rosterOverlay.verifyTermCredential(membership, KEY, null, opts)).to.equal(null);
     });
   });
 
   describe('verifyChain', () => {
-    it('accepts a quorum-signed chain and returns the effective roster', () => {
+    it('accepts a quorum-signed chain and returns the effective roster', async () => {
       const { entry, added } = buildEntry(1, base.members, new Set());
-      const verified = rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [entry]);
+      const verified = await rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [entry]);
       expect(verified).to.not.equal(null);
       expect(verified.quorum).to.equal(base.quorum);
       expect(verified.members.map(outpointOf)).to.include(outpointOf(added));
       expect(verified.members.map(outpointOf)).to.not.include(entry.remove);
     });
 
-    it('refuses a hand-picked replacement even when a quorum signed it', () => {
+    it('refuses a hand-picked replacement even when a quorum signed it', async () => {
       const removed = base.members[0];
       const survivors = base.members.filter((node) => node !== removed);
       const excluded = new Set([outpointOf(removed)]);
@@ -275,10 +275,10 @@ describe('quorumGrant rosterOverlay', () => {
         },
         base.members.slice(0, base.quorum),
       );
-      expect(rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [entry])).to.equal(null);
+      expect(await rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [entry])).to.equal(null);
     });
 
-    it('refuses below quorum, and counts one signer once however many times it signs', () => {
+    it('refuses below quorum, and counts one signer once however many times it signs', async () => {
       const removed = base.members[0];
       const survivors = base.members.filter((node) => node !== removed);
       const added = rosterOverlay.nextReplacement(
@@ -289,7 +289,7 @@ describe('quorumGrant rosterOverlay', () => {
       };
 
       const short = signedEntry(bare, base.members.slice(0, base.quorum - 1));
-      expect(rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [short])).to.equal(null);
+      expect(await rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [short])).to.equal(null);
 
       const repeated = {
         ...bare,
@@ -297,10 +297,10 @@ describe('quorumGrant rosterOverlay', () => {
           bare, base.members[0], wifs.get(outpointOf(base.members[0])),
         )),
       };
-      expect(rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [repeated])).to.equal(null);
+      expect(await rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [repeated])).to.equal(null);
     });
 
-    it('ignores signatures from outside the pre-change roster', () => {
+    it('ignores signatures from outside the pre-change roster', async () => {
       const removed = base.members[0];
       const survivors = base.members.filter((node) => node !== removed);
       const added = rosterOverlay.nextReplacement(
@@ -319,10 +319,10 @@ describe('quorumGrant rosterOverlay', () => {
           signAcceptance(bare, outsiders[0], wifs.get(outpointOf(outsiders[0]))),
         ],
       };
-      expect(rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [entry])).to.equal(null);
+      expect(await rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, [entry])).to.equal(null);
     });
 
-    it('a second link is judged against the healed roster — its new member counts, its removed member does not', () => {
+    it('a second link is judged against the healed roster — its new member counts, its removed member does not', async () => {
       const first = buildEntry(1, base.members, new Set());
       const healed = [...first.survivors, first.added];
 
@@ -339,7 +339,7 @@ describe('quorumGrant rosterOverlay', () => {
         .slice(0, base.quorum);
       const entry2 = signedEntry(bare2, signers2);
 
-      const verified = rosterOverlay.verifyChain(
+      const verified = await rosterOverlay.verifyChain(
         membership, KEY, FINGERPRINT, GENERATION, SIZE, [first.entry, entry2],
       );
       expect(verified).to.not.equal(null);
@@ -359,27 +359,27 @@ describe('quorumGrant rosterOverlay', () => {
           ),
         ],
       };
-      expect(rosterOverlay.verifyChain(
+      expect(await rosterOverlay.verifyChain(
         membership, KEY, FINGERPRINT, GENERATION, SIZE, [first.entry, entry2ByGhost],
       )).to.equal(null);
     });
 
-    it('refuses out-of-order seqs and chains past the cap', () => {
+    it('refuses out-of-order seqs and chains past the cap', async () => {
       const { entry } = buildEntry(1, base.members, new Set());
-      expect(rosterOverlay.verifyChain(
+      expect(await rosterOverlay.verifyChain(
         membership, KEY, FINGERPRINT, GENERATION, SIZE, [{ ...entry, seq: 2 }],
       )).to.equal(null);
 
       const overlong = Array.from({ length: SIZE + 1 }, (unused, i) => ({ ...entry, seq: i + 1 }));
-      expect(rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, overlong)).to.equal(null);
+      expect(await rosterOverlay.verifyChain(membership, KEY, FINGERPRINT, GENERATION, SIZE, overlong)).to.equal(null);
     });
 
-    it('a signature over one basis never verifies a chain claimed at another fingerprint or generation', () => {
+    it('a signature over one basis never verifies a chain claimed at another fingerprint or generation', async () => {
       const { entry } = buildEntry(1, base.members, new Set());
-      expect(rosterOverlay.verifyChain(
+      expect(await rosterOverlay.verifyChain(
         membership, KEY, 'f'.repeat(64), GENERATION, SIZE, [entry],
       )).to.equal(null);
-      expect(rosterOverlay.verifyChain(
+      expect(await rosterOverlay.verifyChain(
         membership, KEY, FINGERPRINT, GENERATION + 1, SIZE, [entry],
       )).to.equal(null);
     });

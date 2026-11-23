@@ -19,6 +19,7 @@ const daemonServiceUtils = require('./daemonService/daemonServiceUtils');
 const daemonServiceNetworkRpcs = require('./daemonService/daemonServiceNetworkRpcs');
 const benchmarkService = require('./benchmarkService');
 const verificationHelper = require('./verificationHelper');
+const nodeSignatures = require('./utils/nodeSignatures');
 const playgroundEgress = require('./appPlayground/playgroundEgress');
 const fluxCommunicationUtils = require('./fluxCommunicationUtils');
 const { peerManager } = require('./utils/peerState');
@@ -590,7 +591,7 @@ async function verifySignedFluxnodeMessage(processedBody, options = {}) {
   const dataToVerify = { ...processedBody };
   delete dataToVerify.signature;
 
-  return verificationHelper.verifyMessage(JSON.stringify(dataToVerify), pubKey, signature) === true;
+  return nodeSignatures.verify(JSON.stringify(dataToVerify), pubKey, signature);
 }
 
 /**

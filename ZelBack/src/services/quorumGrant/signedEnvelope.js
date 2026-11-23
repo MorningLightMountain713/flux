@@ -1,6 +1,7 @@
 'use strict';
 
 const verificationHelper = require('../verificationHelper');
+const nodeSignatures = require('../utils/nodeSignatures');
 
 // The signing discipline for every quorum-grant rpc, in one place.
 //
@@ -96,13 +97,12 @@ function sign(type, fields, wifPrivateKey) {
  * @param {string} signature base64 signature
  * @param {string} pubkey the sender's registered node key (from the verifier's
  *   own list view, never from the request)
- * @returns {boolean}
+ * @returns {Promise<boolean>}
  */
-function verify(type, fields, signature, pubkey) {
+async function verify(type, fields, signature, pubkey) {
   const payload = canonical(type, fields);
   if (!payload || !signature || !pubkey) return false;
-  const outcome = verificationHelper.verifyMessage(payload, pubkey, signature);
-  return outcome === true;
+  return nodeSignatures.verify(payload, pubkey, signature);
 }
 
 /**

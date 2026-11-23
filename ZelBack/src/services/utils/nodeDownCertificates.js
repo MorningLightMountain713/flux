@@ -299,8 +299,9 @@ function assemble(subject, assembler, height, membership, verdicts, jury, sameJu
  * certificate's own fingerprint; null means the fingerprint fell outside the
  * retained window — reject, do not apply, do not relay. `sameJury` is every
  * rebuildable fingerprint assigning the same jury: the unit that has to agree
- * is the jury, not the network list. `verifySignature(owner, payload,
- * signature)` is the injected crypto seam. Verdicts age in BLOCKS against
+ * is the jury, not the network list. `verifySignatures(entries)` is the
+ * injected crypto seam: each entry's `signature` over `payload` checked against
+ * `owner`, all in one batch, answering a boolean per entry. Verdicts age in BLOCKS against
  * `nowHeight`, both directions — the caller chooses the anchor: a juror
  * checking its own assembly passes its current height; the record store
  * passes the certificate's height, proving the verdicts were fresh when the
@@ -310,14 +311,14 @@ function assemble(subject, assembler, height, membership, verdicts, jury, sameJu
  * @param {{subject: string, verdicts: VerdictShape[]}} certificate
  * @param {Array<{key: string, owner: string}> | null} watchers
  * @param {Set<string>} sameJury
- * @param {(owner: string, payload: Buffer, signature: *) => boolean} verifySignature
+ * @param {(entries: Array<{owner: string, payload: Buffer, signature: *}>) => Promise<boolean[]>} verifySignatures
  * @param {number} nowHeight
  * @param {number} maxAgeBlocks
  * @param {Set<string>} [cotenants]
- * @returns {{accepted: boolean, reason: string, counted: number, needed: number,
- *   discarded: Object<string, number>}}
+ * @returns {Promise<{accepted: boolean, reason: string, counted: number, needed: number,
+ *   discarded: Object<string, number>}>}
  */
-function verifyCertificate(certificate, watchers, sameJury, verifySignature, nowHeight, maxAgeBlocks, cotenants = new Set()) {
+async function verifyCertificate(certificate, watchers, sameJury, verifySignatures, nowHeight, maxAgeBlocks, cotenants = new Set()) {
   const discarded = {};
   const discard = (why) => {
     discarded[why] = (discarded[why] || 0) + 1;
@@ -335,6 +336,7 @@ function verifyCertificate(certificate, watchers, sameJury, verifySignature, now
   const signers = new Set();
   const owners = new Set();
   const accepted = [];
+  const candidates = [];
   let counted = 0;
 
   certificate.verdicts.forEach((verdict) => {
@@ -379,6 +381,14 @@ function verifyCertificate(certificate, watchers, sameJury, verifySignature, now
       discard(DISCARDED.CO_TENANT);
       return;
     }
+    candidates.push({ verdict, owner, payload });
+  });
+
+  // Every candidate's signature in one batch; then, in the certificate's order,
+  // a verdict counts once per juror and once per owner, and only when its
+  // signature holds.
+  const signatures = await verifySignatures(candidates.map(({ owner, payload, verdict }) => ({ owner, payload, signature: verdict.signature })));
+  candidates.forEach(({ verdict, owner }, i) => {
     if (signers.has(verdict.juror)) {
       discard(DISCARDED.DUPLICATE_SIGNER);
       return;
@@ -390,7 +400,7 @@ function verifyCertificate(certificate, watchers, sameJury, verifySignature, now
       discard(DISCARDED.DUPLICATE_OWNER);
       return;
     }
-    if (!verifySignature(owner, payload, verdict.signature)) {
+    if (signatures[i] !== true) {
       discard(DISCARDED.BAD_SIGNATURE);
       return;
     }

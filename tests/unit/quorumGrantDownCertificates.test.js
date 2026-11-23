@@ -18,7 +18,7 @@ describe('quorumGrant downCertificates', () => {
       expect(await downCertificates.standingCertificateFor('a'.repeat(64) + ':0')).to.equal(null);
       expect(await downCertificates.refutationFor('a'.repeat(64) + ':0')).to.equal(null);
       const { certificate, refutation } = downCertificates.verifiers();
-      expect(certificate({ subject: 'x' })).to.deep.equal({ valid: false, subject: null });
+      expect(await certificate({ subject: 'x' })).to.deep.equal({ valid: false, subject: null });
       expect(refutation({ subject: 'x' }, { subject: 'x' })).to.equal(false);
     });
   });
@@ -27,7 +27,7 @@ describe('quorumGrant downCertificates', () => {
     const provider = {
       standingCertificateFor: async (outpoint) => ({ subject: outpoint, token: 'standing' }),
       refutationFor: async (outpoint) => ({ subject: outpoint, token: 'alive' }),
-      verifyCertificate: (cert) => ({ valid: cert.token === 'standing', subject: cert.subject }),
+      verifyCertificate: async (cert) => ({ valid: cert.token === 'standing', subject: cert.subject }),
       verifyRefutation: (refutation, cert) => refutation.subject === cert.subject,
     };
 
@@ -38,17 +38,17 @@ describe('quorumGrant downCertificates', () => {
       expect(cert.subject).to.equal(outpoint);
 
       const { certificate, refutation } = downCertificates.verifiers();
-      expect(certificate(cert)).to.deep.equal({ valid: true, subject: outpoint });
+      expect(await certificate(cert)).to.deep.equal({ valid: true, subject: outpoint });
       expect(refutation({ subject: outpoint }, cert)).to.equal(true);
       expect((await downCertificates.refutationFor(outpoint)).token).to.equal('alive');
     });
 
-    it('refuses a provider missing any of the contract', () => {
+    it('refuses a provider missing any of the contract', async () => {
       const partial = { ...provider };
       delete partial.verifyRefutation;
       expect(() => downCertificates.registerProvider(partial)).to.throw(/verifyRefutation/);
       // the refused registration left the inert default in place
-      expect(downCertificates.verifiers().certificate({}).valid).to.equal(false);
+      expect((await downCertificates.verifiers().certificate({})).valid).to.equal(false);
     });
 
     it('resetForTests restores the inert default', async () => {

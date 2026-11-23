@@ -10,6 +10,7 @@ const fluxCommunication = require('../../ZelBack/src/services/fluxCommunication'
 const fluxnodeAddressRecord = require('../../ZelBack/src/services/fluxnodeAddressRecord');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
 const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
+const nodeSignatures = require('../../ZelBack/src/services/utils/nodeSignatures');
 const { peerManager } = require('../../ZelBack/src/services/utils/peerState');
 const { MongoNetworkTimeoutError } = require('mongodb');
 const { appSyncEvents, EVENTS: SYNC_EVENTS } = require('../../ZelBack/src/services/utils/appSyncEvents');
@@ -200,22 +201,24 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       sinon.assert.notCalled(reads);
     });
 
-    it('is refused as a bad signature, without reading the record, when the signature checker given rejects it', async () => {
+    it('is refused as a bad signature, without reading the record, when the signature check rejects it', async () => {
       await confirmed(OLD);
       listed(NEW, await confirmed(NEW));
       const reads = sinon.spy(fluxnodeAddressRecord, 'movedBetween');
+      sinon.stub(nodeSignatures, 'verifyAll').callsFake(async (items) => items.map(() => false));
 
-      const [verdict] = await fluxCommunicationUtils.verifyBroadcasts([await move()], { verifySignatures: (items) => items.map(() => false) });
+      const [verdict] = await fluxCommunicationUtils.verifyBroadcasts([await move()]);
 
       expect(verdict.result).to.equal(VerifyResult.BAD_SIGNATURE);
       sinon.assert.notCalled(reads);
     });
 
-    it('is proved once the signature checker given accepts it', async () => {
+    it('is proved once the signature check accepts it', async () => {
       await confirmed(OLD);
       listed(NEW, await confirmed(NEW));
+      sinon.stub(nodeSignatures, 'verifyAll').callsFake(async (items) => items.map(() => true));
 
-      const [verdict] = await fluxCommunicationUtils.verifyBroadcasts([await move()], { verifySignatures: (items) => items.map(() => true) });
+      const [verdict] = await fluxCommunicationUtils.verifyBroadcasts([await move()]);
 
       expect(verdict.result).to.equal(VerifyResult.OK);
     });

@@ -1,25 +1,25 @@
 const { expect } = require('chai');
 const crypto = require('crypto');
-const bitcoinMessage = require('../../ZelBack/src/services/utils/bitcoinMessage');
+const specLibrary = require('../../ZelBack/src/services/utils/specLibrary');
 const hash = require('object-hash');
 const bs58check = require('bs58check').default;
 const networkPath = require('../../ZelBack/src/services/utils/networkPath');
 
 describe('networkPath tests', () => {
   const key = () => crypto.randomBytes(32);
-  const signerOf = (privateKey) => (text) => bitcoinMessage.sign(text, privateKey, true).toString('base64');
+  const signerOf = (privateKey) => (text) => specLibrary.loaded().signBtcMessage(text, privateKey, { compressed: true });
   const verifies = (privateKey, text, signature) => {
     const ecdh = crypto.createECDH('secp256k1');
     ecdh.setPrivateKey(privateKey);
     const ripe = crypto.createHash('ripemd160').update(crypto.createHash('sha256').update(ecdh.getPublicKey(null, 'compressed')).digest()).digest();
-    const address = bitcoinMessage.sign('x', privateKey, true) && bs58check.encode(Buffer.concat([Buffer.from([0]), ripe]));
-    return bitcoinMessage.verify(text, address, signature);
+    const address = bs58check.encode(Buffer.concat([Buffer.from([0]), ripe]));
+    return specLibrary.loaded().verifyBtcMessage(text, address, signature);
   };
   const message = () => ({
     version: 1, timestamp: 1000, pubKey: 'k', signature: 's', data: { type: 'fluxapprunning', name: 'app' },
   });
 
-  it('adds a hop signed over the hash, the send time and the receiver, leaving the signed fields alone', () => {
+  it('adds a hop signed over the hash, the send time and the receiver, leaving the signed fields alone', async () => {
     const a = key();
     const framed = JSON.parse(networkPath.framed(message(), signerOf(a), '1.1.1.1:16127', 1250));
 
@@ -28,14 +28,14 @@ describe('networkPath tests', () => {
     expect(framed.networkPath).to.have.length(1);
     expect(framed.networkPath[0][0]).to.equal(250);
     const text = networkPath.hopText(hash(message().data), 1250, '1.1.1.1:16127');
-    expect(verifies(a, text, framed.networkPath[0][1])).to.equal(true);
+    expect(await verifies(a, text, framed.networkPath[0][1])).to.equal(true);
   });
 
   it('signs a text under a label of its own', () => {
     expect(networkPath.hopText('previous', 1250, '1.1.1.1:16127')).to.equal('fluxnetworkpath|previous|1250|1.1.1.1:16127');
   });
 
-  it('chains each hop to the signature before it', () => {
+  it('chains each hop to the signature before it', async () => {
     const a = key();
     const b = key();
     const first = JSON.parse(networkPath.framed(message(), signerOf(a), '2.2.2.2:16127', 1100));
@@ -43,17 +43,17 @@ describe('networkPath tests', () => {
 
     expect(second.networkPath).to.have.length(2);
     const text = networkPath.hopText(first.networkPath[0][1], 1300, '3.3.3.3:16127');
-    expect(verifies(b, text, second.networkPath[1][1])).to.equal(true);
+    expect(await verifies(b, text, second.networkPath[1][1])).to.equal(true);
   });
 
-  it('fails verification when a hop names another receiver or another time', () => {
+  it('fails verification when a hop names another receiver or another time', async () => {
     const a = key();
     const framed = JSON.parse(networkPath.framed(message(), signerOf(a), '1.1.1.1:16127', 1250));
     const [, signature] = framed.networkPath[0];
     const h = hash(message().data);
 
-    expect(verifies(a, networkPath.hopText(h, 1250, '9.9.9.9:16127'), signature)).to.equal(false);
-    expect(verifies(a, networkPath.hopText(h, 1251, '1.1.1.1:16127'), signature)).to.equal(false);
+    expect(await verifies(a, networkPath.hopText(h, 1250, '9.9.9.9:16127'), signature)).to.equal(false);
+    expect(await verifies(a, networkPath.hopText(h, 1251, '1.1.1.1:16127'), signature)).to.equal(false);
   });
 
   describe('reading a path back', () => {

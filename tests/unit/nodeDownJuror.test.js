@@ -89,7 +89,7 @@ function makeWorld({ extraNodes = [], myDetectedIp = '10.0.0.11' } = {}) {
     isHeld: (socketAddress) => world.held.has(socketAddress),
     signVerdict: (payload) => fakeSign(payload),
     nextDeath: (subject) => Promise.resolve(world.nextDeath?.(subject)),
-    verifySignature: (owner, payload, signature) => signature === fakeSign(payload),
+    verifySignatures: async (entries) => entries.map(({ payload, signature }) => signature === fakeSign(payload)),
     pushVerdict: (socketAddress, verdict) => world.pushes.push({ socketAddress, verdict }),
     pushNote: (socketAddress, statement) => world.notes.push({ socketAddress, statement }),
     isLie: (a, b) => a.data.processId === b.data.processId && a.timestamp !== b.timestamp,
@@ -206,17 +206,18 @@ describe('nodeDownJuror', () => {
         [world.verdictFrom('zz:0'), 'not_a_watcher'],
         [world.verdictFrom('j2:0', { signature: 'sig|deadbeef' }), 'bad_signature'],
       ];
-      cases.forEach(([verdict, reason]) => {
-        const result = world.juror.onVerdictArrived(verdict);
+      for (const [verdict, reason] of cases) {
+        // eslint-disable-next-line no-await-in-loop
+        const result = await world.juror.onVerdictArrived(verdict);
         expect(result.piled, reason).to.equal(false);
         expect(result.reason).to.equal(reason);
-      });
+      }
       expect(world.juror.snapshot().piles[S]).to.equal(undefined);
     });
 
     it('a valid arrival piles and wakes our own look — the load-bearing wake-up (step 5)', async () => {
       const world = makeWorld();
-      const result = world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
+      const result = await world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
       expect(result.piled).to.equal(true);
       await tick();
       // woken: we probed, failed, and pushed our own verdict
@@ -228,35 +229,48 @@ describe('nodeDownJuror', () => {
   describe('assembly (step 7)', () => {
     it('the pile crossing H assembles ONCE, and the certificate is self-verified before gossip', async () => {
       const world = makeWorld();
-      world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
       await tick(); // wake-up adds our own unreachable verdict: 2 of 4 needed
-      world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
       expect(world.certificates.length).to.equal(0); // 3 distinct owners < H=4
 
-      world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
       expect(world.certificates.length).to.equal(1);
       const certificate = world.certificates[0];
       expect(certificate).to.include({ subject: S, assembler: ME, fingerprint: world.fp });
       expect(certificate.verdicts.length).to.equal(4);
 
       // more arrivals do not re-assemble while the pile stands at H
-      world.juror.onVerdictArrived(world.verdictFrom('j5:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j5:0'));
+      expect(world.certificates.length).to.equal(1);
+    });
+
+    it('two arrivals crossing H together assemble once: the second waits on the first\'s verification', async () => {
+      const world = makeWorld();
+      await world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
+      await tick();
+      await world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
+
+      await Promise.all([
+        world.juror.onVerdictArrived(world.verdictFrom('j4:0')),
+        world.juror.onVerdictArrived(world.verdictFrom('j5:0')),
+      ]);
       expect(world.certificates.length).to.equal(1);
     });
 
     it('aging re-arms assembly: a fresh round certifies again at a later height', async () => {
       const world = makeWorld();
-      world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
       await tick();
-      world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
-      world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
       expect(world.certificates.length).to.equal(1);
 
       world.height = 1020; // every verdict now past the 10-block lifetime: the next arrival re-arms
-      world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
       await tick();
-      world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
-      world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
       expect(world.certificates.length).to.equal(2);
     });
 
@@ -265,14 +279,14 @@ describe('nodeDownJuror', () => {
       // pile stands at H-1 and nothing has read it since it assembled. The
       // verdict that refills it is the only call there will be.
       const world = makeWorld();
-      world.juror.onVerdictArrived(world.verdictFrom('j2:0', { height: 995 }));
+      await world.juror.onVerdictArrived(world.verdictFrom('j2:0', { height: 995 }));
       await tick();
-      world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
-      world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
       expect(world.certificates.length).to.equal(1);
 
       world.height = 1006; // j2's verdict is past its lifetime, the other three are not
-      world.juror.onVerdictArrived(world.verdictFrom('j5:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j5:0'));
       expect(world.certificates.length).to.equal(2);
     });
 
@@ -287,12 +301,12 @@ describe('nodeDownJuror', () => {
       world.nodes.find((n) => n.txhash === 'u').ip = '10.0.0.31:16127';
       world.fp = world.record(1000, T0 + 1000);
 
-      world.juror.onVerdictArrived(early);
+      await world.juror.onVerdictArrived(early);
       await tick(); // our own verdict, under fp2
-      world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
-      world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
       expect(world.certificates.length).to.equal(0);
-      world.juror.onVerdictArrived(world.verdictFrom('j5:0'));
+      await world.juror.onVerdictArrived(world.verdictFrom('j5:0'));
 
       expect(world.certificates.length).to.equal(1);
       const carried = world.certificates[0].verdicts.find((v) => v.juror === 'j2:0');
@@ -365,7 +379,7 @@ describe('nodeDownJuror — the drop carries its reason (R2), and a re-held duty
     const world = makeWorld();
     world.juror.noteDrop(S, 'shutdown', pid());
     await tick();
-    const result = world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
+    const result = await world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
     await tick();
     expect(result.piled, 'the verdict is piled all the same').to.equal(true);
     expect(world.probes, 'but it wakes no look inside the grace').to.deep.equal([]);
@@ -417,20 +431,20 @@ describe('nodeDownJuror — the drop carries its reason (R2), and a re-held duty
 
   it('re-holding the duty retires the pile too, so a second death inside the lifetime is a new incident', async () => {
     const world = makeWorld();
-    world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
+    await world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
     await tick();
-    world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
-    world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
+    await world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
+    await world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
     expect(world.certificates.length).to.equal(1);
 
     world.juror.noteHeld(S);
     expect(world.juror.snapshot().piles[S]).to.equal(undefined);
     expect(world.juror.snapshot().assembled).to.deep.equal([]);
 
-    world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
+    await world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
     await tick();
-    world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
-    world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
+    await world.juror.onVerdictArrived(world.verdictFrom('j3:0'));
+    await world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
     expect(world.certificates.length).to.equal(2);
   });
 
@@ -483,7 +497,7 @@ describe('nodeDownJuror — the verdict names the drop it answers (P1)', () => {
 
   it('a wake-up look answers no drop: its verdict carries neither field', async () => {
     const world = makeWorld();
-    world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
+    await world.juror.onVerdictArrived(world.verdictFrom('j2:0'));
     await tick();
     expect(world.pushes.length).to.equal(5);
     expect(world.pushes[0].verdict).to.not.have.property('droppedAt');
@@ -493,10 +507,10 @@ describe('nodeDownJuror — the verdict names the drop it answers (P1)', () => {
 
   it('the certificate this juror assembles carries since = the latest drop its jury saw', async () => {
     const world = makeWorld();
-    world.juror.onVerdictArrived(world.verdictFrom('j2:0', { droppedAt: T0 - 5000, reason: 'unannounced' }));
+    await world.juror.onVerdictArrived(world.verdictFrom('j2:0', { droppedAt: T0 - 5000, reason: 'unannounced' }));
     await tick();
-    world.juror.onVerdictArrived(world.verdictFrom('j3:0', { droppedAt: T0 - 1000, reason: 'unannounced' }));
-    world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
+    await world.juror.onVerdictArrived(world.verdictFrom('j3:0', { droppedAt: T0 - 1000, reason: 'unannounced' }));
+    await world.juror.onVerdictArrived(world.verdictFrom('j4:0'));
     expect(world.certificates.length).to.equal(1);
     expect(world.certificates[0]).to.include({ since: T0 - 1000, reason: 'unannounced' });
   });

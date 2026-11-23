@@ -12,6 +12,12 @@ const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper'
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
 const syncthingService = require('../../ZelBack/src/services/syncthingService');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
+const specLibrary = require('../../ZelBack/src/services/utils/specLibrary');
+const { pubKeyToAddr } = require('../../ZelBack/src/services/utils/fluxCryptoUtils');
+
+// flux-spec's rule over the key's P2PKH address, as a node checks a node's word
+const signedBy = (message, pubKey, signature) => specLibrary.loaded()
+  .verifyBtcMessage(message, pubKeyToAddr(pubKey, '00'), signature);
 const nodeSignerModule = require('../../ZelBack/src/services/utils/nodeSigner');
 const peerIdentityService = require('../../ZelBack/src/services/peerIdentityService');
 const messageHelper = require('../../ZelBack/src/services/messageHelper');
@@ -108,7 +114,7 @@ describe('peerIdentityService', () => {
       expect(answer.challenge).to.equal(CHALLENGE);
 
       const { signature, ...signed } = answer;
-      expect(verificationHelper.verifyMessage(JSON.stringify(signed), pub.a, signature)).to.equal(true);
+      expect(await signedBy(JSON.stringify(signed), pub.a, signature)).to.equal(true);
     });
 
     it('still answers while its syncthing has not answered, with no device', async () => {
@@ -488,7 +494,7 @@ describe('peerIdentityService', () => {
       expect(introduction.socketAddress).to.equal(ADDR.a);
       expect(introduction.deviceId).to.equal('DEVICE-A');
       const { signature, ...signed } = introduction;
-      expect(verificationHelper.verifyMessage(JSON.stringify(signed), pub.a, signature)).to.equal(true);
+      expect(await signedBy(JSON.stringify(signed), pub.a, signature)).to.equal(true);
     });
 
     it('asks without an introduction when it cannot sign as itself', async () => {
@@ -582,7 +588,7 @@ describe('peerIdentityService', () => {
       expect(answer.socketAddress).to.equal('10.0.0.1:16127');
       expect(answer.challenge).to.equal(CHALLENGE);
       const { signature, ...signed } = answer;
-      expect(verificationHelper.verifyMessage(JSON.stringify(signed), pub.a, signature)).to.equal(true);
+      expect(await signedBy(JSON.stringify(signed), pub.a, signature)).to.equal(true);
     });
 
     it('cannot be steered by the answer into another purpose, address or challenge', async () => {

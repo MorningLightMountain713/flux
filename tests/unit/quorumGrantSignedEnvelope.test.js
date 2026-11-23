@@ -52,42 +52,42 @@ describe('quorumGrant signedEnvelope', () => {
   });
 
   describe('sign and verify', () => {
-    it('round-trips through the real secp256k1 path', () => {
+    it('round-trips through the real secp256k1 path', async () => {
       const fields = ['app-1/master', 3, 'aaaa:0', 'fp-1', 1_750_000_000];
       const signed = sign('prepare', fields, WIF);
       expect(signed).to.not.equal(null);
-      expect(verify('prepare', fields, signed.signature, PUBKEY)).to.equal(true);
+      expect(await verify('prepare', fields, signed.signature, PUBKEY)).to.equal(true);
     });
 
-    it('a signature does not survive a changed field', () => {
+    it('a signature does not survive a changed field', async () => {
       const fields = ['app-1/master', 3, 'aaaa:0', 'fp-1', 1_750_000_000];
       const signed = sign('prepare', fields, WIF);
       const tampered = ['app-1/master', 4, 'aaaa:0', 'fp-1', 1_750_000_000];
-      expect(verify('prepare', tampered, signed.signature, PUBKEY)).to.equal(false);
+      expect(await verify('prepare', tampered, signed.signature, PUBKEY)).to.equal(false);
     });
 
-    it('a signature does not survive a type swap — no cross-domain replay', () => {
+    it('a signature does not survive a type swap — no cross-domain replay', async () => {
       const fields = ['app-1/master', 3];
       const signed = sign('prepare', fields, WIF);
-      expect(verify('accept', fields, signed.signature, PUBKEY)).to.equal(false);
+      expect(await verify('accept', fields, signed.signature, PUBKEY)).to.equal(false);
     });
 
-    it('a signature does not survive a field-boundary shift', () => {
+    it('a signature does not survive a field-boundary shift', async () => {
       const signed = sign('renew', ['app-1', 'master7'], WIF);
-      expect(verify('renew', ['app-1master', '7'], signed.signature, PUBKEY)).to.equal(false);
+      expect(await verify('renew', ['app-1master', '7'], signed.signature, PUBKEY)).to.equal(false);
     });
 
-    it('the wrong key does not verify', () => {
+    it('the wrong key does not verify', async () => {
       const fields = ['app-1/master', 3];
       const signed = sign('prepare', fields, WIF);
-      expect(verify('prepare', fields, signed.signature, WRONG_PUBKEY)).to.equal(false);
+      expect(await verify('prepare', fields, signed.signature, WRONG_PUBKEY)).to.equal(false);
     });
 
-    it('verify fails closed on missing inputs', () => {
+    it('verify fails closed on missing inputs', async () => {
       const signed = sign('prepare', ['k', 1], WIF);
-      expect(verify('prepare', ['k', 1], signed.signature, '')).to.equal(false);
-      expect(verify('prepare', ['k', 1], '', PUBKEY)).to.equal(false);
-      expect(verify('prepare', ['k|1'], signed.signature, PUBKEY)).to.equal(false);
+      expect(await verify('prepare', ['k', 1], signed.signature, '')).to.equal(false);
+      expect(await verify('prepare', ['k', 1], '', PUBKEY)).to.equal(false);
+      expect(await verify('prepare', ['k|1'], signed.signature, PUBKEY)).to.equal(false);
     });
 
     it('sign refuses what canonical refuses', () => {
@@ -110,16 +110,16 @@ describe('quorumGrant signedEnvelope', () => {
     // D1): the term's identity and nothing on any clock — no timestamp, no
     // expiry — so a quorum of them proves "this committee accepted this grantee
     // at this epoch" to a referee that was never on that committee.
-    it('termaccept is the term\'s identity: key, fingerprint, world, epoch, grantee', () => {
+    it('termaccept is the term\'s identity: key, fingerprint, world, epoch, grantee', async () => {
       expect(TYPES).to.include('termaccept');
       const fields = fieldsFor('termaccept', {
         key: 'app/master', fingerprint: 'f'.repeat(64), generation: 2, epoch: 7, grantee: 'aaaa:0',
       });
       expect(fields).to.deep.equal(['app/master', 'f'.repeat(64), 2, '', 7, 'aaaa:0']);
       const signed = sign('termaccept', fields, WIF);
-      expect(verify('termaccept', fields, signed.signature, PUBKEY)).to.equal(true);
-      expect(verify('termaccept', fields, signed.signature, WRONG_PUBKEY)).to.equal(false);
-      expect(verify('termaccept', ['app/master', 'f'.repeat(64), 2, '', 8, 'aaaa:0'], signed.signature, PUBKEY), 'another epoch is another term').to.equal(false);
+      expect(await verify('termaccept', fields, signed.signature, PUBKEY)).to.equal(true);
+      expect(await verify('termaccept', fields, signed.signature, WRONG_PUBKEY)).to.equal(false);
+      expect(await verify('termaccept', ['app/master', 'f'.repeat(64), 2, '', 8, 'aaaa:0'], signed.signature, PUBKEY), 'another epoch is another term').to.equal(false);
     });
 
     // A sale can hand a key to a new world at a generation it already had, so
@@ -150,13 +150,14 @@ describe('quorumGrant signedEnvelope', () => {
       });
     });
 
-    it('every declared type signs and verifies', () => {
-      TYPES.forEach((type) => {
+    it('every declared type signs and verifies', async () => {
+      const verified = await Promise.all(TYPES.map((type) => {
         const fields = ['key', 1, 'value'];
         const signed = sign(type, fields, WIF);
         expect(signed, type).to.not.equal(null);
-        expect(verify(type, fields, signed.signature, PUBKEY), type).to.equal(true);
-      });
+        return verify(type, fields, signed.signature, PUBKEY);
+      }));
+      verified.forEach((holds, i) => expect(holds, TYPES[i]).to.equal(true));
     });
   });
 });

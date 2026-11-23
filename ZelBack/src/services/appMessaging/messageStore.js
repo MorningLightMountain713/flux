@@ -1177,7 +1177,7 @@ async function handleMasterleaseEvent({ message, envelope, announcer }) {
     }
     const membership = networkStateService.membershipAt(message.fingerprint);
     if (membership) {
-      const proved = rosterOverlay.verifyTermCredential(membership, `${message.identity}/${message.role}`, carried, {
+      const proved = await rosterOverlay.verifyTermCredential(membership, `${message.identity}/${message.role}`, carried, {
         committeeSize: config.get('fluxapps.quorumGrantHeldCommitteeSize'),
         candidate: message.grantee,
         expectedWorld: { generation: carried.generation, height: carried.generationHeight },

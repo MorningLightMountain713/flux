@@ -29,7 +29,7 @@ const log = require('../lib/log');
 const messageHelper = require('./messageHelper');
 const fluxNetworkHelper = require('./fluxNetworkHelper');
 const fluxCommunicationUtils = require('./fluxCommunicationUtils');
-const verificationHelper = require('./verificationHelper');
+const nodeSignatures = require('./utils/nodeSignatures');
 const syncthingService = require('./syncthingService');
 const fluxEventBus = require('./utils/fluxEventBus');
 const nodeSigner = require('./utils/nodeSigner');
@@ -361,14 +361,14 @@ async function provenByList(dialled, answer) {
  * @param {object} answer
  * @returns {boolean}
  */
-function signedByProvenKey(dialled, answer) {
+async function signedByProvenKey(dialled, answer) {
   const proven = provenKeys.get(dialled);
   if (!proven || proven.pubKey !== answer.pubKey
     || monotonicMs() - proven.at >= TTL_MS[IdentityVerdict.VERIFIED]) {
     return false;
   }
   const { signature, ...signed } = answer;
-  return verificationHelper.verifyMessage(JSON.stringify(signed), answer.pubKey, signature) === true;
+  return nodeSignatures.verify(JSON.stringify(signed), answer.pubKey, signature);
 }
 
 /**
@@ -391,7 +391,7 @@ async function judgeAnswer(dialled, challenge, answer, purpose = IDENTITY_PURPOS
   // is the address the answer signs.
   const answeredAs = normalizeSocketAddress(answer.socketAddress);
   const atDialled = socketAddressesMatch(answeredAs, dialled)
-    && (await provenByList(dialled, answer) || signedByProvenKey(dialled, answer));
+    && (await provenByList(dialled, answer) || await signedByProvenKey(dialled, answer));
   if (atDialled) {
     return {
       verdict: IdentityVerdict.VERIFIED,

@@ -6,7 +6,7 @@ const dbHelper = require('../dbHelper');
 const log = require('../../lib/log');
 const fluxEventBus = require('../utils/fluxEventBus');
 const networkStateService = require('../networkStateService');
-const verificationHelper = require('../verificationHelper');
+const signatureVerifier = require('../signatureVerifier');
 const downCertificates = require('../quorumGrant/downCertificates');
 const { APP_STATE_EVENT_TYPES } = require('./messageStore');
 const { globalAppStateEvents, CLOCK_SKEW_ALLOWANCE_MS, NODE_DOWN_GRACE_MS } = require('../utils/appConstants');
@@ -44,21 +44,20 @@ const { LIE_REASON, verifyLieCertificate } = require('../utils/stopStatements');
 // lapsed row means a new incident and a new row. No window, no timer.
 
 /**
- * Cold verification of one certificate — synchronous and CPU-only, as the
- * grant-plane contract requires: jury recomputed at the NAMED fingerprint
- * from the in-memory membership history, signatures against the list's own
- * pubkeys, strict exact-or-refuse.
+ * Cold verification of one certificate: jury recomputed at the NAMED
+ * fingerprint from the in-memory membership history, each verdict's signature
+ * against its juror's owner, strict exact-or-refuse.
  *
  * @param {object} certificate {subject, assembler, height, fingerprint, verdicts[]}
- * @returns {{valid: boolean, subject: string|null, reason: string,
- *   counted?: number, needed?: number, discarded?: object}}
+ * @returns {Promise<{valid: boolean, subject: string|null, reason: string,
+ *   counted?: number, needed?: number, discarded?: object}>}
  */
-function verifyNodeDownCertificate(certificate) {
+async function verifyNodeDownCertificate(certificate) {
   // A proven lie: the subject's own two statements are the evidence.
   if (certificate?.reason === LIE_REASON && typeof certificate.subject === 'string') {
     const listed = networkStateService.networkState()
       .find((node) => `${node.txhash}:${node.outidx}` === certificate.subject) ?? null;
-    const check = verifyLieCertificate(certificate, listed);
+    const check = await verifyLieCertificate(certificate, listed);
     return { valid: check.valid, subject: check.valid ? certificate.subject : null, reason: check.reason };
   }
   if (
@@ -95,12 +94,14 @@ function verifyNodeDownCertificate(certificate) {
   // lifetime, unsyncing the record for almost all of its life. Total age is
   // bounded by the record lifetime at intake, and the future check above
   // keeps the anchor honest against this reader's chain.
-  const verdict = verifyCertificate(
+  const verdict = await verifyCertificate(
     certificate,
     watchers,
     sameJury,
-    (owner, payload, signature) => verificationHelper
-      .verifyMessage(payload.toString(), owner, signature) === true,
+    (entries) => signatureVerifier.verifySignatures(
+      entries.map(({ owner, payload, signature }) => ({ message: payload.toString(), address: owner, signature })),
+      { allowLegacyEncoding: true },
+    ),
     certificate.height,
     VERDICT_LIFETIME_BLOCKS,
     cotenants,
@@ -256,7 +257,7 @@ async function handleNodeDownEvent({ message, envelope = null }) {
       return { accepted: false, rebroadcast: false, reason: 'expired' };
     }
 
-    const check = verifyNodeDownCertificate(certificate);
+    const check = await verifyNodeDownCertificate(certificate);
     if (!check.valid) {
       return { accepted: false, rebroadcast: false, reason: check.reason };
     }
@@ -491,8 +492,8 @@ function registerWithGrantPlane() {
   downCertificates.registerProvider({
     standingCertificateFor,
     refutationFor,
-    verifyCertificate: (certificate) => {
-      const check = verifyNodeDownCertificate(certificate);
+    verifyCertificate: async (certificate) => {
+      const check = await verifyNodeDownCertificate(certificate);
       return { valid: check.valid, subject: check.subject };
     },
     verifyRefutation,
