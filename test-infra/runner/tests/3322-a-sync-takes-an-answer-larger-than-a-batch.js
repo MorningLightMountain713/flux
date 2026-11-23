@@ -26,8 +26,11 @@ const BUDGET_MS = 60000;
 const MESSAGES = 2200;
 const TTL_S = 1800;
 const SUBJECT = 4;
-const ANSWERERS = [0, 3];
 const BOOTED = [0, 1, 2, 3];
+// Every booted node holds the messages: the joining node's peers are its ring's, so
+// the two it asks are whichever two that gives it.
+const ANSWERERS = BOOTED;
+const ASKED = 2;
 
 describe('a sync takes an answer larger than a batch', function () {
   let env;
@@ -44,7 +47,7 @@ describe('a sync takes an answer larger than a batch', function () {
       deferredNodes: 1,
       syncedNodes: ANSWERERS,
       configOverrides: {
-        fluxapps: { syncTimeoutMs: BUDGET_MS, appSyncMinCompletions: ANSWERERS.length, tempMsgTtlS: TTL_S },
+        fluxapps: { syncTimeoutMs: BUDGET_MS, appSyncMinCompletions: ASKED, tempMsgTtlS: TTL_S },
       },
     });
     await bootAndPeer(env);
