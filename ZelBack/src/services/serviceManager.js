@@ -586,7 +586,7 @@ async function startFluxFunctions() {
         // the scan moves. The collections are prepared with the local database.
         capabilities.onFirstUp('localDbPrepared', () => {
           appRegistry.start();
-          decider.start();
+          decider.start({ blockEmitter: explorerService.getBlockEmitter() });
           temporaryPoolSweep.start();
           replacedPayments.start();
         });

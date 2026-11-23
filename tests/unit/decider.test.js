@@ -5,6 +5,7 @@ process.env.NODE_CONFIG_DIR = `${process.cwd()}/tests/unit/globalconfig`;
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire');
+const { EventEmitter } = require('node:events');
 const config = require('config');
 
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
@@ -320,6 +321,28 @@ describe('decider', function () {
     await decider.idle();
     expect(await verdict('r')).to.equal('applied');
     expect(await verdict('u')).to.equal('applied');
+  });
+
+  it('decides a name whose listener failed again on the next processed block, once started', async () => {
+    await store({ hash: 'r', height: 100 });
+    const decider = loadDecider();
+    const blockEmitter = new EventEmitter();
+    decider.start({ blockEmitter });
+    await decider.idle();
+    await decisions().deleteMany({});
+    let fail = true;
+    decider.onDecided(async () => {
+      if (fail) throw new Error('registry write failed');
+    });
+
+    decider.wake(['r']);
+    await decider.idle();
+    expect(await decisionOf('r'), 'decided while its listener failed').to.equal(null);
+
+    fail = false;
+    blockEmitter.emit('blocksProcessed', 101);
+    await decider.idle();
+    expect(await verdict('r')).to.equal('applied');
   });
 
   it('runs its onFullPass listeners on a full pass that finds nothing left to decide', async () => {

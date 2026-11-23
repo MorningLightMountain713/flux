@@ -45,6 +45,9 @@ const NAMES_PER_BATCH = 500;
 const decidedListeners = [];
 const fullPassListeners = [];
 const pendingHashes = new Set();
+// The triggering messages of names whose onDecided listener failed: decided
+// again on the next block.
+const failedHashes = new Set();
 let fullPassPending = false;
 let running = null;
 let started = false;
@@ -216,7 +219,9 @@ async function writeDecided(decided, full) {
       }
     }
   }
-  await store.undecide(failed.map(({ entries, from }) => entries[from].hash));
+  const triggers = failed.map(({ entries, from }) => entries[from].hash);
+  await store.undecide(triggers);
+  triggers.forEach((hash) => failedHashes.add(hash));
 
   for (const { name, blocked } of decided) {
     if (blocked) log.warn(`decider - ${name}: ${blocked.hash} not decided, this node could not evaluate it: ${blocked.error.message}`);
@@ -356,14 +361,26 @@ async function paymentsChanged(hashes) {
   return [...names];
 }
 
+/** Decides again the names whose listener failed, once a block is processed. */
+function retryFailed() {
+  if (failedHashes.size === 0) return;
+  const hashes = [...failedHashes];
+  failedHashes.clear();
+  wake(hashes);
+}
+
 /**
  * Starts deciding: a full pass each time chain state becomes consistent and
- * each time the scan catches up, and a pass for whatever the store routes
- * resolve.
+ * each time the scan catches up, a pass for whatever the store routes
+ * resolve, and on each processed block a pass for the names whose listener
+ * failed.
+ * @param {{blockEmitter?: import('node:events').EventEmitter}} [options] the
+ *   explorer's, which emits `blocksProcessed`
  */
-function start() {
+function start({ blockEmitter = null } = {}) {
   if (started) return;
   started = true;
+  if (blockEmitter) blockEmitter.on('blocksProcessed', retryFailed);
   confirmedMessageStore.onStored(wake);
   capabilities.onUp('chainStateConsistent', wakeAll);
   capabilities.onUp('explorerSynced', wakeAll);
