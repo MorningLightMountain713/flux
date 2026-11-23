@@ -12,7 +12,7 @@ import {
   advanceBlock, driveUntil, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
 import { loadSharedConfig, PON_SPEED_MULTIPLIER } from '../framework/coupled-knobs.js';
-import { waitFor, waitForUp, waitForAppRemoved } from '../framework/wait.js';
+import { waitFor, waitForUp } from '../framework/wait.js';
 import {
   getFolderConfig, isDaemonUp, isFolderSynced, stopDaemon, startDaemon,
 } from '../framework/syncthing-real.js';
@@ -235,9 +235,18 @@ describe('a surplus trim waits for a peer that is leaving', function () {
       expect(await isAppContainerRunning(client(SURPLUS).container, appName), 'the writer stopped during the trim')
         .to.equal(true);
     };
-    const verdict = await nextSafetyVerdict(PRIMARY, { beforeBlock: writerRuns, afterId: returned });
-    expect(verdict.safe, `the trim refused a peer that is not leaving: ${JSON.stringify(verdict)}`).to.equal(true);
-    await waitForAppRemoved(client(PRIMARY), appName, 180000);
+    // Until its syncthing holds the writer's copy the returned node's passes
+    // refuse, rightly; it trims once the writer, which is not leaving, is a full
+    // peer, and the writer runs throughout.
+    const removed = async () => !(await client(PRIMARY).getInstalledApps()).data.some((a) => a.name === appName);
+    await driveUntil(client(PRIMARY), async () => {
+      if (await removed()) return true;
+      await writerRuns();
+      return false;
+    }, { blocks: 4 * TRIM_PERIOD, label: 'the returned node trims its copy' });
+    const verdicts = client(PRIMARY).getEventBuffer().filter((e) => e.id > returned
+      && e.event === 'giveUp:safety' && e.data?.appName === appName).map((e) => e.data);
+    expect(verdicts.at(-1)?.safe, `the trim that removed the copy was judged safe: ${JSON.stringify(verdicts)}`).to.equal(true);
     await writerRuns();
     expect(await client(SURPLUS).getInstalledApps().then((r) => r.data.map((a) => a.name)), 'the one copy left')
       .to.include(appName);
