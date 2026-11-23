@@ -14,6 +14,7 @@ const dockerService = require('../dockerService');
 const serviceHelper = require('../serviceHelper');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const appsRepository = require('../appDatabase/appsRepository');
+const ownAddressRepository = require('../appDatabase/ownAddressRepository');
 const appRecords = require('../appDatabase/appRecords');
 const nodeDosState = require('../nodeDosState');
 const appReconciler = require('../appMonitoring/appReconciler');
@@ -183,23 +184,33 @@ class BootAppsReconcileTimeout extends Error {
 
 /**
  * Whether this node's own derived rows still place it: the one question a node
- * asks after its sync and before any announce. The rows a certificate negated
- * once its grace ran, rows that expired while the node was away, and rows that
- * never existed all answer no together. A locked-out node — four certifications
- * standing — is not placed whatever its rows say: the lockout's self-uninstall.
- * @param {string} localSocketAddr
- * @returns {Promise<{placed: boolean, why: string, lockedOut: boolean}>} `why`
- *   says what a no rests on
- * @throws {Error} When the rows cannot be read.
+ * asks after its sync and before any announce. The rows are read at the address
+ * this node has told the network it is at, which a move changes only once it is
+ * told. The rows a certificate negated once its grace ran, rows that expired
+ * while the node was away, and rows that never existed all answer no together.
+ * A locked-out node — four certifications standing against its collateral — is
+ * not placed whatever its rows say: the lockout's self-uninstall.
+ * @param {string} localSocketAddr This node's address as reported now.
+ * @returns {Promise<{placed: boolean, why: string, lockedOut: boolean, address: string}>}
+ *   `why` says what a no rests on; `address` is the address the rows were read at
+ * @throws {Error} When the rows, the address told or the collateral cannot be read.
  */
 async function readPlacement(localSocketAddr) {
+  const address = await ownAddressRepository.addressToldToNetwork(localSocketAddr);
+  const { txhash, txindex } = await nodeConfirmationService.ownCollateral();
   const [rows, lockout] = await Promise.all([
-    appsRepository.appLocationFromEvents({ ip: localSocketAddr }),
-    nodeDownStore.lockoutForAddress(localSocketAddr),
+    appsRepository.appLocationFromEvents({ ip: address }),
+    nodeDownStore.lockoutFor(`${txhash}:${txindex}`),
   ]);
-  if (lockout.lockedOut) return { placed: false, why: `locked out (${lockout.count} certifications standing)`, lockedOut: true };
-  if (rows.length > 0) return { placed: true, why: '', lockedOut: false };
-  return { placed: false, why: `no row places ${localSocketAddr} any more, the network has moved on`, lockedOut: false };
+  if (lockout.lockedOut) {
+    return {
+      placed: false, why: `locked out (${lockout.count} certifications standing)`, lockedOut: true, address,
+    };
+  }
+  if (rows.length > 0) return { placed: true, why: '', lockedOut: false, address };
+  return {
+    placed: false, why: `no row places ${address} any more, the network has moved on`, lockedOut: false, address,
+  };
 }
 
 /**
@@ -293,7 +304,7 @@ async function enforceNodePlacement(trigger) {
   }
   if (placement.placed) return { placed: true, removed: [], failed: [] };
 
-  if (!placement.lockedOut) log.warn(`appStartupManager - placement check (${trigger}): ${await describePlacementEvidence(localSocketAddr)}`);
+  if (!placement.lockedOut) log.warn(`appStartupManager - placement check (${trigger}): ${await describePlacementEvidence(placement.address)}`);
   log.warn(`appStartupManager - placement check (${trigger}): ${placement.why}; removing ${installedApps.length} app(s), no broadcast`);
   return { placed: false, ...await removeUnplacedApps(installedApps) };
 }

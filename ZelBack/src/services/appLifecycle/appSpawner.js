@@ -472,10 +472,19 @@ async function trySpawningGlobalApplication() {
     // were the same value.
     const localIp = extractIp(localSocketAddr);
 
-    // Under a placement freeze — two certifications standing — this node
-    // places nothing until the rows age out. The flapper's operator pays, not
-    // the fleet. Nothing else changes for it.
-    const freeze = await nodeDownStore.placementFreezeForAddress(localSocketAddr);
+    // This node's collateral: its placement freeze is read by it, and pins may name
+    // it. One that cannot be read leaves the freeze unknown, so the pass places nothing.
+    const collateral = await nodeConfirmationService.ownCollateral().catch((error) => {
+      log.warn(`trySpawningGlobalApplication - could not resolve node collateral, placing nothing this pass: ${error.message}`);
+      return null;
+    });
+    const nodeOutpoint = collateralOutpoint(collateral);
+    if (!nodeOutpoint) return installDelay;
+
+    // Under a placement freeze — two certifications standing against its
+    // collateral — this node places nothing until the rows age out. The flapper's
+    // operator pays, not the fleet. Nothing else changes for it.
+    const freeze = await nodeDownStore.placementFreezeFor(nodeOutpoint);
     if (freeze.frozen) {
       log.info(`trySpawningGlobalApplication - Node is under placement freeze (${freeze.count} certifications standing). Global applications will not be installed`);
       fluxEventBus.publish('spawner:blocked', { reason: 'placementFrozen', count: freeze.count, liftsAt: freeze.liftsAt });
@@ -534,13 +543,6 @@ async function trySpawningGlobalApplication() {
     // actually exist, under their original election ordering.
     let deferredAnnouncedAt = null;
     let deferredReplicas = null;
-    // A pin naming this node by address needs nothing from the daemon, so a collateral
-    // that cannot be read narrows the match to addresses rather than ending the pass.
-    const collateral = await nodeConfirmationService.ownCollateral().catch((error) => {
-      log.warn(`trySpawningGlobalApplication - could not resolve node collateral, pins naming this node by collateral will not match: ${error.message}`);
-      return null;
-    });
-    const nodeOutpoint = collateralOutpoint(collateral) ?? undefined;
     const nodeOperator = fluxNetworkHelper.getFluxNodePublicKey();
     const targetInfo = {
       ip: localSocketAddr,

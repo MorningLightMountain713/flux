@@ -93,7 +93,22 @@ async function recordMove(move) {
   );
 }
 
+/**
+ * The address this node has told the network it is at: the address it moved
+ * from while a move to be told is not yet told, and otherwise the address it
+ * adopted. `current` answers for a node that has adopted none.
+ * @param {string|null} current This node's address as reported now.
+ * @returns {Promise<string|null>}
+ */
+async function addressToldToNetwork(current) {
+  const record = await read();
+  if (!record) return current;
+  if (record.movedFrom && record.announce && record.announcedAt !== record.movedAt) return record.movedFrom;
+  return record.socketAddress;
+}
+
 module.exports = {
+  addressToldToNetwork,
   adopt,
   read,
   recordMove,

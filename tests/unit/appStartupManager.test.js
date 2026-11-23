@@ -9,10 +9,15 @@ const { asConfig } = require('./fixtures/config');
 const realConfig = require('config');
 const { StickyDosOwner } = require('../../ZelBack/src/services/nodeDosState');
 
+// This node's collateral, as its daemon status names it.
+const OWN_TXHASH = 'a'.repeat(64);
+
 describe('appStartupManager tests', () => {
   let appStartupManager;
   let appUtilities;
   let nodeDownStoreStub;
+  let ownAddressRepositoryStub;
+  let nodeConfirmationStub;
   let logStub;
   let dbHelperStub;
   let appsRepositoryStub;
@@ -77,7 +82,13 @@ describe('appStartupManager tests', () => {
     };
 
     nodeDownStoreStub = {
-      lockoutForAddress: sinon.stub().resolves({ lockedOut: false, count: 0, liftsAt: null }),
+      lockoutFor: sinon.stub().resolves({ lockedOut: false, count: 0, liftsAt: null }),
+    };
+    // A node that has told the network the address it reports.
+    ownAddressRepositoryStub = { addressToldToNetwork: sinon.stub().callsFake(async (current) => current) };
+    nodeConfirmationStub = {
+      isConfirmed: sinon.stub().returns(true),
+      ownCollateral: sinon.stub().resolves({ txhash: OWN_TXHASH, txindex: 0 }),
     };
 
     const mockDb = { db: sinon.stub().returns('mockDatabase') };
@@ -123,9 +134,8 @@ describe('appStartupManager tests', () => {
       '../utils/appConstants': { localAppsInformation: 'localAppsInformation', NODE_DOWN_GRACE_MS: 420_000, RUNNING_EXPIRY_MS: 7_500_000 },
       '../utils/appUtilities': appUtilities,
       '../appMessaging/nodeDownStore': nodeDownStoreStub,
-      '../nodeConfirmationService': {
-        isConfirmed: sinon.stub().returns(true),
-      },
+      '../nodeConfirmationService': nodeConfirmationStub,
+      '../appDatabase/ownAddressRepository': ownAddressRepositoryStub,
     });
   });
 
@@ -190,9 +200,9 @@ describe('appStartupManager tests', () => {
         '../utils/globalState': globalStateStub,
         '../utils/appConstants': { localAppsInformation: 'localAppsInformation', NODE_DOWN_GRACE_MS: 420_000, RUNNING_EXPIRY_MS: 7_500_000 },
         '../utils/appUtilities': appUtilities,
-        '../nodeConfirmationService': {
-          isConfirmed: sinon.stub().returns(true),
-        },
+        '../appMessaging/nodeDownStore': nodeDownStoreStub,
+        '../nodeConfirmationService': nodeConfirmationStub,
+        '../appDatabase/ownAddressRepository': ownAddressRepositoryStub,
       });
 
       await flaggedStartupManager.reconcileAppsOnBoot();
@@ -498,7 +508,8 @@ describe('appStartupManager tests', () => {
       '../utils/appConstants': { localAppsInformation: 'localAppsInformation', NODE_DOWN_GRACE_MS: 420_000, RUNNING_EXPIRY_MS: 7_500_000 },
       '../utils/appUtilities': appUtilities,
       '../appMessaging/nodeDownStore': nodeDownStoreStub,
-      '../nodeConfirmationService': { isConfirmed: sinon.stub().returns(true) },
+      '../nodeConfirmationService': nodeConfirmationStub,
+      '../appDatabase/ownAddressRepository': ownAddressRepositoryStub,
       '../migrations': { runBefore },
       './contentSlotService': { reconcileBootContent: sinon.stub().resolves() },
       './specReconciler': specReconcilerStub,
@@ -854,11 +865,44 @@ describe('appStartupManager tests', () => {
     it('a locked-out node removes every app though its rows still stand: the lockout\'s self-uninstall is this branch', async () => {
       installedStub.names.resolves(['AppA']);
       appsRepositoryStub.appLocationFromEvents.resolves([{ name: 'AppA' }]);
-      nodeDownStoreStub.lockoutForAddress.resolves({ lockedOut: true, count: 4, liftsAt: 1 });
+      nodeDownStoreStub.lockoutFor.resolves({ lockedOut: true, count: 4, liftsAt: 1 });
       expect(await appStartupManager.enforceNodePlacement('certificate')).to.deep.equal({ placed: false, removed: ['AppA'], failed: [] });
-      sinon.assert.calledOnceWithExactly(nodeDownStoreStub.lockoutForAddress, '10.0.0.1:16127');
+      sinon.assert.calledOnceWithExactly(nodeDownStoreStub.lockoutFor, `${OWN_TXHASH}:0`);
       expect(appUninstallerStub.uninstallApplication.calledWith('AppA', REMOVE)).to.equal(true);
       expect(appsRepositoryStub.placementEvidence.called, 'a lockout is not a missing row').to.equal(false);
+    });
+
+    describe('a node whose move is not yet told', () => {
+      const MOVED_FROM = '10.0.0.9:16127';
+
+      beforeEach(() => {
+        ownAddressRepositoryStub.addressToldToNetwork.resolves(MOVED_FROM);
+      });
+
+      it('is placed by its rows at the address it moved from', async () => {
+        installedStub.names.resolves(['AppA']);
+        appsRepositoryStub.appLocationFromEvents.withArgs({ ip: MOVED_FROM }).resolves([{ name: 'AppA', ip: MOVED_FROM }]);
+
+        expect(await appStartupManager.enforceNodePlacement('return')).to.deep.equal({ placed: true, removed: [], failed: [] });
+        sinon.assert.calledOnceWithExactly(ownAddressRepositoryStub.addressToldToNetwork, '10.0.0.1:16127');
+        sinon.assert.calledOnceWithExactly(appsRepositoryStub.appLocationFromEvents, { ip: MOVED_FROM });
+        expect(appUninstallerStub.uninstallApplication.called).to.equal(false);
+      });
+
+      it('with no row there, names that address in what it held', async () => {
+        installedStub.names.resolves(['AppA']);
+
+        expect(await appStartupManager.enforceNodePlacement('return')).to.deep.equal({ placed: false, removed: ['AppA'], failed: [] });
+        sinon.assert.calledOnceWithExactly(appsRepositoryStub.placementEvidence, MOVED_FROM);
+      });
+
+      it('is locked out by the certifications standing against its collateral', async () => {
+        installedStub.names.resolves(['AppA']);
+        appsRepositoryStub.appLocationFromEvents.resolves([{ name: 'AppA', ip: MOVED_FROM }]);
+        nodeDownStoreStub.lockoutFor.withArgs(`${OWN_TXHASH}:0`).resolves({ lockedOut: true, count: 4, liftsAt: 1 });
+
+        expect(await appStartupManager.enforceNodePlacement('return')).to.deep.equal({ placed: false, removed: ['AppA'], failed: [] });
+      });
     });
 
     it('isolated for the grace: every app removed without a row read, no broadcast', async () => {
@@ -866,7 +910,7 @@ describe('appStartupManager tests', () => {
       appsRepositoryStub.appLocationFromEvents.resolves([{ name: 'AppA' }]);
       expect(await appStartupManager.enforceNodePlacement('isolated')).to.deep.equal({ placed: false, removed: ['AppA', 'AppB'], failed: [] });
       expect(appsRepositoryStub.appLocationFromEvents.called, 'the rows are not consulted').to.equal(false);
-      expect(nodeDownStoreStub.lockoutForAddress.called).to.equal(false);
+      expect(nodeDownStoreStub.lockoutFor.called).to.equal(false);
       expect(appUninstallerStub.uninstallApplication.calledWith('AppA', REMOVE)).to.equal(true);
       expect(appUninstallerStub.uninstallApplication.calledWith('AppB', REMOVE)).to.equal(true);
     });

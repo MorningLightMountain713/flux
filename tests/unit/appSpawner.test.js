@@ -407,7 +407,7 @@ describe('appSpawner tests', () => {
         unaccountedApps: sinon.stub().returns(opts.unaccountedApps ?? []),
       },
       '../appMessaging/nodeDownStore': {
-        placementFreezeForAddress: opts.freezeStub ?? sinon.stub().resolves({ frozen: false, count: 0, liftsAt: null }),
+        placementFreezeFor: opts.freezeStub ?? sinon.stub().resolves({ frozen: false, count: 0, liftsAt: null }),
       },
       './appInstaller': {
         InstallStatus,
@@ -501,7 +501,7 @@ describe('appSpawner tests', () => {
       buildModule({ freezeStub });
       const result = await appSpawner.trySpawningGlobalApplication();
       expect(result).to.be.a('number');
-      expect(freezeStub.args).to.deep.equal([[MY_ADDR]]);
+      expect(freezeStub.args, 'read by this node\'s collateral').to.deep.equal([[`${MY_TXHASH}:0`]]);
       expect(aliveStub.callCount).to.equal(0);
       expect(logStub.info.args.some((a) => a[0]?.includes?.('placement freeze'))).to.be.true;
     });
@@ -1050,13 +1050,15 @@ describe('appSpawner tests', () => {
       expect(logStub.info.args.some((a) => a[0]?.includes?.('testapp selected'))).to.be.true;
     });
 
-    // A pin naming this node by address needs nothing from the daemon, so a node that
-    // cannot read its collateral still honours it.
-    it('honours an address pin when the collateral cannot be read', async () => {
+    // The placement freeze is read by the collateral: one that cannot be read leaves
+    // the freeze unknown.
+    it('places nothing when its collateral cannot be read', async () => {
       const candidate = await makeCandidate({ placement: { targetIps: [MY_ADDR] } });
-      buildModule({ candidates: [candidate], collateralStub: sinon.stub().rejects(new Error('daemon down')) });
+      const freezeStub = sinon.stub().resolves({ frozen: false, count: 0, liftsAt: null });
+      buildModule({ candidates: [candidate], freezeStub, collateralStub: sinon.stub().rejects(new Error('daemon down')) });
       await appSpawner.trySpawningGlobalApplication().catch(() => {});
-      expect(logStub.info.args.some((a) => a[0]?.includes?.('testapp selected')), 'an address pin failed on the daemon').to.be.true;
+      expect(logStub.info.args.some((a) => a[0]?.includes?.('testapp selected')), 'an app selected').to.be.false;
+      expect(freezeStub.called).to.be.false;
     });
 
     it('should not defer apps with no targets', async () => {

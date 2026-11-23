@@ -660,14 +660,6 @@ describe('nodeDownStore', () => {
       expect(await store.recordStateFor(S)).to.deep.equal({ state: 'refuted', key: `nodedown:${S}:1` });
     });
 
-    it('the address forms resolve the listed subject, with or without its port, and hold nothing for an unlisted address', async () => {
-      await certifyTimes(4);
-      expect((await store.lockoutForAddress(SUBJECT_ADDRESS)).lockedOut).to.equal(true);
-      expect((await store.placementFreezeForAddress('10.9.0.20')).count).to.equal(4);
-      expect(await store.lockoutForAddress('10.9.0.99:16127')).to.deep.equal({ lockedOut: false, count: 0, liftsAt: null });
-      expect(await store.placementFreezeForAddress('10.9.0.99:16127')).to.deep.equal({ frozen: false, count: 0, liftsAt: null });
-    });
-
     it('a lapsed row the TTL sweep has not deleted yet is not counted', async () => {
       await collection.insertOne({
         type: 'nodedown',

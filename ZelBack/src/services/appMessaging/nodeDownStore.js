@@ -439,18 +439,6 @@ function listedSubjectAt(socketAddress) {
   return listedOutpointAt(networkStateService.networkState(), socketAddress);
 }
 
-async function placementFreezeForAddress(socketAddress) {
-  const subject = listedSubjectAt(socketAddress);
-  if (!subject) return { frozen: false, count: 0, liftsAt: null };
-  return placementFreezeFor(subject);
-}
-
-async function lockoutForAddress(socketAddress) {
-  const subject = listedSubjectAt(socketAddress);
-  if (!subject) return { lockedOut: false, count: 0, liftsAt: null };
-  return lockoutFor(subject);
-}
-
 /**
  * The announcement that revoked the subject's latest certificate, or null —
  * a merely-lapsed certificate has none, so its cancellation stands.
@@ -509,9 +497,7 @@ module.exports = {
   listedSubjectAt,
   recordStateFor,
   placementFreezeFor,
-  placementFreezeForAddress,
   lockoutFor,
-  lockoutForAddress,
   nextDeathFor,
   refutationFor,
   verifyRefutation,

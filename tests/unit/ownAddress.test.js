@@ -14,6 +14,7 @@ const appUninstaller = require('../../ZelBack/src/services/appLifecycle/appUnins
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
 const fluxNetworkMonitor = require('../../ZelBack/src/services/fluxNetworkMonitor');
 const nodeIdentityRepository = require('../../ZelBack/src/services/appDatabase/nodeIdentityRepository');
+const ownAddressRepository = require('../../ZelBack/src/services/appDatabase/ownAddressRepository');
 const nodeConfirmationService = require('../../ZelBack/src/services/nodeConfirmationService');
 const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
@@ -362,6 +363,43 @@ describe('fluxNetworkHelper own address tests', () => {
       await fluxNetworkMonitor.handleOwnAddress('198.51.100.39:16127');
 
       expect(seenWhileMoving).to.equal('198.51.100.39:16127');
+    });
+  });
+
+  describe('the address told to the network', () => {
+    const told = (current) => ownAddressRepository.addressToldToNetwork(current);
+
+    it('is the address it moved from until the move is told, and the new one once it is', async () => {
+      configure('198.51.100.61');
+      await adopt('198.51.100.61:16127');
+      moved.onFirstCall().callsFake(async () => {
+        expect(await told('198.51.100.62:16127'), 'while the move is told').to.equal('198.51.100.61:16127');
+        throw new Error('no peers');
+      });
+
+      await fluxNetworkMonitor.handleOwnAddress('198.51.100.62:16127').catch(() => {});
+      expect(await told('198.51.100.62:16127'), 'the move not told').to.equal('198.51.100.61:16127');
+
+      await fluxNetworkMonitor.handleOwnAddress('198.51.100.62:16127');
+      expect(await told('198.51.100.62:16127'), 'the move told').to.equal('198.51.100.62:16127');
+    });
+
+    it('is the address adopted, before a move to the reported one is recorded', async () => {
+      await adopt('198.51.100.63:16127');
+
+      expect(await told('198.51.100.64:16127')).to.equal('198.51.100.63:16127');
+    });
+
+    it('is the new address after a move the network is not told of', async () => {
+      await records.insertOne({
+        _id: 'own', socketAddress: '198.51.100.66:16127', movedFrom: '198.51.100.65:16127', movedAt: 1, ipChanged: true, announce: false,
+      });
+
+      expect(await told('198.51.100.66:16127')).to.equal('198.51.100.66:16127');
+    });
+
+    it('is the reported address for a node that has adopted none', async () => {
+      expect(await told('198.51.100.67:16127')).to.equal('198.51.100.67:16127');
     });
   });
 
