@@ -198,6 +198,19 @@ describe('fluxCommunication tests', () => {
       expect(allowConnections.calledOnce).to.equal(true);
     });
 
+    it('asks for a ring pass as the door opens, so the duties are dialled at once', () => {
+      sinon.stub(nodeConfirmationService, 'isConfirmed').returns(true);
+      const requestPass = sinon.stub(nodeDownService, 'requestPass');
+
+      const confirmed = confirmationHandler();
+      confirmed(true);
+      sinon.assert.notCalled(requestPass);
+      onReady.firstCall.args[0]();
+
+      sinon.assert.calledOnceWithExactly(requestPass, 'accepting');
+      expect(allowConnections.calledBefore(requestPass)).to.equal(true);
+    });
+
     it('does not re-open after confirmation is lost while waiting for the list', () => {
       // onReady fires whenever the list lands, which can be after a
       // disconnectAll. Without the re-check this hands the door straight back.
@@ -1126,6 +1139,10 @@ describe('fluxCommunication tests', () => {
   });
 
   describe('initiateAndHandleConnection refuses this node itself', () => {
+    // Dials are made only while this node accepts peers (it is confirmed).
+    beforeEach(() => { peerManager.acceptingConnections = true; });
+    afterEach(() => { peerManager.acceptingConnections = false; });
+
     let selfRefusalServer;
 
     beforeEach(() => {
@@ -1190,6 +1207,10 @@ describe('fluxCommunication tests', () => {
   // asks the peer manager, which is told every refresh by the one place the node
   // learns what it is, and already answers this same question for the sync draw.
   describe('initiateAndHandleConnection asks the owner for this node\'s address', () => {
+    // Dials are made only while this node accepts peers (it is confirmed).
+    beforeEach(() => { peerManager.acceptingConnections = true; });
+    afterEach(() => { peerManager.acceptingConnections = false; });
+
     let fetched;
 
     beforeEach(() => {
@@ -1235,6 +1256,10 @@ describe('fluxCommunication tests', () => {
   });
 
   describe('the crossing-dial rule: the pair keeps the connection the lower address dialed', () => {
+    // Dials are made only while this node accepts peers (it is confirmed).
+    beforeEach(() => { peerManager.acceptingConnections = true; });
+    afterEach(() => { peerManager.acceptingConnections = false; });
+
     let port;
     let key;
     let held;
@@ -1358,6 +1383,19 @@ describe('fluxCommunication tests', () => {
   });
 
   describe('initiateAndHandleConnection tests', () => {
+    // Dials are made only while this node accepts peers (it is confirmed).
+    beforeEach(() => { peerManager.acceptingConnections = true; });
+    afterEach(() => { peerManager.acceptingConnections = false; });
+
+    it('an unconfirmed node dials nobody, whoever asks: the dial settles as no dial before any socket is opened', async () => {
+      peerManager.acceptingConnections = false;
+      const onSettle = sinon.stub();
+      await fluxCommunication.initiateAndHandleConnection('10.0.0.5:16127', 'deterministic', { onSettle });
+      sinon.assert.calledOnceWithExactly(onSettle, null);
+      expect(peerManager.isPending('10.0.0.5:16127')).to.equal(false);
+      sinon.assert.notCalled(fluxNetworkHelper.getLocalSocketAddress);
+    });
+
     it('a locked-out node dials nobody, whoever asks: the dial settles as no dial before any socket is opened', async () => {
       const locked = sinon.stub(nodeDownService, 'isLockedOut').returns(true);
       try {
@@ -2907,6 +2945,10 @@ describe('fluxCommunication tests', () => {
   });
 
   describe('the crossing-dial rule: the connection the lower address dialed survives', () => {
+    // Dials are made only while this node accepts peers (it is confirmed).
+    beforeEach(() => { peerManager.acceptingConnections = true; });
+    afterEach(() => { peerManager.acceptingConnections = false; });
+
     afterEach(() => {
       peerManager.setOwnSocketAddress(null);
       peerManager.reset();

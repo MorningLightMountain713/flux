@@ -2277,6 +2277,15 @@ async function initiateAndHandleConnection(connection, source = PEER_SOURCE.RAND
       noDial(ip, port, 'stopping', onSettle);
       return;
     }
+    // An unconfirmed node holds no peering, either way: it refuses every
+    // inbound upgrade and drops its peers when confirmation is lost, and it
+    // dials nobody. A link it opened and answered on would read to the far
+    // end's jury as the duty held again, spending the grace an announced
+    // stop was given. Dials begin when the door opens (initializeDiscovery).
+    if (!peerManager.acceptingConnections) {
+      noDial(ip, port, 'unconfirmed', onSettle);
+      return;
+    }
     // A locked-out node dials nobody: every dialler — the plan, a request to
     // be dialled back, the API — passes here, and its own lockout is read
     // here rather than in each of them.
@@ -2812,6 +2821,7 @@ function initializeDiscovery() {
       if (!nodeConfirmationService.isConfirmed()) return;
 
       peerManager.allowConnections();
+      nodeDownService.requestPass('accepting');
     });
   };
   capabilities.onUp('nodeConfirmed', openWhenListReady);
