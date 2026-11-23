@@ -27,19 +27,20 @@ import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 // A node in a system shutdown stops its FluxOS first and its syncthing last, so
 // for a while its syncthing is still connected and still reports every folder
 // complete while the machine is going away. A copy given up to it then is given
-// up to nobody. The shutdown is announced before any of that, and a node that
-// has announced it and not reported running since is not a holder the trim may
-// rely on; with no other full peer, the trim waits for a later pass.
+// up to nobody. Until its jurors certify it, at the end of the shutdown's grace,
+// the network has no fact that it is leaving; the trim relies only on a full
+// peer whose FluxOS answers a juror's probe, and with no other full peer it
+// waits for a later pass.
 //
 // Two holders of an app that wants one, so the junior copy is surplus and its
 // only full peer is the primary. The trim pass runs on blocks, which this suite
 // drives itself, so it runs only when the fixture is ready for it.
 
 const APP_UID = 1000;
-// The shutdown's window, widened from the fleet's 30s so that a trim pass driven
-// after the announcement lands inside it and the primary is back before it ends;
-// the location lifetime is widened above it so the ordering holds.
-const SIGTERM_EXPIRY_S = 120;
+// The shutdown's grace, inside which no certificate stands: the trim pass driven
+// after the shutdown lands inside it, and the primary is back before it ends.
+// The location lifetime is widened above it so the ordering holds.
+const NODE_DOWN_GRACE_MS = loadSharedConfig().fluxapps.nodeDownGraceS * 1000;
 const LOCATION_TTL_S = 600;
 // The trim pass runs on the heights divisible by this (explorerService).
 const TRIM_PERIOD = loadSharedConfig().fluxapps.removeFluxAppsPeriod * PON_SPEED_MULTIPLIER;
@@ -53,6 +54,7 @@ describe('a surplus trim waits for a peer that is leaving', function () {
   const folder = `flux${appName}_${appName}`;
   // The surplus holder's last event before the primary shut down.
   let shutdownFrom;
+  let shutdownAt;
   const PRIMARY = 0;
   const SURPLUS = 1;
   const client = (i) => env.clients[i];
@@ -104,7 +106,7 @@ describe('a surplus trim waits for a peer that is leaving', function () {
       tickerAutostart: false,
       configOverrides: {
         fluxapps: {
-          minOutgoing: 1, minIncoming: 1, sigtermExpiryS: SIGTERM_EXPIRY_S, locationTtlS: LOCATION_TTL_S,
+          minOutgoing: 1, minIncoming: 1, locationTtlS: LOCATION_TTL_S,
         },
       },
     });
@@ -166,15 +168,14 @@ describe('a surplus trim waits for a peer that is leaving', function () {
     // window, and the primary is back before its location rows lapse.
     await alignToTrimPass();
     shutdownFrom = client(SURPLUS).getLastEventId();
+    shutdownAt = Date.now();
     // Held down with its syncthing still running: connected, and complete.
     await shutdownFluxosGracefully(client(PRIMARY).container, { hold: true });
-    const [sigterm] = await dbClient(SURPLUS + 1).getAppStateEvents({ ip: socketAddr(PRIMARY + 1), type: 'sigterm' });
-    expect(sigterm, 'fixture: the surplus holder heard the shutdown').to.not.equal(undefined);
+    expect(await isDaemonUp(client(PRIMARY)), 'fixture: the primary\'s syncthing still runs').to.equal(true);
 
     const verdict = await nextSafetyVerdict(SURPLUS);
-    const sinceShutdown = Date.now() - sigterm.broadcastedAt.getTime();
-    expect(sinceShutdown, 'fixture: the pass ran after the shutdown\'s window closed')
-      .to.be.below(SIGTERM_EXPIRY_S * 1000);
+    expect(Date.now() - shutdownAt, 'fixture: the pass ran after the shutdown\'s grace, when a certificate may stand')
+      .to.be.below(NODE_DOWN_GRACE_MS);
     expect(verdict.safe, `the surplus copy was given up to a peer that is leaving: ${JSON.stringify(verdict)}`).to.equal(false);
     expect(await client(SURPLUS).getInstalledApps().then((r) => r.data.map((a) => a.name)), 'the surplus copy')
       .to.include(appName);
@@ -182,14 +183,13 @@ describe('a surplus trim waits for a peer that is leaving', function () {
 
   it('trims the returning copy once no holder is leaving, and never stops the writer', async function () {
     this.timeout(900000);
-    // Back within its announcement, the primary keeps the app: the surplus holder
-    // never took it over.
+    // Back inside its grace, the primary keeps the app: the surplus holder never
+    // took it over.
     await releaseFluxos(client(PRIMARY).container);
     await waitFor(async () => {
       const events = await dbClient(SURPLUS + 1).getAppStateEvents({ ip: socketAddr(PRIMARY + 1) });
-      const sigterm = events.find((e) => e.type === 'sigterm');
       const running = events.find((e) => e.type === 'apprunning');
-      return running && (!sigterm || running.broadcastedAt > sigterm.broadcastedAt);
+      return running && running.broadcastedAt.getTime() > shutdownAt;
     }, { timeout: 180000, interval: 2000, label: 'the returning node reported the app after its shutdown' });
     await waitForUp(client(PRIMARY), appName, 'the primary runs the app again', { timeout: 180000, interval: 2000 });
     expect(client(SURPLUS).getEventBuffer().filter((e) => e.event === 'primaryRole:changed' && e.id > shutdownFrom
