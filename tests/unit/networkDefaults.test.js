@@ -95,9 +95,12 @@ describe('networkDefaults tests', () => {
     });
 
     describe('the verify pool', () => {
-      // The pool is the process's one pool: stopped after the test, which leaves it on its own
-      // worker script for whatever runs next, however the test ends.
-      afterEach(() => verifyPool.stop());
+      // The pool is the process's one pool: started again on its own worker script
+      // after the test, for whatever runs next, however the test ends.
+      afterEach(() => {
+        verifyPool.stop();
+        verifyPool.start();
+      });
 
       it('should give a verifyPool worker the defaults', async () => {
         verifyPool.stop();

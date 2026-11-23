@@ -7,6 +7,7 @@ const path = require('path');
 // listening on the machine. Loud failure instead of a lucky ECONNREFUSED.
 const noRealNetwork = require('./noRealNetwork');
 const specLibrary = require('../ZelBack/src/services/utils/specLibrary');
+const verifyPool = require('../ZelBack/src/services/utils/verifyPool');
 const { testUserconfig } = require('./fixtures/userconfig');
 const dbHelper = require('../ZelBack/src/services/dbHelper');
 const { connectionOpenedBy } = require('./unit/dbTestHelper');
@@ -63,8 +64,12 @@ const stallWatch = require('./stallWatch');
 // silently won, which left the guards below dead.
 exports.mochaHooks = {
   // flux-spec is loaded before anything runs, as the process loads it at start.
+  // The verify pool's workers are started here too, so a test's first node
+  // signature does not wait on a worker loading flux-spec; a file that stops
+  // the pool starts it again when it ends.
   async beforeAll() {
     await specLibrary.loadSpecLibrary();
+    verifyPool.start();
   },
   async beforeEach() {
     const file = this.currentTest ? this.currentTest.file : null;
@@ -98,6 +103,7 @@ exports.mochaHooks = {
     }
   },
   afterAll() {
+    verifyPool.stop();
     if (userconfigWrites.length) {
       for (const name of [...new Set(userconfigWrites)]) {
         console.error(`  wrote the real config/userconfig.js: ${name}`);

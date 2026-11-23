@@ -1,7 +1,6 @@
 'use strict';
 
 const { expect } = require('chai');
-const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 const nodeSignatures = require('../../ZelBack/src/services/utils/nodeSignatures');
 const fixtures = require('./data/bitcoinMessageFixtures.json');
 
@@ -24,14 +23,6 @@ const releasedCases = fixtures.verify
   .map((fixture) => ({ ...fixture, accepted: fixture.expected === 'true' && !unpairedSurrogate.test(fixture.text) }));
 
 describe('nodeSignatures', () => {
-  before(() => {
-    verifyPool.start(2);
-  });
-
-  after(() => {
-    verifyPool.stop();
-  });
-
   it('answers every P2PKH case of the released rule as it did', async () => {
     expect(releasedCases.filter((c) => c.accepted).length, 'fixture: accepted cases').to.be.at.least(10);
     expect(releasedCases.filter((c) => !c.accepted).length, 'fixture: refused cases').to.be.at.least(10);

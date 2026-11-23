@@ -56,6 +56,7 @@ describe('verifyPool tests', () => {
 
   after(() => {
     verifyPool.stop();
+    verifyPool.start();
   });
 
   it('should verify a single valid broadcast', async () => {
@@ -291,7 +292,10 @@ describe('verifyPool signer recovery', function () {
     verifyPool.stop();
     verifyPool.start(1);
   });
-  after(() => verifyPool.stop());
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
+  });
 
   it('recovers the address that signed, for a compressed and an uncompressed key', async () => {
     const compressed = keyPair(true);
