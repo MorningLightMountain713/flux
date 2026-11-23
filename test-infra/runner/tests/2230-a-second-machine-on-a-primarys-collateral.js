@@ -50,7 +50,13 @@ describe('a second machine on a primary\'s collateral', function () {
       hookCtx: this,
       appName,
       sigtermExpiryS: SIGTERM_EXPIRY_S,
-      env: { nodes: 4, deferredNodes: 1, collateralOf: { [COPY + 1]: B + 1 } },
+      env: {
+        nodes: 4,
+        deferredNodes: 1,
+        collateralOf: { [COPY + 1]: B + 1 },
+        // The second machine starts discovery at boot, as a production node does.
+        nodeConfigOverrides: { [COPY]: { fluxapps: { discoveryAutostart: true } } },
+      },
     });
     await fleet.env.startNode(COPY);
   });
