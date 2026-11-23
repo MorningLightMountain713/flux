@@ -18,9 +18,11 @@ import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Cold starts of a g: app where the holder at the higher address cannot read its
-// locations: every read of its location records fails. Its monitor holds the folder
-// out of each pass, and what it tells its peers of the folder stays as it was - a
-// read that failed says nothing about what the volume holds.
+// locations: every read of its location records fails. A running holder's monitor
+// holds the folder out of each pass, and what it tells its peers of the folder
+// stays as it was - a read that failed says nothing about what the volume holds. A
+// holder whose FluxOS restarts holds the app at boot, its folder unmeasured, until
+// it can read them.
 //
 // The lowest address decides the seed. Beside a holder that measured the folder
 // before its reads failed, it seeds. Beside one that has not looked at the folder
@@ -49,6 +51,7 @@ describe('a holder that cannot read its locations keeps what it tells its peers'
     const folder = watch.folderOf(COMPONENT);
     const count = (i, counter, decision) => client(i).getDecisionCount(counter, folder, decision);
     return {
+      appName,
       folder,
       seeded: (i) => count(i, 'syncthing:seedDecision', 'seeded'),
       waitedOnLook: (i) => count(i, 'syncthing:seedDecision', 'holderNotLookedAt'),
@@ -126,10 +129,12 @@ describe('a holder that cannot read its locations keeps what it tells its peers'
     await c.place();
     await crashFluxos(client(4).container, { hold: true });
     release = await unreadableLocations(4);
+    const restarted = client(4).getLastEventId();
     await releaseFluxos(client(4).container);
-    await waitFor(async () => await c.unread(4) >= 1, {
-      timeout: 300000, interval: 2000, label: 'the restarted holder cannot read its locations',
-    });
+    // A node that cannot read its locations at boot cannot answer whether the
+    // network still places it: it holds the app - not started, not announced,
+    // its folder unmeasured - until it can, or until boot's deadline.
+    await client(4).waitForEvent('boot:appUnconfirmed', (d) => d.name === c.appName, 300000, { afterId: restarted });
 
     const waitsBefore = await c.waitedOnLook(3);
     await c.decide(async () => await c.seeded(3) >= 1, 'the lowest address seeds, or the passes go by without it');
@@ -138,6 +143,7 @@ describe('a holder that cannot read its locations keeps what it tells its peers'
 
     await release();
     release = null;
+    await client(4).waitForEvent('boot:appConfirmed', (d) => d.name === c.appName && d.valid === true, 120000, { afterId: restarted });
     await waitFor(async () => await c.seeded(3) >= 1, {
       timeout: 300000, interval: 2000, label: 'the lowest address seeds once the other holder can read its locations',
     });
