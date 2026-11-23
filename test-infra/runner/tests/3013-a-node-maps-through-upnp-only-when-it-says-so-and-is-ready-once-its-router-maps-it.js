@@ -5,10 +5,9 @@
  * taken its own ports.
  *
  * A node on an api port other than the default maps through UPnP: only a UPnP node can take
- * one. On the default port, `upnp` in userconfig.js is read as declared. Where it is missing,
- * the node writes it at its start from its network settings: an api port other than the
- * default, or a router address, means UPnP. A node on the default port that says no maps
- * nothing of its own, whatever router it is behind.
+ * one. On the default port, `upnp` in userconfig.js is read as declared, and a missing `upnp`
+ * is no. FluxOS never writes the file. A node on the default port that says no, or says
+ * nothing, maps nothing of its own, whatever router it is behind.
  *
  * A UPnP node whose router has not taken its own ports asks again until it does, and its boot
  * waits for them within the deadline it gives its database (system.bootSyncTimeoutMs, 30 s in
@@ -79,22 +78,34 @@ describe('a node maps through UPnP only when it says so, and is ready once its r
     await env?.teardown();
   });
 
-  it('writes upnp from its api port where userconfig.js says nothing of it', async function () {
+  it('reads a missing upnp as no on the default api port and maps on another, and writes nothing to userconfig.js', async function () {
     this.timeout(300000);
     await crashFluxos(client.container, { hold: true });
     await forgetUpnp(API_PORT);
-    expect(await upnpLine(), 'canary: no upnp before the start').to.equal('');
+    let mark = client.getLastEventId();
+    let fromMs = Date.now();
     await releaseFluxos(client.container, { apiPort: API_PORT });
-    await waitFor(async () => (await upnpLine()) !== '', { timeout: 60000, interval: 1000, label: 'upnp written' });
-    expect(await upnpLine(), `api port ${API_PORT}`).to.equal('upnp: true,');
+    const verification = await client.waitForEvent('upnp:verified', () => true, 120000, { afterId: mark });
+    expect(verification.data.verified, `api port ${API_PORT}: the router answered its verification`).to.equal(true);
+    await waitFor(async () => (await upnpGatewayState(nodeIp)).requests
+      .some((r) => r.action === 'AddPortMapping' && r.port === API_PORT && Date.parse(r.at) >= fromMs), {
+      timeout: 60000, interval: 1000, label: `api port ${API_PORT} mapped`,
+    });
+    expect(await upnpLine(), `api port ${API_PORT}: userconfig.js unchanged`).to.equal('');
 
     await crashFluxos(client.container, { hold: true });
     await forgetUpnp(16127);
     await listNodeAtApiPort(client, 16127);
+    mark = client.getLastEventId();
+    fromMs = Date.now();
     await releaseFluxos(client.container, { apiPort: 16127 });
     await client.followTo(nodeIp, 16127);
-    await waitFor(async () => (await upnpLine()) !== '', { timeout: 60000, interval: 1000, label: 'upnp written' });
-    expect(await upnpLine(), 'the default api port and no router address').to.equal('upnp: false,');
+    // a start's verification comes before the api listens; a refresh cycle after it
+    await new Promise((resolve) => { setTimeout(resolve, 45000); });
+    const { requests } = await upnpGatewayState(nodeIp);
+    expect(requests.filter((r) => Date.parse(r.at) >= fromMs).map((r) => r.action), 'the default api port: requests to the router').to.deep.equal([]);
+    expect(client.getEventBuffer().filter((e) => e.event === 'upnp:verified' && e.id > mark), 'the default api port: no verification').to.deep.equal([]);
+    expect(await upnpLine(), 'the default api port: userconfig.js unchanged').to.equal('');
 
     // back as a UPnP node for what follows
     await crashFluxos(client.container, { hold: true });
