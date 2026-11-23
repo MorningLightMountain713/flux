@@ -46,7 +46,11 @@ describe('nodeProcess', () => {
       './upnpService': { isUPNP: stubs.isUPNP },
       './utils/capabilities': { claim: sinon.stub() },
       './utils/globalState': { isArcane: stubs.isArcane, setShutdownInProgressTrue: stubs.setShutdownInProgressTrue },
-      './utils/fluxEventBus': { publish: stubs.publish },
+      './utils/fluxEventBus': {
+        publish: stubs.publish,
+        checkpoint: sinon.stub().resolves(),
+        Checkpoint: { SHUTDOWN_BEFORE_PAUSE: 'shutdown:beforePause' },
+      },
       './syncthingService': { drainFoldersToPeers: stubs.drainFoldersToPeers },
       './appMonitoring/syncthingFolderWrites': { pauseAllFolders: stubs.pauseAllFolders },
       './fluxService': { PM2_KILL_TIMEOUT_MS },

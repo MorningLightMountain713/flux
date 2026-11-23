@@ -273,12 +273,12 @@ describe('fluxNetworkMonitor own standing tests', () => {
       expect(dos()).to.deep.equal({ dosState: 0, dosMessage: null });
     });
 
-    it('concludes nothing, without retrying, when the observer does not list this node yet', async () => {
+    it('concludes nothing from observers that do not list this node yet, asking the next each time', async () => {
       axiosGet.resolves(notListed);
 
       expect(await fluxNetworkMonitor.checkMyFluxAvailability()).to.equal(false);
 
-      sinon.assert.calledOnce(axiosGet);
+      expect(axiosGet.callCount, 'the observers asked').to.equal(8);
       expect(nodeDosState.effectiveDosState()).to.equal(0);
       expect(nodeDosState.getDosMessage()).to.equal(null);
     });
