@@ -1,0 +1,17 @@
+[
+  {
+    "name": "unconfirmed-node-dials",
+    "breaks": "an unconfirmed node dials nobody: initiateAndHandleConnection refuses every dial while the node does not accept peers",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/fluxCommunication.js",
+        "from": "    if (!peerManager.acceptingConnections) {\n      noDial(ip, port, 'unconfirmed', onSettle);\n      return;\n    }\n",
+        "to": ""
+      }
+    ],
+    "red": [
+      "Confirmation state: unconfirmed boot starts discovery as every boot does, and dials none of its duties",
+      "Confirmation state: unconfirmed boot holds no peer: its dials are refused, and the confirmed node is refused at its door"
+    ]
+  }
+]

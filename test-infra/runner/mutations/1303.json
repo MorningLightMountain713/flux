@@ -1,0 +1,16 @@
+[
+  {
+    "name": "unconfirmed-node-dials",
+    "breaks": "an unconfirmed node dials nobody: a node back from a reboot on an unconfirmed daemon re-holds no duty, so the grace its SHUTTING_DOWN close was given stands to its end",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/fluxCommunication.js",
+        "from": "    if (!peerManager.acceptingConnections) {\n      noDial(ip, port, 'unconfirmed', onSettle);\n      return;\n    }\n",
+        "to": ""
+      }
+    ],
+    "red": [
+      "node-down: the map of stops end to end E. the overrunning reboot: a SHUTTING_DOWN close, then a node back but never confirmed, is certified at the grace end by the ping exchange with since = the drop, and its rows go on arrival"
+    ]
+  }
+]
