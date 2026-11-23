@@ -1667,9 +1667,11 @@ describe('registryManager tests', () => {
   describe('appLocationFromEvents tests', () => {
     const eventsCollection = config.database.appsglobal.collections.appStateEvents;
     const decisionsCollection = config.database.appsglobal.collections.appDecisions;
-    const now = Date.now();
+    // Each test's own start: the events it writes are dated from it.
+    let now;
 
     beforeEach(async () => {
+      now = Date.now();
       try {
         await database.collection(eventsCollection).drop();
       } catch (err) {
