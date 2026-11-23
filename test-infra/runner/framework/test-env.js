@@ -2214,13 +2214,16 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     // Own-status is about the receiver, so a fleet that wants it reads from its own
     // socket rather than the shared one every node hears.
     const nodeZmqPort = perNodeZmq ? zmqNodePort(i + 1) : 16123;
-    const fluxdConf = renderFluxdConf(num, nodeZmqTopics[i] ?? zmqTopics, fluxdConfDir, nodeZmqPort);
+    // A node signs with its key node's config (sharedKeys, collateralOf): that
+    // fixture is the one rendered and mounted, at the path FLUXD_CONFIG_PATH names.
+    const confNum = String(keyNumber(sharedKeys, i + 1)).padStart(2, '0');
+    const fluxdConf = renderFluxdConf(confNum, nodeZmqTopics[i] ?? zmqTopics, fluxdConfDir, nodeZmqPort);
     const bindMounts = [
       { source: volumeNames[i], target: '/mnt/appdata' },
       { source: join(fixturesDir, 'registry-tls', 'ca.pem'), target: '/usr/local/share/ca-certificates/test-registry.crt', mode: 'ro' },
       { source: bootIdDir, target: '/tmp/flux-boot-config' },
       // Over the fixture baked into the image, so FLUXD_CONFIG_PATH is unchanged.
-      { source: fluxdConf, target: `/flux/test-infra/fixtures/conf/flux-${num}.conf` },
+      { source: fluxdConf, target: `/flux/test-infra/fixtures/conf/flux-${confNum}.conf` },
     ];
     // A systemd node logs to its journal, which lives inside the container and dies
     // with it — so a node that fails during boot takes its own diagnosis with it
@@ -2339,7 +2342,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     const nodeEnv = {
       NODE_CONFIG_DIR: `/flux/test-infra/config/node-${num}`,
       FLUXD_PATH: '/dat/var/lib/fluxd',
-      FLUXD_CONFIG_PATH: `/flux/test-infra/fixtures/conf/flux-${String(keyNumber(sharedKeys, i + 1)).padStart(2, '0')}.conf`,
+      FLUXD_CONFIG_PATH: `/flux/test-infra/fixtures/conf/flux-${confNum}.conf`,
       SYNCTHING_PATH: '/dat/usr/lib/syncthing',
       FLUXBENCH_PATH: '/dat/usr/lib/fluxbenchd',
       FLUX_WATCHDOG_PATH: '/dat/usr/lib/fluxwatchdog',
