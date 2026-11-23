@@ -7,7 +7,6 @@ const fluxNetworkHelper = require('./fluxNetworkHelper');
 const nodeIdentityRepository = require('./appDatabase/nodeIdentityRepository');
 const ownAddressRepository = require('./appDatabase/ownAddressRepository');
 const nodeDosState = require('./nodeDosState');
-const benchmarkService = require('./benchmarkService');
 const networkStateService = require('./networkStateService');
 const fluxnodeAddressRecord = require('./fluxnodeAddressRecord');
 const fluxCommunicationUtils = require('./fluxCommunicationUtils');
@@ -689,12 +688,21 @@ function startOwnAddressWatch() {
   };
 }
 
+// Observers a pass may find silent before a silent one counts against this node.
+// An observer that does not answer says nothing about whether it can reach us:
+// it may be down itself, so the pass does not ask it again. Silence from several
+// distinct observers is this node's own network failing, and from the next one
+// on it counts.
+const SILENT_OBSERVERS_UNCOUNTED = 2;
+
 /**
  * To check user's FluxNode availability.
  * @param {number} retryNumber Number of retries.
+ * @param {string[]} silent The observers this pass asked that did not answer, none
+ *   of which it asks again.
  * @returns {Promise<boolean>} Return value is only for testing
  */
-async function checkMyFluxAvailability(retryNumber = 0) {
+async function checkMyFluxAvailability(retryNumber = 0, silent = []) {
   if (nodeDosState.isStickyDosHeldBy(nodeDosState.StickyDosOwner.IP_CHANGES)) return false;
 
   const localSocketAddress = fluxNetworkHelper.getCachedLocalSocketAddress();
@@ -712,11 +720,12 @@ async function checkMyFluxAvailability(retryNumber = 0) {
   // on exactly the shared-address topology this release is about.
   const randomSocketAddress = await networkStateService.getRandomExternalObserver(
     fluxNetworkHelper.getCachedLocalSocketAddress(),
+    { exclude: silent },
   );
 
-  // Nobody outside this address to ask, so nothing is learned and nothing is
-  // concluded - dosState is deliberately untouched here, unlike every failure
-  // path below it. The next cycle asks again.
+  // Nobody outside this address left to ask, so nothing more is learned and
+  // nothing is concluded - dosState is deliberately untouched here, unlike every
+  // failure path below it. The next cycle asks again.
   if (!randomSocketAddress) {
     log.warn('checkMyFluxAvailability - no Flux node outside this address could be asked; skipping this pass');
     return false;
@@ -749,35 +758,43 @@ async function checkMyFluxAvailability(retryNumber = 0) {
   const source = availabilitySourceTest.close(nonce);
 
   // The observer does not list this address yet - typically a move it has not seen
-  // confirmed - so it has not looked. Like having nobody to ask: nothing is
-  // concluded, dosState is untouched, and the next cycle asks again.
+  // confirmed - so it has not looked: nothing is concluded from it, dosState is
+  // untouched, and the next observer is asked.
   if (resMyAvailability && fluxNetworkHelper.isNotListedAnswer(resMyAvailability.data)) {
-    log.info(`checkMyFluxAvailability - ${remoteIp}:${remotePort} does not list ${localIp}:${localApiPort} yet; skipping this pass`);
+    log.info(`checkMyFluxAvailability - ${remoteIp}:${remotePort} does not list ${localIp}:${localApiPort} yet; asking another`);
+    if (retryNumber <= 6) return checkMyFluxAvailability(retryNumber + 1, silent);
     return false;
   }
 
+  // A failed check asks another observer at once, up to seven times, and each
+  // failure that counts adds 2 to dosState. The re-check a failure schedules
+  // clears it.
   if (!resMyAvailability) {
+    const silentObservers = [...silent, randomSocketAddress];
+    if (silentObservers.length <= SILENT_OBSERVERS_UNCOUNTED) {
+      if (retryNumber <= 6) return checkMyFluxAvailability(retryNumber + 1, silentObservers);
+      return false;
+    }
     nodeDosState.countUnreachable(2);
     if (nodeDosState.effectiveDosState() > 10) {
       nodeDosState.holdAvailabilityDos(nodeDosState.UNREACHABLE_MESSAGE);
       log.error(nodeDosState.getRawDosMessage());
       return false;
     }
-    if (retryNumber <= 6) {
-      const newRetryIndex = retryNumber + 1;
-      return checkMyFluxAvailability(newRetryIndex);
-    }
+    if (retryNumber <= 6) return checkMyFluxAvailability(retryNumber + 1, silentObservers);
     return false;
   }
   if (resMyAvailability.data.status === 'error' || resMyAvailability.data.data.message.includes('not')) {
     log.error(`My Flux unavailability detected from: ${remoteIp}:${remotePort}`);
     // Asked Flux cannot reach me lets check if ip changed
     if (retryNumber === 4 || nodeDosState.effectiveDosState() > 10) {
-      log.info('Getting publicIp from FluxBench');
-      const { value: benchIp, reason } = await benchmarkService.getPublicIp();
-      if (!reason) {
-        log.info(`FluxBench reported public IP: ${benchIp}`);
-        const benchMyIP = benchIp.length > 5 ? benchIp : null;
+      log.info('Getting publicIp from fluxd or FluxBench');
+      const publicIp = await fluxNetworkHelper.getPublicIp();
+      if (publicIp.status === 'warning') {
+        log.info(`No public IP to compare: ${publicIp.data.message}`);
+      } else if (publicIp.status === 'success') {
+        log.info(`Public IP reported: ${publicIp.data}`);
+        const benchMyIP = publicIp.data.length > 5 ? publicIp.data : null;
         if (benchMyIP && extractIp(benchMyIP) !== localIp) {
           log.info('New IP found... updating network');
           nodeDosState.releaseUnreachable();
@@ -786,7 +803,7 @@ async function checkMyFluxAvailability(retryNumber = 0) {
           await fluxNetworkHelper.getLocalSocketAddress({ fresh: true });
           return true;
         } if (benchMyIP && extractIp(benchMyIP) === localIp) {
-          log.info('FluxBench reported the same Ip that was already in use');
+          log.info('Public IP reported is the one already in use');
         } else {
           log.info('FluxBench reported a invalid IP');
           nodeDosState.holdAvailabilityDos(nodeDosState.BENCH_PUBLIC_IP_MESSAGE, { replace: true });
@@ -807,10 +824,7 @@ async function checkMyFluxAvailability(retryNumber = 0) {
       log.error(nodeDosState.getRawDosMessage());
       return false;
     }
-    if (retryNumber <= 6) {
-      const newRetryIndex = retryNumber + 1;
-      return checkMyFluxAvailability(newRetryIndex);
-    }
+    if (retryNumber <= 6) return checkMyFluxAvailability(retryNumber + 1, silent);
     return false;
   }
   // Reached, but from an address that is not the observer's: something rewrites
@@ -825,7 +839,7 @@ async function checkMyFluxAvailability(retryNumber = 0) {
       log.error(nodeDosState.getRawDosMessage());
       return false;
     }
-    if (retryNumber <= 6) return checkMyFluxAvailability(retryNumber + 1);
+    if (retryNumber <= 6) return checkMyFluxAvailability(retryNumber + 1, silent);
     return false;
   }
   const measuredUptime = fluxNetworkHelper.fluxUptime();
@@ -1181,8 +1195,8 @@ function ownAddressKnown() {
 }
 
 async function askOnceForPublicIp() {
-  const { value: benchIp, reason } = await benchmarkService.getPublicIp();
-  if (!reason) log.info(`FluxBench was previously without ip and now reported public IP: ${benchIp}`);
+  const publicIp = await fluxNetworkHelper.getPublicIp();
+  if (publicIp.status === 'success') log.info(`Public IP reported while this node had none: ${publicIp.data}`);
   const address = await fluxNetworkHelper.getLocalSocketAddress({ fresh: true });
   if (address) {
     ownAddressKnown();

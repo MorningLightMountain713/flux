@@ -27,6 +27,12 @@ const availabilitySourceTest = require('../../ZelBack/src/services/utils/availab
 
 chai.use(chaiAsPromised);
 
+// getnetworkinfo from a fluxd that reports no decided address.
+const NETWORK_INFO_WITHOUT_DECIDED = { status: 'success', data: { version: 9_010_000, connections: 8 } };
+const decidedNetworkInfo = (address) => ({
+  status: 'success', data: { ...NETWORK_INFO_WITHOUT_DECIDED.data, decided_address: { address, peers: 5, changed: 1_760_000_000 } },
+});
+
 describe('fluxNetworkMonitor tests', () => {
   // adjustExternalIP fires setNodeGeolocation() without awaiting it; left real it does
   // a live ip-api lookup that writes nondeterministic geolocation to the shared test DB
@@ -39,6 +45,7 @@ describe('fluxNetworkMonitor tests', () => {
 
   describe('checkMyFluxAvailability tests', () => {
     let getRandomExternalObserver;
+    let getNetworkInfo;
     let uninstallApplication;
 
     before(requireMongo);
@@ -81,6 +88,9 @@ describe('fluxNetworkMonitor tests', () => {
       // suite stubbed the other one - so the real observer lookup ran, found
       // nobody, and the function returned false before any of this mattered.
       getRandomExternalObserver = sinon.stub(networkStateService, 'getRandomExternalObserver');
+      // fluxd has no decided address unless a case gives it one, so the node's
+      // public address comes from the benchmark stubs each case sets up.
+      getNetworkInfo = sinon.stub(daemonServiceNetworkRpcs, 'getNetworkInfo').resolves(NETWORK_INFO_WITHOUT_DECIDED);
     });
 
     afterEach(() => {
@@ -315,6 +325,141 @@ describe('fluxNetworkMonitor tests', () => {
       const result = await fluxNetworkMonitor.checkMyFluxAvailability();
 
       expect(result).to.be.false;
+    });
+
+    it('takes a new address from fluxd without asking FluxBench', async () => {
+      getNetworkInfo.resolves(decidedNetworkInfo('129.0.0.1'));
+      const readAddress = sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves('129.0.0.1:16127');
+      const benchPublicIp = sinon.stub(benchmarkService, 'getPublicIp').resolves({ value: null, reason: { message: 'benchmark down' } });
+      sinon.stub(serviceHelper, 'axiosGet').resolves({ data: { status: 'error', data: { message: 'all is good!' } } });
+      getRandomExternalObserver.resolves('1.2.3.4:16127');
+
+      const result = await fluxNetworkMonitor.checkMyFluxAvailability();
+
+      expect(result).to.be.true;
+      sinon.assert.notCalled(benchPublicIp);
+      sinon.assert.calledOnceWithExactly(readAddress, { fresh: true });
+    });
+
+    it('compares nothing while fluxd has decided no address and FluxBench has no getpublicip', async () => {
+      getNetworkInfo.resolves({ status: 'success', data: { ...NETWORK_INFO_WITHOUT_DECIDED.data, decided_address: { address: '' } } });
+      sinon.stub(benchmarkService, 'getPublicIp').resolves({ value: null, reason: { code: -32_601, message: 'Method not found' } });
+      sinon.stub(serviceHelper, 'axiosGet').resolves({ data: { status: 'error', data: { message: 'Asking Flux is not available' } } });
+      getRandomExternalObserver.resolves('1.2.3.4:16127');
+
+      const result = await fluxNetworkMonitor.checkMyFluxAvailability();
+
+      expect(result).to.be.false;
+      expect(nodeDosState.getRawDosMessage(), 'held as unavailable, not for the public address').to.equal('Flux is not available for outside communication');
+    });
+
+    it('concludes nothing from observers that do not list this node, asking each in turn', async () => {
+      getRandomExternalObserver.resolves('1.2.3.4:16127');
+      const axiosGet = sinon.stub(serviceHelper, 'axiosGet')
+        .resolves({ data: { status: 'error', data: { message: fluxNetworkHelper.NOT_LISTED_MESSAGE } } });
+
+      const result = await fluxNetworkMonitor.checkMyFluxAvailability();
+
+      expect(result).to.be.false;
+      expect(axiosGet.callCount, 'the observers asked').to.equal(8);
+      expect(nodeDosState.isNodeDos()).to.be.false;
+      expect(nodeDosState.getDosMessage()).to.equal(null);
+    });
+
+    // Five observers that do not list this node after one that cannot reach it:
+    // counted as failures, they would take it past 10 and into DOS before the
+    // seventh is asked.
+    it('adds nothing for observers that do not list this node, and the next that does decides', async () => {
+      getRandomExternalObserver.resolves('1.2.3.4:16127');
+      sinon.stub(benchmarkService, 'getPublicIp').resolves({ value: '129.3.3.3' });
+      const notListed = { data: { status: 'error', data: { message: fluxNetworkHelper.NOT_LISTED_MESSAGE } } };
+      const axiosGet = sinon.stub(serviceHelper, 'axiosGet').resolves(notListed);
+      axiosGet.onCall(0).resolves({ data: { status: 'error', data: { message: 'Asking Flux is not available' } } });
+      axiosGet.onCall(6).resolves({ data: { status: 'success', data: { message: 'Asking Flux is available' } } });
+
+      const result = await fluxNetworkMonitor.checkMyFluxAvailability();
+
+      expect(axiosGet.callCount, 'the observers asked').to.equal(7);
+      expect(result, 'the observer that reached this node decides').to.be.true;
+      expect(nodeDosState.isNodeDos(), 'in DOS').to.be.false;
+      expect(nodeDosState.getDosData().dosState, 'the points of the observer that could not reach it, released').to.equal(0);
+    });
+
+    describe('an observer that does not answer', () => {
+      const OBSERVERS = ['1.2.3.1:16127', '1.2.3.2:16127', '1.2.3.3:16127', '1.2.3.4:16127', '1.2.3.5:16127',
+        '1.2.3.6:16127', '1.2.3.7:16127', '1.2.3.8:16127', '1.2.3.9:16127'];
+      const reached = { data: { status: 'success', data: { message: 'Asking Flux is available' } } };
+      let axiosGet;
+
+      // Draws as the node list does: any observer the pass has not asked, until none is left.
+      const drawFrom = (list) => getRandomExternalObserver.callsFake(async (local, { exclude = [] } = {}) => list.find((observer) => !exclude.includes(observer)) ?? null);
+      // Each observer answers as `answers` says, by address; one not named does not answer.
+      const answering = (answers) => {
+        axiosGet = sinon.stub(serviceHelper, 'axiosGet').callsFake(async (url) => {
+          const observer = OBSERVERS.find((o) => url.startsWith(`http://${o.split(':')[0]}:`));
+          if (!answers[observer]) throw new Error('connect ECONNREFUSED');
+          return answers[observer];
+        });
+      };
+      const asked = () => axiosGet.args.map(([url]) => url.split('/')[2]);
+
+      beforeEach(() => {
+        drawFrom(OBSERVERS);
+      });
+
+      it('is not asked again in the same pass', async () => {
+        answering({});
+
+        await fluxNetworkMonitor.checkMyFluxAvailability();
+
+        expect(new Set(asked()).size, `observers asked: ${asked()}`).to.equal(asked().length);
+      });
+
+      it('counts nothing for two that do not answer, and the next that answers decides', async () => {
+        answering({ [OBSERVERS[2]]: reached });
+
+        const result = await fluxNetworkMonitor.checkMyFluxAvailability();
+
+        expect(asked()).to.deep.equal(OBSERVERS.slice(0, 3));
+        expect(result).to.be.true;
+        expect(nodeDosState.getDosData().dosState).to.equal(0);
+        expect(nodeDosState.getDosMessage()).to.equal(null);
+      });
+
+      it('counts from the third on, and holds the node unreachable once enough have not answered', async () => {
+        answering({});
+
+        const result = await fluxNetworkMonitor.checkMyFluxAvailability();
+
+        expect(result).to.be.false;
+        expect(asked(), 'the observers asked').to.deep.equal(OBSERVERS.slice(0, 8));
+        expect(nodeDosState.getDosData().dosState, 'two points for each from the third').to.equal(12);
+        expect(nodeDosState.getDosMessage()).to.equal(nodeDosState.UNREACHABLE_MESSAGE);
+      });
+
+      it('does not keep an observer that answers from being asked again', async () => {
+        drawFrom(OBSERVERS.slice(0, 1));
+        sinon.stub(benchmarkService, 'getPublicIp').resolves({ value: '129.3.3.3' });
+        answering({ [OBSERVERS[0]]: { data: { status: 'error', data: { message: 'Asking Flux is not available' } } } });
+
+        const result = await fluxNetworkMonitor.checkMyFluxAvailability();
+
+        expect(result).to.be.false;
+        expect(asked(), 'the one observer, asked each time').to.deep.equal(Array(6).fill(OBSERVERS[0]));
+        expect(nodeDosState.getDosMessage()).to.equal(nodeDosState.UNAVAILABLE_MESSAGE);
+      });
+
+      it('concludes nothing once every observer there is has not answered', async () => {
+        drawFrom(OBSERVERS.slice(0, 2));
+        answering({});
+
+        const result = await fluxNetworkMonitor.checkMyFluxAvailability();
+
+        expect(result).to.be.false;
+        expect(asked()).to.deep.equal(OBSERVERS.slice(0, 2));
+        expect(nodeDosState.getDosData().dosState).to.equal(0);
+        expect(nodeDosState.getDosMessage()).to.equal(null);
+      });
     });
   });
 
