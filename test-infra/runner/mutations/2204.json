@@ -1,0 +1,16 @@
+[
+  {
+    "name": "trim-trusts-a-peer-that-does-not-answer",
+    "breaks": "a copy is given up only to a full peer whose FluxOS answers: the trim takes the first full peer without probing it",
+    "edits": [
+      {
+        "file": "ZelBack/src/services/appLifecycle/appGiveUp.js",
+        "from": "    if (answers) return peer;",
+        "to": "    return peer;"
+      }
+    ],
+    "red": [
+      "a surplus trim waits for a peer that is leaving keeps the surplus copy while its only full peer is shutting down"
+    ]
+  }
+]
