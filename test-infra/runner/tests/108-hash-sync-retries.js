@@ -160,11 +160,12 @@ describe('Hash sync: retry timer cancelled during DEGRADED', function () {
     await waitForBlockProcessed(env.clients[0], (d) => d.height > heightBefore, 20000);
 
     // Disconnect all peers → DEGRADED (resetSyncState cancels any pending retry timer)
+    const mark = env.clients[0].getLastEventId();
     for (let i = 1; i < env.clients.length; i++) {
       // eslint-disable-next-line no-await-in-loop
       await env.disconnectNode(i);
     }
-    await waitForOrchestratorState(env.clients[0], 'DEGRADED', 30000);
+    await waitForOrchestratorState(env.clients[0], 'DEGRADED', 30000, { afterId: mark });
 
     // Counted by run STARTS: a run in flight at the transition still ends
     // afterwards, and only a retry begins another.
@@ -219,7 +220,7 @@ describe('Hash sync: attempts reset after degrade/recover', function () {
       // eslint-disable-next-line no-await-in-loop
       await env.disconnectNode(i);
     }
-    await waitForOrchestratorState(client, 'DEGRADED', 30000);
+    await waitForOrchestratorState(client, 'DEGRADED', 30000, { afterId: mark });
 
     // Reconnect peers → RESYNCING → hash sync runs with reset counter
     for (let i = 0; i < last; i++) {
