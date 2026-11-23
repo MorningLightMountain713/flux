@@ -5,7 +5,9 @@ import { buildSeedableSyncthingApp } from './seed-helper.js';
 import { getAppContainerStatus, componentIdentifier } from './container.js';
 import { electMaster, resetFdm } from './fdm-control.js';
 import { waitFor, waitForReconcileActuated, waitForUp, waitForElectionDecisions } from './wait.js';
-import { bootAndPeer, installOnNodes, seedSyncScopedData } from './reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, seedSyncScopedData, holdSpawnerExcept, releaseSpawnerHolds,
+} from './reconciler-suite.js';
 import { isDaemonUp, listFolderFiles } from './syncthing-real.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from './coupled-knobs.js';
 
@@ -86,6 +88,12 @@ export async function placeSilentPrimaryApp({
   const identifier = componentIdentifier(app);
   const root = `/mnt/appdata/flux-apps/${identifier}`;
 
+  // The two holders are placed one after the other. Until both run, every
+  // other node's spawner sees one instance of two and would place one too;
+  // each is held at its attempt until it sees both.
+  const others = env.clients.map((c, i) => (c && i !== A && i !== B ? i : -1)).filter((i) => i >= 0);
+  await holdSpawnerExcept(env, appName, [A, B]);
+
   await electMaster(appName, client(B).ip);
   const primaryAfter = client(B).getLastEventId();
   await installOnNodes(env, app, [B]);
@@ -101,6 +109,12 @@ export async function placeSilentPrimaryApp({
   });
   // Once FDM goes quiet the standby asks the primary it read off FDM.
   await waitForElectionDecisions(client(A), identifier, 'primaryObserved', 1, { timeout: 60000 });
+
+  const runningAt = async (i) => ((await client(i).getAppLocations(appName))?.data ?? []).length;
+  await Promise.all(others.map((i) => waitFor(async () => (await runningAt(i)) >= 2, {
+    timeout: 120000, interval: 3000, label: `node ${i} sees both holders run the app`,
+  })));
+  await releaseSpawnerHolds(env, appName, others);
 
   const twoRan = [];
   const sampler = setInterval(() => {
