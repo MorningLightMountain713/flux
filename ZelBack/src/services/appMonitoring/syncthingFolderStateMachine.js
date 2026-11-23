@@ -924,7 +924,7 @@ async function holderListExcludingDead(appId, allPeersList, localSocketAddr, liv
  * @param {Array} peers App location entries
  * @param {string} localSocketAddr This node's socket address
  * @param {Object} liveness This pass's peer view
- * @returns {Promise<{ip: string, reason: string}|null>} The blocking peer, or null.
+ * @returns {Promise<{ip: string, outcome: string, reason: string}|null>} The blocking peer, or null.
  */
 async function findPeerBlockingPromotion(appId, peers, localSocketAddr, liveness) {
   const others = (peers || []).filter((peer) => peer?.ip && !socketAddressesMatch(peer.ip, localSocketAddr));
@@ -938,11 +938,11 @@ async function findPeerBlockingPromotion(appId, peers, localSocketAddr, liveness
   // another node answered, or a reply that cannot show it is this peer's, says
   // nothing about the peer at all - and that peer may be the one holding the copy.
   const misrouted = answers.find((answer) => answer.misrouted);
-  if (misrouted) return { ip: misrouted.ip, reason: 'is answered by a different node when this node calls it' };
+  if (misrouted) return { ip: misrouted.ip, outcome: 'peerMisrouted', reason: 'is answered by a different node when this node calls it' };
   const unproven = answers.find((answer) => answer.unproven);
-  if (unproven) return { ip: unproven.ip, reason: 'answered without proving it is that node' };
+  if (unproven) return { ip: unproven.ip, outcome: 'peerUnproven', reason: 'answered without proving it is that node' };
   const unready = answers.find((answer) => answer.reachable && answer.answerable && !answer.ready);
-  if (unready) return { ip: unready.ip, reason: 'has not determined its folder state yet' };
+  if (unready) return { ip: unready.ip, outcome: 'peerUndetermined', reason: 'has not determined its folder state yet' };
 
   // Recorded, not blocked - see UNANSWERABLE above. Worth a line of its own so a
   // promotion made without full cover is visible as that, and so the remedy reads
@@ -1740,6 +1740,7 @@ async function handleReceiveOnlyTransition(params) {
     log.info(`handleReceiveOnlyTransition - ${appId} is the designated leader (elected from ${runningAppList.length} peers, confirmed ${cache.leaderStreak}x), starting immediately`);
 
     if (blocker) {
+      fluxEventBus.count('syncthing:seedDecision', appId, blocker.outcome);
       log.info(`handleReceiveOnlyTransition - ${appId} won the election but ${blocker.ip} ${blocker.reason}; staying receiveonly`);
       return notSeeding();
     }

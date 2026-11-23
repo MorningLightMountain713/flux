@@ -54,7 +54,7 @@ describe('a holder that cannot read its locations keeps what it tells its peers'
       appName,
       folder,
       seeded: (i) => count(i, 'syncthing:seedDecision', 'seeded'),
-      waitedOnLook: (i) => count(i, 'syncthing:seedDecision', 'holderNotLookedAt'),
+      waitedOnUndetermined: (i) => count(i, 'syncthing:seedDecision', 'peerUndetermined'),
       waitedOnVolume: (i) => count(i, 'syncthing:seedDecision', 'holderVolumeHeldOut'),
       passes: (i) => count(i, 'syncthing:folderPass', 'evaluated'),
       unread: (i) => count(i, 'syncthing:folderPass', 'locationsUnread'),
@@ -136,10 +136,12 @@ describe('a holder that cannot read its locations keeps what it tells its peers'
     // its folder unmeasured - until it can, or until boot's deadline.
     await client(4).waitForEvent('boot:appUnconfirmed', (d) => d.name === c.appName, 300000, { afterId: restarted });
 
-    const waitsBefore = await c.waitedOnLook(3);
+    // Held at boot, it has determined the state of none of its folders, and the
+    // lowest address waits on it as on any peer that has not.
+    const waitsBefore = await c.waitedOnUndetermined(3);
     await c.decide(async () => await c.seeded(3) >= 1, 'the lowest address seeds, or the passes go by without it');
     expect(await c.seeded(3), 'seeded beside a holder that has not looked at the folder').to.equal(0);
-    expect(await c.waitedOnLook(3) - waitsBefore, 'the lowest address never waited on the holder that has not looked').to.be.at.least(1);
+    expect(await c.waitedOnUndetermined(3) - waitsBefore, 'the lowest address never waited on the holder that has not looked').to.be.at.least(1);
 
     await release();
     release = null;
