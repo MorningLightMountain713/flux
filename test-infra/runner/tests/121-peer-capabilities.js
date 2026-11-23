@@ -97,7 +97,9 @@ describe('Peer capabilities', function () {
       }
 
       expect(fleetPeer, 'no fleet node holds another fleet node').to.exist;
-      expect([...fleetPeer.capabilities].sort()).to.deep.equal([...FLUX_CAPABILITIES].sort());
+      // Every fleet node here is an Arcane node, and an Arcane node also claims
+      // its authenticated link.
+      expect([...fleetPeer.capabilities].sort()).to.deep.equal([...FLUX_CAPABILITIES, 'arcaneLink'].sort());
     });
 
     it('records what the peer advertised, not what this node supports', async function () {
