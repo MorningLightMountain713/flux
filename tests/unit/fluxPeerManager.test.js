@@ -2171,6 +2171,41 @@ describe('FluxPeerManager tests', () => {
     });
   });
 
+  // A door refusing this node under a lockout writes the certificates behind it
+  // and closes before the link handshake settles.
+  describe('a connection closed by a lockout door while its link handshake runs', () => {
+    const certificate = JSON.stringify({ version: 1, data: { type: 'fluxnodedown', certificate: { subject: 'me:0' } } });
+    const other = JSON.stringify({ version: 1, data: { type: 'fluxapprunning' } });
+    let ws;
+
+    beforeEach(() => {
+      manager.linkHandshake = () => new Promise(() => {});
+      ws = createMockWs('8.8.8.8');
+      manager.add(ws, '8.8.8.8', '16127', { source: PEER_SOURCE.DETERMINISTIC });
+      ws.onmessage({ data: certificate });
+      ws.onmessage({ data: other });
+    });
+
+    afterEach(() => {
+      manager.linkHandshake = null;
+    });
+
+    it('handles the certificates it was handed, and nothing else', async () => {
+      ws.onclose({ code: CLOSE_CODES.LOCKED_OUT });
+      await new Promise((resolve) => { setImmediate(resolve); });
+
+      expect(manager.messageDispatcher.args.map(([msg]) => msg.data.type)).to.deep.equal(['fluxnodedown']);
+      expect(manager.connectionTo('8.8.8.8:16127'), 'the connection is gone').to.equal(undefined);
+    });
+
+    it('handles nothing it held when another close ends it', async () => {
+      ws.onclose({ code: CLOSE_CODES.DUPLICATE_PEER });
+      await new Promise((resolve) => { setImmediate(resolve); });
+
+      sinon.assert.notCalled(manager.messageDispatcher);
+    });
+  });
+
   describe('the crossing tie-break', () => {
     const peer = (direction, alive = true) => ({ key: '8.8.8.8:16127', direction, isAlive: alive });
 

@@ -522,6 +522,7 @@ class FluxPeerSocket {
     ws.onclose = (evt) => {
       log.info(`${this.direction === DIRECTION.INBOUND ? 'Incoming' : 'Outgoing'} connection ${this.direction === DIRECTION.INBOUND ? 'from' : 'to'} ${this.key} closed with code ${evt.code}`);
       if (this.handshaking) {
+        if (evt.code === CLOSE_CODES.LOCKED_OUT) this.#takeDoorEvidence();
         manager.removeHandshaking(this);
       } else if (this.source === PEER_SOURCE.EPHEMERAL) {
         manager.removeEphemeral(this.ephemeralKey ?? this.key);
@@ -612,6 +613,28 @@ class FluxPeerSocket {
    */
   #owesCountBatchedSyncAnswer() {
     return !this.remoteCapabilities.has(linkCrypto.CAPABILITY) && this.manager.isSyncArrivalWanted(this);
+  }
+
+  /**
+   * A door that refuses this node under a lockout writes the certificates
+   * behind it, then closes, before the link handshake settles. Of the frames
+   * held for the handshake, those certificates alone are handled - each is
+   * verified as gossip is, on its own signatures - and the rest are dropped.
+   */
+  #takeDoorEvidence() {
+    const queued = this.#queuedFrames;
+    this.#queuedFrames = [];
+    this.#queuedBytes = 0;
+    queued.forEach((frame) => {
+      if (typeof frame.data !== 'string') return;
+      let msgObj;
+      try {
+        msgObj = JSON.parse(frame.data);
+      } catch {
+        return;
+      }
+      if (msgObj?.data?.type === 'fluxnodedown') this.#handleFrame(frame);
+    });
   }
 
   /**
