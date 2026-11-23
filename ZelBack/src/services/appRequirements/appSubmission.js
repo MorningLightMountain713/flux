@@ -127,22 +127,6 @@ async function assertMatchesMarketplaceTemplate(spec) {
 }
 
 /**
- * Resolve + validate a submission spec, class-first, across all v8/v9
- * cleartext and encrypted forms:
- *   - v9 transport-encrypted → HPKE-open to cleartext, validate, then
- *     backend-encrypt for storage
- *   - v8 enterprise (backend-encrypted blob) → decrypt, validate the
- *     cleartext, keep the original blob as the wire form
- *   - cleartext → validate
- *
- * Returns the validated spec instance, whether the app is encrypted, and the
- * wire blob to broadcast/store — never cleartext for an encrypted app.
- *
- * @param {object} appSpecification - raw submission spec
- * @param {object} meta - { contentHash, timestamp, type, daemonHeight } from the signed envelope
- * @returns {Promise<{ spec: object, isEncrypted: boolean, broadcastBlob: object }>}
- */
-/**
  * The specification the chain last applied for this app's name, or null. Read from
  * the applied history rather than the live registry, so an app that has expired can
  * still be renewed on what it held.
@@ -235,9 +219,30 @@ function assertStorageLinksAddressFluxStorage(spec) {
   }
 }
 
+/**
+ * Resolve + validate a submission spec, class-first, across all v8/v9
+ * cleartext and encrypted forms:
+ *   - v9 transport-encrypted → HPKE-open to cleartext, validate, then
+ *     backend-encrypt for storage
+ *   - v8 enterprise (backend-encrypted blob) → decrypt, validate the
+ *     cleartext, keep the original blob as the wire form
+ *   - cleartext → validate
+ *
+ * Returns the validated spec instance, whether the app is encrypted, and the
+ * wire blob to broadcast/store — never cleartext for an encrypted app.
+ *
+ * Every register and update path comes through here, and nothing that reads:
+ * an enterprise specification is held to the encrypted form a client sends
+ * (verifyEncryptedSpec) as received, before anything is opened.
+ *
+ * @param {object} appSpecification - raw submission spec
+ * @param {object} meta - { contentHash, timestamp, type, daemonHeight } from the signed envelope
+ * @returns {Promise<{ spec: object, isEncrypted: boolean, broadcastBlob: object }>}
+ */
 async function resolveSubmission(appSpecification, {
   contentHash, timestamp, type, daemonHeight,
 }) {
+  verifyEncryptedSpec(appSpecification);
   const wasTransportEncrypted = Boolean(appSpecification && appSpecification.transportEncrypted);
 
   // v9 transport-open (no-op when there is no envelope)
@@ -394,7 +399,6 @@ async function validateAppRegistration(appSpecification, meta = {}) {
   const daemonHeight = syncStatus.height;
 
   const { contentHash, timestamp, type } = meta;
-  verifyEncryptedSpec(appSpecification);
 
   const { spec, broadcastBlob } = await resolveSubmission(appSpecification, {
     contentHash, timestamp, type: type || 'fluxappregister', daemonHeight,
@@ -471,7 +475,6 @@ async function validateAppUpdate(appSpecification, meta = {}) {
   const daemonHeight = syncStatus.height;
 
   const { contentHash, timestamp, type } = meta;
-  verifyEncryptedSpec(appSpecification);
 
   const { spec, broadcastBlob } = await resolveSubmission(appSpecification, {
     contentHash, timestamp, type: type || 'fluxappupdate', daemonHeight,

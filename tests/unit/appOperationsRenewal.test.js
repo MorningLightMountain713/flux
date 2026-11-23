@@ -142,6 +142,18 @@ describe('updateAppGlobaly and the app an update is judged against', () => {
     sinon.assert.notCalled(admissionQuorum.admit);
   });
 
+  it('answers the v1 update route 501 on a node that never admits', async () => {
+    sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
+    sinon.stub(admissionQuorum, 'requireQuorum').throws(new admissionQuorum.AdmissionNotSupportedError('not ArcaneOS'));
+    const res = { json: sinon.stub(), status: sinon.stub() };
+
+    await appOperations.updateAppGlobalyApi({ headers: {}, inputs: { body: params() } }, res);
+
+    sinon.assert.calledOnceWithExactly(res.status, 501);
+    expect(res.json.firstCall.args[0].status).to.equal('error');
+    sinon.assert.notCalled(admissionQuorum.admit);
+  });
+
   it('answers the v1 update route 503 on a node that cannot admit now', async () => {
     sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
     sinon.stub(admissionQuorum, 'requireQuorum').throws(new admissionQuorum.AdmissionUnavailableError('no quorum'));

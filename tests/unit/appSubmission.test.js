@@ -356,6 +356,42 @@ describe('appSubmission tests', () => {
   });
 
   describe('resolveSubmission', () => {
+    // An enterprise specification as a client sends it: name, owner and the
+    // ciphertext, nothing in plain.
+    const enterprise = (change = {}) => ({
+      ...V8_SUBMISSION, enterprise: 'blob', compose: [], contacts: [], ...change,
+    });
+    const PLAIN = 'An enterprise app carries its compose and contacts encrypted in enterprise, and nothing in plain';
+    [
+      ['an invalid app name', { name: 'Submit-App!' }, 'Invalid app name or owner'],
+      ['an invalid owner', { owner: 'my-owner' }, 'Invalid app name or owner'],
+      ['compose in plain', { compose: [{ name: 'web', repotag: 'nginx:latest' }] }, PLAIN],
+      ['contacts in plain', { contacts: ['owner@example.com'] }, PLAIN],
+    ].forEach(([description, change, refusal]) => {
+      it(`refuses an enterprise submission with ${description} before opening it`, async () => {
+        appSubmission = load();
+
+        const error = await appSubmission.resolveSubmission(enterprise(change), {
+          timestamp: 1, type: 'fluxappupdate', daemonHeight: 100,
+        }).catch((e) => e);
+
+        expect(error.message).to.equal(refusal);
+        sinon.assert.notCalled(stubs.transportHelper.openTransportEnvelope);
+        sinon.assert.notCalled(stubs.parseSpec);
+      });
+    });
+
+    it('takes an enterprise submission with empty compose and contacts on to opening it', async () => {
+      appSubmission = load();
+      stubs.transportHelper.openTransportEnvelope.rejects(new Error('opened'));
+
+      const error = await appSubmission.resolveSubmission(enterprise(), {
+        timestamp: 1, type: 'fluxappupdate', daemonHeight: 100,
+      }).catch((e) => e);
+
+      expect(error.message).to.equal('opened');
+    });
+
     it('validates a cleartext v9 submission and broadcasts the cleartext wire form', async () => {
       appSubmission = load();
       const spec = v9Spec();
