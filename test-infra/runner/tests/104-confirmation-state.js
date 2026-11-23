@@ -1,11 +1,9 @@
-// fleet: 1
+// fleet: 2
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { setNodeStatus, clearNodeStatus } from '../framework/daemon-control.js';
-import {
-  waitForDaemonReady, waitForDaemonPolled, waitForNodeStatus,
-} from '../framework/wait.js';
+import { waitFor, waitForDaemonReady, waitForNodeStatus } from '../framework/wait.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
 
 const subnet = getSubnetConfig();
@@ -41,9 +39,11 @@ describe('Confirmation state: unconfirmed boot', function () {
 
   before(async function () {
     this.timeout(120000);
+    // a confirmed second node: someone the unconfirmed one could dial, and who dials it
     env = await createTestEnv({ hookCtx: this,
-      nodes: 1,
+      nodes: 2,
       tickerAutostart: false,
+      discoveryAutostart: true,
       nodeStatusOverrides: { [subnet.nodeIp(1)]: 'EXPIRED' },
     });
     await waitForNodeStatus(env.clients[0], (d) => d.confirmed === false, 60000);
@@ -60,18 +60,23 @@ describe('Confirmation state: unconfirmed boot', function () {
     expect(event.data.confirmed).to.equal(false);
   });
 
-  it('should not start peer discovery', async function () {
-    this.timeout(40000);
-    // An absence is read a full daemon poll cycle past the unconfirmed
-    // observation: the later poll is the canary that the stream is live.
-    // confirmation:changed cannot pace this: it only fires on state CHANGES,
-    // and the state holds.
-    const seen = await waitForNodeStatus(env.clients[0], (d) => d.confirmed === false, 20000);
-    await waitForDaemonPolled(env.clients[0], () => true, 30000, { afterId: seen.id });
-    expect(env.clients[0].getEventBuffer().some((e) => e.event === 'discovery:started')).to.equal(false);
+  it('starts discovery as every boot does, and dials none of its duties', async function () {
+    this.timeout(90000);
+    await env.clients[0].waitForEvent('discovery:started', () => true, 30000);
+    // the ring reconciler's dials, each refused before a socket opens
+    let counters = {};
+    await waitFor(async () => {
+      counters = (await env.clients[0].getTestCounters()) ?? {};
+      return (counters['dial:noDial']?.unconfirmed ?? 0) > 0;
+    }, { timeout: 60000, interval: 2000, label: 'a dial refused as unconfirmed' })
+      .catch((error) => {
+        throw new Error(`${error.message}\n    dial counters: ${JSON.stringify(counters['dial:noDial'] ?? {})}`);
+      });
   });
 
-  it('should not connect any peers', async function () {
+  it('holds no peer: its dials are refused, and the confirmed node is refused at its door', async function () {
+    this.timeout(30000);
+    await env.clients[1].waitForEvent('discovery:started', () => true, 20000);
     const res = await env.clients[0].getPeers();
     expect(res.data).to.have.length(0);
   });
