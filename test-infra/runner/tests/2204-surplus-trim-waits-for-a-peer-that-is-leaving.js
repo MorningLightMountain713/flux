@@ -9,7 +9,7 @@ import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import {
-  advanceBlock, driveUntil, getState, startTicker, stopTicker,
+  advanceBlock, driveUntil, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
 import { loadSharedConfig, PON_SPEED_MULTIPLIER } from '../framework/coupled-knobs.js';
 import { waitFor, waitForUp, waitForAppRemoved } from '../framework/wait.js';
@@ -44,6 +44,8 @@ const NODE_DOWN_GRACE_MS = loadSharedConfig().fluxapps.nodeDownGraceS * 1000;
 const LOCATION_TTL_S = 600;
 // A system shutdown that has drained its folders and not yet paused them.
 const SHUTDOWN_BEFORE_PAUSE = 'shutdown:beforePause';
+// A give-up pass, holding the pass lock, before it reads anything.
+const GIVEUP_BEFORE_PASS = 'giveUp:beforePass';
 // The trim pass runs on the heights divisible by this (explorerService).
 const TRIM_PERIOD = loadSharedConfig().fluxapps.removeFluxAppsPeriod * PON_SPEED_MULTIPLIER;
 
@@ -61,42 +63,32 @@ describe('a surplus trim waits for a peer that is leaving', function () {
   const SURPLUS = 1;
   const client = (i) => env.clients[i];
 
-  // One block at a time until `holder`'s trim pass reports its safety verdict on
-  // the app, which it does only when it wants to give the app up. `beforeBlock`
-  // runs before every block driven.
-  const nextSafetyVerdict = async (holder, { beforeBlock = async () => {} } = {}) => {
-    const afterId = client(holder).getLastEventId();
+  // A node trims a surplus copy in a give-up pass, which runs on the blocks it
+  // processes (the spec reconciler's convergence and the give-up pass alike).
+  // Every node's pass is held at its start from the setup on, and released
+  // only for the pass a test asks for.
+  const holdPasses = (indices) => Promise.all(indices.map((i) => client(i).holdCheckpoint(GIVEUP_BEFORE_PASS)));
+
+  // One block at a time until `holder`'s give-up pass reports its safety verdict
+  // on the app after `afterId`, which it does only when it wants to give the app
+  // up. A held pass is released for it and held again after. `beforeBlock` runs
+  // before every block driven.
+  const nextSafetyVerdict = async (holder, { beforeBlock = async () => {}, afterId = client(holder).getLastEventId() } = {}) => {
     let verdict = null;
-    await driveUntil(client(holder), async () => {
-      await beforeBlock();
-      const event = client(holder).getEventBuffer().find((e) => e.id > afterId
-        && e.event === 'giveUp:safety' && e.data?.appName === appName);
-      verdict = event?.data ?? null;
-      return verdict !== null;
-    }, { blocks: 2 * TRIM_PERIOD, label: `node ${holder}'s trim pass reports its safety verdict` });
+    await client(holder).releaseCheckpoint(GIVEUP_BEFORE_PASS);
+    try {
+      await driveUntil(client(holder), async () => {
+        const event = client(holder).getEventBuffer().find((e) => e.id > afterId
+          && e.event === 'giveUp:safety' && e.data?.appName === appName);
+        verdict = event?.data ?? null;
+        if (verdict !== null) return true;
+        await beforeBlock();
+        return false;
+      }, { blocks: 2 * TRIM_PERIOD, label: `node ${holder}'s give-up pass reports its safety verdict` });
+    } finally {
+      await client(holder).holdCheckpoint(GIVEUP_BEFORE_PASS);
+    }
     return verdict;
-  };
-
-  // Leaves the chain one block short of a trim-pass height, crossing none on the
-  // way, so no pass runs now and the next block driven runs one.
-  const alignToTrimPass = async () => {
-    let { currentHeight } = await getState();
-    const afterId = client(SURPLUS).getLastEventId();
-    while ((currentHeight + 1) % TRIM_PERIOD !== 0) {
-      // eslint-disable-next-line no-await-in-loop
-      ({ currentHeight } = await advanceBlock());
-    }
-    await client(SURPLUS).waitForEvent('block:processed', (d) => d.height >= currentHeight, 120000, { afterId });
-  };
-
-  // Leaves the chain one block past a trim-pass height, so the next pass is a whole
-  // period of blocks away.
-  const alignPastTrimPass = async () => {
-    let { currentHeight } = await getState();
-    while (currentHeight % TRIM_PERIOD !== 1) {
-      // eslint-disable-next-line no-await-in-loop
-      ({ currentHeight } = await advanceBlock());
-    }
   };
 
   before(async function () {
@@ -147,6 +139,7 @@ describe('a surplus trim waits for a peer that is leaving', function () {
     });
     identifier = componentIdentifier(app);
 
+    await holdPasses(env.clients.map((_, i) => i));
     await installOnNodes(env, app, [PRIMARY]);
     await waitForUp(client(PRIMARY), appName, 'the primary runs the app', { timeout: 300000, interval: 3000 });
     await installOnNodes(env, app, [SURPLUS]);
@@ -166,9 +159,8 @@ describe('a surplus trim waits for a peer that is leaving', function () {
 
   it('keeps the surplus copy while its only full peer is shutting down', async function () {
     this.timeout(300000);
-    // The pass lands on the first block after the shutdown, well inside its
-    // window, and the primary is back before its location rows lapse.
-    await alignToTrimPass();
+    // The pass runs inside the shutdown's grace, and the primary is back before
+    // its location rows lapse.
     shutdownFrom = client(SURPLUS).getLastEventId();
     shutdownAt = Date.now();
     // The shutdown is held once it has drained its folders and before it pauses
@@ -218,17 +210,14 @@ describe('a surplus trim waits for a peer that is leaving', function () {
       (d) => d.identifier === identifier && d.to === 'primary', 300000, { afterId: crashFrom });
     await waitForUp(client(SURPLUS), appName, 'the surplus holder runs the app', { timeout: 180000, interval: 2000 });
     const crashedAt = Date.now();
-    // Blocks move only when this suite drives them, and a returning node syncs its
-    // state once it has processed one. They are driven one at a time from just past
-    // a trim-pass height, so none of them runs the pass the test asks for below.
-    await alignPastTrimPass();
+    // A returning node syncs its state once it has processed a block. Its FluxOS
+    // is a new process, which holds no pass: the verdict asked for below is its
+    // first after its return, whichever block ran it.
     await startDaemon(client(PRIMARY), { paused: true });
     const returned = client(PRIMARY).getLastEventId();
     await releaseFluxos(client(PRIMARY).container);
     await waitFor(async () => {
       if (client(PRIMARY).getEventBuffer().some((e) => e.id > returned && e.event === 'hashSync:complete')) return true;
-      const { currentHeight } = await getState();
-      expect((currentHeight + 1) % TRIM_PERIOD, 'fixture: the next block would run a trim pass').to.not.equal(0);
       await advanceBlock();
       return false;
     }, { timeout: 120000, interval: 2000, label: 'the returned node syncs its state' });
@@ -246,7 +235,7 @@ describe('a surplus trim waits for a peer that is leaving', function () {
       expect(await isAppContainerRunning(client(SURPLUS).container, appName), 'the writer stopped during the trim')
         .to.equal(true);
     };
-    const verdict = await nextSafetyVerdict(PRIMARY, { beforeBlock: writerRuns });
+    const verdict = await nextSafetyVerdict(PRIMARY, { beforeBlock: writerRuns, afterId: returned });
     expect(verdict.safe, `the trim refused a peer that is not leaving: ${JSON.stringify(verdict)}`).to.equal(true);
     await waitForAppRemoved(client(PRIMARY), appName, 180000);
     await writerRuns();
