@@ -232,12 +232,17 @@ describe('Peer capabilities', function () {
 
       // THE EVENT SAYS THE REQUEST LEFT, NOT THAT IT LANDED. The verdict is the
       // peer's, taken after the frame crosses the wire, so reading the refusal
-      // count the moment the event fires reads it before it could exist.
-      await waitFor(async () => (await answered()) > answeredBefore || (await refused()) > refusedBefore,
+      // count the moment the event fires reads it before it could exist. A peer
+      // that has just dropped may still be resyncing and decline to answer; it
+      // declines only after the signature has held (sync:refused), so that too
+      // is the form accepted.
+      const declined = () => env.clients[target].getEventBuffer().some((e) => e.id > anchors[REAL_NODES.indexOf(target)]
+        && e.event === 'sync:refused' && fromAsker(String(e.data?.peer)));
+      await waitFor(async () => (await answered()) > answeredBefore || (await refused()) > refusedBefore || declined(),
         { timeout: 120000, label: `node ${target} acted on the reconnect pull from ${askerIp}` });
 
-      expect(await refused(), 'the reconnect pull was refused').to.equal(refusedBefore);
-      expect(await answered()).to.be.greaterThan(answeredBefore);
+      expect(await refused(), 'the reconnect pull was refused for its signature').to.equal(refusedBefore);
+      expect((await answered()) > answeredBefore || declined(), 'the reconnect pull was taken past its signature').to.equal(true);
     });
 
     it('refuses a peer whose signature contradicts its own advertisement', async function () {
