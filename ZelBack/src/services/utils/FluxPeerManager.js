@@ -170,6 +170,9 @@ class FluxPeerManager extends EventEmitter {
    */
   #deliberateTeardown = false;
 
+  /** @type {((peerKey: string) => ('self'|'peer'|null))|null} the pair owner rule (setPairOwner) */
+  #pairOwner = null;
+
   /** @type {boolean} true while at least one peer can actually serve a sync */
   #syncPeersAvailable = false;
   /** @type {Map<string, Set<string>>} reporter key → their peer keys */
@@ -1030,18 +1033,42 @@ class FluxPeerManager extends EventEmitter {
   }
 
   /**
-   * Which of a crossing pair's two connections this node keeps: the one dialed
-   * by the lower of the two socket addresses. Both ends compute it from the same
-   * two addresses, so they agree whatever order the connections established in
-   * at either end. Null while this node does not know its own address, or when
-   * the two cannot be ordered; the connection already held then stays.
+   * The owner of the one connection of a pair with this peer, by a rule both
+   * ends compute alike: (peerKey) => 'self' | 'peer' | null, null when the rule
+   * names no owner for the pair. Set by whoever holds the rule.
+   * @param {((peerKey: string) => ('self'|'peer'|null))|null} rule
+   */
+  setPairOwner(rule) {
+    this.#pairOwner = rule;
+  }
+
+  /**
+   * Which connection a pair with this peer keeps, and why: the owner's, when
+   * the pair owner rule names one; else the one dialed by the lower of the two
+   * socket addresses. Both ends compute the same answer, so they agree whatever
+   * order the connections established in at either end. The direction is null
+   * while this node does not know its own address, or when the two cannot be
+   * ordered; the connection already held then stays.
+   * @param {string} peerKey The peer's ip:port.
+   * @returns {{direction: string|null, why: string}}
+   * @private
+   */
+  #survivorOf(peerKey) {
+    const owner = this.#pairOwner ? this.#pairOwner(peerKey) : null;
+    if (owner === 'self') return { direction: DIRECTION.OUTBOUND, why: 'dialed by its owner, this node' };
+    if (owner === 'peer') return { direction: DIRECTION.INBOUND, why: 'dialed by its owner, the peer' };
+    const order = compareSocketAddresses(this.#ownSocketAddress, peerKey);
+    if (!order) return { direction: null, why: 'held, as this node does not know its own address' };
+    return { direction: order < 0 ? DIRECTION.OUTBOUND : DIRECTION.INBOUND, why: 'dialed by the lower address' };
+  }
+
+  /**
+   * Which of a crossing pair's two connections this node keeps (#survivorOf).
    * @param {string} peerKey The peer's ip:port.
    * @returns {string|null} DIRECTION.OUTBOUND, DIRECTION.INBOUND or null.
    */
   crossingSurvivor(peerKey) {
-    const order = compareSocketAddresses(this.#ownSocketAddress, peerKey);
-    if (!order) return null;
-    return order < 0 ? DIRECTION.OUTBOUND : DIRECTION.INBOUND;
+    return this.#survivorOf(peerKey).direction;
   }
 
   /**
@@ -1086,9 +1113,7 @@ class FluxPeerManager extends EventEmitter {
    * @private
    */
   #reportCrossing(existing, kept) {
-    const why = this.crossingSurvivor(existing.key)
-      ? 'dialed by the lower address'
-      : 'held, as this node does not know its own address';
+    const { why } = this.#survivorOf(existing.key);
     log.info(`Crossing connections with ${existing.key}: keeping the ${kept} one, ${why}`);
     fluxEventBus.count('peers:crossing', kept);
   }

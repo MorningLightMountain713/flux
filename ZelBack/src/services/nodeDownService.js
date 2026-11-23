@@ -13,6 +13,7 @@ const nodeDownStore = require('./appMessaging/nodeDownStore');
 const messageStore = require('./appMessaging/messageStore');
 const { RECORD_STATE } = nodeDownStore;
 const { RingReconciler } = require('./utils/ringReconciler');
+const { DESIGNATED_DIALER } = require('./utils/peerCapabilities');
 const {
   NodeDownJuror, DROP_REASON, STOP_CLOSE_AGE_MS, STOP_FORWARD_AGE_MS,
 } = require('./utils/nodeDownJuror');
@@ -687,6 +688,26 @@ function onPeerRemoved({
   inDropOrder(socketAddress, () => checked.then(noted));
 }
 
+/**
+ * The owner of a pair's one connection: its designated dialer, when the pair
+ * is a mutual duty and the peer advertises that it holds the pair there too.
+ * Both ends compute it from the list alone. Null otherwise, and the pair keeps
+ * the connection the lower address dialed.
+ * @param {string} peerKey the peer's ip:port
+ * @returns {'self'|'peer'|null}
+ */
+function pairOwner(peerKey) {
+  if (!transport) return null;
+  const peer = transport.peerManager.connectionTo(peerKey);
+  if (!peer?.remoteCapabilities?.has(DESIGNATED_DIALER)) return null;
+  const me = myOutpoint();
+  refreshIndex();
+  const other = index.bySocket.get(normalizeSocketAddress(peerKey));
+  const topology = networkStateService.nodeDownTopology();
+  if (!me || !other || !topology?.designatedDialer) return null;
+  return topology.designatedDialer(me, other);
+}
+
 // A peering counts as a hold once the far end has spoken. The add is the
 // handshake, and a node refusing at the door completes it and hangs up
 // before it says anything: every juror's redial to a listed-but-unconfirmed
@@ -1010,6 +1031,7 @@ function start(injectedTransport) {
   transport.peerManager.on('peer:added', addHandler);
   transport.peerManager.on('peer:answered', answerHandler);
   transport.peerManager.setInboundGate(inboundGate);
+  transport.peerManager.setPairOwner(pairOwner);
 
   unsubscribeFloorDown = capabilities.onDown('peersAboveFloor', onFloorLost);
   unsubscribeFloorUp = capabilities.onUp('peersAboveFloor', maybeReturn);
@@ -1048,6 +1070,7 @@ function stop() {
   unreachableSinceMs = null;
   prunedFingerprint = undefined;
   if (transport) transport.peerManager.setInboundGate(null);
+  if (transport) transport.peerManager.setPairOwner(null);
   dropHandler = null;
   addHandler = null;
   if (reconciler) reconciler.stop();

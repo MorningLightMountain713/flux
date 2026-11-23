@@ -6,6 +6,7 @@ const { DIAL_PLAN } = require('./flapLadder');
 const log = require('../../lib/log');
 const fluxEventBus = require('./fluxEventBus');
 const { extractIp } = require('./socketAddressUtils');
+const { DESIGNATED_DIALER } = require('./peerCapabilities');
 
 // The rings maintenance loop: reconcile, do not discover.
 // duties(me) is a pure function of the committed list, so there is nothing to
@@ -41,9 +42,6 @@ const DUTY_STATE = Object.freeze({
   PEER_DIALS: 'peer_dials',
 });
 
-// The capability a peer advertises when it dials a mutual duty only as the
-// pair's designated dialer.
-const DESIGNATED_DIALER = 'designatedDialer';
 
 class RingReconciler {
   /** @type {object} */
@@ -61,8 +59,8 @@ class RingReconciler {
   /** @type {Map<string, number>} outpoint → failed dials in a row */
   #failedDials = new Map();
 
-  /** @type {Set<string>} duties whose peer advertised DESIGNATED_DIALER while held */
-  #peerDialsByRule = new Set();
+  /** @type {Set<string>} mutual duties whose peer advertised DESIGNATED_DIALER while held */
+  #followsRule = new Set();
 
   /** @type {Map<string, {state: string}>} socket address → authenticated-link dial */
   #links = new Map();
@@ -91,7 +89,9 @@ class RingReconciler {
    * @param {(socketAddress: string) => boolean} deps.isHeld a connection exists, either direction
    * @param {(socketAddress: string) => ('outbound'|'inbound'|null)} deps.heldDirection
    * @param {(socketAddress: string) => boolean} deps.mayDial per-target backoff gate
-   * @param {(socketAddress: string, opts: {witness: boolean}) => Promise<boolean>} deps.dial
+   * @param {(socketAddress: string, opts: {witness: boolean, replaceHeld?: boolean}) => Promise<boolean>} deps.dial
+   *   replaceHeld: dial a peer held inbound, for the crossing to keep this
+   *   node's connection
    *   resolves true on an established connection, false on a resolved failure
    * @param {(socketAddress: string, reason: string) => void} deps.drop close a held connection
    * @param {(socketAddress: string) => void} deps.ask request an inbound dial-back
@@ -367,28 +367,28 @@ class RingReconciler {
         current.set(duty.outpoint, { state: DUTY_STATE.STOOD_DOWN, socketAddress, writtenOff: true });
         return;
       }
-      // A mutual duty the peer is the designated dialer of is the peer's to open,
-      // once the peer has shown it dials by that rule: not dialed here, and a
-      // connection this node opened to it is let go for the peer's. A peer not
-      // known to follow the rule is dialed as any duty is.
-      if (topology.designatedDialer && topology.designatedDialer(myOutpoint, duty.outpoint) === 'peer') {
-        if (this.#deps.isHeld(socketAddress)) {
-          if (this.#deps.peerAdvertises && this.#deps.peerAdvertises(socketAddress, DESIGNATED_DIALER)) {
-            this.#peerDialsByRule.add(duty.outpoint);
-          } else {
-            this.#peerDialsByRule.delete(duty.outpoint);
-          }
+      // A mutual duty's one connection is its designated dialer's, once the peer
+      // has shown it follows that rule; a peer not known to follow it is dialed
+      // as any duty is. The peer's: not dialed here, and a connection this node
+      // holds stays until the peer's replaces it. This node's: a connection the
+      // peer opened is replaced by this node's own, swapped in one step by the
+      // crossing (FluxPeerManager.crossingSurvivor), so the pair is never
+      // without one.
+      const dialer = topology.designatedDialer ? topology.designatedDialer(myOutpoint, duty.outpoint) : null;
+      if (dialer !== null && this.#deps.isHeld(socketAddress)) {
+        if (this.#deps.peerAdvertises && this.#deps.peerAdvertises(socketAddress, DESIGNATED_DIALER)) {
+          this.#followsRule.add(duty.outpoint);
+        } else {
+          this.#followsRule.delete(duty.outpoint);
         }
-        if (this.#peerDialsByRule.has(duty.outpoint)) {
-          if (this.#deps.isHeld(socketAddress) && this.#deps.heldDirection(socketAddress) === 'outbound') {
-            this.#deps.drop(socketAddress, 'mutual duty: the peer is its designated dialer');
-            current.set(duty.outpoint, { state: DUTY_STATE.PEER_DIALS, socketAddress, writtenOff: true });
-            return;
-          }
-          if (!this.#deps.isHeld(socketAddress)) {
-            current.set(duty.outpoint, { state: DUTY_STATE.PEER_DIALS, socketAddress, writtenOff: true });
-            return;
-          }
+      }
+      if (this.#followsRule.has(duty.outpoint)) {
+        if (dialer === 'peer' && !this.#deps.isHeld(socketAddress)) {
+          current.set(duty.outpoint, { state: DUTY_STATE.PEER_DIALS, socketAddress, writtenOff: true });
+          return;
+        }
+        if (dialer === 'self' && this.#deps.isHeld(socketAddress) && this.#deps.heldDirection(socketAddress) === 'inbound') {
+          this.#deps.dial(socketAddress, { witness: true, replaceHeld: true }).catch(() => {});
         }
       }
       if (this.#deps.isHeld(socketAddress)) {
@@ -427,7 +427,7 @@ class RingReconciler {
       }
     });
     this.#duties = current;
-    for (const records of [this.#dutiesHeld, this.#failedDials, this.#peerDialsByRule]) {
+    for (const records of [this.#dutiesHeld, this.#failedDials, this.#followsRule]) {
       for (const outpoint of records.keys()) {
         if (!current.has(outpoint)) records.delete(outpoint);
       }
@@ -502,5 +502,4 @@ class RingReconciler {
 module.exports = {
   RingReconciler,
   DUTY_STATE,
-  DESIGNATED_DIALER,
 };

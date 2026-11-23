@@ -2218,6 +2218,31 @@ describe('FluxPeerManager tests', () => {
       expect(far.newcomerReplaces(nearPeer(DIRECTION.OUTBOUND), DIRECTION.INBOUND), 'there, 1.1.1.1\'s dial beats the held own dial').to.equal(true);
       expect(far.newcomerReplaces(nearPeer(DIRECTION.INBOUND), DIRECTION.OUTBOUND), 'there, the held 1.1.1.1 dial stays').to.equal(false);
     });
+
+    it('keeps the owner\'s connection when the pair owner rule names one, the lower address\'s when it names none', () => {
+      manager.setOwnSocketAddress('1.1.1.1:16127');
+      const owners = new Map([['8.8.8.8:16127', 'peer'], ['9.9.9.9:16127', 'self']]);
+      manager.setPairOwner((peerKey) => owners.get(peerKey) ?? null);
+      expect(manager.crossingSurvivor('8.8.8.8:16127'), 'the peer owns it, though this node has the lower address').to.equal(DIRECTION.INBOUND);
+      expect(manager.crossingSurvivor('9.9.9.9:16127')).to.equal(DIRECTION.OUTBOUND);
+      expect(manager.crossingSurvivor('7.7.7.7:16127'), 'no owner: the lower address').to.equal(DIRECTION.OUTBOUND);
+      manager.setPairOwner(null);
+      expect(manager.crossingSurvivor('8.8.8.8:16127')).to.equal(DIRECTION.OUTBOUND);
+    });
+
+    it('settles an owned pair on the owner\'s connection at both ends, whichever end has the lower address', () => {
+      // 8.8.8.8 owns the pair: here it is the peer, there it is the node itself.
+      manager.setOwnSocketAddress('1.1.1.1:16127');
+      manager.setPairOwner(() => 'peer');
+      expect(manager.newcomerReplaces(peer(DIRECTION.OUTBOUND), DIRECTION.INBOUND), 'here, the owner\'s dial replaces the held own dial').to.equal(true);
+      expect(manager.newcomerReplaces(peer(DIRECTION.INBOUND), DIRECTION.OUTBOUND), 'here, the held owner\'s dial stays').to.equal(false);
+      const far = new FluxPeerManager();
+      far.setOwnSocketAddress('8.8.8.8:16127');
+      far.setPairOwner(() => 'self');
+      const nearPeer = (direction) => ({ key: '1.1.1.1:16127', direction, isAlive: true });
+      expect(far.newcomerReplaces(nearPeer(DIRECTION.INBOUND), DIRECTION.OUTBOUND), 'there, its own dial replaces the held one').to.equal(true);
+      expect(far.newcomerReplaces(nearPeer(DIRECTION.OUTBOUND), DIRECTION.INBOUND), 'there, its own held dial stays').to.equal(false);
+    });
   });
 
   describe('resolveCrossing: one report per crossing', () => {

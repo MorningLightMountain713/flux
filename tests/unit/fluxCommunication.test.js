@@ -1339,6 +1339,44 @@ describe('fluxCommunication tests', () => {
       await waitFor(() => held.readyState === WebSocket.CLOSED, 5000);
     });
 
+    it('the owner of a pair dials a peer it holds inbound and swaps its own connection in, though the peer has the lower address', async () => {
+      peerManager.setOwnSocketAddress('200.1.1.1:16127');
+      peerManager.setPairOwner(() => 'self');
+      peerManager.add(held, '127.0.0.1', port, { source: PEER_SOURCE.INBOUND });
+      const original = peerManager.get(key);
+      const counts = [];
+      const onAdded = () => counts.push(peerManager.getNumberOfPeers());
+      peerManager.on('peerConnected', onAdded);
+      try {
+        const dialAccepted = nextServerSocket();
+        const settled = [];
+        await fluxCommunication.initiateAndHandleConnection(key, PEER_SOURCE.DETERMINISTIC, { replaceHeld: true, onSettle: (r) => settled.push(r) });
+        await dialAccepted;
+        await waitFor(() => peerManager.outboundCount === 1, 5000);
+
+        expect(peerManager.get(key)).to.not.equal(original);
+        expect(peerManager.get(key).direction).to.equal('outbound');
+        expect(peerManager.inboundCount).to.equal(0);
+        expect(counts, 'the pair is held throughout').to.deep.equal([1]);
+        expect(settled).to.deep.equal([true]);
+      } finally {
+        peerManager.removeListener('peerConnected', onAdded);
+        peerManager.setPairOwner(null);
+      }
+    });
+
+    it('a dial to a peer held outbound is not made again, replaceHeld or not', async () => {
+      const ws = await connectWs();
+      ws.on = sinon.stub();
+      peerManager.add(ws, '127.0.0.1', port, { source: PEER_SOURCE.DETERMINISTIC });
+      expect(peerManager.get(key).direction).to.equal('outbound');
+      const settled = [];
+      await fluxCommunication.initiateAndHandleConnection(key, PEER_SOURCE.DETERMINISTIC, { replaceHeld: true, onSettle: (r) => settled.push(r) });
+      expect(settled).to.deep.equal([true]);
+      expect(peerManager.isPending(key)).to.equal(false);
+      ws.close();
+    });
+
     it('a dial opening into a live held inbound closes itself when the peer has the lower address', async () => {
       peerManager.setOwnSocketAddress('200.1.1.1:16127');
       const resolve = sinon.spy(peerManager, 'resolveCrossing');

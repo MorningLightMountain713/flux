@@ -54,8 +54,10 @@ function makeWorld({
     isHeld: (socketAddress) => world.held.has(socketAddress),
     heldDirection: (socketAddress) => world.held.get(socketAddress) || null,
     mayDial: (socketAddress) => !world.backoff.has(socketAddress),
-    dial: (socketAddress, { witness }) => new Promise((resolve) => {
-      world.dials.push({ socketAddress, witness, resolve });
+    dial: (socketAddress, { witness, replaceHeld }) => new Promise((resolve) => {
+      world.dials.push({
+        socketAddress, witness, ...(replaceHeld ? { replaceHeld } : {}), resolve,
+      });
     }),
     drop: (socketAddress) => {
       world.drops.push(socketAddress);
@@ -486,16 +488,23 @@ describe('ringReconciler', () => {
   });
 
   describe('a mutual duty the peer is the designated dialer of', () => {
-    it('lets go of a connection it opened to a peer that dials by the rule, and does not dial it again', async () => {
+    it('keeps a connection it opened to a peer that dials by the rule until the peer\'s replaces it, and never dials it', async () => {
       const world = makeWorld({ duties: ['p:0'], peerDials: ['p:0'], advertises: ['addr-p:0'] });
       world.inbound = 99;
       world.held.set('addr-p:0', 'outbound');
       reconciler = makeReconciler(world);
       await tick();
 
-      expect(world.drops).to.deep.equal(['addr-p:0']);
+      expect(world.drops).to.deep.equal([]);
+      expect(reconciler.snapshot().duties['p:0']).to.equal('connected');
+      world.held.set('addr-p:0', 'inbound'); // the peer's connection, swapped in by the crossing
+      await reconciler.schedule('peer-added');
+      await tick();
+      expect(reconciler.snapshot().duties['p:0']).to.equal('connected');
+      world.held.delete('addr-p:0');
       await reconciler.schedule('peer-removed');
       await tick();
+      expect(world.drops).to.deep.equal([]);
       expect(world.dials.map((d) => d.socketAddress)).to.not.include('addr-p:0');
       expect(reconciler.snapshot().duties['p:0']).to.equal('peer_dials');
     });
@@ -522,6 +531,21 @@ describe('ringReconciler', () => {
       expect(world.dials.map((d) => d.socketAddress)).to.deep.equal(['addr-p:0']);
       expect(world.drops).to.deep.equal([]);
       expect(reconciler.snapshot().duties['q:0']).to.equal('connected');
+    });
+
+    it('replaces a connection the peer opened to a pair it is the designated dialer of with its own, keeping the pair held meanwhile', async () => {
+      const world = makeWorld({ duties: ['s:0', 'r:0'], advertises: ['addr-s:0'] });
+      world.inbound = 99;
+      world.held.set('addr-s:0', 'inbound');
+      world.held.set('addr-r:0', 'inbound'); // a peer not known to follow the rule
+      reconciler = makeReconciler(world);
+      await tick();
+
+      expect(world.drops).to.deep.equal([]);
+      expect(world.dials.map(({ socketAddress, witness, replaceHeld }) => ({ socketAddress, witness, replaceHeld })))
+        .to.deep.equal([{ socketAddress: 'addr-s:0', witness: true, replaceHeld: true }]);
+      expect(reconciler.snapshot().duties['s:0']).to.equal('connected');
+      expect(reconciler.snapshot().duties['r:0']).to.equal('connected');
     });
 
     it('dials the mutual duties it is the designated dialer of', async () => {

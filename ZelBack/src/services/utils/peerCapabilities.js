@@ -14,6 +14,9 @@ const linkCrypto = require('./linkCrypto');
  * drives its matrix off this list, and a capability added without a case is a
  * failing suite rather than a gap nobody notices.
  */
+// The capability of a peer that holds a mutual duty on its designated dialer.
+const DESIGNATED_DIALER = 'designatedDialer';
+
 const FLUX_CAPABILITIES = Object.freeze([
   'transmissionTimestamps',
   'peerExchange',
@@ -53,11 +56,11 @@ const FLUX_CAPABILITIES = Object.freeze([
   // last naming the hashes it does not hold. A peer that does not claim it is
   // asked by v2, one message per hash.
   'appMessageBatch',
-  // This build dials a mutual duty only when it is the pair's designated dialer
-  // (PeerRings.designatedDialer), and lets go of a connection it opened to a pair
-  // the peer dials. A peer that does not claim it keeps whichever connection
-  // established first.
-  'designatedDialer',
+  // This build holds a mutual duty's one connection on its designated dialer
+  // (PeerRings.designatedDialer): a crossing keeps the dialer's connection, and
+  // the dialer replaces one the peer opened with its own. A pair with a peer
+  // that does not claim it keeps the connection the lower address dialed.
+  DESIGNATED_DIALER,
 ]);
 
-module.exports = { FLUX_CAPABILITIES };
+module.exports = { FLUX_CAPABILITIES, DESIGNATED_DIALER };

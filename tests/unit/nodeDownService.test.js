@@ -123,6 +123,8 @@ function makeHarness(opts = {}) {
     get: () => undefined,
     shouldAttemptConnection: () => false,
     setInboundGate: sinon.stub(),
+    setPairOwner: sinon.stub(),
+    connectionTo: () => undefined,
     inboundCount: 99,
     allPeersDown: () => false,
     networkHealthMonitor: null,
@@ -456,6 +458,29 @@ describe('nodeDownService', () => {
       expect(transport.peerManager.setInboundGate.firstCall.args[0]).to.be.a('function');
       service.stop();
       expect(transport.peerManager.setInboundGate.lastCall.args[0]).to.equal(null);
+    });
+
+    it('start installs the pair owner rule: a mutual duty\'s designated dialer, for a peer that advertises it; stop removes it', async () => {
+      const harness = makeHarness();
+      withDuty(harness);
+      const { service, transport, networkStateServiceStub } = harness;
+      const topology = networkStateServiceStub.nodeDownTopology();
+      networkStateServiceStub.nodeDownTopology = () => ({
+        ...topology,
+        designatedDialer: (me, other) => (me === 'me:0' && other === DUTY_OUTPOINT ? 'peer' : null),
+      });
+      let advertised = new Set(['designatedDialer']);
+      transport.peerManager.connectionTo = (key) => (key === DUTY_IP ? { remoteCapabilities: advertised } : undefined);
+      service.start(transport);
+      await tick();
+      const owner = transport.peerManager.setPairOwner.firstCall.args[0];
+
+      expect(owner(DUTY_IP)).to.equal('peer');
+      expect(owner('10.9.9.9:16127'), 'a peer not held').to.equal(null);
+      advertised = new Set();
+      expect(owner(DUTY_IP), 'a peer that does not advertise the rule').to.equal(null);
+      service.stop();
+      expect(transport.peerManager.setPairOwner.lastCall.args[0]).to.equal(null);
     });
 
     it('the gate refuses a listed subject under lockout and admits everyone else — a placement freeze refuses nobody', async () => {

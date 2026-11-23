@@ -2268,7 +2268,9 @@ async function initiateAndHandleConnection(connection, source = PEER_SOURCE.RAND
   const port = extractPort(connection);
   // onSettle reports how the dial resolved: true connected, false failed,
   // null indeterminate (no dial was made — retry later, no evidence gained).
-  const { onSettle } = dialOptions;
+  // replaceHeld dials a peer held inbound: the crossing then keeps whichever
+  // connection the pair's rule names (peerManager.crossingSurvivor).
+  const { onSettle, replaceHeld = false } = dialOptions;
   try {
     // Once the stop has begun nothing is dialed: the connection would only
     // land after the held ones were announced, and a duty learns nothing
@@ -2294,7 +2296,7 @@ async function initiateAndHandleConnection(connection, source = PEER_SOURCE.RAND
       return;
     }
     const key = `${ip}:${port}`;
-    if (peerManager.has(key)) {
+    if (peerManager.has(key) && !(replaceHeld && peerManager.get(key)?.direction === DIRECTION.INBOUND)) {
       if (onSettle) onSettle(DIAL_RESULT.HELD);
       return;
     }
@@ -2740,7 +2742,7 @@ function startDiscovery() {
   discoveryRunning = true;
   fluxEventBus.publish('discovery:started', {});
   nodeDownService.start({
-    dial: (socketAddress, { witness } = {}) => new Promise((resolve) => {
+    dial: (socketAddress, { witness, replaceHeld } = {}) => new Promise((resolve) => {
       // Reciprocal duties mean both ends often owe the same pair a dial at
       // the same instant (a fleet boot, a shared drop). A small random
       // delay breaks the symmetry so the crossing race — both connections
@@ -2751,7 +2753,7 @@ function startDiscovery() {
         initiateAndHandleConnection(
           socketAddress,
           witness ? PEER_SOURCE.DETERMINISTIC : PEER_SOURCE.RANDOM,
-          { onSettle: resolve },
+          { onSettle: resolve, replaceHeld },
         );
       }, Math.floor(Math.random() * DIAL_JITTER_MS));
     }),
