@@ -37,6 +37,7 @@ const dockerService = require('../dockerService');
 const syncthingFolderStateMachine = require('../appMonitoring/syncthingFolderStateMachine');
 const syncthingService = require('../syncthingService');
 const nodeDownStore = require('../appMessaging/nodeDownStore');
+const nodeDownService = require('../nodeDownService');
 const syncthingIgnorePolicy = require('../appSystem/syncthingIgnorePolicy');
 const leavingCopy = require('./leavingCopy');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
@@ -272,6 +273,33 @@ async function departingDevices() {
 }
 
 /**
+ * findSyncedPeer, held to a peer whose FluxOS answers the probe a juror makes.
+ * A machine going down stops its FluxOS first and its syncthing last, so for a
+ * while its syncthing is connected and reports every folder complete; until it
+ * answers again, or is certified and so departing, it is no proof that a copy
+ * is held elsewhere. A peer that does not answer is passed over for the next.
+ *
+ * @param {string} folderId
+ * @param {{exclude?: Set<string>}} [options] device ids findSyncedPeer passes over
+ * @returns {Promise<{deviceID: string, globalBytes: number}|null>}
+ */
+async function answeringSyncedPeer(folderId, { exclude = new Set() } = {}) {
+  const skip = new Set(exclude);
+  const names = new Map(((await syncthingService.getConfigDevices()) ?? []).map(({ deviceID, name }) => [deviceID, name]));
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop
+    const peer = await syncthingFolderStateMachine.findSyncedPeer(folderId, { exclude: skip });
+    if (!peer) return null;
+    const socketAddress = names.get(peer.deviceID);
+    // eslint-disable-next-line no-await-in-loop
+    const answers = socketAddress ? await nodeDownService.probe(socketAddress).catch(() => false) : false;
+    if (answers) return peer;
+    log.info(`giveUp - ${folderId}: ${socketAddress ?? peer.deviceID} holds it in full but its FluxOS does not answer; not counted`);
+    skip.add(peer.deviceID);
+  }
+}
+
+/**
  * Whether this node's copy of a component's folder holds nothing of the owner's,
  * scoped by the folder's own ignore lines.
  *
@@ -312,7 +340,7 @@ async function removalSafety(appName, reason, { isElectedPrimary, isComponentRun
       return row ? row.spec : null;
     },
     getInstalledDeployment: deploymentProvider.getInstalledDeployment,
-    findSyncedPeer: syncthingFolderStateMachine.findSyncedPeer,
+    findSyncedPeer: answeringSyncedPeer,
     folderHoldsNothing: copyHoldsNothing,
     isElectedPrimary,
     isComponentRunningLocally: runningLocally,
@@ -326,7 +354,7 @@ async function removalSafety(appName, reason, { isElectedPrimary, isComponentRun
   const attempted = safety.stop;
   const attempt = await leavingCopy.stopAndProve(attempted, async ({ folderId, deployComp }) => {
     const exclude = await departingDevices();
-    return Boolean(await syncthingFolderStateMachine.findSyncedPeer(folderId, { exclude }))
+    return Boolean(await answeringSyncedPeer(folderId, { exclude }))
       || copyHoldsNothing(folderId, deployComp);
   });
   fluxEventBus.publish('giveUp:attempt', {
@@ -774,6 +802,6 @@ module.exports = {
   isStandingDown,
   forgetStandDowns,
   checkAndGiveUpAnApp, surplusVerdict, evacuationVerdict, writerComponent,
-  isComponentRunningLocally, departingDevices, copyHoldsNothing, removalSafety, GiveUpReason,
+  isComponentRunningLocally, departingDevices, answeringSyncedPeer, copyHoldsNothing, removalSafety, GiveUpReason,
   repairIfStrandedOnRefusal,
 };

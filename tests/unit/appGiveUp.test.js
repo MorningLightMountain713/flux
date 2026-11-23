@@ -19,6 +19,7 @@ const strandedIndex = require('../../ZelBack/src/services/appMonitoring/stranded
 const deploymentProvider = require('../../ZelBack/src/services/appRuntime/deploymentProvider');
 const syncthingService = require('../../ZelBack/src/services/syncthingService');
 const nodeDownStore = require('../../ZelBack/src/services/appMessaging/nodeDownStore');
+const nodeDownService = require('../../ZelBack/src/services/nodeDownService');
 const leavingCopy = require('../../ZelBack/src/services/appLifecycle/leavingCopy');
 const syncthingIgnorePolicy = require('../../ZelBack/src/services/appSystem/syncthingIgnorePolicy');
 const syncthingFolderStateMachine = require('../../ZelBack/src/services/appMonitoring/syncthingFolderStateMachine');
@@ -873,5 +874,45 @@ describe('appGiveUp - departingDevices', () => {
     syncthingService.getConfigDevices.rejects(new Error('syncthing unreachable'));
 
     await expect(appGiveUp.departingDevices()).to.be.rejectedWith('syncthing unreachable');
+  });
+});
+
+describe('appGiveUp - answeringSyncedPeer', () => {
+  let findSyncedPeer;
+  let answers;
+
+  beforeEach(() => {
+    sinon.stub(syncthingService, 'getConfigDevices').resolves([
+      { deviceID: 'LEAVING', name: '5.5.5.5:16127' },
+      { deviceID: 'STAYING', name: '6.6.6.6:16127' },
+      { deviceID: 'NAMELESS', name: 'not-an-address' },
+    ]);
+    answers = new Set(['6.6.6.6:16127']);
+    sinon.stub(nodeDownService, 'probe').callsFake(async (socketAddress) => answers.has(socketAddress));
+    const order = ['LEAVING', 'NAMELESS', 'STAYING'];
+    findSyncedPeer = sinon.stub(syncthingFolderStateMachine, 'findSyncedPeer').callsFake(async (folderId, { exclude }) => {
+      const deviceID = order.find((id) => !exclude.has(id));
+      return deviceID ? { deviceID, globalBytes: 10 } : null;
+    });
+  });
+
+  afterEach(() => sinon.restore());
+
+  it('passes over a full peer whose FluxOS does not answer, and takes the next that does', async () => {
+    expect(await appGiveUp.answeringSyncedPeer('f1', { exclude: new Set(['GONE']) })).to.deep.equal({ deviceID: 'STAYING', globalBytes: 10 });
+    sinon.assert.calledWith(nodeDownService.probe, '5.5.5.5:16127');
+    expect([...findSyncedPeer.lastCall.args[1].exclude].sort()).to.deep.equal(['GONE', 'LEAVING', 'NAMELESS']);
+  });
+
+  it('answers null when no full peer\'s FluxOS answers', async () => {
+    answers = new Set();
+
+    expect(await appGiveUp.answeringSyncedPeer('f1')).to.equal(null);
+  });
+
+  it('counts a probe that throws as no answer', async () => {
+    nodeDownService.probe.rejects(new Error('not started'));
+
+    expect(await appGiveUp.answeringSyncedPeer('f1')).to.equal(null);
   });
 });
