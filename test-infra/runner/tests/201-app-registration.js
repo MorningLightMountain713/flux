@@ -8,6 +8,7 @@ import { buildAppSpec, registerApp, registerAndConfirm, checkPermanentSpec } fro
 import { startTicker, advanceBlock } from '../framework/daemon-control.js';
 import { waitForDaemonReady, waitFor, waitForBlockProcessed, waitForNodeStatus } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
+import { waitForCapabilityState } from '../framework/capability-state.js';
 
 let env;
 
@@ -22,6 +23,8 @@ describe('App registration', function () {
     await env.startDiscovery();
     await env.clients[0].waitForEvent('peers:added', (d) => d.total >= 6, 120000);
     await startTicker();
+    // A peer the admission quorum asks refuses an app message until its registry is built.
+    await Promise.all(env.clients.map((c) => waitForCapabilityState(c, 'appRegistryConsistent', 'up', { timeout: 180000 })));
   });
 
   after(async function () {
