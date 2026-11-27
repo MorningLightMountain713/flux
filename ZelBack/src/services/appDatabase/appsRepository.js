@@ -395,7 +395,8 @@ function buildAppLocationPipeline({
 }) {
   const escapedName = appname ? appname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : null;
   const nameMatch = escapedName ? new RegExp(`^${escapedName}$`, 'i') : null;
-  const removalNameFilter = nameMatch ? [{ $match: { 'data.appName': nameMatch } }] : [];
+  // A removal names its apps: version 1 one (data.appName), version 2 a list (data.apps).
+  const removalNameFilter = nameMatch ? [{ $match: { $or: [{ 'data.appName': nameMatch }, { 'data.apps': nameMatch }] } }] : [];
 
   const base = {
     $or: [
@@ -462,7 +463,9 @@ function buildAppLocationPipeline({
         removals: [
           { $match: { type: 'appremoved' } },
           ...removalNameFilter,
-          { $group: { _id: { ip: '$ip', name: '$data.appName' }, removedAt: { $max: '$broadcastedAt' } } },
+          { $project: { ip: 1, broadcastedAt: 1, names: { $ifNull: ['$data.apps', ['$data.appName']] } } },
+          { $unwind: '$names' },
+          { $group: { _id: { ip: '$ip', name: '$names' }, removedAt: { $max: '$broadcastedAt' } } },
         ],
         shutdowns: [
           // nodedown rides the same override as the others: an announcement

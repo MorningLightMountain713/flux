@@ -1475,8 +1475,18 @@ describe('registryManager tests', () => {
       dedupKey: `appremoved:${appName}`,
       broadcastedAt: new Date(broadcastedAt),
       expireAt: standing,
-      appNameLower: appName.toLowerCase(),
+      removedNames: [appName.toLowerCase()],
       data: { appName },
+      envelope: { pubKey: key },
+    });
+    const removalOfSeveral = (ip, key, apps, broadcastedAt) => ({
+      ip,
+      type: 'appremoved',
+      dedupKey: `appremoved:${ip}:${broadcastedAt}`,
+      broadcastedAt: new Date(broadcastedAt),
+      expireAt: standing,
+      removedNames: apps.map((appName) => appName.toLowerCase()),
+      data: { version: 2, apps },
       envelope: { pubKey: key },
     });
 
@@ -1519,6 +1529,15 @@ describe('registryManager tests', () => {
       const holders = await registryManager.signedHoldersOf('myapp', AT);
 
       expect(holders.map((holder) => holder.key)).to.deep.equal(['k2']);
+    });
+
+    it('drops a key that signed a removal naming the app among several', async () => {
+      await database.collection(eventsCollection).insertMany([
+        report('1.1.1.1:16127', 'k1', ['myapp', 'other'], AT - 5000),
+        removalOfSeveral('1.1.1.1:16127', 'k1', ['other', 'MyApp'], AT - 1000),
+      ]);
+
+      expect(await registryManager.signedHoldersOf('myapp', AT)).to.deep.equal([]);
     });
 
     it('counts only records still standing at the instant judged, whether or not they are swept', async () => {

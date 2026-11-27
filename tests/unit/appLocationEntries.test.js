@@ -74,3 +74,61 @@ describe('what a node itself announced', () => {
     expect(await sinceOf(MOVED_TO, 'both')).to.equal('2026-09-03T00:00:00.000Z');
   });
 });
+
+// A node that removed several apps at once says so in one fluxappremoved naming
+// them all (version 2); each app's location there ends with it.
+describe('a removal naming several apps', () => {
+  before(requireMongo);
+
+  const NODE = '203.0.113.192:16127';
+  const HASH = 'c'.repeat(64);
+  let events;
+
+  const announce = (broadcastedAt, names) => messageStore.storeBatchAppRunningEvents([{
+    version: 1,
+    timestamp: broadcastedAt,
+    pubKey: '02nodekey',
+    signature: 'SIG',
+    data: {
+      type: 'fluxapprunning', version: 2, ip: NODE, broadcastedAt, osUptime: 1, staticIp: false,
+      apps: names.map((name) => ({ name, hash: HASH, runningSince: '2026-10-01T00:00:00.000Z' })),
+    },
+  }]);
+  // The row the removal store writes for a version 2 message.
+  const removeTogether = (broadcastedAt, apps) => events.insertOne({
+    ip: NODE,
+    type: 'appremoved',
+    dedupKey: `appremoved:v2:${broadcastedAt}`,
+    broadcastedAt: new Date(broadcastedAt),
+    expireAt: new Date(broadcastedAt + 3_600_000),
+    removedNames: apps.map((name) => name.toLowerCase()),
+    data: {
+      type: 'fluxappremoved', version: 2, apps, ip: NODE, broadcastedAt,
+    },
+  });
+  const namesAt = async (query) => (await appsRepository.appLocationFromEvents({ ...query, ip: NODE })).map((row) => row.name).sort();
+
+  beforeEach(async () => {
+    await dbHelper.initiateDB();
+    events = dbHelper.databaseConnection().db(config.database.appsglobal.database)
+      .collection(config.database.appsglobal.collections.appStateEvents);
+    await events.deleteMany({ ip: NODE });
+  });
+
+  afterEach(async () => {
+    await events.deleteMany({ ip: NODE });
+  });
+
+  it('ends the location of every app it names, and of no other', async () => {
+    const at = Date.now() - 60_000;
+    await announce(at, ['kept', 'goneone', 'gonetwo']);
+    expect(await namesAt({}), 'fixture: every app announced').to.deep.equal(['goneone', 'gonetwo', 'kept']);
+
+    await removeTogether(at + 10_000, ['goneone', 'gonetwo']);
+
+    expect(await namesAt({})).to.deep.equal(['kept']);
+    expect(await namesAt({ appname: 'gonetwo' })).to.deep.equal([]);
+    expect(await namesAt({ appname: 'kept' })).to.deep.equal(['kept']);
+  });
+});
+

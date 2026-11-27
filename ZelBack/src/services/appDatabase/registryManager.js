@@ -252,7 +252,7 @@ async function signedHoldersOf(appName, atMs) {
       type: 'apprunning', dedupKey: 'v2', 'envelope.pubKey': { $in: keys }, expireAt: standing,
     }, { projection }).toArray(),
     events.find({
-      type: 'appremoved', appNameLower: nameKey, 'envelope.pubKey': { $in: keys }, expireAt: standing,
+      type: 'appremoved', removedNames: nameKey, 'envelope.pubKey': { $in: keys }, expireAt: standing,
     }, { projection }).toArray(),
   ]);
   const newest = new Map();
