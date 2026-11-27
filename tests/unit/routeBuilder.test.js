@@ -77,6 +77,20 @@ describe('routeBuilder', () => {
     ]);
   });
 
+  it('registers a route\'s limit after its cache, so an answer the cache gives is never counted', () => {
+    const chain = chainFor({
+      method: 'get', path: '/x', none: 'test', cache: '30 seconds', limit: { max: 1, busy: 'Busy' }, handler: 'counted#answer',
+    }, surface);
+
+    expect(chain.map((fn) => fn.name)).to.deep.equal(['cache', 'limitConcurrent', '']);
+  });
+
+  it('refuses to register a limit on requests it has no name for', () => {
+    expect(() => chainFor({
+      method: 'get', path: '/x', none: 'test', limit: { max: 1, only: 'nosuch', busy: 'Busy' }, handler: 'counted#answer',
+    }, surface)).to.throw('limits unknown requests nosuch');
+  });
+
   it('registers the inputs after the capability gate and before the cache', () => {
     const chain = chainFor({
       method: 'get', path: '/x/:name', needs: ['daemonReachable'], inputs: { name: 'string' }, cache: '30 seconds', handler: 'counted#answer',

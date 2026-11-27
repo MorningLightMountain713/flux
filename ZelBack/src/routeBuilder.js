@@ -6,7 +6,7 @@ const { load } = require('./lib/moduleLoader');
 const capabilities = require('./services/utils/capabilities');
 const globalState = require('./services/utils/globalState');
 const {
-  asyncRoute, cache, rejectQueryParameters, requireDatabase,
+  asyncRoute, cache, limitConcurrent, rejectQueryParameters, requireDatabase,
 } = require('./services/utils/routeGuards');
 const { alwaysRespond, isLocal, requireHttps } = require('./middlewares');
 const { refuseBannedCaller } = require('./services/appSecurity/clientBans');
@@ -16,10 +16,10 @@ const { inputStage } = require('./lib/routeInputs');
  * Registers a route table on an express app or router.
  *
  * A route is data: its method and path, the capabilities it reads, its guards,
- * its cache and its handler, named as `<module under services/>#<function>`.
+ * its cache, its limit and its handler, named as `<module under services/>#<function>`.
  * Each route is registered as guards, then the capability gate, then the cache,
- * then the handler, and a handler's module is loaded the first time the route is
- * called, so registering the table loads no service.
+ * then the limit, then the handler, and a handler's module is loaded the first
+ * time the route is called, so registering the table loads no service.
  *
  * A route declares `needs` (the capabilities it reads) or `none` (why it reads
  * none). The gate refuses while any capability in `needs` is down: 503 with
@@ -51,6 +51,29 @@ const REFUSALS = Object.freeze({
 });
 
 const DEFAULT_RETRY_AFTER_SECONDS = 15;
+
+// The requests a route's limit counts, by the name its `limit.only` gives; the
+// rest pass straight through.
+const LIMITED = Object.freeze({
+  // A permanent message lookup without a hash builds its whole answer in memory.
+  withoutMessageHash: (req) => !(req.params.hash || req.query.hash),
+});
+
+/**
+ * The limit a route declares: at most `max` of the requests it counts at once,
+ * `perCaller` of them from one caller, a request over either answered 503 with
+ * `busy`. Placed after the cache, so an answer the cache gives is never counted.
+ * @param {object} route a route table entry with `limit: {max, perCaller?, only?, busy}`
+ * @returns {Function} express middleware
+ */
+function limitFor(route) {
+  const {
+    max, perCaller, only, busy,
+  } = route.limit;
+  const limited = only === undefined ? undefined : LIMITED[only];
+  if (only !== undefined && !limited) throw new Error(`route ${route.method.toUpperCase()} ${route.path} limits unknown requests ${only}`);
+  return limitConcurrent(max, busy, { limited, perCaller });
+}
 
 // A capability a route counts as up on other evidence. appStateSynced: once
 // the state-sync block timer has run out (appSyncFallbackMinutes), the node has
@@ -108,7 +131,7 @@ function handlerFor(ref, baseDir = SERVICES_DIR) {
 
 /**
  * The middleware chain a route registers, in order: its guards, the capability
- * gate, its inputs (lib/routeInputs), its cache, its handler.
+ * gate, its inputs (lib/routeInputs), its cache, its limit, its handler.
  * @param {object} route a route table entry
  * @param {{refuse: Function, reject?: Function, jsonBody?: boolean, baseDir?: string, guards?: object}} surface
  *   the surface's refusal of a route that is down, its refusal of a request whose
@@ -129,6 +152,7 @@ function chainFor(route, {
   if (inputs && !reject) throw new Error(`route ${route.method.toUpperCase()} ${route.path} declares inputs on a surface that cannot refuse one`);
   if (inputs) chain.push(inputs);
   if (route.cache) chain.push(cache(route.cache));
+  if (route.limit) chain.push(limitFor(route));
   chain.push(asyncRoute(handlerFor(route.handler, baseDir)));
   return chain;
 }

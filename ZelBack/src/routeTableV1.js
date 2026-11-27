@@ -239,7 +239,22 @@ module.exports = [
   { method: 'get', path: '/apps/fluxusage', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/appQueryService#fluxUsageAPI' },
   { method: 'get', path: '/apps/appsresources', none: NONE.OWN_ANSWER, cache: '30 seconds', handler: 'appQuery/resourceQueryService#appsResourcesApi' },
   { method: 'get', path: '/apps/temporarymessages/:hash?', none: NONE.OWN_ANSWER, cache: '5 seconds', inputs: { hash: 'string?' }, handler: 'appMessaging/messageVerifier#getAppsTemporaryMessages' },
-  { method: 'get', path: '/apps/permanentmessages/:hash?/:owner?/:appname?', none: NONE.OWN_ANSWER, cache: '2 minutes', inputs: { hash: 'string?', owner: 'string?', appname: 'string?' }, handler: 'appMessaging/messageVerifier#getAppsPermanentMessages' },
+  // A lookup without a hash builds its whole answer in memory, so a node builds one at a time.
+  {
+    method: 'get',
+    path: '/apps/permanentmessages/:hash?/:owner?/:appname?',
+    none: NONE.OWN_ANSWER,
+    cache: '2 minutes',
+    inputs: { hash: 'string?', owner: 'string?', appname: 'string?' },
+    limit: { max: 1, only: 'withoutMessageHash', busy: 'This node is already answering a permanent message query' },
+    handler: 'appMessaging/messageVerifier#getAppsPermanentMessages',
+  },
+  // Streamed from the database as it is read, so it takes no cache: an entry would hold the
+  // whole body in memory. Each log being served keeps a processor core compressing it for its
+  // whole transfer; one caller is served one log at a time, so one caller cannot hold every place.
+  {
+    method: 'get', path: '/apps/permanentmessagesbyheight', none: NONE.OWN_ANSWER, limit: { max: 4, perCaller: 1, busy: 'This node is already serving as many message logs as it allows' }, handler: 'appMessaging/permanentMessageLog#getPermanentMessagesByHeightAPI',
+  },
   { method: 'get', path: '/apps/ingressattestations/byapp/:name', none: NONE.OWN_ANSWER, inputs: { name: 'string' }, handler: 'appMessaging/messageVerifier#getIngressAttestationsByApp' },
   { method: 'get', path: '/apps/ingressattestations/:hash?', none: NONE.OWN_ANSWER, inputs: { hash: 'string' }, handler: 'appMessaging/messageVerifier#getIngressAttestations' },
   { method: 'get', path: '/apps/globalappsspecifications/:hash?/:owner?/:appname?', needs: APP_REGISTRY, cache: '30 seconds', inputs: { hash: 'string?', owner: 'string?', appname: 'string?' }, handler: 'appDatabase/registryManager#getGlobalAppsSpecifications' },
