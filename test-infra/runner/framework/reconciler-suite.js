@@ -614,6 +614,15 @@ export async function bootAndPeer(env, { minOutbound, minInbound, pricing = fals
   );
 
   await startTicker();
+  // A peer the admission quorum asks refuses an app message while its registry is
+  // not built (appRegistryConsistent down), so a suite registering an app straight
+  // after boot waits for every node's. Waited with blocks flowing, which a registry
+  // may need to finish. A node on a release image is not waited for.
+  const releaseImage = new Set(env.releaseImageNodes ?? []);
+  await Promise.all(env.clients
+    .map((client, index) => ({ client, index }))
+    .filter(({ client, index }) => client && !releaseImage.has(index))
+    .map(({ client }) => waitForCapabilityState(client, 'appRegistryConsistent', 'up', { timeout: 180000 })));
   if (pricing) {
     await bootstrapPricing(pricing === true ? {} : pricing);
     // The bootstrap mines two soft-fork gaps of blocks at once, and a node whose
