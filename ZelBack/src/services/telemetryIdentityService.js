@@ -11,6 +11,7 @@ const serviceHelper = require('./serviceHelper');
 const geolocationService = require('./geolocationService');
 const nodeConfirmationService = require('./nodeConfirmationService');
 const telemetrySinkCache = require('./telemetrySinkCache');
+const appRecords = require('./appDatabase/appRecords');
 const { getSpecBackend } = require('./utils/specLibs');
 
 // flux-telemetryd's identity socket. systemd creates it at boot on an Arcane
@@ -181,6 +182,25 @@ function inSendSet(componentName, sink) {
 }
 
 /**
+ * Whether a consumer's otlp sink may route to its collector: always within the
+ * app; to another app only when it is installed here under the consumer's owner,
+ * as every link between apps is honoured. A spec naming another owner's app, or
+ * a name re-registered by another owner, routes nothing.
+ * @param {string} appName the consumer app
+ * @param {object} sink its cached sink
+ * @returns {Promise<boolean>}
+ */
+async function collectorSharesOwner(appName, sink) {
+  if (sink.provider !== 'otlp' || sink.app === undefined) return true;
+  if (String(sink.app).toLowerCase() === String(appName).toLowerCase()) return true;
+  const hosted = appRecords.hostedInstances();
+  const [consumer, collector] = await Promise.all([hosted.byName(appName), hosted.byName(sink.app)]);
+  if (consumer && collector && consumer.owner === collector.owner) return true;
+  log.warn(`telemetry identity: ${sink.app} is not an app of ${appName}'s owner installed here; ${appName} ships nothing to it`);
+  return false;
+}
+
+/**
  * Build the identity a telemetry app's container is announced with. Returns
  * null when the container is not a telemetry app (no cached sink), when its
  * component is outside the sink's send set, or when its otlp sink has no
@@ -194,6 +214,7 @@ async function buildIdentity(rawName, image, region, labels) {
   const cached = telemetrySinkCache.getSink(own.appName);
   if (!cached) return null;
   if (!inSendSet(own.componentName, cached)) return null;
+  if (!(await collectorSharesOwner(own.appName, cached))) return null;
   const sink = wireSink(own.appName, cached);
   if (!sink) return null;
 

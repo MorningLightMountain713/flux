@@ -18,6 +18,8 @@ describe('telemetryIdentityService tests', () => {
   let logStub;
   let collateralStub;
   let eventStreamStub;
+  let ownerOf;
+  let absent;
 
   const datadogSink = { provider: 'datadog', site: 'datadoghq.com', apiKey: 'k1' };
 
@@ -57,6 +59,14 @@ describe('telemetryIdentityService tests', () => {
 
     logStub = { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() };
 
+    // The apps installed here and their owners: every app one owner unless a test
+    // says otherwise, and an app named in `absent` not installed.
+    ownerOf = new Map();
+    absent = new Set();
+    const hostedInstances = {
+      byName: sinon.stub().callsFake(async (name) => (absent.has(name) ? null : { name, owner: ownerOf.get(name) ?? 'alice' })),
+    };
+
     runCommandStub = sinon.stub().resolves({ error: null, stdout: '', stderr: '' });
     collateralStub = sinon.stub().resolves({ txhash: 'ab'.repeat(32) });
     eventStreamStub = { start: sinon.stub().resolves(), stop: sinon.stub() };
@@ -71,6 +81,7 @@ describe('telemetryIdentityService tests', () => {
       './telemetrySinkCache': sinkCacheStub,
       './nodeConfirmationService': { ownCollateral: collateralStub },
       './utils/dockerEventStream': { createDockerEventStream: () => eventStreamStub },
+      './appDatabase/appRecords': { hostedInstances: () => hostedInstances },
     });
   });
 
@@ -278,6 +289,20 @@ describe('telemetryIdentityService tests', () => {
       expect(await service.refreshAgentEndpoint(moved, labelsFor('logstack', 'collector'))).to.equal(true);
       expect((await service.buildIdentity('/fluxweb_shipper', 'img:1', 'NA', labelsFor('shipper', 'web'))).sink.endpoint)
         .to.equal('http://172.23.40.9:4318');
+    });
+
+    it('routes nothing to a collector in another owner\'s app', async () => {
+      sinkCacheStub.seed('shipper', { provider: 'otlp', app: 'logstack', component: 'collector', port: 4318 });
+      ownerOf.set('logstack', 'bob');
+      await service.refreshAgentEndpoint(collectorNet, labelsFor('logstack', 'collector'));
+      expect(await service.buildIdentity('/fluxweb_shipper', 'img:1', 'NA', labelsFor('shipper', 'web'))).to.be.null;
+    });
+
+    it('routes nothing to a collector app not installed here', async () => {
+      sinkCacheStub.seed('shipper', { provider: 'otlp', app: 'logstack', component: 'collector', port: 4318 });
+      await service.refreshAgentEndpoint(collectorNet, labelsFor('logstack', 'collector'));
+      absent.add('logstack');
+      expect(await service.buildIdentity('/fluxweb_shipper', 'img:1', 'NA', labelsFor('shipper', 'web'))).to.be.null;
     });
 
     it('one shared collector serves each consumer at its own declared port', async () => {
