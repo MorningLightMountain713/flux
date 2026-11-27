@@ -587,11 +587,13 @@ export async function waitForReconcileActuated(node, identifier, action, timeout
 
 // The first pass that writes a newly installed g:/r:/s: component's folder: from
 // it the sync layer has taken the component on, its folder created to receive.
+// The folder is the identifier for an app registered on v9, and keeps its 8.x
+// name (flux<identifier>) for one registered before.
 export async function waitForFolderTakenOn(node, identifier, timeout = 60000, opts) {
-  const folder = `flux${identifier}`;
+  const names = [identifier, `flux${identifier}`];
   return node.waitForEvent(
     'syncthing:passComplete',
-    (d) => Array.isArray(d.wrote) && d.wrote.includes(folder),
+    (d) => Array.isArray(d.wrote) && names.some((name) => d.wrote.includes(name)),
     timeout,
     opts,
   );

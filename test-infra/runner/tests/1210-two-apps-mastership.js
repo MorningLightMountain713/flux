@@ -14,7 +14,7 @@ import {
   pauseHostContainer,
   unpauseHostContainer,
 } from '../framework/container.js';
-import { waitFor, waitForAppInstalled, waitForReconcileActuated } from '../framework/wait.js';
+import { waitFor, waitForAppInstalled, waitForFolderTakenOn } from '../framework/wait.js';
 import { grantPlaneDaemon } from '../framework/grant-record.js';
 
 // Two activeStandby apps on the SAME three holders: every other suite runs
@@ -126,7 +126,7 @@ describe('two apps share their holders, and their terms never entangle', functio
       // reset (suite 309's ordering, load-bearing on every step).
       // eslint-disable-next-line no-await-in-loop
       await Promise.all(HOLDERS.map(async (i, k) => {
-        await waitForReconcileActuated(env.clients[i], componentIdentifier(app), 'dataCleared', 60000, { afterId: installAfters[k] });
+        await waitForFolderTakenOn(env.clients[i], componentIdentifier(app), 60000, { afterId: installAfters[k] });
         await seedSyncScopedData(env, name, i);
       }));
       // eslint-disable-next-line no-await-in-loop

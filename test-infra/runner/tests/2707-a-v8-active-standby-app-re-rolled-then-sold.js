@@ -43,7 +43,8 @@ import {
   advanceBlocks, getState, queueAppTx, reorgChain, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
 import {
-  waitFor, waitForChainFollowed, waitForDaemonReady, waitForReconcileActuated, waitForReorganised,
+  waitFor, waitForChainFollowed, waitForDaemonReady, waitForReorganised,
+  waitForFolderTakenOn,
 } from '../framework/wait.js';
 import { generationRecordHash } from '@runonflux/flux-spec';
 
@@ -172,7 +173,7 @@ describe('a v8 activeStandby app re-rolled, then sold', function () {
     await seedGlobalSpec(env, registered, live().filter((i) => i !== first && i !== second));
     await installOnNodes(env, registered, [first, second]);
     await Promise.all([first, second].map(async (i) => {
-      await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 120000, { afterId: markers[i] });
+      await waitForFolderTakenOn(env.clients[i], identifier, 120000, { afterId: markers[i] });
       await seedSyncScopedData(env, name, i);
     }));
     await setSynced({ folder: await appSyncthingFolderId(env.clients[first], name, name) });
@@ -243,7 +244,7 @@ describe('a v8 activeStandby app re-rolled, then sold', function () {
     await waitForDaemonReady(fresh);
     await env.startDiscovery([FRESH]);
     await view.installedEverywhere(sold.spec.hash, [FRESH], 'the fresh node installs the app as sold');
-    await waitForReconcileActuated(fresh, identifier, 'dataCleared', 120000);
+    await waitForFolderTakenOn(fresh, identifier, 120000);
     await seedSyncScopedData(env, name, FRESH);
     await standingEverywhere(null, [FRESH], 'the fresh node stands on the registration');
     expect((await view.containerOn(FRESH)).running, 'the fresh node holds it as a standby').to.equal(false);

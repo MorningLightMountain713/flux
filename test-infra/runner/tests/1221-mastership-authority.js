@@ -18,7 +18,7 @@ import {
   unpauseHostContainer,
 } from '../framework/container.js';
 import {
-  waitFor, waitForAppInstalled, waitForReconcileActuated, assertNoEvent,
+  waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn,
 } from '../framework/wait.js';
 import { advanceBlocks, stopTicker } from '../framework/daemon-control.js';
 import { electMaster, resetFdm, getFdmState } from '../framework/fdm-control.js';
@@ -142,7 +142,7 @@ describe('mastership authority: FluxOS keeps the app up and FDM never decides th
     await seedGlobalSpec(env, app, env.clients.map((_, i) => i).filter((i) => !HOLDERS.includes(i)));
     await Promise.all(HOLDERS.map((i) => waitForAppInstalled(env.clients[i], name, 240000)));
     await Promise.all(HOLDERS.map(async (i, k) => {
-      await waitForReconcileActuated(env.clients[i], componentIdentifier(app), 'dataCleared', 60000, { afterId: installAfters[k] });
+      await waitForFolderTakenOn(env.clients[i], componentIdentifier(app), 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, name, i);
     }));
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });

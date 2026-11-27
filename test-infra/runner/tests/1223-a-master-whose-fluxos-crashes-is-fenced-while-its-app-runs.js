@@ -10,7 +10,7 @@ import { setSynced } from '../framework/syncthing-control.js';
 import {
   appSyncthingFolderId, componentIdentifier, crashFluxos, releaseFluxos, getAppContainerStatus,
 } from '../framework/container.js';
-import { waitFor, waitForAppInstalled, waitForReconcileActuated } from '../framework/wait.js';
+import { waitFor, waitForAppInstalled, waitForFolderTakenOn } from '../framework/wait.js';
 import { grantPlaneDaemon, grantPlaneOverrides, grantVerdict } from '../framework/grant-record.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -77,7 +77,7 @@ describe('a master whose FluxOS crashes while its app runs', function () {
     await installOnNodes(env, app, HOLDERS);
     await Promise.all(HOLDERS.map((i) => waitForAppInstalled(env.clients[i], name, 240000)));
     await Promise.all(HOLDERS.map(async (i, k) => {
-      await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 60000, { afterId: installAfters[k] });
+      await waitForFolderTakenOn(env.clients[i], identifier, 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, name, i);
     }));
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });

@@ -7,7 +7,7 @@ import {
 } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
-import { waitFor, waitForReconcileActuated, START_ACTIONS } from '../framework/wait.js';
+import { waitFor, waitForReconcileActuated, START_ACTIONS, waitForFolderTakenOn } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import {
   isDaemonUp, getDeviceId, getConnectedDevices, getFolders, getFolderStatus, scanFolder,
@@ -153,8 +153,8 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
     // The same on every node: the directory is named by the component identifier,
     // which the app's identity fixes.
     dir = await appDataRoot(env.clients[nodes[0]].container, appName);
-    clearedAt = (await Promise.all(nodes.map((i, k) => waitForReconcileActuated(
-      env.clients[i], identifier, 'dataCleared', 120000, { afterId: installAfters[k] },
+    clearedAt = (await Promise.all(nodes.map((i, k) => waitForFolderTakenOn(
+      env.clients[i], identifier, 120000, { afterId: installAfters[k] },
     )))).map((event) => event.id);
   });
 
@@ -245,7 +245,7 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
     const holderFrom = client.getLastEventId();
     await peer.holdCheckpoint(BEFORE_HOLDINGS, folderId);
     await installOnNodes(env, app, nodes);
-    await waitForReconcileActuated(client, claimIdentifier, 'dataCleared', 120000, { afterId: holderFrom });
+    await waitForFolderTakenOn(client, claimIdentifier, 120000, { afterId: holderFrom });
     await peer.waitForEvent(
       'checkpoint:held', (d) => d.name === BEFORE_HOLDINGS && d.key === folderId, 180000, { afterId: peerFrom },
     );

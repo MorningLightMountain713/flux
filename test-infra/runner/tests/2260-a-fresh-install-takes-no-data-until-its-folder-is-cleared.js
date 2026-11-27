@@ -10,7 +10,7 @@ import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
 import { componentIdentifier, execInContainer, folderIdOf } from '../framework/container.js';
 import { electMaster, resetFdm } from '../framework/fdm-control.js';
 import {
-  waitFor, waitHolding, waitForReconcileActuated, waitForUp,
+  waitFor, waitHolding, waitForUp, waitForFolderTakenOn,
 } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { isDaemonUp, listFolderFiles, getFolderConfig } from '../framework/syncthing-real.js';
@@ -74,7 +74,7 @@ describe('a fresh install takes no data until its folder is cleared', function (
     await electMaster(appName, client(B).ip);
     const primaryAfter = client(B).getLastEventId();
     await installOnNodes(env, app, [B]);
-    await waitForReconcileActuated(client(B), identifier, 'dataCleared', 120000, { afterId: primaryAfter });
+    await waitForFolderTakenOn(client(B), identifier, 120000, { afterId: primaryAfter });
     await waitForUp(client(B), appName, 'the primary is running', { timeout: 180000, interval: 3000 });
     await waitFor(async () => (await client(B).getPromotedFolders())?.data?.folders?.includes(folder), {
       timeout: 120000, interval: 3000, label: 'the primary holds the writable copy',
@@ -113,7 +113,7 @@ describe('a fresh install takes no data until its folder is cleared', function (
     this.timeout(600000);
     const from = client(A).getLastEventId();
     await client(A).releaseCheckpoint(BEFORE_DATA_CLEAR, identifier);
-    await waitForReconcileActuated(client(A), identifier, 'dataCleared', 120000, { afterId: from });
+    await waitForFolderTakenOn(client(A), identifier, 120000, { afterId: from });
     expect(await installing, 'the install on the node that installed afresh').to.equal(null);
 
     await waitFor(async () => (await getFolderConfig(client(A), folder))?.paused === false

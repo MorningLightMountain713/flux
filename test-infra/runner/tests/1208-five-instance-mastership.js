@@ -14,7 +14,7 @@ import {
   pauseHostContainer,
   unpauseHostContainer,
 } from '../framework/container.js';
-import { waitFor, waitForAppInstalled, waitForReconcileActuated, assertNoEvent } from '../framework/wait.js';
+import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
 import { grantPlaneDaemon } from '../framework/grant-record.js';
 
@@ -135,10 +135,10 @@ describe('the mastership grant with five instances', function () {
     // their location rows fleet-wide - the witness set, the relay carriers
     // and the spawner's count all ride those rows). And a synced index must
     // be backed by real bytes on disk - the promote gate refuses a
-    // claimed-bytes index over an empty volume - written only AFTER each
-    // holder's first-run reset, which clears anything seeded earlier.
+    // claimed-bytes index over an empty volume - written once
+    // each holder's sync layer has taken the folder on.
     await Promise.all(HOLDERS.map(async (i, k) => {
-      await waitForReconcileActuated(env.clients[i], componentIdentifier(app), 'dataCleared', 60000, { afterId: installAfters[k] });
+      await waitForFolderTakenOn(env.clients[i], componentIdentifier(app), 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, name, i);
     }));
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });

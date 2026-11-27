@@ -15,7 +15,7 @@ import {
   pauseHostContainer,
   unpauseHostContainer,
 } from '../framework/container.js';
-import { waitFor, waitForAppInstalled, waitForReconcileActuated, assertNoEvent } from '../framework/wait.js';
+import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } from '../framework/wait.js';
 import { readGrantRecord, grantPlaneDaemon } from '../framework/grant-record.js';
 
 // A chain stall must coast every master, never demote one. When no node's
@@ -108,7 +108,7 @@ describe('a chain stall coasts every master and demotes none', function () {
     await installOnNodes(env, app, HOLDERS);
     await Promise.all(HOLDERS.map((i) => waitForAppInstalled(env.clients[i], name, 240000)));
     await Promise.all(HOLDERS.map(async (i, k) => {
-      await waitForReconcileActuated(env.clients[i], componentIdentifier(app), 'dataCleared', 60000, { afterId: installAfters[k] });
+      await waitForFolderTakenOn(env.clients[i], componentIdentifier(app), 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, name, i);
     }));
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });

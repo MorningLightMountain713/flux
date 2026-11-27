@@ -20,7 +20,7 @@ import {
 import { advanceBlocks, stopTicker, getState } from '../framework/daemon-control.js';
 import { readGrantRecord, waitForCellsRefereeing, waitForCellsServing } from '../framework/grant-record.js';
 import {
-  waitFor, waitForAppInstalled, waitForReconcileActuated, assertNoEvent,
+  waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn,
 } from '../framework/wait.js';
 
 // The moment the plane takes over from the legacy election, on a fleet that is
@@ -98,7 +98,7 @@ async function bringUpFleet(hookCtx) {
   await installOnNodes(env, app, HOLDERS);
   await Promise.all(HOLDERS.map((i) => waitForAppInstalled(env.clients[i], name, 240000)));
   await Promise.all(HOLDERS.map(async (i, k) => {
-    await waitForReconcileActuated(env.clients[i], componentIdentifier(app), 'dataCleared', 60000, { afterId: installAfters[k] });
+    await waitForFolderTakenOn(env.clients[i], componentIdentifier(app), 60000, { afterId: installAfters[k] });
     await seedSyncScopedData(env, name, i);
   }));
   await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });

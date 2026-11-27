@@ -14,7 +14,7 @@ import {
   pauseHostContainer,
   unpauseHostContainer,
 } from '../framework/container.js';
-import { waitFor, waitForAppInstalled, waitForReconcileActuated, assertNoEvent } from '../framework/wait.js';
+import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } from '../framework/wait.js';
 import { removeFromNodeList, resetNodeList, advanceBlock } from '../framework/daemon-control.js';
 import { committeeFor } from '../framework/committee.js';
 import { grantPlaneDaemon } from '../framework/grant-record.js';
@@ -176,7 +176,7 @@ describe('dark referees: the list lies, the plane must not', function () {
     await installOnNodes(env, app, HOLDERS);
     await Promise.all(HOLDERS.map((i) => waitForAppInstalled(env.clients[i], name, 240000)));
     await Promise.all(HOLDERS.map(async (i, k) => {
-      await waitForReconcileActuated(env.clients[i], componentIdentifier(app), 'dataCleared', 60000, { afterId: installAfters[k] });
+      await waitForFolderTakenOn(env.clients[i], componentIdentifier(app), 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, name, i);
     }));
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });

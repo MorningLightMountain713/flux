@@ -9,8 +9,8 @@ import {
 } from '../framework/container.js';
 import { resetFdm, electMaster } from '../framework/fdm-control.js';
 import {
-  waitFor, waitForReconcileActuated, waitForReconcilerDesiredChanged, waitForElectionDecisions, electionDecisionCount,
-  assertNoEvent,
+  waitFor, waitForReconcilerDesiredChanged, waitForElectionDecisions,
+  electionDecisionCount, assertNoEvent, waitForFolderTakenOn,
 } from '../framework/wait.js';
 import {
   setSynced, resetSyncState, injectSyncthingEvent, getSyncthingState,
@@ -76,7 +76,7 @@ describe('a safety stop outranks a verdict decided while it landed', function ()
     const installAfters = [0, 1].map((i) => env.clients[i].getLastEventId());
     holders = await installOnNodes(env, app, [0, 1]);
     await Promise.all(holders.map(async (i, k) => {
-      await waitForReconcileActuated(env.clients[i], identifier, 'dataCleared', 60000, { afterId: installAfters[k] });
+      await waitForFolderTakenOn(env.clients[i], identifier, 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, appName, i);
     }));
     await Promise.all(holders.map((i) => setSynced({ ip: subnet.nodeIp(i + 1), folder })));

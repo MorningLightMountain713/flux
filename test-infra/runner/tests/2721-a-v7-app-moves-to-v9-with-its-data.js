@@ -36,7 +36,8 @@ import {
 import { getSyncthingState, setSynced } from '../framework/syncthing-control.js';
 import { appView } from '../framework/app-view.js';
 import {
-  START_ACTIONS, waitFor, waitForDaemonReady, waitForInstallSettled, waitForReconcileActuated,
+  START_ACTIONS, waitFor, waitForDaemonReady, waitForInstallSettled,
+  waitForReconcileActuated, waitForFolderTakenOn,
 } from '../framework/wait.js';
 import { nodeKey } from '../framework/keys.js';
 
@@ -114,21 +115,19 @@ describe('a v7 app moves to v9 with its data', function () {
     await Promise.all(hosts.map((i) => waitForInstallSettled(env.clients[i], app.name, CONVERGE_MS)));
     app.folder = await appSyncthingFolderId(env.clients[hosts[0]], app.name, LEGACY);
     app.installedAs = new Map();
-    // A syncFirst volume is cleared on its first install, directory included; data
-    // written before the clear goes with it. A host starts once its folder reads
-    // synced, and promotes only if its disk holds data the index claims.
+    // A host starts once its folder reads synced, and promotes only if its disk holds data the index claims.
     await Promise.all(hosts.map(async (index) => {
       let identifier = null;
       await waitFor(async () => { identifier = await identifierOn(index, app, LEGACY); return identifier !== null; }, {
         timeout: CONVERGE_MS, interval: 2000, label: `${app.name}: node ${index} has ${LEGACY}'s container`,
       });
       app.installedAs.set(index, identifier);
-      const cleared = await waitForReconcileActuated(env.clients[index], identifier, 'dataCleared', CONVERGE_MS, { afterId: anchors.get(index) });
+      const takenOn = await waitForFolderTakenOn(env.clients[index], identifier, CONVERGE_MS, { afterId: anchors.get(index) });
       const data = await dataOf(index, app, LEGACY);
       const written = await run(index, `mkdir -p ${data} && echo ${index} > ${data}/marker-${index}`);
       expect(written.ok, `${app.name}: node ${index} holds a marker in ${LEGACY}'s data: ${written.err}`).to.equal(true);
       await setSynced({ ip: ip(index), folder: app.folder });
-      await waitForReconcileActuated(env.clients[index], identifier, START_ACTIONS, CONVERGE_MS, { afterId: cleared.id });
+      await waitForReconcileActuated(env.clients[index], identifier, START_ACTIONS, CONVERGE_MS, { afterId: takenOn.id });
     }));
   }
 

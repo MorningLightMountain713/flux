@@ -4,7 +4,7 @@ import { pushImage } from './registry-helper.js';
 import { buildSeedableSyncthingApp } from './seed-helper.js';
 import { getAppContainerStatus, componentIdentifier } from './container.js';
 import { electMaster, resetFdm } from './fdm-control.js';
-import { waitFor, waitForReconcileActuated, waitForUp, waitForElectionDecisions } from './wait.js';
+import { waitFor, waitForUp, waitForElectionDecisions, waitForFolderTakenOn } from './wait.js';
 import {
   bootAndPeer, installOnNodes, seedSyncScopedData, holdSpawnerExcept, releaseSpawnerHolds,
 } from './reconciler-suite.js';
@@ -102,13 +102,13 @@ export async function placeSilentPrimaryApp({
   await electMaster(appName, client(B).ip);
   const primaryAfter = client(B).getLastEventId();
   await installOnNodes(env, app, [B]);
-  await waitForReconcileActuated(client(B), identifier, 'dataCleared', 120000, { afterId: primaryAfter });
+  await waitForFolderTakenOn(client(B), identifier, 120000, { afterId: primaryAfter });
   await seedSyncScopedData(env, appName, B);
   await waitForUp(client(B), appName, 'the primary is running', { timeout: 180000, interval: 3000 });
 
   const standbyAfter = client(A).getLastEventId();
   await installOnNodes(env, app, [A]);
-  await waitForReconcileActuated(client(A), identifier, 'dataCleared', 120000, { afterId: standbyAfter });
+  await waitForFolderTakenOn(client(A), identifier, 120000, { afterId: standbyAfter });
   await waitFor(async () => (await listFolderFiles(client(A), `${root}/appdata`)).split(' ').includes('seed-data'), {
     timeout: 240000, interval: 5000, label: 'the primary\'s data reached the standby',
   });

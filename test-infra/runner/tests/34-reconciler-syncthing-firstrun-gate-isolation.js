@@ -20,8 +20,8 @@ import { electMaster, resetFdm } from '../framework/fdm-control.js';
 import { setSynced, resetSyncState } from '../framework/syncthing-control.js';
 import { getSubnetConfig, REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import {
-  START_ACTIONS,
-  waitFor, waitForReconcileActuated, waitForReconcilerDesiredChanged,
+  START_ACTIONS, waitFor, waitForReconcileActuated, waitForReconcilerDesiredChanged,
+  waitForFolderTakenOn,
 } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -86,11 +86,11 @@ describe('one unmountable app does not block g: election node-wide', function ()
     gIdentifier = componentIdentifier(gApp);
     const installAfters = [0, 1].map((i) => env.clients[i].getLastEventId());
     await installOnNodes(env, gApp, [0, 1]);
-    // real data on disk before the index claims bytes, and only after the sync
-    // layer's first-run reset has cleared appdata - the ordering suites 35/61
-    // established, without which the phantom-index guard holds the app down
+    // real data on disk before the index claims bytes, written once the sync
+    // layer has taken the folder on - without it the phantom-index guard holds
+    // the app down
     await Promise.all([0, 1].map(async (i, k) => {
-      await waitForReconcileActuated(env.clients[i], gIdentifier, 'dataCleared', 60000, { afterId: installAfters[k] });
+      await waitForFolderTakenOn(env.clients[i], gIdentifier, 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, gName, i);
     }));
     const gFolder = await appSyncthingFolderId(env.clients[0], gName, gName);

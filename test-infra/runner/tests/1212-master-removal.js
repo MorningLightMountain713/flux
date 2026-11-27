@@ -8,7 +8,7 @@ import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { setSynced } from '../framework/syncthing-control.js';
 import { appSyncthingFolderId, componentIdentifier, getAppContainerStatus } from '../framework/container.js';
-import { waitFor, waitForAppInstalled, waitForReconcileActuated } from '../framework/wait.js';
+import { waitFor, waitForAppInstalled, waitForFolderTakenOn } from '../framework/wait.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { grantPlaneDaemon } from '../framework/grant-record.js';
@@ -101,7 +101,7 @@ describe('removing the master\'s app from a live node', function () {
     // Synced-on-every-holder before anything else — the stall ladder otherwise
     // removes the standbys mid-test (see 1209's before for the full account).
     await Promise.all(HOLDERS.map(async (i, k) => {
-      await waitForReconcileActuated(env.clients[i], componentIdentifier(app), 'dataCleared', 60000, { afterId: installAfters[k] });
+      await waitForFolderTakenOn(env.clients[i], componentIdentifier(app), 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, name, i);
     }));
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });

@@ -16,7 +16,7 @@ import {
   getAppContainerStatus,
 } from '../framework/container.js';
 import {
-  waitFor, waitForAppInstalled, waitForReconcileActuated, assertNoEvent,
+  waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn,
 } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
 import { readGrantRecord, grantPlaneDaemon } from '../framework/grant-record.js';
@@ -128,7 +128,7 @@ describe('masterlease proof: a listed node\'s claim without the committee\'s sig
     await seedGlobalSpec(env, app, REAL.filter((i) => !HOLDERS.includes(i)));
     await Promise.all(HOLDERS.map((i) => waitForAppInstalled(env.clients[i], name, 240000)));
     await Promise.all(HOLDERS.map(async (i, k) => {
-      await waitForReconcileActuated(env.clients[i], componentIdentifier(app), 'dataCleared', 60000, { afterId: installAfters[k] });
+      await waitForFolderTakenOn(env.clients[i], componentIdentifier(app), 60000, { afterId: installAfters[k] });
       await seedSyncScopedData(env, name, i);
     }));
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });

@@ -10,7 +10,7 @@ import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.
 import {
   setSynced, resetSyncState, resetFolderWrites, getPauseWrites, getFolderWrites, getFolderConfig,
 } from '../framework/syncthing-control.js';
-import { START_ACTIONS, waitFor, waitForReconcileActuated } from '../framework/wait.js';
+import { START_ACTIONS, waitFor, waitForReconcileActuated, waitForFolderTakenOn } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -101,14 +101,14 @@ describe('a restore acts on the components it was asked for, by their own folder
     const installAfter = env.clients[0].getLastEventId();
     await installOnNodes(env, app, [0]);
     appLevelFolderIds.add((await dbClient(1).getGlobalApp(appName))?.identity ?? appName);
-    // data goes down only after the sync layer's first-run reset has cleared
-    // appdata - which removes the directory - and the component's next start
-    // has recreated it; written before that, the marker has nowhere to land.
-    const cleared = await Promise.all([compA, compB].map((comp) => waitForReconcileActuated(
-      env.clients[0], componentIdentifier(app, comp), 'dataCleared', 90000, { afterId: installAfter },
+    // data goes down only once the sync layer has taken the folder on and the
+    // component has started, which creates the directory; written before that,
+    // the marker has nowhere to land.
+    const takenOn = await Promise.all([compA, compB].map((comp) => waitForFolderTakenOn(
+      env.clients[0], componentIdentifier(app, comp), 90000, { afterId: installAfter },
     )));
     await Promise.all([compA, compB].map((comp, i) => waitForReconcileActuated(
-      env.clients[0], componentIdentifier(app, comp), START_ACTIONS, 90000, { afterId: cleared[i].id },
+      env.clients[0], componentIdentifier(app, comp), START_ACTIONS, 90000, { afterId: takenOn[i].id },
     )));
     // A folder is held paused until its clear is done and resumed by the next
     // pass. A restore finding it paused leaves that pause to its owner, so each
