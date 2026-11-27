@@ -91,7 +91,7 @@ export async function messagesNotKept(joiner, log) {
   const wrong = log.filter((m) => {
     const stored = kept.get(m.hash);
     return !stored || stored.txid !== m.hashEntry.txid || stored.height !== m.hashEntry.height
-      || stored.valueSat !== m.hashEntry.value || stored.signature !== m.permanentMessage.signature;
+      || stored.value !== m.hashEntry.value || stored.signature !== m.permanentMessage.signature;
   });
   if (wrong.length === 0) return [];
   const records = new Map((await db.appHashRecords({ hash: { $in: wrong.map((m) => m.hash) } })).map((r) => [r.hash, r]));
@@ -102,7 +102,7 @@ export async function messagesNotKept(joiner, log) {
       type: m.permanentMessage.type,
       name: m.permanentMessage.appSpecifications.name,
       expected: { txid: m.hashEntry.txid, height: m.hashEntry.height, value: m.hashEntry.value },
-      stored: stored ? { txid: stored.txid, height: stored.height, valueSat: stored.valueSat } : null,
+      stored: stored ? { txid: stored.txid, height: stored.height, value: stored.value } : null,
       record: records.get(m.hash) ?? null,
     };
   });

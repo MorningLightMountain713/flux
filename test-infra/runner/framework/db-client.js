@@ -106,6 +106,30 @@ const atAddress = (bareIp) => ({ $regex: `^${bareIp.replace(/\./g, '\\.')}(:|$)`
 const runningAnnouncement = (appName, ip) => ({
   type: 'apprunning', ip: atAddress(String(ip).replace(/:\d+$/, '')), 'data.apps.name': appName,
 });
+// The location rows one stored running announcement gives: one per app it names.
+const locationRows = (event) => (event.data?.apps ?? []).map((app) => ({
+  name: app.name, hash: app.hash, runningSince: app.runningSince, ip: event.ip, broadcastedAt: event.broadcastedAt,
+}));
+// Payments as the scan records them: an entry naming no txIndex is placed after the
+// earlier entries at its height.
+function placedPayments(entries) {
+  const nextAtHeight = new Map();
+  return entries.map((entry) => {
+    let { txIndex } = entry;
+    if (!Number.isInteger(txIndex)) {
+      txIndex = nextAtHeight.get(entry.height) ?? 0;
+      nextAtHeight.set(entry.height, txIndex + 1);
+    }
+    return {
+      hash: entry.hash, txid: entry.txid, height: entry.height, txIndex, value: entry.value,
+      ...(Number.isFinite(entry.blockTime) ? { blockTime: entry.blockTime } : {}),
+    };
+  });
+}
+// A permanent message's contents: the message without its payment's fields.
+const contentsOf = ({
+  txid, height, valueSat, ...contents
+}) => contents;
 
 // An app role's published grant records: its founding or ordinal row, and a held
 // term's row per world, whose key ends `@<generation>:<height>`.
@@ -1045,9 +1069,53 @@ export function dbClient(nodeNum) {
       return (await database.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name);
     },
 
+    // This node's payment records matching a query, each as appHashRecord gives it;
+    // `message` in the query asks whether the node holds the contents.
     async appHashRecords(query = {}) {
-      const explorerDb = await db('explorer');
-      return explorerDb.collection('zelappshashes').find(query, { projection: { _id: 0 } }).toArray();
+      const { message, ...rest } = query;
+      const filter = { ...rest, paid: true, ...(message === undefined ? {} : { held: message }) };
+      const records = await (await this.messages()).find(filter, { projection: { _id: 0 } }).toArray();
+      return records.map((record) => ({ ...record, message: record.held === true }));
+    },
+
+    // The chain's payments for app message hashes, recorded as the scan records them;
+    // an entry naming no txIndex is placed after the earlier entries at its height, and
+    // a payment the node already records stands. An entry's messageNotFound is marked.
+    // Whether the node holds a message's contents is seedPermanentMessages'.
+    async seedAppHashes(entries) {
+      const store = await this.appMessageStore();
+      await store.recordPayments(placedPayments(entries));
+      // eslint-disable-next-line no-restricted-syntax
+      for (const entry of entries.filter((e) => e.messageNotFound === true)) {
+        // eslint-disable-next-line no-await-in-loop
+        await store.markNotFound(entry.hash);
+      }
+    },
+
+    // Permanent messages as the node holds those it verified: each message's payment
+    // recorded and its contents held, a confirmed record.
+    async seedPermanentMessages(messages) {
+      const store = await this.appMessageStore();
+      await store.recordPayments(placedPayments(messages.map((m) => ({
+        hash: m.hash, txid: m.txid, height: m.height, value: m.valueSat,
+      }))));
+      const { alreadyStored } = await store.storeContentsMany(messages.map(contentsOf));
+      if (alreadyStored.length) throw new Error(`seedPermanentMessages: node ${nodeNum} already holds ${alreadyStored.join(', ')}`);
+    },
+
+    // This node's location rows for an app: one per address whose stored running
+    // announcement names it, { name, hash, runningSince, ip, broadcastedAt }.
+    async getAppLocations(appName) {
+      const events = await (await db('appsGlobal')).collection('appstateevents')
+        .find({ type: 'apprunning', 'data.apps.name': appName }, { projection: { _id: 0 } }).toArray();
+      return events.flatMap(locationRows).filter((row) => row.name === appName);
+    },
+
+    // Every app the stored running announcement at an address names, as getAppLocations' rows.
+    async getAppLocationsByIp(ip) {
+      const events = await (await db('appsGlobal')).collection('appstateevents')
+        .find({ type: 'apprunning', ip: atAddress(String(ip).replace(/:\d+$/, '')) }, { projection: { _id: 0 } }).toArray();
+      return events.flatMap(locationRows);
     },
     // Where an app runs is a derivation over the app state event log, so seeding a
     // location means asserting the apprunning event the derivation reads. There is no
