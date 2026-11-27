@@ -32,6 +32,7 @@ describe('nodeStartupRepository tests', () => {
       }),
       findOneInDatabase: sinon.stub().resolves(null),
       findOneAndUpdateInDatabase: sinon.stub().resolves(null),
+      onQuickClient: sinon.stub().callsFake((database) => database),
     };
     repository = loadRepository();
   });
@@ -201,15 +202,14 @@ describe('nodeStartupRepository tests', () => {
       expect(options).to.deep.equal({ upsert: true });
     });
 
-    it('gives up on a shutdown write that would hold up the stop', async () => {
-      dbHelperStub.findOneAndUpdateInDatabase.returns(new Promise(() => {})); // never settles
+    it('writes the shutdown reason on the quick client', async () => {
+      const quick = { name: 'quickdb' };
+      dbHelperStub.onQuickClient.returns(quick);
 
-      try {
-        await repository.setShutdownReason('sigterm', 5);
-        expect.fail('expected the bounded write to reject');
-      } catch (error) {
-        expect(error.message).to.equal('shutdown write timeout');
-      }
+      await repository.setShutdownReason('sigterm');
+
+      sinon.assert.calledOnceWithExactly(dbHelperStub.onQuickClient, { name: 'mockdb' });
+      expect(dbHelperStub.findOneAndUpdateInDatabase.firstCall.args[0]).to.equal(quick);
     });
 
     it('clears the previous stop reason in the heartbeat that asks to', async () => {

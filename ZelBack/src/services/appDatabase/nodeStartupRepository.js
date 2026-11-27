@@ -161,24 +161,20 @@ async function writeHeartbeat(beat) {
  * Record why FluxOS is stopping and stamp its liveness at the stop, so the next
  * boot reads a clean shutdown rather than inferring a crash and measures its
  * downtime from the drop the jurors saw rather than from the last heartbeat
- * tick. Bounded: this runs on the shutdown path, where a blocked write would
- * hold up the stop.
+ * tick. Written on the quick client: this runs on the shutdown path, where a
+ * blocked write would hold up the stop.
  * @param {string} reason
- * @param {number} [timeoutMs]
  */
-async function setShutdownReason(reason, timeoutMs = 3000) {
+async function setShutdownReason(reason) {
   const database = db();
   if (!database) return;
-  await Promise.race([
-    dbHelper.findOneAndUpdateInDatabase(
-      database,
-      nodeStartupTrackerCollection,
-      { _id: HEARTBEAT_KEY },
-      { $set: { shutdownReason: reason, lastAlive: Date.now() } },
-      { upsert: true },
-    ),
-    new Promise((_, reject) => { setTimeout(() => reject(new Error('shutdown write timeout')), timeoutMs); }),
-  ]);
+  await dbHelper.findOneAndUpdateInDatabase(
+    dbHelper.onQuickClient(database),
+    nodeStartupTrackerCollection,
+    { _id: HEARTBEAT_KEY },
+    { $set: { shutdownReason: reason, lastAlive: Date.now() } },
+    { upsert: true },
+  );
 }
 
 module.exports = {
