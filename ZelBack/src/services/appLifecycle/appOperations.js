@@ -14,6 +14,7 @@
  */
 const config = require('config');
 const fs = require('node:fs/promises');
+const { requirePlainDirectories, requireRegularFile } = require('../utils/plainPaths');
 const log = require('../../lib/log');
 const serviceHelper = require('../serviceHelper');
 const messageHelper = require('../messageHelper');
@@ -1057,6 +1058,13 @@ async function runBackupTask(appname, backup, force, report) {
           // is already this identity's volume, so siblings cannot collide.
           const tarGzPath = `${volume.mount}/backup/local/backup_${label}.tar.gz`;
           const forWhich = volume.replica ? `${label} (replica ${volume.replica})` : label;
+          // The volume is the owner's to fill, links included, and the archive is
+          // written with the node's privileges: only through entries that are what
+          // they appear to be, checked again just before it is written.
+          // eslint-disable-next-line no-await-in-loop
+          await requirePlainDirectories(volume.mount, ['backup', 'backup/local']);
+          // eslint-disable-next-line no-await-in-loop
+          await requireRegularFile(tarGzPath);
           // eslint-disable-next-line no-await-in-loop
           const existStatus = await IOUtils.checkFileExists(tarGzPath);
           if (existStatus === true) {
@@ -1067,6 +1075,10 @@ async function runBackupTask(appname, backup, force, report) {
           }
           // eslint-disable-next-line no-await-in-loop
           report(`Creating backup archive for ${forWhich}...\n`);
+          // eslint-disable-next-line no-await-in-loop
+          await requirePlainDirectories(volume.mount, ['backup', 'backup/local']);
+          // eslint-disable-next-line no-await-in-loop
+          await requireRegularFile(tarGzPath);
           // eslint-disable-next-line no-await-in-loop
           const tarStatus = await appDataEntries.archiveAppData(volume.mount, tarGzPath, {
             component: component.component, replica: volume.replica,
@@ -1348,6 +1360,9 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
           ? await localArchivePath(appname, volume, label, target.comp.name)
           : `${volume.mount}/backup/${type}/backup_${label}.tar.gz`;
         volume.forWhich = volume.replica ? `${label} (replica ${volume.replica})` : label;
+        // The restore writes and reads under backup/ with the node's privileges.
+        // eslint-disable-next-line no-await-in-loop
+        await requirePlainDirectories(volume.mount, ['backup', `backup/${type}`]);
       }
     }
 

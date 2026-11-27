@@ -16,6 +16,7 @@ const { withHostMutationLock } = require('../utils/hostMutationLock');
 const appsRuntimeState = require('../appManagement/appsRuntimeState');
 const owedRemovals = require('./owedRemovals');
 const log = require('../../lib/log');
+const { requirePlainMountSources } = require('../utils/plainPaths');
 
 const fluxDirPath = process.env.FLUXOS_PATH || path.join(process.env.HOME, 'zelflux');
 const appsFolderPath = process.env.FLUX_APPS_FOLDER || path.join(fluxDirPath, 'ZelApps');
@@ -320,6 +321,9 @@ async function createOwnerMountSource(mount) {
  * @param {object} mount - a DeploymentComponent mount ({ Source, sourceType, perms })
  */
 async function ensureMountSource(mount) {
+  // A link where a mount source belongs is refused, not followed: the make and the
+  // mode below, and docker's bind, would each act on what it points at.
+  await requirePlainMountSources([mount.Source]);
   if (mount.perms) {
     if (mount.sourceType === 'file') {
       await runMountStep('touch', { params: [mount.Source], runAsRoot: true });

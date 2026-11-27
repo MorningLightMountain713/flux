@@ -1519,8 +1519,7 @@ async function appDockerCreate(deployComp, options = {}) {
   containerConfig.Env = containerConfig.Env.map((entry) => substitutePlatformEnv(entry, platformEnv));
   containerConfig.Env.push(...Object.entries(platformEnv).map(([name, value]) => `${name}=${value}`));
 
-
-
+  await requirePlainBindSources(containerConfig.HostConfig.Mounts);
   const app = await docker.createContainer(containerConfig).catch((error) => {
     log.error(error);
     throw error;
@@ -1557,16 +1556,16 @@ async function appDockerUpdateCpu(idOrName, nanoCpus) {
 }
 
 /**
- * Refuses to start a container whose bind mounts under the apps folder have
- * become links since it was created. Docker resolves a bind source when the
+ * Refuses a container whose bind mounts under the apps folder are links, at its
+ * creation and again at every start. Docker resolves a bind source when the
  * container starts, and the entries at the root of an app's volume are the
  * owner's to replace, so the check made at creation does not hold at start.
- * @param {object} containerInfo What the container's inspect returned.
+ * @param {object[]} [mounts] The container's mounts, as its create states them or its inspect returns them.
  * @returns {Promise<void>}
  * @throws {Error} When a mount source under the apps folder is not a plain directory or file.
  */
-async function requirePlainBindSources(containerInfo) {
-  const sources = (containerInfo.Mounts || [])
+async function requirePlainBindSources(mounts) {
+  const sources = (mounts || [])
     .filter((mount) => mount.Type === 'bind' && typeof mount.Source === 'string' && mount.Source.startsWith(appsFolder))
     .map((mount) => mount.Source);
   await requirePlainMountSources(sources);
@@ -1672,7 +1671,7 @@ async function appDockerStart(idOrName) {
     const dockerContainer = await getDockerContainer(idOrName);
     if (!dockerContainer) throw containerGoneError(idOrName);
 
-    await requirePlainBindSources(await dockerContainer.inspect({ abortSignal: deadline(PROBE_TIMEOUT_MS) }));
+    await requirePlainBindSources((await dockerContainer.inspect({ abortSignal: deadline(PROBE_TIMEOUT_MS) })).Mounts);
     try {
       await dockerContainer.start({ abortSignal: deadline(REQUEST_TIMEOUT_MS) }); // may throw
     } catch (err) {
@@ -1788,7 +1787,7 @@ async function appDockerRestart(idOrName) {
   const dockerName = getDockerName(idOrName);
   // Check if container is running
   const containerInfo = await dockerContainer.inspect({ abortSignal: deadline(PROBE_TIMEOUT_MS) });
-  await requirePlainBindSources(containerInfo);
+  await requirePlainBindSources(containerInfo.Mounts);
   if (!containerInfo.State.Running) {
     // Stopped -> this is really a start, so hold 'actuating' (a die here is a real
     // crash) rather than 'stopping'; a concurrent teardown's remove defers on it.

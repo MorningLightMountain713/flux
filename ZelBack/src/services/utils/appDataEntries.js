@@ -87,6 +87,9 @@ async function archiveAppData(volumeDir, archivePath, { component, replica }) {
   const entries = await listAppDataEntries(volumeDir);
   const manifestPath = path.join(volumeDir, MANIFEST_MEMBER);
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });
+  // Whatever stands at the manifest's path goes first, a link as itself, so the
+  // write makes a file of its own rather than following one the owner left.
+  await fs.rm(manifestPath, { force: true });
   await fs.writeFile(manifestPath, JSON.stringify({
     format: ARCHIVE_FORMAT, component, replica: replica ?? null, entries, createdAt: new Date().toISOString(),
   }));

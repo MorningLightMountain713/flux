@@ -8,6 +8,7 @@ const chaiAsPromised = require('chai-as-promised');
 const Dockerode = require('dockerode');
 const config = require('config');
 const sinon = require('sinon');
+const fs = require('fs');
 const path = require('path');
 const { PassThrough } = require('stream');
 const dockerService = require('../../ZelBack/src/services/dockerService');
@@ -19,6 +20,7 @@ const specLibs = require('../../ZelBack/src/services/utils/specLibs');
 const telemetryLogClient = require('../../ZelBack/src/services/telemetryLogClient');
 const telemetryDaemon = require('./fixtures/telemetryDaemon');
 const hostStorageCapability = require('../../ZelBack/src/services/utils/hostStorageCapability');
+const { appsFolder: linkTestRoot } = require('../../ZelBack/src/services/utils/appConstants');
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
@@ -69,6 +71,20 @@ function stubListing(entries) {
   const { listContainers } = Dockerode.prototype;
   if (listContainers.restore) return listContainers.resolves(entries);
   return sinon.stub(Dockerode.prototype, 'listContainers').resolves(entries);
+}
+
+// A directory under the apps folder holding `appdata` as a link to a sibling,
+// handed to `run` and removed after it.
+async function withLinkedAppdata(run) {
+  fs.mkdirSync(linkTestRoot, { recursive: true });
+  const dir = fs.mkdtempSync(`${linkTestRoot}fluxlinktest-`);
+  try {
+    fs.mkdirSync(path.join(dir, 'real'));
+    fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'appdata'));
+    await run(path.join(dir, 'appdata'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 describe('dockerService tests', () => {
@@ -989,6 +1005,19 @@ describe('dockerService tests', () => {
       expect(heldAtRead, 'read the flag without its lease').to.equal(true);
       expect(operationRegistry.anyHeldOfType('actuating'), 'kept the lease').to.equal(false);
       sinon.assert.notCalled(dockerStub);
+    });
+
+    it('starts nothing whose bind source under the apps folder has become a link', async () => {
+      await withLinkedAppdata(async (linked) => {
+        const inspect = sinon.stub(Dockerode.Container.prototype, 'inspect')
+          .resolves({ Mounts: [{ Type: 'bind', Source: linked, Destination: '/data' }], Config: { Labels: {} } });
+        try {
+          await expect(dockerService.appDockerStart(appName)).to.eventually.be.rejectedWith('is not a plain directory or file');
+          sinon.assert.notCalled(dockerStub);
+        } finally {
+          inspect.restore();
+        }
+      });
     });
 
     it('should call a docker start command', async () => {
@@ -2107,6 +2136,14 @@ describe('dockerService tests', () => {
 
     // Docker starts no Flux container itself: the reconciler starts each once its
     // volume is mounted.
+    it('creates nothing whose bind source under the apps folder is a link', async () => {
+      await withLinkedAppdata(async (linked) => {
+        const deployComp = makeDeployComp({ mounts: [{ Source: linked, Target: '/chaindata', Type: 'bind' }] });
+        await expect(dockerService.appDockerCreate(deployComp)).to.eventually.be.rejectedWith('is not a plain directory or file');
+        sinon.assert.notCalled(dockerStub);
+      });
+    });
+
     it('creates every container with restart policy no, whatever the caller asks', async () => {
       await dockerService.appDockerCreate(makeDeployComp(), { restartPolicy: 'always' });
       expect(dockerStub.firstCall.args[0].HostConfig.RestartPolicy).to.deep.equal({ Name: 'no' });
