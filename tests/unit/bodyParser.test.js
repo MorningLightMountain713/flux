@@ -1,9 +1,11 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { expect } = require('chai');
 const express = require('express');
 const request = require('supertest');
-const { bodyParser, DEFAULT_BODY_LIMIT } = require('../../ZelBack/src/lib/bodyParser');
+const { bodyParser, refuseOversizedBody, DEFAULT_BODY_LIMIT } = require('../../ZelBack/src/lib/bodyParser');
 
 // Real routes of the v1 table: one declaring a body at the default limit, one at
 // the specification limit. Each handler echoes what the gate left in req.body.
@@ -16,6 +18,7 @@ function buildApp() {
   app.set('env', 'test');
   app.use(bodyParser);
   [DECLARED, SPEC, UNDECLARED, '/v2/apps'].forEach((path) => app.post(path, (req, res) => res.json({ body: req.body ?? null })));
+  app.use(refuseOversizedBody);
   return app;
 }
 
@@ -48,6 +51,17 @@ describe('bodyParser', () => {
       expect(res.status).to.equal(413);
     });
 
+    // A caller reads the refusal in the envelope every v1 answer carries, and what it
+    // was still sending is not waited for on that connection.
+    it('answers the refusal in the v1 envelope and closes the connection', async () => {
+      const res = await request(app).post(DECLARED).set('Content-Type', 'text/plain').send('x'.repeat(200 * 1024));
+
+      expect(res.status).to.equal(413);
+      expect(res.headers.connection).to.equal('close');
+      expect(res.body).to.deep.include({ status: 'error' });
+      expect(res.body.data.message).to.equal('Request body too large');
+    });
+
     it('takes a specification route\'s larger body', async () => {
       const res = await request(app).post(SPEC).set('Content-Type', 'text/plain').send('x'.repeat(200 * 1024));
 
@@ -74,5 +88,22 @@ describe('bodyParser', () => {
     const res = await request(app).post('/v2/apps').send({ hello: 'world' });
 
     expect(res.body.body).to.not.deep.equal({ hello: 'world' });
+  });
+
+  // A handler that read its own request body would bypass the gate's limit, and a
+  // body that never ends would outgrow the longest string the runtime holds.
+  // Read from the source, so a handler that starts reading one is refused.
+  it('is the only reader of a request body: no handler reads its own', () => {
+    const source = path.join(__dirname, '../../ZelBack/src');
+    const sourceFiles = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return sourceFiles(full);
+      return entry.name.endsWith('.js') ? [full] : [];
+    });
+    const readers = sourceFiles(source)
+      .filter((file) => /req\.on\(\s*'data'/.test(fs.readFileSync(file, 'utf8')))
+      .map((file) => path.relative(source, file));
+
+    expect(readers).to.deep.equal([]);
   });
 });

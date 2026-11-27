@@ -16,7 +16,7 @@ const { socketHandlers, admitUpgrade } = require('./socketHandlers');
 const socketIoHandlers = require('./socketIoHandlers');
 const { FluxWebsocketServer } = require('./socketServer');
 const { FluxSocketIoServer } = require('./socketIoServer');
-const { bodyParser } = require('./bodyParser');
+const { bodyParser, refuseOversizedBody } = require('./bodyParser');
 
 /**
  * Combines an http(s) server, classic websocket server, and socket.io server
@@ -91,6 +91,7 @@ class FluxServer {
     if (!options.expressApp) {
       middlewares.forEach((middleware) => this.expressApp.use(middleware));
       routeBuilder(this.expressApp);
+      this.expressApp.use(refuseOversizedBody);
     }
 
     // you can pass them into an http server and it ignores key / cert but

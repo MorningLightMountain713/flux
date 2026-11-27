@@ -3,6 +3,7 @@
 const express = require('express');
 const routeTable = require('../routeTableV1');
 const { declaresBody } = require('./routeInputs');
+const messageHelper = require('../services/messageHelper');
 
 /**
  * The v1 body gate.
@@ -52,4 +53,23 @@ function bodyParser(req, res, next) {
   jsonBody(req, res, next);
 }
 
-module.exports = { bodyParser, DEFAULT_BODY_LIMIT };
+/**
+ * The body gate's refusal of a body over its route's limit: 413 in the v1
+ * envelope, the connection closed once the refusal is answered. Mounted after
+ * the routes, as an error handler.
+ * @param {Error} error
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {Function} next
+ * @returns {void}
+ */
+function refuseOversizedBody(error, req, res, next) {
+  if (error?.type !== 'entity.too.large' || res.headersSent) {
+    next(error);
+    return;
+  }
+  res.set('Connection', 'close');
+  res.status(413).json(messageHelper.createErrorMessage('Request body too large'));
+}
+
+module.exports = { bodyParser, refuseOversizedBody, DEFAULT_BODY_LIMIT };
