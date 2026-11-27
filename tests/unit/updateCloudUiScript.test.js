@@ -1,3 +1,5 @@
+'use strict';
+
 const { expect } = require('chai');
 const { execFileSync, spawn } = require('child_process');
 const crypto = require('crypto');

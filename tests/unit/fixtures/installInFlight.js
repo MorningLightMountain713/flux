@@ -1,3 +1,5 @@
+'use strict';
+
 const sinon = require('sinon');
 const appInstaller = require('../../../ZelBack/src/services/appLifecycle/appInstaller');
 const generalService = require('../../../ZelBack/src/services/generalService');

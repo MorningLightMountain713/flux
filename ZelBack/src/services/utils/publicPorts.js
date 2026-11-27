@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * The node's public ports behind the front proxy.
  *

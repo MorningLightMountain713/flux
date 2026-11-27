@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * FluxOS behind the front proxy.
  *

@@ -1,3 +1,5 @@
+'use strict';
+
 // When the spawner runs, and what stops it.
 //
 // The spawner runs on one FluxController while the node is ready (the app-state

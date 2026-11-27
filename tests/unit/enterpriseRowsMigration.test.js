@@ -1,3 +1,5 @@
+'use strict';
+
 // The boot step that keeps installed enterprise app rows to their encrypted specification.
 
 const chai = require('chai');

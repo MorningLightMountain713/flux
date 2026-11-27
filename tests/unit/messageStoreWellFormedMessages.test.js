@@ -1,3 +1,5 @@
+'use strict';
+
 const { expect } = require('chai');
 const { specHash } = require('./fixtures/specHash');
 const config = require('config');

@@ -1,3 +1,5 @@
+'use strict';
+
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');

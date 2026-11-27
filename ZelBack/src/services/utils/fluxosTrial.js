@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * While FluxOS's own version is on trial, no app is installed or removed, so restoring its data
  * never leaves a container, volume or mount the restored data does not know, nor data for one

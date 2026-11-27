@@ -1,3 +1,5 @@
+'use strict';
+
 const config = require('config');
 const { StringDecoder } = require('string_decoder');
 const dbHelper = require('../dbHelper');

@@ -1,3 +1,5 @@
+'use strict';
+
 const { expect } = require('chai');
 
 const pkg = require('../../package.json');

@@ -1,3 +1,5 @@
+'use strict';
+
 // What a fluxappremoved this node sends may name. Version 1 names one app; version
 // 2 names every app a node removed together. Every node reads version 2 once
 // minimumFluxOSAllowedVersion is at least appRemovedListFrom, the first release

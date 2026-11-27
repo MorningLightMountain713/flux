@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * The listening sockets systemd passes FluxOS (sd_listen_fds_with_names). Each socket unit
  * names its socket with FileDescriptorName=, and FluxOS takes it by that name.

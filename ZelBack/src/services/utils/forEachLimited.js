@@ -1,3 +1,5 @@
+'use strict';
+
 /**
  * Runs `task` once per item, at most `limit` at a time.
  * @param {Array} items

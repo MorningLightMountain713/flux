@@ -1,3 +1,5 @@
+'use strict';
+
 const messageHelper = require('../messageHelper');
 
 // The most characters a handler that reads its own request body will collect. The
