@@ -687,6 +687,41 @@ async function requestAppRestart(appname) {
 }
 
 /**
+ * Each component of an app on this node: whether its container runs, whether
+ * the reconciler means it to, and its reason when it does not - an operator
+ * stop, an unfinished restore, a backup or restore holding it, the election,
+ * its restart policy. For the app's owner and the Flux team, who start and
+ * stop it.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @returns {Promise<object>} Response message
+ */
+async function componentStates(req, res) {
+  try {
+    const { appname, replica = null } = req.inputs;
+    const mainAppName = deploymentProvider.appNameFromRequest(appname);
+    const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: mainAppName });
+    if (!authorized) return res.json(messageHelper.errUnauthorizedMessage());
+    const { ids } = await deploymentProvider.resolveRequestTargets(appname, { replica });
+    const states = await Promise.all(ids.map(async (id) => {
+      const [actual, verdict] = await Promise.all([appReconciler.observedContainerState(id), appReconciler.desiredRunState(id)]);
+      return {
+        component: id,
+        // null when docker could not tell
+        running: actual.reachable === false || actual.indeterminate ? null : actual.running === true,
+        // null while a component a decider decides has no decision yet
+        desired: verdict.desired,
+        reason: verdict.reason ?? null,
+      };
+    }));
+    return res.json(messageHelper.createDataMessage(states));
+  } catch (error) {
+    log.error(error);
+    return res.json(messageHelper.createErrorMessage(error.message || error, error.name, error.code));
+  }
+}
+
+/**
  * To stop all non Flux running apps. Executes continuously at regular intervals.
  *
  * What is kept is everything FluxOS owns, not everything that is an app: the
@@ -756,6 +791,7 @@ async function createFluxNetworkAPI(req, res) {
 }
 
 module.exports = {
+  componentStates,
   appStart,
   appStop,
   appYield,

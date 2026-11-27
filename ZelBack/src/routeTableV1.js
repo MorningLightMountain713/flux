@@ -540,6 +540,7 @@ module.exports = [
   // its siblings' above: every run-state verb asks for appownerorfluxteam, so
   // the node operator can order none of them on an app they only host.
   { method: 'get', path: '/apps/appkill/:appname?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', replica: 'string?' }, handler: 'appManagement/appController#appKill' },
+  { method: 'get', path: '/apps/componentstates/:appname?', none: NONE.OWN_ANSWER, inputs: { appname: 'string', replica: 'string?' }, handler: 'appManagement/appController#componentStates' },
   { method: 'get', path: '/apps/apppause/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string?' }, handler: 'appManagement/appController#appPause' },
   { method: 'get', path: '/apps/appunpause/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string?' }, handler: 'appManagement/appController#appUnpause' },
   { method: 'get', path: '/apps/apptop/:appname?', none: NONE.OWN_ANSWER, inputs: { appname: 'string' }, handler: 'appManagement/appInspector#appTop' },

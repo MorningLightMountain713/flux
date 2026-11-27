@@ -1154,6 +1154,40 @@ describe('appController tests', () => {
     });
   });
 
+  // Who may start and stop an app is told, per component on this node, whether it
+  // runs, whether the reconciler means it to, and why not.
+  describe('componentStates', () => {
+    const res = () => ({ json: sinon.fake((param) => param) });
+
+    it('answers each component\'s state, whether it is meant to run, and why not', async () => {
+      verificationHelperStub.resolves(true);
+      sinon.stub(deploymentProvider, 'resolveRequestTargets').resolves({ ids: ['web_ab12', 'db_ab12'] });
+      observedStateStub.withArgs('web_ab12').resolves({ reachable: true, exists: true, running: true });
+      observedStateStub.withArgs('db_ab12').resolves({ reachable: false });
+      const desired = sinon.stub(appReconciler, 'desiredRunState');
+      desired.withArgs('web_ab12').resolves({ desired: true, reason: 'running' });
+      desired.withArgs('db_ab12').resolves({ desired: false, reason: 'operatorStopped' });
+
+      const result = await appController.componentStates({ inputs: { appname: 'myapp' }, headers: {} }, res());
+
+      expect(result.data).to.deep.equal([
+        { component: 'web_ab12', running: true, desired: true, reason: 'running' },
+        { component: 'db_ab12', running: null, desired: false, reason: 'operatorStopped' },
+      ]);
+    });
+
+    it('answers only the app\'s owner or the Flux team', async () => {
+      verificationHelperStub.resolves(false);
+      const targets = sinon.stub(deploymentProvider, 'resolveRequestTargets');
+
+      const result = await appController.componentStates({ inputs: { appname: 'web_myapp' }, headers: { zelidauth: 'auth' } }, res());
+
+      expect(result.data.code).to.equal(401);
+      sinon.assert.calledWith(verificationHelperStub, sinon.match.any, 'auth', { appName: 'myapp' });
+      sinon.assert.notCalled(targets);
+    });
+  });
+
   describe('stopAllNonFluxRunningApps tests', () => {
     it('should stop all non-Flux apps', async () => {
       const nonFluxApps = [
