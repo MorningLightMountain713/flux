@@ -60,7 +60,7 @@ const telemetrySinkCache = require('../telemetrySinkCache');
 const telemetryIdentityService = require('../telemetryIdentityService');
 const hwRequirements = require('../appRequirements/hwRequirements');
 const {
-  resolveSubmission, assertSecretsNotConflicting, parseMultipartSubmission, uploadSealedContent, assertNamesWhatStands,
+  resolveSubmission, assertSecretsNotConflicting, assertRepoauthNotConflicting, parseMultipartSubmission, uploadSealedContent, assertNamesWhatStands,
   holdsEnoughPeersToSubmit,
 } = require('../appRequirements/appSubmission');
 const globalState = require('../utils/globalState');
@@ -1630,6 +1630,10 @@ async function updateAppGlobaly(params) {
   for (const { componentName, secrets } of spec.getComponentSecrets()) {
     // eslint-disable-next-line no-await-in-loop
     await assertSecretsNotConflicting(spec.name, componentName, secrets, spec.owner);
+  }
+  for (const { componentName, repoauth } of spec.getComponentRepoauth()) {
+    // eslint-disable-next-line no-await-in-loop
+    await assertRepoauthNotConflicting(spec.name, componentName, repoauth, spec.owner);
   }
 
   // The app the update is judged against: the one the list carries under the

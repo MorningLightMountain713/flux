@@ -395,7 +395,7 @@ describe('appsRepository', () => {
     });
   });
 
-  describe('listLiveV7Secrets', () => {
+  describe('listLiveV7Sealed', () => {
     it('reads the v7 apps among those the registry says are pinned, and their component secrets', async () => {
       const v7 = {
         name: 'SevenApp', owner: 'owner7', version: 7, spec: { getComponentSecrets: () => [{ componentName: 'web', secrets: 'pgp-blob' }] },
@@ -405,8 +405,18 @@ describe('appsRepository', () => {
       };
       registryStub.pinned.resolves([v8, v7]);
 
-      expect(await appsRepository.listLiveV7Secrets()).to.deep.equal([{
+      expect(await appsRepository.listLiveV7Sealed('secrets')).to.deep.equal([{
         appName: 'SevenApp', owner: 'owner7', componentName: 'web', secrets: 'pgp-blob',
+      }]);
+    });
+
+    it('reads their component repository credentials', async () => {
+      registryStub.pinned.resolves([{
+        name: 'SevenApp', owner: 'owner7', version: 7, spec: { getComponentRepoauth: () => [{ componentName: 'web', repoauth: 'pgp-login' }] },
+      }]);
+
+      expect(await appsRepository.listLiveV7Sealed('repoauth')).to.deep.equal([{
+        appName: 'SevenApp', owner: 'owner7', componentName: 'web', repoauth: 'pgp-login',
       }]);
     });
   });

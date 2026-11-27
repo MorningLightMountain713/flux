@@ -941,9 +941,26 @@ async function assertSecretsNotConflicting(appName, componentName, secrets, owne
     {
       secrets, appName, owner, componentName, isRegistration,
     },
-    { live: await appsRepository.listLiveV7Secrets(), earlier: await appsRepository.listHistoricalV7Secrets() },
+    { live: await appsRepository.listLiveV7Sealed('secrets'), earlier: await appsRepository.listHistoricalV7Sealed('secrets') },
   );
   if (refusal) throw new Error(`Provided component '${componentName}' secrets are not valid: ${refusal.message}`);
+}
+
+/**
+ * Refuse a v7 component's repository credentials at the door by the rule the
+ * decider applies (flux-spec `v7RepoauthRefusal`): as the secrets, except that
+ * the owner's other apps may carry the same.
+ */
+async function assertRepoauthNotConflicting(appName, componentName, repoauth, owner, options = {}) {
+  const { isRegistration = false } = options;
+  const { v7RepoauthRefusal } = await getSpec();
+  const refusal = v7RepoauthRefusal(
+    {
+      repoauth, appName, owner, componentName, isRegistration,
+    },
+    { live: await appsRepository.listLiveV7Sealed('repoauth'), earlier: await appsRepository.listHistoricalV7Sealed('repoauth') },
+  );
+  if (refusal) throw new Error(`Provided component '${componentName}' repoauth are not valid: ${refusal.message}`);
 }
 
 /** The slot names a spec's components declare. */
@@ -1030,5 +1047,6 @@ module.exports = {
   parseMultipartSubmission,
   uploadSealedContent,
   assertSecretsNotConflicting,
+  assertRepoauthNotConflicting,
   assertNamesWhatStands,
 };

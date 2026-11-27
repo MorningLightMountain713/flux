@@ -17,6 +17,7 @@ const { specActivationHeights } = require('../utils/nodeChain');
 async function createChain() {
   const blockTimes = new Map();
   let v7SecretUses = null;
+  let v7RepoauthUses = null;
 
   async function timeAt(height) {
     if (!blockTimes.has(height)) {
@@ -57,8 +58,13 @@ async function createChain() {
     },
 
     async historicalV7SecretsBefore(record) {
-      v7SecretUses ??= appsRepository.listV7SecretUses();
-      return appsRepository.secretUsesBefore(await v7SecretUses, record);
+      v7SecretUses ??= appsRepository.listV7SealedUses('secrets');
+      return appsRepository.sealedUsesBefore(await v7SecretUses, record);
+    },
+
+    async historicalV7RepoauthBefore(record) {
+      v7RepoauthUses ??= appsRepository.listV7SealedUses('repoauth');
+      return appsRepository.sealedUsesBefore(await v7RepoauthUses, record);
     },
 
     /** The time of a mined block, for a term that ended at a height. */

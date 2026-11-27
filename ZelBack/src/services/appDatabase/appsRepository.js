@@ -982,18 +982,22 @@ async function removeInstallingLocation(appName, ip) {
   );
 }
 
-// ── V7 Secrets Queries ─────────────────────────────────────────────
+// ── V7 Sealed Fields ───────────────────────────────────────────────
+// A v7 component's secrets and repository credentials, each a PGP message the
+// owner sealed for the nodes: the spec's reader of each field.
+const SEALED_READERS = Object.freeze({ secrets: 'getComponentSecrets', repoauth: 'getComponentRepoauth' });
 
-async function listLiveV7Secrets() {
+/** What every listed v7 app carries in a sealed field now. */
+async function listLiveV7Sealed(field) {
   const apps = (await appRecords.registry().pinned()).filter((inst) => inst.version === 7);
   const results = [];
   for (const inst of apps) {
-    for (const { componentName, secrets } of inst.spec.getComponentSecrets()) {
+    for (const component of inst.spec[SEALED_READERS[field]]()) {
       results.push({
         appName: inst.name,
         owner: inst.owner,
-        componentName,
-        secrets,
+        componentName: component.componentName,
+        [field]: component[field],
       });
     }
   }
@@ -1001,11 +1005,13 @@ async function listLiveV7Secrets() {
 }
 
 /**
- * Every component secret a confirmed v7 message carries, with the chain
+ * Every value of a sealed field a confirmed v7 message carries, with the chain
  * position of the message that carries it.
- * @returns {Promise<Array<{height: number, txIndex: ?number, owner: string, componentName: string, secrets: string}>>}
+ * @param {'secrets'|'repoauth'} field
+ * @returns {Promise<Array<{height: number, txIndex: ?number, owner: string, componentName: string}>>}
+ *   each carrying `field`
  */
-async function listV7SecretUses() {
+async function listV7SealedUses(field) {
   await getSpec();
   const { deserializeSpec } = await getSpecBackend();
   const records = await appRecords.messages().confirmedOfSpecVersion(7);
@@ -1017,16 +1023,24 @@ async function listV7SecretUses() {
     try {
       spec = deserializeSpec(specBlob, { chain: nodeChain(), height: record.payment?.height });
     } catch (err) {
-      log.warn(`listV7SecretUses: ${err.message} (name=${specBlob.name})`);
+      log.warn(`listV7SealedUses: ${err.message} (name=${specBlob.name})`);
       continue;
     }
-    for (const { componentName, secrets } of spec.getComponentSecrets()) {
+    for (const component of spec[SEALED_READERS[field]]()) {
       results.push({
-        height: record.payment.height, txIndex: record.payment.txIndex ?? null, owner: spec.owner, componentName, secrets,
+        height: record.payment.height, txIndex: record.payment.txIndex ?? null, owner: spec.owner, componentName: component.componentName, [field]: component[field],
       });
     }
   }
   return results;
+}
+
+/** A use without its chain position. */
+function withoutPosition(use) {
+  const rest = { ...use };
+  delete rest.height;
+  delete rest.txIndex;
+  return rest;
 }
 
 /**
@@ -1034,19 +1048,20 @@ async function listV7SecretUses() {
  * earlier in its block when the position has a transaction index. What the
  * decider reads, so that a message decided late on one node and early on
  * another meets the same uses.
- * @param {Array<{height: number, txIndex: ?number, owner: string, componentName: string, secrets: string}>} uses
+ * @param {Array<{height: number, txIndex: ?number}>} uses
  * @param {{height: number, txIndex?: number}} before
- * @returns {Array<{owner: string, componentName: string, secrets: string}>}
+ * @returns {object[]} each use without its chain position
  */
-function secretUsesBefore(uses, before) {
+function sealedUsesBefore(uses, before) {
   return uses
     .filter((use) => use.height < before.height
       || (use.height === before.height && Number.isInteger(use.txIndex) && use.txIndex < before.txIndex))
-    .map(({ owner, componentName, secrets }) => ({ owner, componentName, secrets }));
+    .map(withoutPosition);
 }
 
-async function listHistoricalV7Secrets() {
-  return (await listV7SecretUses()).map(({ owner, componentName, secrets }) => ({ owner, componentName, secrets }));
+/** Every use of a sealed field in the stored messages, without its chain position. */
+async function listHistoricalV7Sealed(field) {
+  return (await listV7SealedUses(field)).map(withoutPosition);
 }
 
 module.exports = {
@@ -1080,8 +1095,8 @@ module.exports = {
   removeInstallingLocation,
   // conflict checks
   // secrets
-  listLiveV7Secrets,
-  listHistoricalV7Secrets,
-  listV7SecretUses,
-  secretUsesBefore,
+  listLiveV7Sealed,
+  listHistoricalV7Sealed,
+  listV7SealedUses,
+  sealedUsesBefore,
 };

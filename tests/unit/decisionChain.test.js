@@ -24,6 +24,20 @@ function loadChain({ lookupBlockTime = sinon.stub().resolves(1_700_000_000) } = 
 describe('decisionChain', () => {
   afterEach(() => sinon.restore());
 
+  describe('the v7 repository credential uses mined before a payment', () => {
+    it('are read once for the run, as the secrets are', async () => {
+      const read = sinon.stub(appsRepository, 'listV7SealedUses').withArgs('repoauth').resolves([
+        { height: 100, txIndex: 0, owner: 'o', componentName: 'c', repoauth: 'a' },
+        { height: 300, txIndex: 0, owner: 'o', componentName: 'c', repoauth: 'b' },
+      ]);
+      const chain = await loadChain().createChain();
+
+      expect(await chain.historicalV7RepoauthBefore({ height: 200, txIndex: 0 })).to.deep.equal([{ owner: 'o', componentName: 'c', repoauth: 'a' }]);
+      await chain.historicalV7RepoauthBefore({ height: 400, txIndex: 0 });
+      sinon.assert.calledOnce(read);
+    });
+  });
+
   describe('the v7 secret uses mined before a payment', () => {
     const use = (height, txIndex, secrets) => ({
       height, txIndex, owner: 'o', componentName: 'c', secrets,
@@ -31,7 +45,7 @@ describe('decisionChain', () => {
     const USES = [use(100, 0, 'a'), use(200, 1, 'b'), use(200, 3, 'c'), use(200, null, 'd'), use(300, 0, 'e')];
 
     it('are read once for the run, however many messages ask', async () => {
-      const read = sinon.stub(appsRepository, 'listV7SecretUses').resolves(USES);
+      const read = sinon.stub(appsRepository, 'listV7SealedUses').withArgs('secrets').resolves(USES);
       const chain = await loadChain().createChain();
 
       await chain.historicalV7SecretsBefore({ height: 200, txIndex: 2 });
@@ -51,7 +65,7 @@ describe('decisionChain', () => {
       [{ height: 301, txIndex: 0 }, ['a', 'b', 'c', 'd', 'e']],
     ]) {
       it(`before ${JSON.stringify(before)} are ${JSON.stringify(expected)}`, async () => {
-        sinon.stub(appsRepository, 'listV7SecretUses').resolves(USES);
+        sinon.stub(appsRepository, 'listV7SealedUses').withArgs('secrets').resolves(USES);
         const chain = await loadChain().createChain();
         const found = await chain.historicalV7SecretsBefore(before);
         expect(found.map((u) => u.secrets)).to.deep.equal(expected);
