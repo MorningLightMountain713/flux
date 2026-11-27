@@ -56,7 +56,7 @@ describe('containerRuntimeService tests', () => {
   });
 
   it('names the host namespace by the inode the kernel gives it', () => {
-    expect(service.HOST_PID_NAMESPACE).to.equal(4026531836);
+    expect(service.HOST_PID_NAMESPACE).to.equal(4_026_531_836);
   });
 
   describe('a node on a host or in a virtual machine', () => {
@@ -66,7 +66,7 @@ describe('containerRuntimeService tests', () => {
       adopt({ containerdos: true });
 
       expect(dos.holds.has(dos.StickyDosOwner.CONTAINER_RUNTIME)).to.equal(false);
-      expect(service.getStatus()).to.deep.equal({ inContainer: false, pidNamespace: 4026531836, dosEnabled: true });
+      expect(service.getStatus()).to.deep.equal({ inContainer: false, pidNamespace: 4_026_531_836, dosEnabled: true });
     });
   });
 
@@ -75,7 +75,7 @@ describe('containerRuntimeService tests', () => {
       await service.start({ pidNamespaceLink: await namespaceLink(CONTAINER) });
 
       expect(dos.holds.has(dos.StickyDosOwner.CONTAINER_RUNTIME)).to.equal(false);
-      expect(service.getStatus()).to.deep.equal({ inContainer: true, pidNamespace: 4026532467, dosEnabled: false });
+      expect(service.getStatus()).to.deep.equal({ inContainer: true, pidNamespace: 4_026_532_467, dosEnabled: false });
     });
 
     it('is held from start when the policy it already holds says so', async () => {

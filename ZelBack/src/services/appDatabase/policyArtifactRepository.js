@@ -129,7 +129,7 @@ async function writeArtifactBytes(name, bytes) {
 // in a single row with room to spare.
 const BUNDLE_ID = 'networkPolicy';
 // MongoDB's duplicate key error
-const DUPLICATE_KEY = 11000;
+const DUPLICATE_KEY = 11_000;
 
 /**
  * The signed bundle this node last verified, or null when it has never had one.

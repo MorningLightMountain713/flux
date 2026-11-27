@@ -64,7 +64,7 @@ describe('policyArtifactRepository - the signed bundle', () => {
       expect(m.BUNDLE_ID).to.not.equal('ipLocationTable');
     });
 
-    const duplicateKey = () => Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+    const duplicateKey = () => Object.assign(new Error('E11000 duplicate key'), { code: 11_000 });
 
     it('answers false when a bundle of this sequence or a higher one is stored', async () => {
       const { module: m, dbHelper: stubbedDb } = load();

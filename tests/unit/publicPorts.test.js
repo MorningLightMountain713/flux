@@ -42,7 +42,7 @@ describe('publicPorts tests', () => {
 
   beforeEach(() => {
     process.env.FLUXOS_API_SOCKET = '/run/fluxos/api.sock';
-    globalThis.userconfig = { initial: { apiport: 16147 } };
+    globalThis.userconfig = { initial: { apiport: 16_147 } };
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ports-'));
     file = path.join(dir, 'ports.json');
     written = sinon.stub(portFile, 'writePortFile').resolves(true);
@@ -58,15 +58,15 @@ describe('publicPorts tests', () => {
   });
 
   it('gives the configured port until the proxy has published', () => {
-    expect(publicPorts.getApiPort()).to.equal(16147);
+    expect(publicPorts.getApiPort()).to.equal(16_147);
   });
 
   it('publishes the ports it finds, with no ports before them', async () => {
     const moved = sinon.stub();
     publicPorts.onChange(moved);
-    publish({ uiPort: 16126, apiPort: 16127, apiPortHttps: 16128, alsoServing: [] });
+    publish({ uiPort: 16_126, apiPort: 16_127, apiPortHttps: 16_128, alsoServing: [] });
     await publicPorts.start({ file });
-    expect(publicPorts.getApiPort()).to.equal(16127);
+    expect(publicPorts.getApiPort()).to.equal(16_127);
     sinon.assert.calledOnce(written);
     sinon.assert.calledOnce(moved);
     expect(moved.firstCall.args[1]).to.equal(null);
@@ -76,17 +76,17 @@ describe('publicPorts tests', () => {
   it('follows a change, telling the listener the new ports and the old', async () => {
     const moved = sinon.stub();
     publicPorts.onChange(moved);
-    publish({ uiPort: 16126, apiPort: 16127, apiPortHttps: 16128 });
+    publish({ uiPort: 16_126, apiPort: 16_127, apiPortHttps: 16_128 });
     await publicPorts.start({ file });
     const second = call(moved, 2);
     publish({
-      uiPort: 16136, apiPort: 16137, apiPortHttps: 16138, alsoServing: [16127],
+      uiPort: 16_136, apiPort: 16_137, apiPortHttps: 16_138, alsoServing: [16_127],
     });
     await second;
     sinon.assert.calledTwice(moved);
-    expect(moved.secondCall.args[0].apiPort).to.equal(16137);
-    expect(moved.secondCall.args[1].apiPort).to.equal(16127);
-    expect(publicPorts.getApiPort()).to.equal(16137);
+    expect(moved.secondCall.args[0].apiPort).to.equal(16_137);
+    expect(moved.secondCall.args[1].apiPort).to.equal(16_127);
+    expect(publicPorts.getApiPort()).to.equal(16_137);
     publicPorts.offChange(moved);
   });
 
@@ -94,13 +94,13 @@ describe('publicPorts tests', () => {
     const moved = sinon.stub();
     publicPorts.onChange(moved);
     publish({
-      uiPort: 16146, apiPort: 16147, apiPortHttps: 16148, alsoServing: [16127],
+      uiPort: 16_146, apiPort: 16_147, apiPortHttps: 16_148, alsoServing: [16_127],
     });
     await publicPorts.start({ file });
-    expect(publicPorts.getAlsoServing()).to.deep.equal([16127]);
+    expect(publicPorts.getAlsoServing()).to.deep.equal([16_127]);
     const second = call(moved, 2);
     publish({
-      uiPort: 16146, apiPort: 16147, apiPortHttps: 16148, alsoServing: [],
+      uiPort: 16_146, apiPort: 16_147, apiPortHttps: 16_148, alsoServing: [],
     });
     await second;
     sinon.assert.calledTwice(moved);
@@ -111,48 +111,48 @@ describe('publicPorts tests', () => {
   it('does not count a rewrite of the same ports as a move', async () => {
     const moved = sinon.stub();
     publicPorts.onChange(moved);
-    publish({ uiPort: 16126, apiPort: 16127, apiPortHttps: 16128 });
+    publish({ uiPort: 16_126, apiPort: 16_127, apiPortHttps: 16_128 });
     await publicPorts.start({ file });
     const rewrite = {
-      uiPort: 16126, apiPort: 16127, apiPortHttps: 16128, alsoServing: [],
+      uiPort: 16_126, apiPort: 16_127, apiPortHttps: 16_128, alsoServing: [],
     };
     const read = readOf(JSON.stringify(rewrite));
     publish(rewrite);
     await read;
     const second = call(moved, 2);
-    publish({ uiPort: 16136, apiPort: 16137, apiPortHttps: 16138 });
+    publish({ uiPort: 16_136, apiPort: 16_137, apiPortHttps: 16_138 });
     await second;
     sinon.assert.calledTwice(moved);
-    expect(moved.secondCall.args[0].apiPort).to.equal(16137);
+    expect(moved.secondCall.args[0].apiPort).to.equal(16_137);
     publicPorts.offChange(moved);
   });
 
   it('keeps the ports it has when the file stops being readable', async () => {
     const moved = sinon.stub();
     publicPorts.onChange(moved);
-    publish({ uiPort: 16126, apiPort: 16127, apiPortHttps: 16128 });
+    publish({ uiPort: 16_126, apiPort: 16_127, apiPortHttps: 16_128 });
     await publicPorts.start({ file });
     const read = readOf('nonsense');
     fs.writeFileSync(`${file}.tmp`, 'nonsense');
     fs.renameSync(`${file}.tmp`, file);
     await read;
-    expect(publicPorts.getApiPort()).to.equal(16127);
+    expect(publicPorts.getApiPort()).to.equal(16_127);
     const second = call(moved, 2);
-    publish({ uiPort: 16136, apiPort: 16137, apiPortHttps: 16138 });
+    publish({ uiPort: 16_136, apiPort: 16_137, apiPortHttps: 16_138 });
     await second;
     sinon.assert.calledTwice(moved);
-    expect(moved.secondCall.args[1].apiPort).to.equal(16127);
+    expect(moved.secondCall.args[1].apiPort).to.equal(16_127);
     publicPorts.offChange(moved);
   });
 
   it('publishes the port the chain lists, once', async () => {
-    publish({ uiPort: 16126, apiPort: 16127, apiPortHttps: 16128 });
+    publish({ uiPort: 16_126, apiPort: 16_127, apiPortHttps: 16_128 });
     await publicPorts.start({ file });
     written.resetHistory();
     await publicPorts.setConfirmedApiPort('16127');
-    await publicPorts.setConfirmedApiPort(16127);
+    await publicPorts.setConfirmedApiPort(16_127);
     sinon.assert.calledOnce(written);
-    expect(written.firstCall.args[0].confirmedApiPort).to.equal(16127);
+    expect(written.firstCall.args[0].confirmedApiPort).to.equal(16_127);
   });
 
   it('resolves only once the proxy has published', async () => {
@@ -160,9 +160,9 @@ describe('publicPorts tests', () => {
     const started = publicPorts.start({ file }).then(() => { held = true; });
     await drained();
     expect(held).to.equal(false);
-    publish({ uiPort: 16156, apiPort: 16157, apiPortHttps: 16158, alsoServing: [] });
+    publish({ uiPort: 16_156, apiPort: 16_157, apiPortHttps: 16_158, alsoServing: [] });
     await started;
-    expect(publicPorts.getApiPort()).to.equal(16157);
+    expect(publicPorts.getApiPort()).to.equal(16_157);
   });
 
   it('goes on waiting past a file it cannot read', async () => {
@@ -171,7 +171,7 @@ describe('publicPorts tests', () => {
     const started = publicPorts.start({ file }).then(() => { held = true; });
     await drained();
     expect(held).to.equal(false);
-    publish({ uiPort: 16126, apiPort: 16127, apiPortHttps: 16128, alsoServing: [] });
+    publish({ uiPort: 16_126, apiPort: 16_127, apiPortHttps: 16_128, alsoServing: [] });
     await started;
   });
 });

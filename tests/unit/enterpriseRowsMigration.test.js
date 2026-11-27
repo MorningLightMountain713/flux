@@ -20,7 +20,7 @@ describe('enterprise app rows boot step', () => {
   const component = { name: 'web', repotag: 'owner/image:1', environmentParameters: ['TOKEN=secret'] };
   const contact = 'owner@example.com';
   const row = (name, fields) => ({
-    version: 8, name, owner: '1Owner', hash: `hash${name}`, height: 1900000, expire: 22000, instances: 3, enterprise: 'sealed', compose: [], contacts: [], ...fields,
+    version: 8, name, owner: '1Owner', hash: `hash${name}`, height: 1_900_000, expire: 22_000, instances: 3, enterprise: 'sealed', compose: [], contacts: [], ...fields,
   });
   const stored = async (name) => apps.findOne({ name }, { projection: { _id: 0 } });
 

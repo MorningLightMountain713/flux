@@ -21,7 +21,7 @@ function resolveFor(initial) {
       ipaddress: '127.0.0.1',
       zelid: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
       kadena: '',
-      apiport: 16127,
+      apiport: 16_127,
       routerIP: '',
       pgpPrivateKey: '',
       pgpPublicKey: '',
@@ -129,8 +129,8 @@ describe('network profiles', () => {
     it('resolves mainnet when userconfig names no network', () => {
       const resolved = resolveFor({});
       expect(resolved.network).to.equal('mainnet');
-      expect(resolved.daemon.port).to.equal(16125);
-      expect(resolved.fluxapps.epochstart).to.equal(694000);
+      expect(resolved.daemon.port).to.equal(16_125);
+      expect(resolved.fluxapps.epochstart).to.equal(694_000);
     });
 
     it('resolves each named network from its profile', () => {
@@ -141,9 +141,9 @@ describe('network profiles', () => {
       const lab = resolveFor({ network: 'labnet' });
       expect(lab.network).to.equal('labnet');
       expect(lab.daemon).to.include({
-        port: 36125, rpcport: 36124, chainValidHeight: 0, initialHeaderFloor: 0, chainSubdir: 'labnet',
+        port: 36_125, rpcport: 36_124, chainValidHeight: 0, initialHeaderFloor: 0, chainSubdir: 'labnet',
       });
-      expect(lab.benchmark).to.include({ port: 36225, rpcport: 36224 });
+      expect(lab.benchmark).to.include({ port: 36_225, rpcport: 36_224 });
       expect(lab.fluxTeamFluxID).to.equal(labnet.fluxTeamFluxID);
       expect(lab.fluxapps.daemonPONFork).to.equal(2);
       expect(lab.fluxapps).to.include({
@@ -164,12 +164,12 @@ describe('network profiles', () => {
 
     it('applies every app rule from labnet\'s first block, at mainnet\'s heights on mainnet', () => {
       const ruleHeights = {
-        minimumInstancesV8Block: 2176519,
-        newMinBlocksAllowanceBlock: 1630040,
-        cancel1BlockMinBlocksAllowanceBlock: 1964447,
-        removeBlocksAllowanceIntervalBlock: 1625000,
-        applyMinimumPriceOn3Instances: 1691000,
-        applyMinimumForExtraInstances: 1890000,
+        minimumInstancesV8Block: 2_176_519,
+        newMinBlocksAllowanceBlock: 1_630_040,
+        cancel1BlockMinBlocksAllowanceBlock: 1_964_447,
+        removeBlocksAllowanceIntervalBlock: 1_625_000,
+        applyMinimumPriceOn3Instances: 1_691_000,
+        applyMinimumForExtraInstances: 1_890_000,
       };
       const main = resolveFor({ network: 'mainnet' });
       const lab = resolveFor({ network: 'labnet' });

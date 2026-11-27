@@ -208,10 +208,10 @@ describe('portFile tests', () => {
     it('holds where and leaves whether to systemd', async () => {
       const dir = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'portfile-'));
       await portFile.writePortFile({
-        apiPort: 16127, apiPortHttps: 16128, uiPort: 16126, confirmedApiPort: 16127,
+        apiPort: 16_127, apiPortHttps: 16_128, uiPort: 16_126, confirmedApiPort: 16_127,
       }, { dir });
       const written = JSON.parse(await fsPromises.readFile(path.join(dir, 'fluxos.json'), 'utf8'));
-      expect(written).to.deep.equal({ apiPort: 16127, apiPortHttps: 16128, confirmedApiPort: 16127 });
+      expect(written).to.deep.equal({ apiPort: 16_127, apiPortHttps: 16_128, confirmedApiPort: 16_127 });
       expect(portFile.removePortFile({ dir })).to.equal(false);
       await fsPromises.access(path.join(dir, 'fluxos.json'));
       await fsPromises.rm(dir, { recursive: true });

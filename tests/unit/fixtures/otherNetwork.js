@@ -18,14 +18,14 @@ const portBlockheightChange = 0;
 module.exports = {
   daemon: {
     chainValidHeight: 0,
-    port: 36125,
-    rpcport: 36124,
+    port: 36_125,
+    rpcport: 36_124,
     initialHeaderFloor: 0,
     chainSubdir: 'labnet',
   },
   benchmark: {
-    port: 36225,
-    rpcport: 36224,
+    port: 36_225,
+    rpcport: 36_224,
   },
   fluxTeamFluxID: LAB_TEAM_FLUXID,
   fluxSupportTeamFluxID: [LAB_TEAM_FLUXID],

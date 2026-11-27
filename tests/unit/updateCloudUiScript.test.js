@@ -16,7 +16,7 @@ const RELEASE_PATH = '/repos/RunOnFlux/fluxos-frontend/releases/latest';
 // lands, what CloudUI points at, and what is left behind when a run fails or is killed.
 // The script needs GNU mv and flock, so this runs on Linux only.
 describe('update-cloudui.sh', function updateCloudUiScript() {
-  this.timeout(30000);
+  this.timeout(30_000);
 
   let server;
   let baseUrl;
@@ -532,7 +532,7 @@ describe('update-cloudui.sh', function updateCloudUiScript() {
       release = makeRelease('v2');
       releaseShape.stallAfterBytes = 100;
 
-      const result = await within(20000, runScript({ env: curlWithSpeedTime(2) }).done);
+      const result = await within(20_000, runScript({ env: curlWithSpeedTime(2) }).done);
 
       expect(result).to.not.equal('timed out');
       expect(result.code, result.output).to.not.equal(0);
@@ -547,7 +547,7 @@ describe('update-cloudui.sh', function updateCloudUiScript() {
       release = makeRelease('v2');
       releaseShape.stallRelease = true;
 
-      const result = await within(20000, runScript({ env: curlWithSpeedTime(2) }).done);
+      const result = await within(20_000, runScript({ env: curlWithSpeedTime(2) }).done);
 
       expect(result).to.not.equal('timed out');
       expect(result.code, result.output).to.not.equal(0);
@@ -556,7 +556,7 @@ describe('update-cloudui.sh', function updateCloudUiScript() {
     });
 
     it('installs a download that is slow but keeps moving, however long it takes', async () => {
-      release = makeRelease('slow', { paddingBytes: 10000 });
+      release = makeRelease('slow', { paddingBytes: 10_000 });
       releaseShape.dripBytesPerSecond = 2500;
       const started = Date.now();
 
@@ -779,7 +779,7 @@ describe('update-cloudui.sh', function updateCloudUiScript() {
       process.kill(orphaning.child.pid, 'SIGKILL');
       await orphaning.exited;
 
-      const next = await within(10000, runScript().done);
+      const next = await within(10_000, runScript().done);
 
       expect(next).to.not.equal('timed out');
       expect(next.code, next.output).to.equal(0);
@@ -814,7 +814,7 @@ describe('update-cloudui.sh', function updateCloudUiScript() {
 
       const first = runScript();
       await requested;
-      const second = await within(10000, runScript({ args: [baseUrl, '--if-idle'] }).done);
+      const second = await within(10_000, runScript({ args: [baseUrl, '--if-idle'] }).done);
       const servedAfterSecond = served();
       answer();
       const firstResult = await first.done;

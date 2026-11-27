@@ -13,14 +13,14 @@ describe('spawnerControl', () => {
     passes += 1;
     const attempt = control.beginAttempt();
     try {
-      await attempt.sleep(60000);
+      await attempt.sleep(60_000);
     } catch (error) {
       if (error instanceof control.SpawnerStopped) stopsHeard += 1;
       return 0;
     } finally {
       attempt.end();
     }
-    return 60000;
+    return 60_000;
   }
 
   const settle = () => new Promise((resolve) => { setImmediate(resolve); });

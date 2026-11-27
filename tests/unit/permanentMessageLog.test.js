@@ -23,7 +23,7 @@ const message = (i, height = 1000 + i) => ({
   type: 'fluxappregister',
   version: 1,
   hash: `log-hash-${i}`,
-  timestamp: 1700000000000 + i,
+  timestamp: 1_700_000_000_000 + i,
   signature: `sig${i}`,
   txid: `tx${i}`,
   height,
@@ -451,7 +451,7 @@ describe('permanentMessageLog tests', () => {
     }
 
     it('closes the connection of a reader that takes nothing for messageReaderIdleMs', async function () {
-      this.timeout(10000);
+      this.timeout(10_000);
       const { url, log, responseClosed } = await serveLog(paddedLog, 200);
       const { port } = server.address();
 
@@ -469,7 +469,7 @@ describe('permanentMessageLog tests', () => {
     });
 
     it('serves the whole log to a reader that keeps reading', async function () {
-      this.timeout(20000);
+      this.timeout(20_000);
       const { url, log } = await serveLog(paddedLog, 500);
 
       const res = await new Promise((resolve, reject) => { http.get(url, resolve).on('error', reject); });
@@ -480,7 +480,7 @@ describe('permanentMessageLog tests', () => {
     });
 
     it('does not count the time this node spends reading the log against the reader', async function () {
-      this.timeout(20000);
+      this.timeout(20_000);
       // Each message fills a piece by itself, and the node takes three limits to read each one.
       const BIG = 'x'.repeat(64 * 1024);
       async function* slowLog() {

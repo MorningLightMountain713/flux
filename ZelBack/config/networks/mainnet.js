@@ -6,30 +6,30 @@
 const appSpecsEnforcementHeights = {
   1: 0, // blockheight v1 is deprecated. Not possible to use api to update to its specs
   2: 0, // blockheight
-  3: 983000, // blockheight. Since this blockheight specification of type 3 is active. User can still submit v1 or v2. UI allows only v2, v3
-  4: 1004000, // v4 available, composition
-  5: 1142000, // v5 available adding contacts, geolocation
-  6: 1300000, // v6, expiration, app price, t3
-  7: 1420000, // v7, nodes selection, secrets, private images (nodes selection allows secrets, private image - scope), staticip
-  8: 1932380, // v8, brings enterprise apps using arcaneOS features to run these apps. // Around June 23th
+  3: 983_000, // blockheight. Since this blockheight specification of type 3 is active. User can still submit v1 or v2. UI allows only v2, v3
+  4: 1_004_000, // v4 available, composition
+  5: 1_142_000, // v5 available adding contacts, geolocation
+  6: 1_300_000, // v6, expiration, app price, t3
+  7: 1_420_000, // v7, nodes selection, secrets, private images (nodes selection allows secrets, private image - scope), staticip
+  8: 1_932_380, // v8, brings enterprise apps using arcaneOS features to run these apps. // Around June 23th
   // v9's height is the flux-spec library's (V9_ACTIVATION), on this node's chain.
 };
 
-const portBlockheightChange = 1420000;
+const portBlockheightChange = 1_420_000;
 
 module.exports = {
   daemon: {
-    chainValidHeight: 1062000,
-    port: 16125,
-    rpcport: 16124,
+    chainValidHeight: 1_062_000,
+    port: 16_125,
+    rpcport: 16_124,
     // The daemon header height assumed until the daemon reports one.
-    initialHeaderFloor: 1136836,
+    initialHeaderFloor: 1_136_836,
     // Where fluxd keeps this network's chain and debug.log, under its datadir.
     chainSubdir: '',
   },
   benchmark: {
-    port: 16225,
-    rpcport: 16224,
+    port: 16_225,
+    rpcport: 16_224,
   },
   fluxTeamFluxID: '1hjy4bCYBJr4mny4zCE85J94RXa8W6q37',
   // A list, so support can be granted to (or revoked from) an identity without
@@ -42,12 +42,12 @@ module.exports = {
     '13hNSga7fSDRYiJ1GWvssxPfTStbqP5LWF',
   ],
   fluxapps: {
-    minimumInstancesV8Block: 2176519, // block height where v8+ apps can have 1 instance - expected around December 19th 2025
-    newMinBlocksAllowanceBlock: 1630040, // block where we will start looking at new min blocks allowance. block expected on 26th of April 2024
-    cancel1BlockMinBlocksAllowanceBlock: 1964447, // block where we will start allowing 1 block lifetime updates - Expected August 6th 2025
-    removeBlocksAllowanceIntervalBlock: 1625000, // after this block we can start having app updates without extending subscription - block expected in April 19th 2024
-    applyMinimumPriceOn3Instances: 1691000, // after this block we use the min. usd price on prices per 3 instances.
-    applyMinimumForExtraInstances: 1890000,
+    minimumInstancesV8Block: 2_176_519, // block height where v8+ apps can have 1 instance - expected around December 19th 2025
+    newMinBlocksAllowanceBlock: 1_630_040, // block where we will start looking at new min blocks allowance. block expected on 26th of April 2024
+    cancel1BlockMinBlocksAllowanceBlock: 1_964_447, // block where we will start allowing 1 block lifetime updates - Expected August 6th 2025
+    removeBlocksAllowanceIntervalBlock: 1_625_000, // after this block we can start having app updates without extending subscription - block expected in April 19th 2024
+    applyMinimumPriceOn3Instances: 1_691_000, // after this block we use the min. usd price on prices per 3 instances.
+    applyMinimumForExtraInstances: 1_890_000,
     // in flux main chain per month (blocksLasting)
     price: [
       { // any price fork can be done by adjusting object similarily.
@@ -61,7 +61,7 @@ module.exports = {
         staticip: 3, // additional price per application for targetting nodes that have static ip address
       },
       {
-        height: 983000, // height from which price spec is valid. Counts from when app was registerd on blockchain!
+        height: 983_000, // height from which price spec is valid. Counts from when app was registerd on blockchain!
         cpu: 0.3, // per 0.1 cpu core,
         ram: 0.1, // per 100mb,
         hdd: 0.05, // per 1gb,
@@ -71,7 +71,7 @@ module.exports = {
         staticip: 3, // additional price per application for targetting nodes that have static ip address
       },
       {
-        height: 1004000, // height from which price spec is valid. Counts from when app was registerd on blockchain! 1004000
+        height: 1_004_000, // height from which price spec is valid. Counts from when app was registerd on blockchain! 1004000
         cpu: 0.06, // per 0.1 cpu core,
         ram: 0.02, // per 100mb,
         hdd: 0.01, // per 1gb,
@@ -81,7 +81,7 @@ module.exports = {
         staticip: 3, // additional price per application for targetting nodes that have static ip address
       },
       {
-        height: 1288000, // height from which price spec is valid. Counts from when app was registerd on blockchain! 1004000
+        height: 1_288_000, // height from which price spec is valid. Counts from when app was registerd on blockchain! 1004000
         cpu: 0.15, // per 0.1 cpu core,
         ram: 0.05, // per 100mb,
         hdd: 0.02, // per 1gb,
@@ -92,7 +92,7 @@ module.exports = {
       },
       // soft fork 1
       {
-        height: 1594832, // height from which price spec is valid. Counts from when app was registerd on blockchain! 1004000
+        height: 1_594_832, // height from which price spec is valid. Counts from when app was registerd on blockchain! 1004000
         cpu: 0.15, // per 0.1 cpu core,
         ram: 0.05, // per 100mb,
         hdd: 0.02, // per 1gb,
@@ -103,7 +103,7 @@ module.exports = {
       },
       // soft fork 2
       {
-        height: 1597156, // height from which price spec is valid. Counts from when app was registerd on blockchain! 1004000
+        height: 1_597_156, // height from which price spec is valid. Counts from when app was registerd on blockchain! 1004000
         cpu: 0.03, // per 0.1 cpu core,
         ram: 0.01, // per 100mb,
         hdd: 0.004, // per 1gb,
@@ -117,7 +117,7 @@ module.exports = {
     // a message's own block is consulted, so entries are only ever appended: an
     // edit to one below the tip changes which signatures the past accepts.
     teamSupportAddress: [{
-      height: 1851659, // height from which address is valid
+      height: 1_851_659, // height from which address is valid
       address: '16iJqiVbHptCx87q6XQwNpKdgEZnFtKcyP',
     }, {
       // From here a fork names a list rather than one address. The address above
@@ -129,7 +129,7 @@ module.exports = {
       // reads only the fork at 1851659 and rejects a message signed by any of the
       // new addresses, so the fork has to fall after the network has had time to
       // update.
-      height: 2951000, // ~14th September 2026
+      height: 2_951_000, // ~14th September 2026
       addresses: [
         '16iJqiVbHptCx87q6XQwNpKdgEZnFtKcyP',
         '16dNCFf7nR3nx5iwn2RQMBw6KcJXkE3JC1',
@@ -161,13 +161,13 @@ module.exports = {
     address: 't1LUs6quf7TB2zVZmexqPQdnqmrFMGZGjV6',
     addressMultisig: 't3aGJvdtd8NR6GrnqnRuVEzH6MbrXuJFLUX',
     addressMultisigB: 't3NryfAQLGeFs9jEoeqsxmBN2QLRaRKFLUX',
-    multisigAddressChange: 1670000,
-    epochstart: 694000,
-    publicepochstart: 705000,
+    multisigAddressChange: 1_670_000,
+    epochstart: 694_000,
+    publicepochstart: 705_000,
     portBlockheightChange,
     // Heights the explorer skips because no app message lies strictly between
     // `from` and `to`; the scan resumes at `to`.
-    explorerInsightSkipRanges: [{ from: 699420, to: 862002 }],
+    explorerInsightSkipRanges: [{ from: 699_420, to: 862_002 }],
     minimumInstances: 3,
     minOutgoing: 8,
     minUniqueIpsOutgoing: 7,
@@ -194,7 +194,7 @@ module.exports = {
     // at least once. That is what makes waiting it out equivalent to a view,
     // and it is why there is no shorter variant of it for anyone.
     appSyncFallbackMinutes: 125,
-    daemonPONFork: 2020000, // block height where PON (Proof of Node) fork activates - chain works 4x faster after this block
+    daemonPONFork: 2_020_000, // block height where PON (Proof of Node) fork activates - chain works 4x faster after this block
   },
   enterprisePublicKeys: [ // list of whitelisted nodes indentity public keys. Most trusted node operators that are publicly known, kyc. Eg Flux team members, Titan.
     '045bd4f81d7bda582141793463edb58e0f3228a873bd6b6680b78586db2969f51dfeda672eae65e64ca814316f77557012d02c73db7876764f5eddb6b6d9d02b5b',

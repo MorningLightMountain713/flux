@@ -60,8 +60,8 @@ describe('apiSocket tests', () => {
     beforeEach(() => { process.env.FLUXOS_API_SOCKET = '/run/fluxos/api.sock'; });
 
     it('leaves the public ports to configd and is ready at once', async () => {
-      expect(await upnpService.setupUPNP(16127)).to.equal(true);
-      expect(await upnpService.startMapping(16127, { learn: () => {} })).to.equal(true);
+      expect(await upnpService.setupUPNP(16_127)).to.equal(true);
+      expect(await upnpService.startMapping(16_127, { learn: () => {} })).to.equal(true);
       expect(upnpService.isUPNPReady()).to.equal(true);
     });
   });
@@ -115,7 +115,7 @@ describe('apiSocket tests', () => {
     });
 
     it('never compresses', async () => {
-      server.app.get('/big', (req, res) => res.type('text/plain').send('x'.repeat(10000)));
+      server.app.get('/big', (req, res) => res.type('text/plain').send('x'.repeat(10_000)));
       const { headers } = await requestOverSocket(socketPath, { path: '/big', headers: { 'accept-encoding': 'gzip' } });
       expect(headers['content-encoding']).to.equal(undefined);
     });
