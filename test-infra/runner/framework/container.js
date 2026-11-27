@@ -342,6 +342,14 @@ export async function requireAppContainerName(container, appName, componentName,
   return name;
 }
 
+// When docker last started a container, whoever started it: a later stop leaves
+// it as it was, so a start the product undid at once still shows.
+export async function containerStartedAt(container, dockerName) {
+  const r = await execInContainer(container, `docker inspect -f '{{.State.StartedAt}}' ${dockerName}`);
+  if (r.exitCode !== 0) throw new Error(`containerStartedAt(${dockerName}): ${r.output}`);
+  return r.output.trim();
+}
+
 // The identifiers this app's containers are named from, read off the containers
 // themselves. Physical artifacts — the appdata directory and its loop mount — are named
 // by the identifier, which since minting contains no trace of the app's name. A

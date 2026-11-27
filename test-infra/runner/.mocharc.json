@@ -1,5 +1,5 @@
 {
   "timeout": 60000,
   "slow": 5000,
-  "require": ["./framework/log-on-failure.js"]
+  "require": ["./framework/log-on-failure.js", "./framework/http-client.js"]
 }
