@@ -13,7 +13,7 @@ import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
-  execInContainer, crashFluxos, releaseFluxos, stopAppContainer,
+  execInContainer, crashFluxos, releaseFluxos, stopAppContainer, requireAppContainerName,
 } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.js';
@@ -22,7 +22,6 @@ import { waitFor } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import { appOwnerKey, otherOwnerKeys } from '../framework/keys.js';
-import { appId } from '../framework/volume-fixture.js';
 import { PRODUCTION } from '../framework/coupled-knobs.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import installOutcomeModule from '../../../ZelBack/src/services/utils/installOutcome.js';
@@ -41,7 +40,8 @@ describe('a network link joins apps of one owner', function () {
   const networkApp = `e2enetx${stamp}`; // Alice's, whose network the others name
   const sameOwner = `e2enetz${stamp}`; // Alice's
   const otherOwner = `e2enetw${stamp}`; // Bob's
-  const network = `fluxDockerNetwork_${networkApp}`;
+  // The network app's docker network, named from its identity once the app is built.
+  let network;
   const token = `networkWith:[${networkApp}]`;
 
   let holder;
@@ -72,7 +72,9 @@ describe('a network link joins apps of one owner', function () {
     expect(r.exitCode, `inspecting ${network}: ${r.output}`).to.equal(0);
     return r.stdout.trim().split(/\s+/).filter(Boolean);
   };
-  const isMember = async (name) => (await members()).includes(appId(name));
+  // The docker name of an app's container, read off the container: it is named from the app's identity.
+  const containerOf = (name) => requireAppContainerName(holder.container, name);
+  const isMember = async (name) => (await members()).includes(await containerOf(name));
   // The holder's installed record, past the route's 30-second cache.
   const installedRecord = async (name) => {
     const res = await holder.get(`/apps/installedapps?_=${Date.now()}`);
@@ -104,6 +106,7 @@ describe('a network link joins apps of one owner', function () {
       // eslint-disable-next-line no-await-in-loop
       await installOnNodes(env, apps[name], [HOLDER]);
     }
+    network = `fluxDockerNetwork_${apps[networkApp].identity}`;
 
     // Each owner adds the link by changing its app's description, and nothing else.
     const linked = [[sameOwner, alice], [otherOwner, bob]];
@@ -146,7 +149,7 @@ describe('a network link joins apps of one owner', function () {
       // eslint-disable-next-line no-await-in-loop
       if (await isMember(name)) {
         // eslint-disable-next-line no-await-in-loop
-        const left = await execInContainer(holder.container, `docker network disconnect ${network} ${appId(name)}`);
+        const left = await execInContainer(holder.container, `docker network disconnect ${network} ${await containerOf(name)}`);
         expect(left.exitCode, `disconnecting ${name}: ${left.output}`).to.equal(0);
       }
       // eslint-disable-next-line no-await-in-loop
