@@ -74,6 +74,7 @@ const { peerManager } = require('../utils/peerState');
 const activeStandbyElection = require('./activeStandbyElection');
 const primaryRole = require('./primaryRole');
 const { callerAddress } = require('../utils/apiSocket');
+const fluxosTrial = require('../utils/fluxosTrial');
 
 /**
  * Redeploy a single component of an application.
@@ -130,6 +131,7 @@ async function requestComponentDaemonStop(identity, appName, replica, deployComp
 }
 
 async function redeployComponent(appName, componentName, options = {}) {
+  await fluxosTrial.settled();
   const createVolumes = options.createVolumes || false;
   const onStatus = options.onStatus || null;
 
@@ -272,6 +274,7 @@ async function redeployComponent(appName, componentName, options = {}) {
  * @param {Function|null} [options.onStatus] - progress callback
  */
 async function redeployApplication(appName, options = {}) {
+  await fluxosTrial.settled();
   const createVolumes = options.createVolumes || false;
   const onStatus = options.onStatus || null;
 
@@ -2180,6 +2183,7 @@ async function reconcileComponents(appName, oldDeployment, newDeployment, regist
 }
 
 async function reconcileApp(installed, registrySpec) {
+  await fluxosTrial.settled();
   const oldDeployments = await deploymentProvider.getInstalledDeployments(installed.name);
   // The registry spec carries no identity - an update KEEPS the identity the
   // app was installed with, or the diff's new side spells <component>_<appName>

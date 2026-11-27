@@ -40,6 +40,7 @@ const specLibrary = require('../utils/specLibrary');
 const fluxEventBus = require('../utils/fluxEventBus');
 const { InstallStatus } = require('./installStatus');
 const { INSTALL_ERROR_MAX_LENGTH } = require('../utils/appConstants');
+const fluxosTrial = require('../utils/fluxosTrial');
 
 let onInstallComplete = null;
 function setOnInstallComplete(callback) {
@@ -533,12 +534,13 @@ async function attemptInstallApplication(registered, options = {}) {
  * `app:installOutcome` carrying its InstallStatus, so a waiter on the bus can tell
  * the app being here (SKIPPED) from asking again (DEFERRED) from its not being here
  * (REJECTED, FAILED) without reading the response stream's wording. A throw is
- * published as FAILED and rethrown.
+ * published as FAILED and rethrown. Waits for the end of a FluxOS trial first.
  * @param {object} registered Registered app spec.
  * @param {object} [options] As attemptInstallApplication takes them.
  * @returns {Promise<{status: string, reason: string|null}>} status is an InstallStatus value.
  */
 async function installApplication(registered, options = {}) {
+  await fluxosTrial.settled();
   const announce = (outcome) => {
     if (outcome === InstallStatus.INSTALLED) return;
     fluxEventBus.publish('app:installOutcome', { name: registered?.name, outcome });

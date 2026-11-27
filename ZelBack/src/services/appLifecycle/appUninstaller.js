@@ -42,6 +42,7 @@ const shutdownPlan = require('./shutdownPlan');
 const reconcilerQueue = require('../appMonitoring/reconcilerQueue');
 const syncthingMonitorHelpers = require('../appMonitoring/syncthingMonitorHelpers');
 const { withHostMutationLock } = require('../utils/hostMutationLock');
+const fluxosTrial = require('../utils/fluxosTrial');
 
 const fluxDirPath = process.env.FLUXOS_PATH || path.join(process.env.HOME, 'zelflux');
 const appsFolderPath = process.env.FLUX_APPS_FOLDER || path.join(fluxDirPath, 'ZelApps');
@@ -788,12 +789,14 @@ async function waitForAnnouncementInFlight() {
  * Remove a whole application from the local node (a single component is removed via
  * uninstallComponent — this never takes a component identifier).
  * @param {string} appName - the app name.
+ * Waits for the end of a FluxOS trial first.
  * @param {object} [options] - forceKill, skipGuard, broadcastRemoval, background, onStatus.
  * @returns {Promise<{status: string, reason: string|null}>} status is an UninstallStatus
  *   value: REMOVED (torn down), SKIPPED (not installed - nothing to remove), DEFERRED
  *   (another op in progress, retry later), FAILED (teardown started then errored).
  */
 async function uninstallApplication(appName, options = {}) {
+  await fluxosTrial.settled();
   const {
     forceKill = false,
     skipGuard = false,

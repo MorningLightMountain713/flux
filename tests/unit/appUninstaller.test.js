@@ -44,6 +44,7 @@ describe('appUninstaller tests', () => {
   let mastershipGrantGateStub;
   let meshOrdinalsStub;
   let contentStoreStub;
+  let fluxosTrialStub;
 
   beforeEach(() => {
     configStub = {
@@ -182,7 +183,9 @@ describe('appUninstaller tests', () => {
     volumeServiceStub = { isPathMounted: sinon.stub().resolves(false) };
     reopenVolumeStub = sinon.stub();
     fileOperationRecoveryStub = { endFileOperationsOn: sinon.stub().resolves(reopenVolumeStub) };
+    fluxosTrialStub = { settled: sinon.stub().resolves() };
     appUninstaller = proxyquire('../../ZelBack/src/services/appLifecycle/appUninstaller', {
+      '../utils/fluxosTrial': fluxosTrialStub,
       config: asConfig(configStub),
       '../verificationHelper': verificationHelperStub,
       '../messageHelper': messageHelperStub,
@@ -580,6 +583,25 @@ describe('appUninstaller tests', () => {
       const result = await appUninstaller.uninstallApplication('nonexistent', { onStatus: (msg) => messages.push(msg) });
       expect(messages.some((m) => m.includes('Flux App not found'))).to.be.true;
       expect(result.status).to.equal(appUninstaller.UninstallStatus.SKIPPED);
+    });
+
+    // While FluxOS's own version is on trial, a removal waits: a restore of the
+    // trial's snapshot must find the data of every container it knows.
+    it('attempts nothing until the FluxOS trial has ended', async () => {
+      let endTrial;
+      fluxosTrialStub.settled.returns(new Promise((resolve) => { endTrial = resolve; }));
+      operationRegistry.acquire('anyapp', 'install', 'test');
+      try {
+        let settled = false;
+        const removal = appUninstaller.uninstallApplication('anyapp', {}).then((result) => { settled = true; return result; });
+        await new Promise(setImmediate);
+        expect(settled, 'the removal answered during the trial').to.equal(false);
+
+        endTrial();
+        expect((await removal).status).to.equal(appUninstaller.UninstallStatus.DEFERRED);
+      } finally {
+        operationRegistry.clear();
+      }
     });
 
     it('returns DEFERRED without attempting removal when the app holds an operation lease', async () => {

@@ -32,6 +32,7 @@ describe('appInstaller tests', () => {
   let logStub;
   let configStub;
   let hwRequirementsStub;
+  let fluxosTrialStub;
 
   // Real objects, built once — the first fromSubmission compiles the ajv schemas.
   let testappRegistered; // cleartext v9, name 'testapp'
@@ -118,7 +119,9 @@ describe('appInstaller tests', () => {
     };
 
     // Proxy require
+    fluxosTrialStub = { settled: sinon.stub().resolves() };
     appInstaller = proxyquire('../../ZelBack/src/services/appLifecycle/appInstaller', {
+      '../utils/fluxosTrial': fluxosTrialStub,
       '../appMonitoring/appReconciler': { awaitConvergence: sinon.stub().resolves({ converged: true, failed: [] }) },
       config: asConfig(configStub),
       '../verificationHelper': verificationHelperStub,
@@ -317,6 +320,23 @@ describe('appInstaller tests', () => {
   describe('installApplication tests', () => {
     afterEach(() => {
       operationRegistry.clear();
+    });
+
+    // While FluxOS's own version is on trial, an install waits: a restore of the
+    // trial's snapshot must find no container it does not know.
+    it('attempts nothing until the FluxOS trial has ended', async () => {
+      let endTrial;
+      fluxosTrialStub.settled.returns(new Promise((resolve) => { endTrial = resolve; }));
+      operationRegistry.acquire('testapp', 'remove', 'test');
+
+      let settled = false;
+      const install = appInstaller.installApplication(testappRegistered).then((result) => { settled = true; return result; });
+      await new Promise(setImmediate);
+      expect(settled, 'the install answered during the trial').to.equal(false);
+      sinon.assert.notCalled(logStub.error);
+
+      endTrial();
+      expect((await install).status).to.equal(appInstaller.InstallStatus.DEFERRED);
     });
 
     it('defers when the app already holds an operation lease', async () => {
