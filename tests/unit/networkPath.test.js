@@ -77,7 +77,7 @@ describe('networkPath tests', () => {
       let current = message();
       signers.forEach(({ node, to, at }) => {
         // A node signs with its key in the form it is listed under.
-        const sign = (text) => bitcoinMessage.sign(text, node.privateKey, node.compressed).toString('base64');
+        const sign = (text) => specLibrary.loaded().signBtcMessage(text, node.privateKey, { compressed: node.compressed });
         current = JSON.parse(networkPath.framed(current, sign, to, at));
       });
       return { hash: hash(message().data), timestamp: current.timestamp, networkPath: current.networkPath };
