@@ -324,12 +324,31 @@ async function executeAppCall(rpc, message) {
   return executeCall(rpc, [message]);
 }
 
+// fluxbench refuses at once, with this message, a call it has no room for; it makes room as the
+// calls it is running finish, and a full queue of 20 decrypts empties in about half a second.
+const FLUXBENCH_BUSY = 'Work queue depth exceeded';
+const BUSY_RETRIES = 3;
+const BUSY_RETRY_MS = 1000;
+
 /**
- * Ask FLuxBench to decrypt rsa message
+ * Ask FluxBench to decrypt an RSA message (an app's wrapped AES key), asking again up to
+ * BUSY_RETRIES times, BUSY_RETRY_MS apart, while it refuses the call as busy. Any other answer is
+ * returned as it came.
  * @param {string} message JSON object with information to be decrypted.
+ * @returns {Promise<object>} fluxbench's answer
+ * @throws {Error} when fluxbench refuses the call as busy BUSY_RETRIES + 1 times
  */
 async function decryptRSAMessage(message) {
-  return executeAppCall('decryptrsamessage', message);
+  let refusals = 0;
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop
+    const reply = await executeAppCall('decryptrsamessage', message);
+    if (reply.status !== 'error' || reply.data?.message !== FLUXBENCH_BUSY) return reply;
+    refusals += 1;
+    if (refusals > BUSY_RETRIES) throw new Error(`fluxbench refused a key unwrap as busy ${refusals} times`);
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { setTimeout(resolve, BUSY_RETRY_MS); });
+  }
 }
 
 /**

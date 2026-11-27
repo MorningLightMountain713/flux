@@ -14,6 +14,58 @@ const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
 const routeTable = require('../../ZelBack/src/routeTableV1');
 
 describe('benchmarkService tests', () => {
+  // fluxbench refuses a call it has no room for at once, and makes room within a second.
+  describe('decryptRSAMessage while fluxbench is busy', () => {
+    const request = JSON.stringify({ appName: 'testapp', fluxID: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC', message: 'k', blockHeight: 1 });
+    const busy = () => new Error('Work queue depth exceeded');
+    let run;
+    let clock;
+
+    beforeEach(() => {
+      sinon.stub(fs, 'stat').resolves(true);
+      run = sinon.stub(fluxRpc.FluxRpc.prototype, 'run');
+      clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
+    });
+
+    afterEach(() => {
+      clock.restore();
+      sinon.restore();
+    });
+
+    it('asks again a second after each busy refusal, and returns the answer once there is room', async () => {
+      run.onCall(0).rejects(busy());
+      run.onCall(1).rejects(busy());
+      run.onCall(2).resolves('unwrapped');
+
+      const reply = benchmarkService.decryptRSAMessage(request);
+      await clock.tickAsync(999);
+      expect(run.callCount, 'asked again before a second had passed').to.equal(1);
+      await clock.tickAsync(1001);
+
+      expect(await reply).to.deep.include({ status: 'success', data: 'unwrapped' });
+      expect(run.callCount).to.equal(3);
+    });
+
+    it('fails naming the refusals after the fourth busy refusal', async () => {
+      run.rejects(busy());
+
+      const reply = benchmarkService.decryptRSAMessage(request).catch((error) => error);
+      await clock.tickAsync(3000);
+
+      expect((await reply).message).to.equal('fluxbench refused a key unwrap as busy 4 times');
+      expect(run.callCount).to.equal(4);
+    });
+
+    it('returns any other failure at once', async () => {
+      run.rejects(new Error('No such key'));
+
+      const reply = await benchmarkService.decryptRSAMessage(request);
+
+      expect(reply.status).to.equal('error');
+      expect(run.callCount).to.equal(1);
+    });
+  });
+
   describe('executeCall tests', () => {
     let benchmarkStub;
 
