@@ -6,7 +6,6 @@ const fluxEventBus = require('../utils/fluxEventBus');
 const serviceHelper = require('../serviceHelper');
 const dockerService = require('../dockerService');
 const volumeService = require('../utils/volumeService');
-const dockerOperations = require('../appManagement/dockerOperations');
 const globalState = require('../utils/globalState');
 const capabilities = require('../utils/capabilities');
 const nodeDosState = require('../nodeDosState');

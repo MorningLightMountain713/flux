@@ -16,6 +16,7 @@ const { FluxServer } = require('../../ZelBack/src/lib/fluxServer');
 const isLocal = require('../../ZelBack/src/middlewares/isLocal');
 const { resolveClientIp } = require('../../ZelBack/src/services/utils/ingressCapture');
 const { limitConcurrent } = require('../../ZelBack/src/services/utils/routeGuards');
+const upnpService = require('../../ZelBack/src/services/upnpService');
 
 function requestOverSocket(socketPath, options) {
   return new Promise((resolve, reject) => {
@@ -55,8 +56,6 @@ describe('apiSocket tests', () => {
   });
 
   describe('router mappings behind the proxy', () => {
-    const upnpService = require('../../ZelBack/src/services/upnpService');
-
     beforeEach(() => { process.env.FLUXOS_API_SOCKET = '/run/fluxos/api.sock'; });
 
     it('leaves the public ports to configd and is ready at once', async () => {

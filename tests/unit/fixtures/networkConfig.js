@@ -1,7 +1,10 @@
 'use strict';
 
 const config = require('config');
-const networks = { mainnet: require('../../../ZelBack/config/networks').mainnet, labnet: require('./otherNetwork') };
+const { mainnet } = require('../../../ZelBack/config/networks');
+const labnet = require('./otherNetwork');
+
+const networks = { mainnet, labnet };
 
 /**
  * The running config with some of its sections' keys replaced, as a plain

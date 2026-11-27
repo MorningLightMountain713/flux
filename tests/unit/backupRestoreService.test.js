@@ -1,5 +1,7 @@
 const chai = require('chai');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const sinon = require('sinon');
 const { stubHostedInstances } = require('./fixtures/appRecords');
 const backupRestoreService = require('../../ZelBack/src/services/backupRestoreService');
@@ -316,9 +318,6 @@ describe('backupRestoreService tests', () => {
   });
 
   describe('cleanLocalBackup', () => {
-    const os = require('os');
-    const path = require('path');
-
     // The volume is the app owner's to fill: a link left at backup/local would have
     // the reaper unlink old files wherever it points.
     it('leaves alone what a link at backup/local points to', async () => {
