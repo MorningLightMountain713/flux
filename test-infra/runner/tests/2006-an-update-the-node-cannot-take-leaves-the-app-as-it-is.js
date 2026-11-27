@@ -23,7 +23,7 @@ import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
-import { execInContainer, getAppContainerId } from '../framework/container.js';
+import { execInContainer, getAppContainerId, appDataRoot } from '../framework/container.js';
 import { waitFor } from '../framework/wait.js';
 import { driveUntil, stopTicker } from '../framework/daemon-control.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -38,7 +38,8 @@ describe('an update the node cannot take leaves the app as it is', function () {
   dumpLogsOnFailure(() => env);
 
   const appName = `e2eupdnofit${Date.now()}`;
-  const marker = `/mnt/appdata/flux-apps/flux${appName}_${appName}/appdata/kept-through-the-update`;
+  // In the app's volume, named from its identity: read off the container once it runs.
+  let marker;
   let holder;
   let app;
   let containerBefore;
@@ -89,6 +90,7 @@ describe('an update the node cannot take leaves the app as it is', function () {
       containerBefore = await getAppContainerId(holder.container, appName, appName);
       return Boolean(containerBefore);
     }, { timeout: 180000, interval: 2000, label: 'the app is running before its spec changes' });
+    marker = `${await appDataRoot(holder.container, appName)}/appdata/kept-through-the-update`;
     const wrote = await execInContainer(holder.container, `echo kept > ${marker} && test -s ${marker}`);
     expect(wrote.exitCode, `writing into the app's volume failed: ${wrote.output}`).to.equal(0);
   });

@@ -33,7 +33,7 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import {
-  execInContainer, getAppContainerId, listAppContainers, restartFluxos,
+  execInContainer, getAppContainerId, listAppContainers, restartFluxos, componentIdentifier,
 } from '../framework/container.js';
 import {
   CONTAINERS_ROOT, freezeContainers, thawContainers, thawEveryNode,
@@ -56,7 +56,8 @@ describe('a container FluxOS took down is not tampering', function () {
 
   const appName = `e2etookdown${Date.now()}`;
   const component = `${appName}a`;
-  const containerName = `flux${component}_${appName}`;
+  // The component's container, named from the identity the app's registration mints.
+  let containerName;
   let holder;
   let auth;
 
@@ -102,6 +103,7 @@ describe('a container FluxOS took down is not tampering', function () {
         repoauth: '',
       }],
     });
+    containerName = componentIdentifier(app, component);
     await installOnNodes(env, app, [0]);
     await waitFor(
       async () => (await container())?.status?.startsWith('Up'),

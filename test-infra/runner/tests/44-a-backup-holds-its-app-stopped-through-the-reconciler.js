@@ -2,7 +2,7 @@ import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
-  getAppContainerStatus, restartDockerd, execInContainer, containerStartedAt,
+  getAppContainerStatus, restartDockerd, execInContainer, containerStartedAt, appDataRoot,
 } from '../framework/container.js';
 import {
   setSynced, resetSyncState, resetFolderWrites, getPauseWrites,
@@ -44,14 +44,14 @@ describe('a backup holds its app stopped through the reconciler', function () {
     // an r: app on its leader path: it starts immediately and uses syncthing,
     // so the backup flow takes the stop -> tar -> restart shape (the lease
     // window the reconciler must respect)
-    app = await seedSyncthingApp(env, { name: appName, mode: 'r', index: 0 });
+    app = await seedSyncthingApp(env, { name: appName, syncMode: 'syncFirst', index: 0 });
     await setSynced({ ip: subnet.nodeIp(1), folder: app.folder });
     await waitForUp(env.clients[0], appName, 'app running before backup');
     // bulk up appdata so the tar phase gives a real lease window
-    // (FLUX_APPS_FOLDER relocates the apps dir in the harness image)
+    const dir = await appDataRoot(env.clients[0].container, appName);
     const bulk = await execInContainer(
       env.clients[0].container,
-      `sh -c "d=\\$(ls -d /mnt/appdata/flux-apps/flux${appName}* | head -1) && dd if=/dev/urandom of=\\$d/appdata/bulk.bin bs=1M count=200 && ls -l \\$d/appdata/bulk.bin"`,
+      `dd if=/dev/urandom of=${dir}/appdata/bulk.bin bs=1M count=200 && ls -l ${dir}/appdata/bulk.bin`,
     );
     if (bulk.exitCode !== 0) {
       throw new Error(`appdata bulk-up failed (lease window would be too small): ${bulk.stderr || bulk.output}`);

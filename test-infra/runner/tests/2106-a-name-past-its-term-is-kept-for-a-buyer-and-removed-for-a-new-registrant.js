@@ -133,7 +133,10 @@ describe('a name past its installed term is kept for a buyer and removed for a n
     const res = await holder.get(`/apps/installedapps?_=${Date.now()}`);
     return (res.data ?? []).find((app) => app.name === name) ?? null;
   };
-  const aliceFilePath = (name) => `${volumeRoot(name)}/${aliceFile}`;
+  // Where Alice's file is on its holder: the volume is named from the app's identity,
+  // read off the container while it runs, so the path outlives the app's removal.
+  const alicePaths = new Map();
+  const aliceFilePath = (name) => alicePaths.get(name);
   const installWithAlicesFile = async (holder, name) => {
     const auth = await authenticate(holder.url, fluxTeamKey());
     const mark = holder.getLastEventId();
@@ -141,6 +144,7 @@ describe('a name past its installed term is kept for a buyer and removed for a n
     await waitForInstallSettled(holder, name, 120000, { afterId: mark });
     expect(await installedRecord(holder, name), `${name} installed`).to.include({ owner: alice.zelid });
     await seedVolumeTree(holder.container, name, { [aliceFile]: 'alice' });
+    alicePaths.set(name, `${await volumeRoot(holder.container, name)}/${aliceFile}`);
   };
 
   before(async function () {
