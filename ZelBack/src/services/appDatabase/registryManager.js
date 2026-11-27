@@ -25,6 +25,7 @@ const {
   INSTALLING_EXPIRY_MS,
 } = require('../utils/appConstants');
 const { Privilege, authOf } = require('../utils/privileges');
+const { appNameRegex } = require('../utils/appIdentity');
 const { normalizeSocketAddress, extractIp, ipsMatch } = require('../utils/socketAddressUtils');
 
 // Control-plane hook fired after a global app spec is committed. Wired by
@@ -528,7 +529,7 @@ async function appInstallingLocation(appname) {
   const database = dbopen.db(config.get('database.appsglobal.database'));
   let query = {};
   if (appname) {
-    query = { name: new RegExp(`^${appname}$`, 'i') }; // case insensitive
+    query = { name: appNameRegex(appname) };
   }
   const projection = {
     projection: {
@@ -583,7 +584,7 @@ async function appInstallingErrorsLocation(appname) {
   const database = dbopen.db(config.get('database.appsglobal.database'));
   let query = {};
   if (appname) {
-    query = { name: new RegExp(`^${appname}$`, 'i') }; // case insensitive
+    query = { name: appNameRegex(appname) };
   }
   const projection = {
     projection: {

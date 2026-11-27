@@ -317,6 +317,13 @@ describe('registryManager tests', () => {
       await dbHelper.insertOneToDatabase(database, collection, testLocation);
     });
 
+    // The name comes from a request: a pattern character in it is a character.
+    it('reads the name it is given as a name, not a pattern', async () => {
+      expect(await registryManager.appInstallingLocation('Installing.pp')).to.deep.equal([]);
+      expect(await registryManager.appInstallingLocation('.*')).to.deep.equal([]);
+      expect((await registryManager.appInstallingLocation('installingapp')).map((row) => row.name)).to.deep.equal(['InstallingApp']);
+    });
+
     it('should return installing location for specific app', async () => {
       const result = await registryManager.appInstallingLocation('InstallingApp');
 
