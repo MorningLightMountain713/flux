@@ -298,8 +298,8 @@ async function verifyAppOwnerSession(zelidauth, appName, identity = null) {
  * @returns {Promise<boolean>}
  */
 async function ownsInstalledApp(zelid, appName) {
-  const database = dbHelper.databaseConnection().db(config.database.appslocal.database);
-  const collection = config.database.appslocal.collections.appsInformation;
+  const database = dbHelper.databaseConnection().db(config.get('database.appslocal.database'));
+  const collection = config.get('database.appslocal.collections.appsInformation');
   const installed = await dbHelper.findOneInDatabase(
     database,
     collection,

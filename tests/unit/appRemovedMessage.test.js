@@ -3,10 +3,11 @@
 const { expect } = require('chai');
 const proxyquire = require('proxyquire').noCallThru();
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
+const { asConfig } = require('./fixtures/config');
 
 describe('appRemovedMessage', () => {
   const atFloor = (minimumFluxOSAllowedVersion) => proxyquire('../../ZelBack/src/services/utils/appRemovedMessage', {
-    config: { minimumFluxOSAllowedVersion, fluxapps: { appRemovedListFrom: '8.25.0' } },
+    config: asConfig({ minimumFluxOSAllowedVersion, fluxapps: { appRemovedListFrom: '8.25.0' } }),
     '../serviceHelper': serviceHelper,
   });
 

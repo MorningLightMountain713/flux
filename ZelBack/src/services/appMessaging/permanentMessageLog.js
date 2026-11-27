@@ -25,10 +25,10 @@ const MESSAGE_LOG_CONTENT_TYPE = 'application/x-ndjson';
 const CURSOR_BATCH_MESSAGES = 100;
 const WRITE_PIECE_BYTES = 64 * 1024;
 
-const globalAppsMessages = config.database.appsglobal.collections.appsMessages;
+const globalAppsMessages = config.get('database.appsglobal.collections.appsMessages');
 
 // A reader that takes nothing of the log for this long has its connection closed.
-const READER_IDLE_MS = config.fluxapps.messageReaderIdleMs;
+const READER_IDLE_MS = config.get('fluxapps.messageReaderIdleMs');
 
 /**
  * @param {unknown} value a query parameter
@@ -61,7 +61,7 @@ function heightRange(query) {
  */
 function messagesByHeight({ fromHeight, toHeight }) {
   const db = dbHelper.databaseConnection();
-  return db.db(config.database.appsglobal.database).collection(globalAppsMessages)
+  return db.db(config.get('database.appsglobal.database')).collection(globalAppsMessages)
     .find({ height: { $gte: fromHeight, $lte: toHeight } }, { projection: { _id: 0 }, batchSize: CURSOR_BATCH_MESSAGES })
     .sort({ height: 1 });
 }
@@ -190,7 +190,7 @@ async function getPermanentMessagesByHeightAPI(req, res) {
  */
 async function* readMessageLog(body) {
   const decoder = new StringDecoder('utf8');
-  const longestLine = config.fluxapps.gossipMessageMaxBytes;
+  const longestLine = config.get('fluxapps.gossipMessageMaxBytes');
   let carry = '';
   let count = 0;
   let closing = null;

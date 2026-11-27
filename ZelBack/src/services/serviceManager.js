@@ -278,7 +278,7 @@ async function prepareDatabaseSchema() {
     { key: { appNames: 1, expireAt: 1 }, name: 'reports by the apps they name, lowercased', partialFilterExpression: { type: 'apprunning' } },
     { key: { removedNames: 1, expireAt: 1 }, name: 'removals by app, lowercased', partialFilterExpression: { type: 'appremoved' } },
   ]);
-  await messageStore.dropMalformedStoredEvents(databaseTemp.collection(config.database.appsglobal.collections.appStateEvents));
+  await messageStore.dropMalformedStoredEvents(databaseTemp.collection(config.get('database.appsglobal.collections.appStateEvents')));
   await messageStore.lowercaseStoredAppNames(databaseTemp.collection(config.get('database.appsglobal.collections.appStateEvents')));
   log.info('App state events collection prepared');
   // The installing-claims collections key on (name, ip, replica); their owner
@@ -322,7 +322,7 @@ async function prepareDatabaseSchema() {
   ]);
   log.info('Signed app installing errors broadcasts collection prepared');
 
-  await enterpriseRows.blankStoredEnterpriseSecrets(db.db(config.database.appslocal.database).collection(config.database.appslocal.collections.appsInformation));
+  await enterpriseRows.blankStoredEnterpriseSecrets(db.db(config.get('database.appslocal.database')).collection(config.get('database.appslocal.collections.appsInformation')));
 }
 
 /**

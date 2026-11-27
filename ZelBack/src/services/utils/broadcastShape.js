@@ -11,7 +11,7 @@ const { parseSocketAddress } = require('./socketAddressUtils');
 // The fields of the fixed-size broadcasts, an address, an app name and a time, come
 // to under 200 bytes.
 const FIXED_SIZE_MAX_BYTES = 1024;
-const MAX_APPS_PER_NODE = config.fluxapps.maxAppsPerNode;
+const MAX_APPS_PER_NODE = config.get('fluxapps.maxAppsPerNode');
 
 const isText = (value) => typeof value === 'string' && value.length > 0;
 // An app's name, as its specification may give one (appValidator).

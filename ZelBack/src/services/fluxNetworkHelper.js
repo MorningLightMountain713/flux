@@ -2387,7 +2387,7 @@ async function allowOnlyDockerNetworksToFluxNodeService() {
  */
 async function addFluxNodeServiceIpToLoopback() {
   if (systemdSockets.fd(systemdSockets.NODE_SERVICE) !== undefined) {
-    log.info(`fluxNodeService IP: ${config.server.fluxNodeServiceAddress} is the image's`);
+    log.info(`fluxNodeService IP: ${config.get('server.fluxNodeServiceAddress')} is the image's`);
     return;
   }
   // could also check exists first with:

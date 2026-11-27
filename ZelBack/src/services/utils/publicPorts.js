@@ -35,7 +35,7 @@ let watcher = null;
 let firstRead = null;
 
 function configuredApiPort() {
-  return globalThis.userconfig?.initial?.apiport || config.server?.apiport;
+  return globalThis.userconfig?.initial?.apiport || config.get('server.apiport');
 }
 
 /**

@@ -16,6 +16,7 @@ const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const permanentMessageLog = require('../../ZelBack/src/services/appMessaging/permanentMessageLog');
 const { FluxServer } = require('../../ZelBack/src/lib/fluxServer');
 const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { asConfig } = require('./fixtures/config');
 
 const { readMessageLog, writeMessageLog, MESSAGE_LOG_CONTENT_TYPE } = permanentMessageLog;
 
@@ -116,7 +117,7 @@ describe('permanentMessageLog tests', () => {
     it('yields the messages before a line longer than any message a node takes, then throws without reading on', async () => {
       const longest = 16 * 1024;
       const { readMessageLog: readWithLimit } = proxyquire('../../ZelBack/src/services/appMessaging/permanentMessageLog', {
-        config: Object.create(config, { fluxapps: { value: { ...config.fluxapps, gossipMessageMaxBytes: longest } } }),
+        config: asConfig({ ...config, fluxapps: { ...config.fluxapps, gossipMessageMaxBytes: longest } }),
       });
       const padding = 'x'.repeat(1024);
       let piecesRead = 0;
@@ -431,7 +432,7 @@ describe('permanentMessageLog tests', () => {
       };
       const find = sinon.stub().returns({ sort: sinon.stub().returns(cursor) });
       const logModule = proxyquire('../../ZelBack/src/services/appMessaging/permanentMessageLog', {
-        config: { ...config, fluxapps: { ...config.fluxapps, messageReaderIdleMs: readerIdleMs } },
+        config: asConfig({ ...config, fluxapps: { ...config.fluxapps, messageReaderIdleMs: readerIdleMs } }),
         '../dbHelper': { databaseConnection: () => ({ db: () => ({ collection: () => ({ find }) }) }) },
         '../../lib/log': log,
       });

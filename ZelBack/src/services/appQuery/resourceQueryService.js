@@ -104,7 +104,7 @@ async function appsResources({ excludeApp } = {}) {
  * @returns {{cpu: number, ram: number, hdd: number}}
  */
 function appFootprint(app, tier) {
-  const perVolume = config.fluxapps.hddFileSystemMinimum + config.fluxapps.defaultSwap;
+  const perVolume = config.get('fluxapps.hddFileSystemMinimum') + config.get('fluxapps.defaultSwap');
   const sized = (spec) => {
     const tiered = spec.tiered && tier;
     return {

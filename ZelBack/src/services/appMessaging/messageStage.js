@@ -4,7 +4,7 @@ const config = require('config');
 const { BSON } = require('mongodb');
 const dbHelper = require('../dbHelper');
 
-const stagingCollection = config.database.appsglobal.collections.appsMessagesStaging;
+const stagingCollection = config.get('database.appsglobal.collections.appsMessagesStaging');
 
 // Messages are written to the stage in pieces of this many.
 const INSERT_PIECE = 1000;
@@ -60,7 +60,7 @@ class MessageStage {
    */
   static async open(missing) {
     const db = dbHelper.databaseConnection();
-    const collection = db.db(config.database.appsglobal.database).collection(stagingCollection);
+    const collection = db.db(config.get('database.appsglobal.database')).collection(stagingCollection);
     await collection.drop().catch(ignoreMissingCollection);
     await collection.createIndex({ height: 1 });
     // A message written by a piece whose write failed part way is refused when it is taken again.
@@ -85,7 +85,7 @@ class MessageStage {
     if (nestedDeeperThan(message, MAX_MESSAGE_DEPTH)) return false;
     const document = { hash: message.hash, height: record.height, message };
     try {
-      if (BSON.serialize(document).length > config.fluxapps.gossipMessageMaxBytes) return false;
+      if (BSON.serialize(document).length > config.get('fluxapps.gossipMessageMaxBytes')) return false;
     } catch {
       return false;
     }

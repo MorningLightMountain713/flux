@@ -4,6 +4,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
+const { asConfig } = require('./fixtures/config');
 
 describe('imageReaper tests', () => {
   let imageReaper;
@@ -27,7 +28,7 @@ describe('imageReaper tests', () => {
       appDockerImageRemove: sinon.stub().callsFake(async (reference) => { removed.push(reference); }),
     };
     imageReaper = proxyquire('../../ZelBack/src/services/appLifecycle/imageReaper', {
-      config: { fluxapps: { volumeOperations: { image: OWN, imageIds: { amd64: OWN_ID, arm64: 'sha256:own-arm64' }, indexId: 'sha256:own-index' } } },
+      config: asConfig({ fluxapps: { volumeOperations: { image: OWN, imageIds: { amd64: OWN_ID, arm64: 'sha256:own-arm64' }, indexId: 'sha256:own-index' } } }),
       '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
       '../dockerService': dockerService,
       '../utils/operationRegistry': operationRegistry,

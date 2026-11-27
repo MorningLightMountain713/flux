@@ -45,7 +45,7 @@ let maintenanceDBConnection = null;
 // outcome. Its timeouts are not counted by databaseHealthService: running out
 // of so short a limit is no sign that the database is stuck.
 function quickSettings() {
-  const limit = config.database.quickCallTimeoutMs;
+  const limit = config.get('database.quickCallTimeoutMs');
   return {
     maxPoolSize: 10,
     serverSelectionTimeoutMS: limit,

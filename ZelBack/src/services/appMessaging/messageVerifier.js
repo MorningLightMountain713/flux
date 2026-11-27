@@ -122,7 +122,7 @@ async function getAppsPermanentMessages(req, res) {
     const resultsResponse = messageHelper.createDataMessage(results);
     // The answer is built; from here every wait is the reader's. One that takes nothing of it for
     // messageReaderIdleMs has its connection closed.
-    res.setTimeout(config.fluxapps.messageReaderIdleMs, () => res.destroy());
+    res.setTimeout(config.get('fluxapps.messageReaderIdleMs'), () => res.destroy());
     res.json(resultsResponse);
   } catch (error) {
     log.error(error);

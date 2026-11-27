@@ -13,7 +13,7 @@ const serviceHelper = require('../serviceHelper');
  *   naming several apps.
  */
 function namesSeveralApps() {
-  return serviceHelper.semverAtLeast(config.minimumFluxOSAllowedVersion, config.fluxapps.appRemovedListFrom);
+  return serviceHelper.semverAtLeast(config.get('minimumFluxOSAllowedVersion'), config.get('fluxapps.appRemovedListFrom'));
 }
 
 module.exports = { namesSeveralApps };

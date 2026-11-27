@@ -8,7 +8,7 @@ const capabilities = require('../utils/capabilities');
 const { nodeChain } = require('../utils/nodeChain');
 
 let currentDaemonHeight = 0;
-let currentDaemonHeader = config.daemon.initialHeaderFloor;
+let currentDaemonHeader = config.get('daemon.initialHeaderFloor');
 
 // Called with the daemon's height each time it is read, from the push socket or a poll.
 const heightListeners = new Set();

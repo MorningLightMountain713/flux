@@ -54,7 +54,7 @@ function holdImages() {
 
 // FluxOS's own image, by the reference it is pulled as and the ids it is pinned to
 function ownImage() {
-  const { image, imageIds = {}, indexId } = config.fluxapps.volumeOperations;
+  const { image, imageIds = {}, indexId } = config.get('fluxapps.volumeOperations');
   return { ids: new Set([...Object.values(imageIds), indexId].filter(Boolean)), references: new Set([image].filter(Boolean)) };
 }
 
