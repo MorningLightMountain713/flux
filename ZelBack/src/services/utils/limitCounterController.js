@@ -6,6 +6,7 @@ const limitCounter = require('./limitCounter');
 const limitCounterStore = require('./limitCounterStore');
 const limitCounterRecords = require('./limitCounterRecords');
 const log = require('../../lib/log');
+const { callerAddress } = require('./apiSocket');
 
 // The node-to-node face of the tally. One node asks another "may this caller
 // start one", and gets an answer that has already taken the slot if the answer is
@@ -79,7 +80,7 @@ async function readRequest(req) {
 }
 
 function peerOf(req) {
-  return (req.socket && req.socket.remoteAddress) || 'unknown';
+  return callerAddress(req) || 'unknown';
 }
 
 /**

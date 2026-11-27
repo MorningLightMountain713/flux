@@ -1068,7 +1068,7 @@ function getFluxVersion() {
 function getFluxVersionAPI(req, res) {
   // An observer this node asked to reach it calls here with the ask's nonce.
   const { availabilityNonce: nonce } = req.inputs;
-  if (availabilitySourceTest.isNonce(nonce)) availabilitySourceTest.record(nonce, req.socket?.remoteAddress);
+  if (availabilitySourceTest.isNonce(nonce)) availabilitySourceTest.record(nonce, callerAddress(req));
   res.json(messageHelper.createDataMessage(getFluxVersion()));
 }
 

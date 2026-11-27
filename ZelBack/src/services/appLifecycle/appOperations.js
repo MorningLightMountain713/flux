@@ -73,6 +73,7 @@ const IOUtils = require('../IOUtils');
 const { peerManager } = require('../utils/peerState');
 const activeStandbyElection = require('./activeStandbyElection');
 const primaryRole = require('./primaryRole');
+const { callerAddress } = require('../utils/apiSocket');
 
 /**
  * Redeploy a single component of an application.
@@ -1790,7 +1791,7 @@ async function submitAppUpdate(req, res, processedBody, contentCtx) {
     contentHash: processedBody.contentHash,
     extend: processedBody.extend,
     contentCtx,
-    client: { remoteAddress: req.socket?.remoteAddress, headers: req.headers },
+    client: { remoteAddress: callerAddress(req), headers: req.headers },
   });
 
   // Record and gossip where this update entered the network (best-effort).

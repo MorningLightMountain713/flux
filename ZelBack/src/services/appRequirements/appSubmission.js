@@ -42,6 +42,7 @@ const { peerManager } = require('../utils/peerState');
 const { Privilege, authOf } = require('../utils/privileges');
 const { verifyEncryptedSpec } = require('../utils/enterpriseSpec');
 const { nodeChain } = require('../utils/nodeChain');
+const { callerAddress } = require('../utils/apiSocket');
 
 /**
  * Resolve the effective template submission spec for the tier the deploy claims.
@@ -707,7 +708,7 @@ async function submitAppRegistration(req, res, processedBody, contentCtx) {
   const hash = await registerAppGlobaly({
     ...processedBody,
     contentCtx,
-    client: { remoteAddress: req.socket?.remoteAddress, headers: req.headers },
+    client: { remoteAddress: callerAddress(req), headers: req.headers },
   });
 
   // Record and gossip where this registration entered the network (best-effort).

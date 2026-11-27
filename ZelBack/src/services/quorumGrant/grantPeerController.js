@@ -13,6 +13,7 @@ const grantClient = require('./grantClient');
 const mastershipGrantGate = require('../appLifecycle/mastershipGrantGate');
 const fluxEventBus = require('../utils/fluxEventBus');
 const log = require('../../lib/log');
+const { callerAddress } = require('../utils/apiSocket');
 
 // The holder-to-holder face of the grant plane: the witness poll and the
 // relay. Both exist so a master's safety never depends on ITS OWN path to
@@ -52,7 +53,7 @@ function peerAllowed(host) {
 }
 
 function callerHost(req) {
-  const raw = (req.socket && req.socket.remoteAddress) || '';
+  const raw = callerAddress(req) || '';
   return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
 }
 

@@ -24,6 +24,7 @@ const generationWorld = require('./generationWorld');
 const { MODES } = require('./grantRegisterCore');
 const core = require('./grantClientCore');
 const log = require('../../lib/log');
+const { callerAddress } = require('../utils/apiSocket');
 
 // The node-to-node face of the grantor. A grant is a WRITE, unlike almost
 // every other node-to-node call, so unlike the limit counter this surface is
@@ -217,7 +218,7 @@ function peerAllowed(host) {
 }
 
 function callerHost(req) {
-  const raw = (req.socket && req.socket.remoteAddress) || '';
+  const raw = callerAddress(req) || '';
   // node reports IPv4 callers as IPv6-mapped addresses on dual-stack sockets
   return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
 }

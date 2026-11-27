@@ -23,6 +23,7 @@ const playgroundServingSet = require('./playgroundServingSet');
 const playgroundAudit = require('./playgroundAudit');
 const playgroundAbuse = require('./playgroundAbuse');
 const { Privilege, authOf, sessionOf } = require('../utils/privileges');
+const { callerAddress } = require('../utils/apiSocket');
 
 // The playground: an owner watches their own spec boot on a real node, at the
 // resources it declares, before anything is registered, signed or paid for.
@@ -628,10 +629,7 @@ async function submitSessionAPI(req, res) {
 
     const ingress = await playgroundAudit.captureIngress(req);
 
-    const { ip: sourceIp } = ingressCapture.resolveClientIp(
-      req.socket && req.socket.remoteAddress,
-      req.headers,
-    );
+    const { ip: sourceIp } = ingressCapture.resolveClientIp(callerAddress(req), req.headers);
 
     const handle = await submitSession(req.inputs.body, {
       fluxId,
@@ -691,10 +689,7 @@ async function servingSetAPI(req, res) {
     // The same axis admission uses, or this endpoint names nodes that will
     // then refuse: a caller asking "which node, then" must be answered on the
     // key their session will actually be judged by.
-    const { ip: sourceIp } = ingressCapture.resolveClientIp(
-      req.socket && req.socket.remoteAddress,
-      req.headers,
-    );
+    const { ip: sourceIp } = ingressCapture.resolveClientIp(callerAddress(req), req.headers);
 
     const set = await playgroundServingSet.servingSet({ fluxId, sourceIp });
     return res.json(messageHelper.createDataMessage({

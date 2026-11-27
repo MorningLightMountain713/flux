@@ -11,6 +11,7 @@ const jobRegistry = require('../utils/jobRegistry');
 const operationsController = require('../appManagement/operationsController');
 const log = require('../../lib/log');
 const { Privilege, authOf, sessionOf } = require('../utils/privileges');
+const { callerAddress } = require('../utils/apiSocket');
 
 // Mirrors flux-spec's imageFit BYTES_PER_GB (decimal GB, matching registry
 // manifest sums and docker inspect .Size). The fit VERDICT is flux-spec's own
@@ -408,11 +409,10 @@ async function submitPreflightAPI(req, res) {
     const auth = sessionOf(authOf(req)) ?? {};
     const fluxId = auth ? auth.zelid : null;
 
-    // The OBSERVED socket peer. Never x-forwarded-for: that is client-controlled,
-    // so keying a limit on it would let a caller reset their own.
-    const sourceIp = (req.socket && req.socket.remoteAddress)
-      ? req.socket.remoteAddress.replace(/^::ffff:/, '')
-      : null;
+    // The OBSERVED peer (callerAddress), never an address the caller wrote: keying a
+    // limit on one would let a caller reset their own.
+    const observed = callerAddress(req);
+    const sourceIp = observed ? observed.replace(/^::ffff:/, '') : null;
 
     const handle = await submitPreflight(req.inputs.body, { fluxId, sourceIp });
     return await operationsController.accepted(res, handle);

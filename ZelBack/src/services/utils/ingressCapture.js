@@ -2,7 +2,7 @@
 
 const net = require('net');
 const config = require('config');
-const { forwardedChain } = require('./apiSocket');
+const { callerAddress, forwardedChain } = require('./apiSocket');
 const { getSpecBackend } = require('./specLibs');
 
 // What a node can honestly say about where a request came from, in one place
@@ -45,7 +45,7 @@ async function captureIngress(req) {
 
   return {
     observed: {
-      ip: normalizeIp(req.socket && req.socket.remoteAddress),
+      ip: normalizeIp(callerAddress(req)),
       port: (req.socket && req.socket.remotePort) ?? null,
     },
     asserted: {
