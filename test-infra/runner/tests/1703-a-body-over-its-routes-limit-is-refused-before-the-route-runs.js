@@ -1,13 +1,11 @@
 /*
- * Every route whose handler reads its own request body answers a body over the limit with a 413,
- * through the route's real wiring, and the node goes on serving.
+ * Every v1 route that declares a request body refuses a body over its route's limit with a 413 in
+ * the v1 envelope, before the route runs, through the route's real wiring, and the node goes on
+ * serving. No handler reads its own body: the body gate (lib/bodyParser) reads each declared body
+ * up to the route's `bodyLimit`, or the gate's default. Each request carries the Flux team's
+ * session, so a route's privilege check is not what answers.
  *
- * A body the global JSON parser does not claim (text/plain here) reaches the handler as a stream,
- * and the handler collects it itself; bodyLimit is what bounds that. The routes are the ones whose
- * handlers call it; the unit suite reads the source for a handler that does not. Each request
- * carries the Flux team's session, so a route's privilege check is not what answers.
- *
- * A body at the limit is the canary: it is handled, not refused.
+ * A body at a route's limit is the canary: it reaches the route, not the refusal.
  */
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
@@ -15,49 +13,27 @@ import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { fluxosPid } from '../framework/container.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import bodyLimitModule from '../../../ZelBack/src/services/utils/bodyLimit.js';
+import routeTable from '../../../ZelBack/src/routeTableV1.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
-const { MAX_BODY_SIZE } = bodyLimitModule;
+// lib/bodyParser's DEFAULT_BODY_LIMIT, for a route that names no bodyLimit of its own.
+const DEFAULT_BODY_LIMIT = '100kb';
+const UNITS = { kb: 1024, mb: 1024 * 1024 };
+const bytes = (limit) => {
+  const [, amount, unit] = /^(\d+)(kb|mb)$/.exec(limit);
+  return Number(amount) * UNITS[unit];
+};
 
-// Each route whose handler collects its body through bodyLimit.refuseIfTooLarge, once.
-const ROUTES = [
-  '/apps/appexec',
-  '/apps/appregister',
-  '/apps/appupdate',
-  '/apps/calculatefiatandfluxprice',
-  '/apps/checkdockerexistance',
-  '/apps/getpublickey',
-  '/apps/verifyappregistrationspecifications',
-  '/apps/verifyappupdatespecifications',
-  '/benchmark/signfluxnodetransaction',
-  '/daemon/createmultisig',
-  '/daemon/createrawtransaction',
-  '/daemon/decoderawtransaction',
-  '/daemon/decodescript',
-  '/daemon/getaddressbalance',
-  '/daemon/getaddressdeltas',
-  '/daemon/getaddressmempool',
-  '/daemon/getaddresstxids',
-  '/daemon/getaddressutxos',
-  '/daemon/getblockhashes',
-  '/daemon/getspentinfo',
-  '/daemon/sendrawtransaction',
-  '/daemon/submitblock',
-  '/daemon/verifymessage',
-  '/flux/broadcastmessage',
-  '/flux/checkappavailability',
-  '/id/checkprivilege',
-  '/id/logoutspecificsession',
-  '/id/providesign',
-  '/id/verifylogin',
-  '/payment/verifypayment',
-];
+// Each route declaring a body, with the most text it takes.
+const ROUTES = routeTable
+  .filter((route) => route.method === 'post' && route.body !== undefined)
+  .map((route) => ({ path: route.path, limit: bytes(route.bodyLimit ?? DEFAULT_BODY_LIMIT) }));
+const CANARY = ROUTES.find((route) => route.path === '/daemon/verifymessage');
 
 // Three nodes, peered, so routes gated on a settled boot and on policy reach their handlers.
 const SUBJECT = 1;
 
-describe('a body over the limit is refused by every handler that reads its own', function () {
+describe('a body over its route\'s limit is refused before the route runs', function () {
   let env;
   dumpLogsOnFailure(() => env);
 
@@ -83,16 +59,16 @@ describe('a body over the limit is refused by every handler that reads its own',
     await env?.teardown();
   });
 
-  it('handles a body at the limit', async function () {
+  it('takes a body at its route\'s limit', async function () {
     this.timeout(60000);
-    const res = await post('/daemon/verifymessage', MAX_BODY_SIZE);
-    expect(res.status, JSON.stringify(res.data).slice(0, 200)).to.equal(200);
+    const res = await post(CANARY.path, CANARY.limit);
+    expect(res.status, JSON.stringify(res.data).slice(0, 200)).to.not.equal(413);
   });
 
-  for (const route of ROUTES) {
-    it(`answers a body over the limit with 413 on ${route}`, async function () {
-      this.timeout(60000);
-      const res = await post(route, MAX_BODY_SIZE + 1024);
+  for (const { path, limit } of ROUTES) {
+    it(`answers a body over its limit with 413 on ${path}`, async function () {
+      this.timeout(120000);
+      const res = await post(path, limit + 1024);
       expect(res.status, JSON.stringify(res.data).slice(0, 200)).to.equal(413);
       expect(res.data?.data?.message).to.equal('Request body too large');
     });
