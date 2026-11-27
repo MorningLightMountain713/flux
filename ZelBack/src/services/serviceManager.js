@@ -694,7 +694,6 @@ async function startFluxFunctions() {
           onPeerEvent: (event, cb) => peerManager.on(event, cb),
           offPeerEvent: (event, cb) => peerManager.removeListener(event, cb),
           isAboveThreshold: () => capabilities.isUp('peersAboveFloor'),
-          isEnterprise: () => enterpriseNetwork.getCachedEnterpriseIdentity(),
           networkStateReady: () => networkStateService.waitStarted(),
           // The steady-state manifest refresh's apply half: catch up any running container whose
           // register advanced (a silently-missed update) to what it should be serving.

@@ -320,7 +320,6 @@ describe('syncthing call shape', () => {
     // that CALLS performRequest and returns its own object, which throws
     expect(contracts.get('adjustConfigFolders'), 'its delete answers null, not ABSENT').to.equal('THROWS');
     expect(contracts.get('getDbStatus'), 'the one read that asks whether the folder exists').to.equal('ABSENT');
-    expect(contracts.get('getConfigRestartRequired')).to.equal('THROWS');
     expect(contracts.get('getConfigFolders')).to.equal('THROWS');
     expect(contracts.get('getPeerSyncDiagnostics'), 'consumes performRequest, answers its own object').to.equal('VALUE');
     expect(contracts.get('getDeviceId'), 'answers a device id or null').to.equal('VALUE');

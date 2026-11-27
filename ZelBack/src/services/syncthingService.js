@@ -590,15 +590,6 @@ async function getConfig() {
 }
 
 /**
- * Whether a restart of syncthing is required for the current config to take
- * effect. The rows, or a throw, like every other read here.
- * @returns {Promise<object>}
- */
-async function getConfigRestartRequired() {
-  return request('get', '/rest/config/restart-required');
-}
-
-/**
  * The configured folders, or the one folder with the given id.
  * @param {string} [id] Folder ID. Omitted, every folder.
  * @returns {Promise<Array|object>} The folder configuration.
@@ -2885,7 +2876,6 @@ module.exports = {
   getConfig,
   getConfigFolders,
   getConfigDevices,
-  getConfigRestartRequired,
   // Cluster
   // Folder
   getFolderIdErrors,

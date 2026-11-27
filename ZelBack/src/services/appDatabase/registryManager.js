@@ -1353,33 +1353,6 @@ async function checkApplicationRegistrationNameConflicts(appSpecFormatted, hash)
 }
 
 /**
- * Get all apps information (both global and local)
- * @returns {Promise<Array>} Array of all app information
- */
-async function getAllAppsInformation() {
-  try {
-    const allApps = await availableApps();
-    return allApps;
-  } catch (error) {
-    log.error(`Error getting all apps information: ${error.message}`);
-    return [];
-  }
-}
-
-/**
- * Get running apps information
- * @returns {Promise<Array>} Array of running apps
- */
-async function getRunningApps() {
-  try {
-    return await appsRepository.appLocationFromEvents();
-  } catch (error) {
-    log.error(`Error getting running apps: ${error.message}`);
-    return [];
-  }
-}
-
-/**
  * Every app running on one machine, whatever apiport its nodes use — the port
  * conflict question, which is per-host rather than per-node.
  * @param {string} ip bare IP address, no port
@@ -1465,8 +1438,6 @@ module.exports = {
   availableApps,
   availableAppsAPI,
   checkApplicationRegistrationNameConflicts,
-  getAllAppsInformation,
-  getRunningApps,
   getRunningAppIpList,
   reindexGlobalAppsLocationAPI,
   countAppInstallingErrors,

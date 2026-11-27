@@ -1578,14 +1578,6 @@ describe('registryManager tests', () => {
     });
   });
 
-  describe('getRunningApps tests', () => {
-    it('should return running apps from global locations', async () => {
-      const result = await registryManager.getRunningApps();
-
-      expect(result).to.be.an('array');
-    });
-  });
-
   // Port conflicts are a property of the machine, so this selects every node at an
   // address regardless of apiport - and must not spill onto a neighbouring address.
   describe('reindexGlobalAppsLocationAPI (deprecated no-op)', () => {

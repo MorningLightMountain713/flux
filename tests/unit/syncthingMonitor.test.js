@@ -46,7 +46,6 @@ const fluxNetworkHelperMock = {
 const syncthingServiceMock = {
   getDeviceId: sinon.stub(),
   getConfigFolders: sinon.stub(),
-  getConfigRestartRequired: sinon.stub(),
   getConfigDevices: sinon.stub(),
   getDeviceStats: sinon.stub().resolves({}),
   // These answer rows, as the service does, so a call site reading one as an
@@ -384,7 +383,6 @@ describe('syncthingMonitor tests', () => {
     // Default stub behaviors
     syncthingServiceMock.getConfigFolders.resolves([]);
     syncthingServiceMock.getConfigDevices.resolves([]);
-    syncthingServiceMock.getConfigRestartRequired.resolves({ requiresRestart: false });
     syncthingHealthMonitorMock.monitorFolderHealth.resolves({
       actions: [],
       summary: { healthy: 0, warnings: 0, issues: 0 },
@@ -2134,7 +2132,6 @@ describe('syncthingMonitor tests', () => {
         expect([...globalStateModule.promotedFolderIds], 'a refused write publishes nothing').to.deep.equal([]);
         // nothing below the write ran on a configuration that was not applied
         sinon.assert.notCalled(syncthingServiceMock.getFolderIdErrors);
-        sinon.assert.notCalled(syncthingServiceMock.getConfigRestartRequired);
         expect(
           loggedErrors().some((line) => line.includes('Error in sync monitoring') && line.includes('ECONNREFUSED')),
           `the pass ended silently: ${JSON.stringify(loggedErrors())}`,

@@ -132,7 +132,6 @@ class AppSyncOrchestrator {
   #getPeerByKey = null;
   #onPeerEvent = null;
   #offPeerEvent = null;
-  #isEnterprise = null;
   #waitForNetworkState = null;
   #networkReady = false;
   #peersAtFloor = false;
@@ -145,12 +144,6 @@ class AppSyncOrchestrator {
   #reevaluate = false;
   #explorerSynced = false;
   #hashSyncComplete = false;
-  /**
-   * The initial hash sync failed every attempt it gets. Block-driven hash
-   * retries run once the initial sync has completed or given up.
-   * @type {boolean}
-   */
-  #hashSyncGaveUp = false;
   #blocksSinceSyncStarted = 0;
 
   /**
@@ -277,7 +270,6 @@ class AppSyncOrchestrator {
     this.#getPeerByKey = options.getPeerByKey ?? (() => null);
     this.#onPeerEvent = options.onPeerEvent;
     this.#offPeerEvent = options.offPeerEvent;
-    this.#isEnterprise = options.isEnterprise ?? (() => false);
     this.#isAboveThreshold = options.isAboveThreshold ?? (() => false);
     this.#catchUpRunningContent = options.catchUpRunningContent ?? (async () => {});
     this.#waitForNetworkState = options.networkStateReady ?? null;
@@ -1254,7 +1246,6 @@ class AppSyncOrchestrator {
     this.#stateSyncComplete = false;
     this.#publishStateSyncAuthority();
     this.#hashSyncAttempts = 0;
-    this.#hashSyncGaveUp = false;
     if (this.#hashSyncRetryTimer) {
       clearTimeout(this.#hashSyncRetryTimer);
       this.#hashSyncRetryTimer = null;
@@ -1359,13 +1350,13 @@ class AppSyncOrchestrator {
   }
 
   #onHashUnresolved() {
-    if (!this.#hashSyncComplete && !this.#hashSyncGaveUp) return;
+    if (!this.#hashSyncComplete) return;
     // New unresolved hash — schedule immediate check on next block
     this.#nextHashRetryHeight = 0;
   }
 
   async #checkHashRetry(blockHeight) {
-    if (!this.#hashSyncComplete && !this.#hashSyncGaveUp) return;
+    if (!this.#hashSyncComplete) return;
     if (!this.#canSendMessages) return;
     if (!capabilities.isUp(STORE_CAPABILITY)) return;
     if (this.#syncInProgress) return;
