@@ -22,7 +22,6 @@ const folderStates = require('../appMonitoring/folderStates');
 const syncthingService = require('../syncthingService');
 const fluxEventBus = require('../utils/fluxEventBus');
 const { callerAddress } = require('../utils/apiSocket');
-const operationRegistry = require('../utils/operationRegistry');
 const { getSpecBackend } = require('../utils/specLibs');
 const log = require('../../lib/log');
 const globalState = require('../utils/globalState');
@@ -135,39 +134,14 @@ async function listRunningContainers() {
     );
   }
 
-  // Apps mid backup/restore appear stopped but must still be surfaced as present.
-  // Derive the set from the registry's backup/restore leases (the same app-name
-  // keys the flag arrays held).
-  const appsInBackupRestore = [...operationRegistry.listByType('backup'), ...operationRegistry.listByType('restore')];
-
-  if (appsInBackupRestore.length > 0) {
-    // Get all containers including stopped ones
+  const { operationStoppedContainers } = globalState;
+  if (operationStoppedContainers.size > 0) {
     const allContainers = await dockerService.dockerListContainers(true);
-    const fluxContainers = allContainers.filter(
-      (app) => dockerService.isManagedContainer({ labels: app.Labels, name: app.Names?.[0] }, labelKeys),
-    );
-
-    // Find stopped containers that are in backup/restore and add them to running list
-    fluxContainers.forEach((container) => {
-      // backup/restore hold the bare MAIN app name. The container states its own
-      // app in a label; the name is read only for containers created before the
-      // labels shipped, because a name-derived answer is the app's identity
-      // segment, which is not a name for anything registered since identity
-      // minting and so would match nothing.
-      const mainAppName = dockerService.containerAppName(
-        { labels: container.Labels, name: container.Names?.[0] }, labelKeys,
-      );
-
-      // If this app is in backup/restore and not already in running list, add it
-      if (mainAppName && appsInBackupRestore.includes(mainAppName)) {
-        const alreadyIncluded = apps.some((app) => app.Names[0] === container.Names[0]);
-        if (!alreadyIncluded) {
-          // Keep original state - FDM treats any container in list as active
-          const containerCopy = { ...container };
-          apps.push(containerCopy);
-        }
-      }
-    });
+    allContainers
+      .filter((container) => operationStoppedContainers.has(container.Names[0].slice(1)))
+      .filter((container) => !apps.some((app) => app.Names[0] === container.Names[0]))
+      // Kept as docker reports it: FDM treats any container in the list as active
+      .forEach((container) => apps.push({ ...container }));
   }
 
   return apps;

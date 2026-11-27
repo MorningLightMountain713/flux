@@ -416,34 +416,42 @@ describe('appQueryService tests', () => {
       expect(thrown?.message).to.equal('Docker error');
     });
 
-    // The running containers must report an app under backup/restore as running even
-    // though its container is deliberately stopped, so the network (FDM, peers)
-    // does not react to the stop. The backup/restore leases are keyed by bare MAIN
-    // APP name (exactly as appendBackupTask acquires them); container names are
-    // component identifiers - the lookup must compare the main app name.
-    it('includes a stopped container of an app under backup as running', async () => {
-      // hold a backup lease on the real registry (un-stubbed) and clean up.
-      operationRegistry.acquire('App', 'backup', 'test'); // bare main-app name (production format)
-      try {
-        // the container states its own app: the identifier segment is the app's
-        // identity, which is not a name and would match no backup lease
-        const stoppedContainer = {
-          Names: ['/fluxwww_a1b2c3d4e5f6'],
-          Labels: { 'io.runonflux.identifier': 'www_a1b2c3d4e5f6', 'io.runonflux.app': 'App' },
-          State: 'exited',
-          HostConfig: {},
-          NetworkSettings: {},
-          Mounts: [],
-        };
-        dockerServiceStub.dockerListContainers.withArgs(false).resolves([]); // nothing running
-        dockerServiceStub.dockerListContainers.withArgs(true).resolves([stoppedContainer]);
-        const result = await appQueryService.listRunningContainers();
+    // A container a backup or restore took down is still the application's: FDM
+    // keeps routing to it. One already stopped when the operation began - a
+    // standby's, one its operator stopped, one that crashed - is not listed.
+    describe('a container an operation took down', () => {
+      const exited = (identifier) => ({
+        Names: [`/${identifier}`],
+        Labels: { 'io.runonflux.identifier': identifier, 'io.runonflux.app': 'App' },
+        State: 'exited',
+      });
 
-        const names = result.map((app) => app.Names[0]);
-        expect(names, 'backed-up app must still be reported as running').to.include('/fluxwww_a1b2c3d4e5f6');
-      } finally {
-        operationRegistry.release('App');
-      }
+      beforeEach(() => {
+        dockerServiceStub.dockerListContainers.withArgs(false).resolves([]);
+        dockerServiceStub.dockerListContainers.withArgs(true).resolves([exited('www_a1b2c3d4e5f6'), exited('db_a1b2c3d4e5f6')]);
+      });
+
+      afterEach(() => {
+        globalState.operationStoppedContainers.clear();
+        operationRegistry.clear();
+      });
+
+      it('is listed as running', async () => {
+        globalState.operationStoppedContainers.add('www_a1b2c3d4e5f6');
+
+        const names = (await appQueryService.listRunningContainers()).map((app) => app.Names[0]);
+
+        expect(names).to.deep.equal(['/www_a1b2c3d4e5f6']);
+      });
+
+      it('is the only stopped container listed while its app is under backup', async () => {
+        operationRegistry.acquire('App', 'backup', 'test');
+        globalState.operationStoppedContainers.add('www_a1b2c3d4e5f6');
+
+        const names = (await appQueryService.listRunningContainers()).map((app) => app.Names[0]);
+
+        expect(names, 'a container stopped before the backup began').to.not.include('/db_a1b2c3d4e5f6');
+      });
     });
 
   });
