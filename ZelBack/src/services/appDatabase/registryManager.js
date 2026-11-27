@@ -999,6 +999,9 @@ async function getApplicationSpecificationAPI(req, res) {
     }
 
     const { appname, decrypt = false } = req.inputs;
+    // The app a component-qualified name belongs to: the one the request is
+    // authorised for and the one read, so the two are always the same app.
+    const mainAppName = appname.split('_')[1] || appname;
 
     let viewOpts = {};
     if (decrypt) {
@@ -1010,7 +1013,6 @@ async function getApplicationSpecificationAPI(req, res) {
         throw new Error('Header flux-transport-pubkey or enterprise-key is mandatory to view an encrypted application.');
       }
 
-      const mainAppName = appname.split('_')[1] || appname;
       // Decrypting a spec is the owner's alone. A partly-redacted one would be
       // neither usable nor safe, and everything left in it is still theirs; the
       // flux team decrypts out of band, as a deliberate act by a named person.
@@ -1028,7 +1030,7 @@ async function getApplicationSpecificationAPI(req, res) {
       viewOpts = { ...viewer, enterpriseKey };
     }
 
-    const spec = await getApplicationSpecification(appname, viewOpts);
+    const spec = await getApplicationSpecification(mainAppName, viewOpts);
     res.json(messageHelper.createDataMessage(spec));
   } catch (error) {
     log.error(error);
@@ -1124,6 +1126,7 @@ async function appConvertApi(req, res) {
     // nobody else's business. The flux team decrypts out of band instead, which
     // keeps a decryption a deliberate act by a named person rather than a side
     // effect of opening a page.
+    // Authorised for the app it reads: a component-qualified name names its app.
     const mainAppName = appname.split('_')[1] || appname;
     const authorized = await verificationHelper.verifyPrivilege(
       Privilege.APP_OWNER,
@@ -1135,7 +1138,7 @@ async function appConvertApi(req, res) {
       return null;
     }
 
-    const result = await convertApplicationSpecification(appname, viewerCredential(req));
+    const result = await convertApplicationSpecification(mainAppName, viewerCredential(req));
     res.json(messageHelper.createDataMessage(result));
   } catch (error) {
     log.error(error);

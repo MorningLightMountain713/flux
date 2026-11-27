@@ -1269,6 +1269,20 @@ describe('registryManager tests', () => {
       expect(draft.components.web.env).to.not.have.property('F_S_ENV');
     });
 
+    // A component-qualified name names its app: the app authorised is the app read.
+    it('appConvertApi reads the app it authorised the caller for', async () => {
+      sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 1000 });
+      const verify = sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
+      const byName = stubRegistry().byName.resolves(null);
+      const res = { json: sinon.fake((param) => param) };
+
+      await registryManager.appConvertApi({ inputs: { appname: 'component_convertme' }, headers: {} }, res);
+
+      expect(verify.firstCall.args[2]).to.deep.equal({ appName: 'convertme' });
+      sinon.assert.calledWith(byName, 'convertme');
+      sinon.assert.neverCalledWith(byName, 'component_convertme');
+    });
+
     it('appConvertApi refuses an unprivileged caller before reading the app', async () => {
       sinon.stub(daemonStatus, 'daemonSyncState').returns({ synced: true, height: 1000 });
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(false);
