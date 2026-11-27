@@ -75,15 +75,37 @@ async function appLocation(appname) {
 }
 
 /**
- * Execute a global command on an application across the network
+ * Run this node's share of a global command. Its errors are logged here: the
+ * global command has already been answered.
+ * @param {Function} runHere
+ * @param {string} appname
+ * @param {*} [paramA]
+ * @returns {Promise<void>}
+ */
+async function runGlobalCommandHere(runHere, appname, paramA) {
+  try {
+    await runHere(appname, paramA);
+  } catch (error) {
+    log.error(error);
+  }
+}
+
+/**
+ * Execute a global command on an application across the network.
+ *
+ * Every other instance is sent the command's route over HTTP. This node is
+ * never sent a request: a node behind NAT reaches its own public address only
+ * if its router hairpins, so this node's share runs in process through runHere
+ * instead. Without runHere, this node is left out.
  * @param {string} appname - Application name
  * @param {string} command - Command to execute
  * @param {string} zelidauth - Authorization header
  * @param {string} [paramA] - Additional parameter to append to URL
- * @param {boolean} [bypassMyIp] - Whether to bypass own IP
+ * @param {Function} [runHere] - This node's share, called as runHere(appname, paramA)
+ * @param {?string} [replica] - The replica the command is scoped to
  * @returns {Promise<void>}
  */
-async function executeAppGlobalCommand(appname, command, zelidauth, paramA, bypassMyIp, replica = null) {
+async function executeAppGlobalCommand(appname, command, zelidauth, paramA, runHere, replica = null) {
   try {
     // get a list of the specific app locations
     let locations = await appLocation(appname);
@@ -99,7 +121,11 @@ async function executeAppGlobalCommand(appname, command, zelidauth, paramA, bypa
     for (const appInstance of locations) {
       const instanceIp = extractIp(appInstance.ip);
       const instancePort = extractPort(appInstance.ip);
-      if (bypassMyIp && localIp === instanceIp && localPort === instancePort) {
+      if (localIp === instanceIp && localPort === instancePort) {
+        // Fire-and-forget, as the other instances' deliveries are.
+        if (runHere) runGlobalCommandHere(runHere, appname, paramA);
+        // eslint-disable-next-line no-await-in-loop
+        await serviceHelper.delay(globalCmdDelayMs);
         // eslint-disable-next-line no-continue
         continue;
       }

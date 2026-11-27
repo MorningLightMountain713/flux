@@ -44,16 +44,46 @@ describe('globalCommand tests', () => {
     sinon.assert.calledWithMatch(axiosStub, 'http://192.168.1.2:16127/apps/appstart/TestApp');
   });
 
-  it('skips this node when bypassMyIp is set', async () => {
+  // A node behind NAT reaches its own public address only through a router that
+  // hairpins, so this node's share never goes over HTTP.
+  it('runs this node\'s share in process and sends this node no request', async () => {
+    sinon.stub(appsRepository, 'appLocationFromEvents').resolves([
+      { ip: '192.168.1.9:16127', name: 'TestApp' },
+      { ip: '192.168.1.2:16127', name: 'TestApp' },
+    ]);
+    const runHere = sinon.stub().resolves();
+
+    await globalCommand.executeAppGlobalCommand('TestApp', 'redeploy', 'test-auth', true, runHere);
+
+    sinon.assert.calledOnceWithExactly(runHere, 'TestApp', true);
+    sinon.assert.calledOnce(axiosStub);
+    sinon.assert.calledWithMatch(axiosStub, 'http://192.168.1.2:16127/apps/redeploy/TestApp/true');
+  });
+
+  it('leaves this node out of a command with no share for it', async () => {
     sinon.stub(appsRepository, 'appLocationFromEvents').resolves([
       { ip: '192.168.1.9:16127', name: 'TestApp' },
       { ip: '192.168.1.2:16127', name: 'TestApp' },
     ]);
 
-    await globalCommand.executeAppGlobalCommand('TestApp', 'appstart', 'test-auth', null, true);
+    await globalCommand.executeAppGlobalCommand('TestApp', 'apprestart', 'test-auth');
 
     sinon.assert.calledOnce(axiosStub);
-    sinon.assert.calledWithMatch(axiosStub, 'http://192.168.1.2:16127/apps/appstart/TestApp');
+    sinon.assert.calledWithMatch(axiosStub, 'http://192.168.1.2:16127/apps/apprestart/TestApp');
+  });
+
+  it('logs a failure of this node\'s share and goes on to the others', async () => {
+    sinon.stub(appsRepository, 'appLocationFromEvents').resolves([
+      { ip: '192.168.1.9:16127', name: 'TestApp' },
+      { ip: '192.168.1.2:16127', name: 'TestApp' },
+    ]);
+    const logged = sinon.stub(log, 'error');
+
+    await globalCommand.executeAppGlobalCommand('TestApp', 'appstart', 'test-auth', undefined, sinon.stub().rejects(new Error('share failed')));
+    await new Promise(setImmediate);
+
+    sinon.assert.calledOnce(axiosStub);
+    sinon.assert.calledWithMatch(logged, sinon.match.has('message', 'share failed'));
   });
 
   it('a replica-scoped command reaches only the node holding that replica', async () => {

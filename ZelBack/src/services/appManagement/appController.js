@@ -255,6 +255,16 @@ async function containersRestarted(ids) {
   return containersReachedRunning(ids);
 }
 
+/**
+ * This node's share of a global command a request made: the same request, for
+ * this node alone, under the caller's own authorization.
+ * @param {import('express').Request} req
+ * @returns {{inputs: object, headers: object}}
+ */
+function localShareOf(req) {
+  return { inputs: { ...req.inputs, global: false }, headers: req.headers };
+}
+
 async function appStart(req, res) {
   try {
     const { appname, global = false, replica = null } = req.inputs;
@@ -268,7 +278,7 @@ async function appStart(req, res) {
     }
 
     if (global) {
-      globalCommand.executeAppGlobalCommand(appname, 'appstart', req.headers.zelidauth, undefined, undefined, replica); // do not wait
+      globalCommand.executeAppGlobalCommand(appname, 'appstart', req.headers.zelidauth, undefined, () => appStart(localShareOf(req), null), replica); // do not wait
       const appResponse = messageHelper.createSuccessMessage(`${appname} queried for global start`);
       return res ? res.json(appResponse) : appResponse;
     }
@@ -344,7 +354,7 @@ async function appStop(req, res) {
     }
 
     if (global) {
-      globalCommand.executeAppGlobalCommand(appname, 'appstop', req.headers.zelidauth, undefined, undefined, replica); // do not wait
+      globalCommand.executeAppGlobalCommand(appname, 'appstop', req.headers.zelidauth, undefined, () => appStop(localShareOf(req), null), replica); // do not wait
       const appResponse = messageHelper.createSuccessMessage(`${appname} queried for global stop`);
       return res ? res.json(appResponse) : appResponse;
     }
@@ -443,7 +453,7 @@ async function appYieldApi(req, res) {
     }
 
     if (global) {
-      globalCommand.executeAppGlobalCommand(appname, 'appyield', req.headers.zelidauth, undefined, undefined, replica); // do not wait
+      globalCommand.executeAppGlobalCommand(appname, 'appyield', req.headers.zelidauth, undefined, () => appYield(appname, { replica }), replica); // do not wait
       const appResponse = messageHelper.createSuccessMessage(`${appname} queried for global yield`);
       return res ? res.json(appResponse) : appResponse;
     }
@@ -483,7 +493,7 @@ async function appRestart(req, res) {
     }
 
     if (global) {
-      globalCommand.executeAppGlobalCommand(appname, 'apprestart', req.headers.zelidauth, undefined, undefined, replica); // do not wait
+      globalCommand.executeAppGlobalCommand(appname, 'apprestart', req.headers.zelidauth, undefined, () => appRestart(localShareOf(req), null), replica); // do not wait
       const appResponse = messageHelper.createSuccessMessage(`${appname} queried for global restart`);
       return res ? res.json(appResponse) : appResponse;
     }

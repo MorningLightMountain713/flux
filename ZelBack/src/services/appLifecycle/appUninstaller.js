@@ -1547,7 +1547,7 @@ async function removeAppLocallyApi(req, res) {
     }
 
     if (global) {
-      globalCommand.executeAppGlobalCommand(appname, 'appremove', authOf(req)); // do not wait
+      globalCommand.executeAppGlobalCommand(appname, 'appremove', authOf(req), undefined, () => uninstallApplication(appname, { broadcastRemoval: true })); // do not wait
       const appResponse = messageHelper.createSuccessMessage(`${appname} queried for global reinstallation`);
       return res.json(appResponse);
     }

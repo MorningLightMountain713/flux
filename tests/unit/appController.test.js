@@ -675,6 +675,10 @@ describe('appController tests', () => {
       sinon.assert.calledOnce(fanout);
       expect(fanout.firstCall.args[1]).to.equal('appyield');
       sinon.assert.notCalled(yieldMastership);
+
+      // This node's share, which the fan-out runs in process where this node is listed.
+      await fanout.firstCall.args[4]();
+      sinon.assert.calledOnce(yieldMastership);
     });
   });
 

@@ -577,7 +577,7 @@ async function redeployApplicationAPI(req, res) {
     }
 
     if (isGlobal) {
-      globalCommand.executeAppGlobalCommand(appname, 'redeploy', req.headers.zelidauth, force);
+      globalCommand.executeAppGlobalCommand(appname, 'redeploy', req.headers.zelidauth, force, () => redeployApplication(appname, { createVolumes: force }));
       const operation = force ? 'rebuild' : 'redeploy';
       res.json(messageHelper.createSuccessMessage(`${appname} queried for global ${operation}`));
       return;
@@ -1495,7 +1495,7 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
     // moves - and an unsynced component's data never left this node.
     if (targets.some((target) => target.synced && !target.elected)) {
       report('Restarting other instances...\n');
-      globalCommand.executeAppGlobalCommand(appname, 'apprestart', zelidauth, undefined, true); // do not wait
+      globalCommand.executeAppGlobalCommand(appname, 'apprestart', zelidauth); // do not wait
     }
     report('Finalizing...\n');
     await serviceHelper.delay(5 * 1000);
