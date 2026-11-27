@@ -504,7 +504,6 @@ module.exports = {
     },
     teamSupportAddress: net.fluxapps.teamSupportAddress,
     usersToExtend: net.fluxapps.usersToExtend,
-    // restartAlwaysOwners removed — all containers use restart policy 'no', FluxOS manages startup
     appSpecsEnforcementHeights: net.fluxapps.appSpecsEnforcementHeights,
     storageHost: net.fluxapps.storageHost,
     // The signers of the pre-v9 soft-fork messages (legacy `p_` prices): the
@@ -1150,7 +1149,6 @@ module.exports = {
 
     // Each ships the value that says what it means; a guard reading one treats
     // it the same as an absent key.
-    restartAlwaysOwners: [], // FluxIDs whose apps always restart; nobody by default
     verifyPoolSize: null, // null = cpus-1, which is what production runs
   },
   // The x25519 key ingress nodes seal attestations to. Rotation is reactive: on

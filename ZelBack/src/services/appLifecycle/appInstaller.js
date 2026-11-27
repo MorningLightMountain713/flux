@@ -40,7 +40,6 @@ const specLibrary = require('../utils/specLibrary');
 const fluxEventBus = require('../utils/fluxEventBus');
 const { InstallStatus } = require('./installStatus');
 const { INSTALL_ERROR_MAX_LENGTH } = require('../utils/appConstants');
-const config = require('config');
 
 let onInstallComplete = null;
 function setOnInstallComplete(callback) {
@@ -329,8 +328,6 @@ async function attemptInstallApplication(registered, options = {}) {
       const burstEligible = owner
         && cpuBurstHelper.isEnterpriseOwner(owner)
         && cpuBurstHelper.isCpuBurstEnabled();
-      const restartAlwaysOwners = config.get('fluxapps.restartAlwaysOwners') || [];
-      const restartPolicy = (owner && restartAlwaysOwners.includes(owner)) ? 'always' : null;
 
       // App-wide feature check computed once: gates the per-container budget labels
       // stamped at docker-create, on the same channel as owner.
@@ -344,7 +341,6 @@ async function attemptInstallApplication(registered, options = {}) {
           onStatus,
           createVolumes,
           burstEligible,
-          restartPolicy,
           uuid: registered.uuid,
           requiresEncryption,
           // Abort the in-flight image pull if a concurrent cancel/removal of this app

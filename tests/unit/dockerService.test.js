@@ -2105,6 +2105,13 @@ describe('dockerService tests', () => {
       });
     });
 
+    // Docker starts no Flux container itself: the reconciler starts each once its
+    // volume is mounted.
+    it('creates every container with restart policy no, whatever the caller asks', async () => {
+      await dockerService.appDockerCreate(makeDeployComp(), { restartPolicy: 'always' });
+      expect(dockerStub.firstCall.args[0].HostConfig.RestartPolicy).to.deep.equal({ Name: 'no' });
+    });
+
     it('should create a container with correct image and resource limits', async () => {
       const deployComp = makeDeployComp();
 

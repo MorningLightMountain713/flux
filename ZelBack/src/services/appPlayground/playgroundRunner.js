@@ -170,9 +170,6 @@ async function startComponent(component, session, status) {
     // A guest's aggregate load is capped separately from the apps this node is
     // paid to run, so a playground can never crowd them out.
     cgroupSlice: 'flux-playground.slice',
-    // Never restart: a session is a single observation with a deadline. A crash
-    // is a RESULT the owner needs to see, not something to paper over.
-    restartPolicy: 'no',
     labels: { [labelKeys.PLAYGROUND_SESSION]: session.sessionId },
     owner: session.fluxId,
   });

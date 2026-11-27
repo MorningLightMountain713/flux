@@ -130,7 +130,6 @@ describe('config reconciliation at boot', () => {
   // until one of them does not, so these knobs ship the value that says it.
   it('ships a value for the knobs whose absence would otherwise be the setting', () => {
     expect(production.fluxapps, 'the plane starts at its height alone').to.not.have.property('quorumGrantMastership');
-    expect(production.fluxapps.restartAlwaysOwners, 'empty = nobody').to.deep.equal([]);
     expect(production.fluxapps.verifyPoolSize, 'null = cpus-1').to.equal(null);
   });
 });

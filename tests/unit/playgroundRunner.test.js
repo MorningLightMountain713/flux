@@ -608,14 +608,6 @@ describe('playgroundRunner', () => {
       expect(stubs.create.firstCall.args[1].cgroupSlice).to.equal('flux-playground.slice');
     });
 
-    // A crash is a RESULT the owner needs to see. Restarting the container would
-    // hide the single most useful thing a session can tell them.
-    it('never restarts the container', async () => {
-      stubs.inspect.resolves(running('healthy'));
-      await runner.runSession(session());
-      expect(stubs.create.firstCall.args[1].restartPolicy).to.equal('no');
-    });
-
     // Teardown works from session.results, so a component that fails part way
     // through its own start - image pulled, container created, start refused -
     // must already be in it or its container outlives the session.

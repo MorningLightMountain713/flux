@@ -25,7 +25,6 @@ const specReconciler = require('./specReconciler');
 const hardwareValidationService = require('./hardwareValidationService');
 const portManager = require('../appNetwork/portManager');
 const crontabAndMountsCleanup = require('./crontabAndMountsCleanup');
-const containerMountRecovery = require('./containerMountRecovery');
 const fileOperationRecovery = require('../appSystem/fileOperationRecovery');
 const appNetworkLinker = require('./appNetworkLinker');
 const appSlice = require('./appSlice');
@@ -239,16 +238,14 @@ async function removeUnplacedApps(installedApps) {
 /**
  * Every installed app's storage, under the names the boot's migrations left: its
  * data volumes mounted (and the superseded legacy @reboot remount entries
- * dropped), a container that started before its mount restarted, and the
- * staging a restart left on the volumes reclaimed, which needs them mounted.
+ * dropped), and the staging a restart left on the volumes reclaimed, which needs
+ * them mounted.
  * Each step is best effort.
  */
 async function prepareInstalledAppStorage() {
   log.info('appStartupManager - mounting installed app volumes');
   await crontabAndMountsCleanup.cleanupCrontabAndMounts()
     .catch((error) => log.error(`appStartupManager - crontab and mounts: ${error.message}`));
-  await containerMountRecovery.performContainerMountRecovery()
-    .catch((error) => log.error(`appStartupManager - container mount recovery: ${error.message}`));
   await fileOperationRecovery.recoverInterruptedFileOperations()
     .catch((error) => log.error(`appStartupManager - file operation recovery: ${error.message}`));
 }

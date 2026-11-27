@@ -159,7 +159,7 @@ async function openHostPorts(ports, appName, opened, status = null) {
  * that creates it; a redeploy keeps the ports and the volume it does not
  * recreate.
  * @param {object} component - DeploymentComponent to install
- * @param {object} options - { uuid, onStatus, createVolumes, skipPorts, burstEligible, restartPolicy, extraEnv }
+ * @param {object} options - { uuid, onStatus, createVolumes, skipPorts, burstEligible, extraEnv }
  * @returns {Promise<void>}
  */
 async function installComponent(component, options = {}) {
@@ -172,7 +172,6 @@ async function installComponent(component, options = {}) {
   // gets its docker port bindings.
   const skipPorts = options.skipPorts || false;
   const burstEligible = options.burstEligible || false;
-  const restartPolicy = options.restartPolicy || null;
   const extraEnv = options.extraEnv || [];
   const abortSignal = options.abortSignal || null;
   // Recreate-only: when the registry cannot be REACHED (transient-class failure)
@@ -363,7 +362,6 @@ async function installComponent(component, options = {}) {
   status(`Creating ${id}...`);
   await dockerService.appDockerCreate(component, {
     burstEligible,
-    restartPolicy,
     extraEnv: mesh ? [...extraEnv, ...mesh.env] : extraEnv,
     ...(mesh && { dns: mesh.dns }),
     ...(mesh?.hostname && { hostname: mesh.hostname }),

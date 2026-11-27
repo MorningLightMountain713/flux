@@ -1234,7 +1234,6 @@ function cpuLimit(nanoCpus) {
  * @param {object} deployComp - DeploymentComponent, the resolved per-component view
  * @param {object} [options]
  * @param {boolean} [options.burstEligible] stamp the CPU-burst labels
- * @param {string} [options.restartPolicy] docker restart policy name; defaults to 'no'
  * @param {string[]} [options.extraEnv] env entries appended to the component's own
  * @param {number} [options.measuredImageSizeBytes] on-disk image size, for the writable-layer cap
  * @param {boolean} [options.requiresEncryption] stamp the shutdown-budget labels
@@ -1254,7 +1253,6 @@ function cpuLimit(nanoCpus) {
  */
 async function appDockerCreate(deployComp, options = {}) {
   const burstEligible = options.burstEligible || false;
-  const restartPolicyOverride = options.restartPolicy || null;
   const extraEnv = options.extraEnv || [];
   const measuredImageSizeBytes = options.measuredImageSizeBytes || 0;
   // The playground runs a spec with no inbound path at all: no host port is
@@ -1355,8 +1353,6 @@ async function appDockerCreate(deployComp, options = {}) {
     log.info(`CPU burst: marking ${identifier} as burst-eligible (cores=${effectiveCpu})`);
   }
 
-  const restartPolicy = restartPolicyOverride || 'no';
-
   const nanoCpus = cpuLimit(deployComp.toDockerNanoCpus());
   const memoryBytes = deployComp.toDockerMemoryBytes();
   const memorySwapBytes = deployComp.toDockerMemorySwapBytes();
@@ -1394,8 +1390,10 @@ async function appDockerCreate(deployComp, options = {}) {
         },
       ],
       PortBindings: publishPorts ? portBindings : {},
+      // Docker starts no Flux container itself: the reconciler starts each once
+      // its volume is mounted.
       RestartPolicy: {
-        Name: restartPolicy,
+        Name: 'no',
       },
       NetworkMode: networkName,
       LogConfig: logConfig,

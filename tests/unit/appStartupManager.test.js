@@ -116,7 +116,6 @@ describe('appStartupManager tests', () => {
       './crontabAndMountsCleanup': { cleanupCrontabAndMounts: sinon.stub().resolves() },
       './hardwareValidationService': { performBootTimeHardwareValidation: sinon.stub().resolves() },
       '../appNetwork/portManager': { restoreAppsPortsSupport: sinon.stub().resolves(), declareInstalledAppsPorts: sinon.stub().resolves() },
-      './containerMountRecovery': { performContainerMountRecovery: sinon.stub().resolves() },
       '../appSystem/fileOperationRecovery': { recoverInterruptedFileOperations: sinon.stub().resolves(), takeBackFileOperations: sinon.stub().resolves() },
       '../../lib/log': logStub,
       '../dockerService': dockerServiceStub,
@@ -182,7 +181,6 @@ describe('appStartupManager tests', () => {
         './crontabAndMountsCleanup': { cleanupCrontabAndMounts: sinon.stub().resolves() },
         './hardwareValidationService': { performBootTimeHardwareValidation: sinon.stub().resolves() },
         '../appNetwork/portManager': { restoreAppsPortsSupport: sinon.stub().resolves(), declareInstalledAppsPorts: sinon.stub().resolves() },
-        './containerMountRecovery': { performContainerMountRecovery: sinon.stub().resolves() },
         '../appSystem/fileOperationRecovery': { recoverInterruptedFileOperations: sinon.stub().resolves(), takeBackFileOperations: sinon.stub().resolves() },
         config: asConfig({ ...realConfig, fluxapps: { ...realConfig.fluxapps, manageCollectorLifecycle: true } }),
         '../../lib/log': logStub,
@@ -485,7 +483,6 @@ describe('appStartupManager tests', () => {
     portManagerStub = { restoreAppsPortsSupport: sinon.stub().resolves(), declareInstalledAppsPorts: sinon.stub().resolves() };
     storageStubs = {
       mounts: { cleanupCrontabAndMounts: sinon.stub().resolves() },
-      mountRecovery: { performContainerMountRecovery: sinon.stub().resolves() },
       fileOperations: { recoverInterruptedFileOperations: sinon.stub().resolves(), takeBackFileOperations: sinon.stub().resolves() },
     };
     return proxyquire('../../ZelBack/src/services/appLifecycle/appStartupManager', {
@@ -516,7 +513,6 @@ describe('appStartupManager tests', () => {
       './hardwareValidationService': hardwareStub,
       '../appNetwork/portManager': portManagerStub,
       './crontabAndMountsCleanup': storageStubs.mounts,
-      './containerMountRecovery': storageStubs.mountRecovery,
       '../appSystem/fileOperationRecovery': storageStubs.fileOperations,
     });
   }
@@ -661,8 +657,8 @@ describe('appStartupManager tests', () => {
     });
 
     // Every installed app's storage is touched only under the names the migrations
-    // left: volumes mounted, a container started before its mount restarted, an
-    // interrupted file operation reclaimed from the mounted volume - in that order,
+    // left: volumes mounted, then an interrupted file operation reclaimed from the
+    // mounted volume - in that order,
     // and before anything is asked of the registry or started.
     it('mounts and recovers installed app storage after the migrations and before the registry pass', async () => {
       const runBefore = migrationsTaking(1000);
@@ -670,11 +666,10 @@ describe('appStartupManager tests', () => {
 
       await manager.manageAppsOnBoot(contextDropped(60_000));
 
-      const { mounts, mountRecovery, fileOperations } = storageStubs;
+      const { mounts, fileOperations } = storageStubs;
       sinon.assert.calledOnce(mounts.cleanupCrontabAndMounts);
       expect(runBefore.calledBefore(mounts.cleanupCrontabAndMounts), 'the migrations before the mounts').to.equal(true);
-      expect(mounts.cleanupCrontabAndMounts.calledBefore(mountRecovery.performContainerMountRecovery)).to.equal(true);
-      expect(mountRecovery.performContainerMountRecovery.calledBefore(fileOperations.recoverInterruptedFileOperations)).to.equal(true);
+      expect(mounts.cleanupCrontabAndMounts.calledBefore(fileOperations.recoverInterruptedFileOperations)).to.equal(true);
       expect(fileOperations.recoverInterruptedFileOperations.calledBefore(specReconcilerStub.convergeAtBoot), 'storage before the registry pass').to.equal(true);
     });
 
