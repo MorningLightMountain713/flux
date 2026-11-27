@@ -8,7 +8,7 @@
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "a1d8bd86784306c9dc32864e0ef2de5e0e0bef1369fbf8ef79531ae17f16531b"
+      "txhash": "ffd8bd86784306c9dc32864e0ef2de5e0e0bef1369fbf8ef79531ae17f16531b"
     },
     {
       "label": "node-02",
@@ -18,7 +18,7 @@
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": false,
-      "txhash": "80a342bb3c324d7d36ffe39711e25685b8144c92162c6f181684650e6c22f260"
+      "txhash": "fea342bb3c324d7d36ffe39711e25685b8144c92162c6f181684650e6c22f260"
     },
     {
       "label": "node-03",
@@ -28,7 +28,7 @@
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "20d608f6cb76fac8e34cd70d7274548f0a6edfd269fcf351f07125f4233410dd"
+      "txhash": "fdd608f6cb76fac8e34cd70d7274548f0a6edfd269fcf351f07125f4233410dd"
     },
     {
       "label": "node-04",
@@ -38,7 +38,7 @@
       "tier": "CUMULUS",
       "region": "EU_CZ",
       "staticIp": true,
-      "txhash": "96355d7df19b7fa328a6a002483caaaa6e8909252c7a3cd91ea6c1a1a0de6b86"
+      "txhash": "fc355d7df19b7fa328a6a002483caaaa6e8909252c7a3cd91ea6c1a1a0de6b86"
     },
     {
       "label": "node-05",
@@ -48,7 +48,7 @@
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "a4853197ecb1003ec61e45e9f8398e7601e71a201bd94154be80958caf3ffa19"
+      "txhash": "fb853197ecb1003ec61e45e9f8398e7601e71a201bd94154be80958caf3ffa19"
     },
     {
       "label": "node-06",
@@ -58,7 +58,7 @@
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "6eb04e1f4db5d24c0ec46c6e72ca6273c9fdbbac5f49eec62032f7a022024482"
+      "txhash": "fab04e1f4db5d24c0ec46c6e72ca6273c9fdbbac5f49eec62032f7a022024482"
     },
     {
       "label": "node-07",
@@ -68,7 +68,7 @@
       "tier": "NIMBUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "424c080146e7175aae74fa1e1b46293b889d181e0e2d45830d70acc8c48a520c"
+      "txhash": "f94c080146e7175aae74fa1e1b46293b889d181e0e2d45830d70acc8c48a520c"
     },
     {
       "label": "node-08",
@@ -78,7 +78,7 @@
       "tier": "NIMBUS",
       "region": "US_TX",
       "staticIp": false,
-      "txhash": "dbc9e848e1dd44580a100ac8b50e4a32a4bc6c253d2c72e188ebe0e8a0c99e8a"
+      "txhash": "f8c9e848e1dd44580a100ac8b50e4a32a4bc6c253d2c72e188ebe0e8a0c99e8a"
     },
     {
       "label": "node-09",
@@ -88,7 +88,7 @@
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "275b828b8ddc1ce42fa153b109c3f0a8b21e3ff1a82052bb00a6b35e5b624e89"
+      "txhash": "f75b828b8ddc1ce42fa153b109c3f0a8b21e3ff1a82052bb00a6b35e5b624e89"
     },
     {
       "label": "node-10",
@@ -98,7 +98,7 @@
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "30ada86e9e3420dd8d303cf028c424d2c112b514fd3be6147ca3dacb841c7cd1"
+      "txhash": "f6ada86e9e3420dd8d303cf028c424d2c112b514fd3be6147ca3dacb841c7cd1"
     },
     {
       "label": "node-11",
@@ -118,7 +118,7 @@
       "tier": "STRATUS",
       "region": "AS_SG",
       "staticIp": true,
-      "txhash": "a5fd1e23650b810d53d61148b2abe1329a0023e26f1e6edca65918188dbc6414"
+      "txhash": "f4fd1e23650b810d53d61148b2abe1329a0023e26f1e6edca65918188dbc6414"
     },
     {
       "label": "node-13",
@@ -128,7 +128,7 @@
       "tier": "STRATUS",
       "region": "AS_JP",
       "staticIp": true,
-      "txhash": "06c37d995dfd9448cce8d48eda6973999e221728282f5b3d1ba25d0a895d14e9"
+      "txhash": "f3c37d995dfd9448cce8d48eda6973999e221728282f5b3d1ba25d0a895d14e9"
     },
     {
       "label": "node-14",
@@ -138,7 +138,7 @@
       "tier": "STRATUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "9861c3127fae2a622dddc80d4354722938b7da66b15f8f9a9957f3191f75250d"
+      "txhash": "f261c3127fae2a622dddc80d4354722938b7da66b15f8f9a9957f3191f75250d"
     },
     {
       "label": "node-15",
@@ -148,7 +148,7 @@
       "tier": "STRATUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "64cbd8e08478623ec032a56904a7177fe9f357f16e34abef2909abff8a07e90c"
+      "txhash": "f1cbd8e08478623ec032a56904a7177fe9f357f16e34abef2909abff8a07e90c"
     },
     {
       "label": "node-16",
@@ -158,7 +158,7 @@
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "7943f4e4c2bb8b41300b17965d513be79ebbb3f0551202928d3bf351b3a9b3a6"
+      "txhash": "f043f4e4c2bb8b41300b17965d513be79ebbb3f0551202928d3bf351b3a9b3a6"
     },
     {
       "label": "node-17",
@@ -168,7 +168,7 @@
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "b9d8bbefc964455ea3137830094f98a725f58b45cf10f08f6500a4c0bf77cfb5"
+      "txhash": "efd8bbefc964455ea3137830094f98a725f58b45cf10f08f6500a4c0bf77cfb5"
     },
     {
       "label": "node-18",
@@ -178,7 +178,7 @@
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": false,
-      "txhash": "3ebba0136cbf7be558419d9c50d9ed0483afba9f55273ef27ca9284239e95301"
+      "txhash": "eebba0136cbf7be558419d9c50d9ed0483afba9f55273ef27ca9284239e95301"
     },
     {
       "label": "node-19",
@@ -188,7 +188,7 @@
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "63cbaba00e269fb381afc56994877943e768ebd5baaf08f0912f4775ca71e259"
+      "txhash": "edcbaba00e269fb381afc56994877943e768ebd5baaf08f0912f4775ca71e259"
     },
     {
       "label": "node-20",
@@ -198,7 +198,7 @@
       "tier": "CUMULUS",
       "region": "EU_CZ",
       "staticIp": true,
-      "txhash": "a7475452d0f2d7a895de8fb98680738c168c9f8c7b8af9b9ac475b5288220405"
+      "txhash": "ec475452d0f2d7a895de8fb98680738c168c9f8c7b8af9b9ac475b5288220405"
     },
     {
       "label": "node-21",
@@ -208,7 +208,7 @@
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "e68602039785bc5a96e1f72208b8f633b88014f629a9cac84e54b37d096bd38b"
+      "txhash": "eb8602039785bc5a96e1f72208b8f633b88014f629a9cac84e54b37d096bd38b"
     },
     {
       "label": "node-22",
@@ -218,7 +218,7 @@
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "10f5bd33b3ee8b490cc0dc0e6a54c7b3230798816a24d8724938e8b743c26421"
+      "txhash": "eaf5bd33b3ee8b490cc0dc0e6a54c7b3230798816a24d8724938e8b743c26421"
     },
     {
       "label": "node-23",
@@ -228,7 +228,7 @@
       "tier": "NIMBUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "c055ded3123b423d70ed438a7d9a50428d787c593a83444d3f289b8b889a7773"
+      "txhash": "e955ded3123b423d70ed438a7d9a50428d787c593a83444d3f289b8b889a7773"
     },
     {
       "label": "node-24",
@@ -238,7 +238,7 @@
       "tier": "NIMBUS",
       "region": "US_TX",
       "staticIp": false,
-      "txhash": "9d307e65afe0b2ed184e4cc4ae68f982111018f97597a0bba7a76a75da21962d"
+      "txhash": "e8307e65afe0b2ed184e4cc4ae68f982111018f97597a0bba7a76a75da21962d"
     },
     {
       "label": "node-25",
@@ -248,7 +248,7 @@
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "6b3e5717ec03d8848ddd9b56d216e6a47d763aa50cf2b76cc8ca85b25928320e"
+      "txhash": "e73e5717ec03d8848ddd9b56d216e6a47d763aa50cf2b76cc8ca85b25928320e"
     },
     {
       "label": "node-26",
@@ -258,7 +258,7 @@
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "3174a5a3e43156747ec5a4a81a0f0626eef2622906460df3f265a48abbb1d815"
+      "txhash": "e674a5a3e43156747ec5a4a81a0f0626eef2622906460df3f265a48abbb1d815"
     },
     {
       "label": "node-27",
@@ -268,7 +268,7 @@
       "tier": "STRATUS",
       "region": "AS_SG",
       "staticIp": true,
-      "txhash": "6b5208e60b96c614192ab5805ce181deb6deffaee5c04c3cc7e1ba3e8388beb2"
+      "txhash": "e55208e60b96c614192ab5805ce181deb6deffaee5c04c3cc7e1ba3e8388beb2"
     },
     {
       "label": "node-28",
@@ -278,7 +278,7 @@
       "tier": "STRATUS",
       "region": "AS_SG",
       "staticIp": true,
-      "txhash": "1b9406b750a081c90cf8d029ad82ee8591941c9cb89601fe2fa24bd45e820e3d"
+      "txhash": "e49406b750a081c90cf8d029ad82ee8591941c9cb89601fe2fa24bd45e820e3d"
     },
     {
       "label": "node-29",
@@ -288,7 +288,7 @@
       "tier": "STRATUS",
       "region": "AS_JP",
       "staticIp": true,
-      "txhash": "32818d83d516bfb8671a11b093d8620ff2eb7fa5c0fa6621c34ce5760fab407e"
+      "txhash": "e3818d83d516bfb8671a11b093d8620ff2eb7fa5c0fa6621c34ce5760fab407e"
     },
     {
       "label": "node-30",
@@ -298,7 +298,7 @@
       "tier": "STRATUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "681d41c609bdac24b8d0990ad3f6f4bb78849326f7f7abe4d6bdab0dff8c619d"
+      "txhash": "e21d41c609bdac24b8d0990ad3f6f4bb78849326f7f7abe4d6bdab0dff8c619d"
     },
     {
       "label": "node-31",
@@ -308,7 +308,7 @@
       "tier": "STRATUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "ec20e6e616292a1fac088489da182a0f99a1d20ba9e62dffd79cff3c8a933c11"
+      "txhash": "e120e6e616292a1fac088489da182a0f99a1d20ba9e62dffd79cff3c8a933c11"
     },
     {
       "label": "node-32",
@@ -318,7 +318,7 @@
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "85608d2ff1b58d4b186397cdc718118ee8d1ba0c0ed05c09bbc3e2ce073428de"
+      "txhash": "e0608d2ff1b58d4b186397cdc718118ee8d1ba0c0ed05c09bbc3e2ce073428de"
     },
     {
       "label": "node-33",
@@ -328,7 +328,7 @@
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "e50354d5c697d5d4e976112580066ee6477ee987764450a7728fedd757334c66"
+      "txhash": "df0354d5c697d5d4e976112580066ee6477ee987764450a7728fedd757334c66"
     },
     {
       "label": "node-34",
@@ -338,7 +338,7 @@
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": false,
-      "txhash": "3cef6a564c07a660ad733334b4c519e066ca4772ff4766003ad1ffb05461db68"
+      "txhash": "deef6a564c07a660ad733334b4c519e066ca4772ff4766003ad1ffb05461db68"
     },
     {
       "label": "node-35",
@@ -348,7 +348,7 @@
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "cbb034e79a0bd247ca2a8abc99313d7f6fb743d01a29208f4c9e4ef2d89fbf66"
+      "txhash": "ddb034e79a0bd247ca2a8abc99313d7f6fb743d01a29208f4c9e4ef2d89fbf66"
     },
     {
       "label": "node-36",
@@ -358,7 +358,7 @@
       "tier": "CUMULUS",
       "region": "EU_CZ",
       "staticIp": true,
-      "txhash": "c3752274109236cdd04f549670ee5b26d50dfd2513e49691bc6215f6517c9a4f"
+      "txhash": "dc752274109236cdd04f549670ee5b26d50dfd2513e49691bc6215f6517c9a4f"
     },
     {
       "label": "node-37",
@@ -368,7 +368,7 @@
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "972b7ed3c8fa7aa9676749b0832cd53defb5c67ed707bb1b00083a8645b4f2d0"
+      "txhash": "db2b7ed3c8fa7aa9676749b0832cd53defb5c67ed707bb1b00083a8645b4f2d0"
     },
     {
       "label": "node-38",
@@ -378,7 +378,7 @@
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "fae5e01bd9d137c7545e77105930ee66b0fd912235db2855173a4e026fc0daf3"
+      "txhash": "dae5e01bd9d137c7545e77105930ee66b0fd912235db2855173a4e026fc0daf3"
     },
     {
       "label": "node-39",
@@ -388,7 +388,7 @@
       "tier": "NIMBUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "cb55cd95fbeaa068415276b8a1ed75d0765a498c670bd627943daa08160c0edc"
+      "txhash": "d955cd95fbeaa068415276b8a1ed75d0765a498c670bd627943daa08160c0edc"
     },
     {
       "label": "node-40",
@@ -398,7 +398,7 @@
       "tier": "NIMBUS",
       "region": "US_TX",
       "staticIp": false,
-      "txhash": "11c1e9cf42e6ea12ebdba07f823bba682d2a2a973b38e35af4873384521faae7"
+      "txhash": "d8c1e9cf42e6ea12ebdba07f823bba682d2a2a973b38e35af4873384521faae7"
     },
     {
       "label": "node-41",
@@ -408,7 +408,7 @@
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "64860f5409ee5f626006ae8f4ee0af31076113b88dc025a95b2887a4ca760a54"
+      "txhash": "d7860f5409ee5f626006ae8f4ee0af31076113b88dc025a95b2887a4ca760a54"
     },
     {
       "label": "node-42",
@@ -418,7 +418,7 @@
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "6c61a930f2dc0810402fba21e1ce59f29992075c571ea0dcd9f1c7e1d72b54f7"
+      "txhash": "d661a930f2dc0810402fba21e1ce59f29992075c571ea0dcd9f1c7e1d72b54f7"
     },
     {
       "label": "node-43",
@@ -428,7 +428,7 @@
       "tier": "STRATUS",
       "region": "AS_SG",
       "staticIp": true,
-      "txhash": "25dbb8e91ba0f7bcc0b029443584e4efc254751bae1466054b80ebfabbdb2a01"
+      "txhash": "d5dbb8e91ba0f7bcc0b029443584e4efc254751bae1466054b80ebfabbdb2a01"
     },
     {
       "label": "node-44",
@@ -438,7 +438,7 @@
       "tier": "STRATUS",
       "region": "AS_SG",
       "staticIp": true,
-      "txhash": "8615826020a466dd4e6777ded560240a52089c329693cfd9e91361e35cb4ea72"
+      "txhash": "d415826020a466dd4e6777ded560240a52089c329693cfd9e91361e35cb4ea72"
     },
     {
       "label": "node-45",
@@ -448,7 +448,7 @@
       "tier": "STRATUS",
       "region": "AS_JP",
       "staticIp": true,
-      "txhash": "7f6576cf4a3a140b749c270c64ebe5e3e451539a9fe2841f39749ecfc4f0e63a"
+      "txhash": "d36576cf4a3a140b749c270c64ebe5e3e451539a9fe2841f39749ecfc4f0e63a"
     },
     {
       "label": "node-46",
@@ -458,7 +458,7 @@
       "tier": "STRATUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "70e695575db1320651d10a7e05f0f1b0731c45ad5007e13f20e021bf4f62217c"
+      "txhash": "d2e695575db1320651d10a7e05f0f1b0731c45ad5007e13f20e021bf4f62217c"
     },
     {
       "label": "node-47",
@@ -468,7 +468,7 @@
       "tier": "STRATUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "06b260e08ab542cb3fe53ff0bde7be88dbd08d74b7c5ca274aa273be2cd8354b"
+      "txhash": "d1b260e08ab542cb3fe53ff0bde7be88dbd08d74b7c5ca274aa273be2cd8354b"
     },
     {
       "label": "node-48",
@@ -478,7 +478,7 @@
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "26f9818acdfd005317b71170ead0b6cee580b7b6de67e75c0ffee91f3b3cf747"
+      "txhash": "d0f9818acdfd005317b71170ead0b6cee580b7b6de67e75c0ffee91f3b3cf747"
     },
     {
       "label": "node-49",
@@ -488,7 +488,7 @@
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "2aa2848f1704703b326c89f440555c71585307fdf8fb8d19ab84cd7a3c965618"
+      "txhash": "cfa2848f1704703b326c89f440555c71585307fdf8fb8d19ab84cd7a3c965618"
     },
     {
       "label": "node-50",
@@ -498,7 +498,7 @@
       "tier": "CUMULUS",
       "region": "EU_DE",
       "staticIp": false,
-      "txhash": "f2b1aa6ccf6dbb955b13be27349ed105d41a9491e1bd5084dc19e68c5ee7a295"
+      "txhash": "ceb1aa6ccf6dbb955b13be27349ed105d41a9491e1bd5084dc19e68c5ee7a295"
     },
     {
       "label": "node-51",
@@ -508,7 +508,7 @@
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "18e2987249f3a99b6cb28daa95b7f5d04dd1624912c6c3fd52a2b276c039d846"
+      "txhash": "cde2987249f3a99b6cb28daa95b7f5d04dd1624912c6c3fd52a2b276c039d846"
     },
     {
       "label": "node-52",
@@ -518,7 +518,7 @@
       "tier": "CUMULUS",
       "region": "EU_CZ",
       "staticIp": true,
-      "txhash": "48a9fed36c85db71e6e79a399e0d9aa94584707a8958d7d96fa75e11308768b6"
+      "txhash": "cca9fed36c85db71e6e79a399e0d9aa94584707a8958d7d96fa75e11308768b6"
     },
     {
       "label": "node-53",
@@ -528,7 +528,7 @@
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "38426e03276e0972c4da423b10bf39075d0c9bac09b1985befe5d3458d1ef394"
+      "txhash": "cb426e03276e0972c4da423b10bf39075d0c9bac09b1985befe5d3458d1ef394"
     },
     {
       "label": "node-54",
@@ -538,7 +538,7 @@
       "tier": "NIMBUS",
       "region": "US_NY",
       "staticIp": true,
-      "txhash": "7b3bc4dd66a376340f6586dfb5175eb99fa4b0ffabaaf7adea94675c12ca965f"
+      "txhash": "ca3bc4dd66a376340f6586dfb5175eb99fa4b0ffabaaf7adea94675c12ca965f"
     },
     {
       "label": "node-55",
@@ -548,7 +548,7 @@
       "tier": "NIMBUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "305399d553668ec188a9655faaf205c2d9c925b3a2f52d45e8ee03c97d069593"
+      "txhash": "c95399d553668ec188a9655faaf205c2d9c925b3a2f52d45e8ee03c97d069593"
     },
     {
       "label": "node-56",
@@ -558,7 +558,7 @@
       "tier": "NIMBUS",
       "region": "US_TX",
       "staticIp": false,
-      "txhash": "5388c9625008608894471e542bc23ca12355a9f555e6bc10d1ec9fb1ab56b3d6"
+      "txhash": "c888c9625008608894471e542bc23ca12355a9f555e6bc10d1ec9fb1ab56b3d6"
     },
     {
       "label": "node-57",
@@ -568,7 +568,7 @@
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "346eb321621a9bc54d5a7c121c9c08685063b4bd9dfa41bbf170051e4eeef2b2"
+      "txhash": "c76eb321621a9bc54d5a7c121c9c08685063b4bd9dfa41bbf170051e4eeef2b2"
     },
     {
       "label": "node-58",
@@ -578,7 +578,7 @@
       "tier": "NIMBUS",
       "region": "US_VA",
       "staticIp": true,
-      "txhash": "89d4ed13fe5babe2b40723f24d3d842edeb81360e8a530db7eb8b2d87d73d590"
+      "txhash": "c6d4ed13fe5babe2b40723f24d3d842edeb81360e8a530db7eb8b2d87d73d590"
     },
     {
       "label": "node-59",
@@ -588,7 +588,7 @@
       "tier": "STRATUS",
       "region": "AS_SG",
       "staticIp": true,
-      "txhash": "cce9483f406836f85c2589b4ff31707230175d648363eebbe6eb3ace09c381d2"
+      "txhash": "c5e9483f406836f85c2589b4ff31707230175d648363eebbe6eb3ace09c381d2"
     },
     {
       "label": "node-60",
@@ -598,7 +598,7 @@
       "tier": "STRATUS",
       "region": "AS_SG",
       "staticIp": true,
-      "txhash": "d4253230d38c7baec304f49e057676de508e80ed1f37da56931b0cf24c6cb896"
+      "txhash": "c4253230d38c7baec304f49e057676de508e80ed1f37da56931b0cf24c6cb896"
     },
     {
       "label": "node-61",
@@ -608,7 +608,7 @@
       "tier": "STRATUS",
       "region": "AS_JP",
       "staticIp": true,
-      "txhash": "0590de9adef0c598769bf3c8077752f10ab5392b1a1fcf44cd2b2691c4357095"
+      "txhash": "c390de9adef0c598769bf3c8077752f10ab5392b1a1fcf44cd2b2691c4357095"
     },
     {
       "label": "node-62",
@@ -618,7 +618,7 @@
       "tier": "STRATUS",
       "region": "EU_DE",
       "staticIp": true,
-      "txhash": "bc6977ed5be78cb68a1dccc4b33aeced5ceb4ef09e11e01691d50522fe6e9dc4"
+      "txhash": "c26977ed5be78cb68a1dccc4b33aeced5ceb4ef09e11e01691d50522fe6e9dc4"
     },
     {
       "label": "node-63",
@@ -628,7 +628,7 @@
       "tier": "STRATUS",
       "region": "US_CA",
       "staticIp": true,
-      "txhash": "7fc7255e14d3abece5fa0c1d16d430a7acb11177e7bb963e5b3d4a3ff4da45b1"
+      "txhash": "c1c7255e14d3abece5fa0c1d16d430a7acb11177e7bb963e5b3d4a3ff4da45b1"
     },
     {
       "label": "node-64",
@@ -638,7 +638,7 @@
       "tier": "CUMULUS",
       "region": "EU_FR",
       "staticIp": true,
-      "txhash": "efa8faf7232778ca18d08fff023525e23d4e59761b04c5e7ff35c0fe76d2efa5"
+      "txhash": "c0a8faf7232778ca18d08fff023525e23d4e59761b04c5e7ff35c0fe76d2efa5"
     }
   ],
   "appOwner": {

@@ -72,7 +72,11 @@ const nodes = [];
 for (let i = 0; i < NODE_COUNT; i++) {
   const num = String(i + 1).padStart(2, '0');
   const kp = generateKeypair(`node-${num}`);
-  const txhash = Buffer.from(sha256(new TextEncoder().encode(`flux-e2e-collateral:node-${num}`))).toString('hex');
+  // Every node joins in the same block, and discovery orders same-block nodes by
+  // txhash, highest first: the leading byte falls with the index, so the ring
+  // runs in index order, the order suites place nodes and stubs by.
+  const seeded = Buffer.from(sha256(new TextEncoder().encode(`flux-e2e-collateral:node-${num}`))).toString('hex');
+  const txhash = (0xff - i).toString(16).padStart(2, '0') + seeded.slice(2);
 
   nodes.push({
     ...kp,
