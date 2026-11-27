@@ -694,6 +694,48 @@ describe('appController tests', () => {
       isOperatorStopped = sinon.stub(appsRuntimeState, 'isOperatorStopped').resolves(false);
     });
 
+    // Another instance's restore asks this one to read the data it replaced.
+    describe('unless its owner stopped it', () => {
+      const restartPeer = (inputs) => appController.appRestart(
+        { inputs: { appname: 'TestApp', unlessstopped: true, ...inputs }, headers: {} },
+        { json: sinon.fake((param) => param) },
+      );
+
+      it('restarts what runs and leaves its stop lock alone', async () => {
+        verificationHelperStub.resolves(true);
+        installedHolds(await flatApp('TestApp'));
+        sinon.stub(appsRuntimeState, 'operatorStoppedOrThrow').resolves(false);
+
+        const result = await restartPeer({});
+
+        expect(result.data).to.equal('Application TestApp will be restarted: TestApp');
+        sinon.assert.calledOnceWithExactly(requestRestart, 'TestApp');
+        sinon.assert.notCalled(setOperatorStopped);
+      });
+
+      it('restarts nothing its owner stopped, nor what it cannot tell', async () => {
+        verificationHelperStub.resolves(true);
+        installedHolds(await flatApp('TestApp'));
+        const stopped = sinon.stub(appsRuntimeState, 'operatorStoppedOrThrow').resolves(true);
+
+        expect((await restartPeer({})).data).to.equal('Application TestApp was not restarted: its owner stopped it');
+        stopped.rejects(new Error('database down'));
+        expect((await restartPeer({})).data).to.equal('Application TestApp was not restarted: its owner stopped it');
+        sinon.assert.notCalled(requestRestart);
+        sinon.assert.notCalled(setOperatorStopped);
+      });
+
+      it('restarts this node only', async () => {
+        verificationHelperStub.resolves(true);
+        const fanout = sinon.stub(globalCommand, 'executeAppGlobalCommand');
+
+        const result = await restartPeer({ global: true });
+
+        expect(result.status).to.equal('error');
+        sinon.assert.notCalled(fanout);
+      });
+    });
+
     it('clears the lock, bumps the restart generation and enqueues (no direct docker restart)', async () => {
       verificationHelperStub.resolves(true);
       // a flat (v1-3) app: its single component is identified by the bare app name

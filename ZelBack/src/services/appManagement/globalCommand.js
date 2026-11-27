@@ -103,9 +103,10 @@ async function runGlobalCommandHere(runHere, appname, paramA) {
  * @param {string} [paramA] - Additional parameter to append to URL
  * @param {Function} [runHere] - This node's share, called as runHere(appname, paramA)
  * @param {?string} [replica] - The replica the command is scoped to
+ * @param {{query?: string}} [options] - a query string every other instance is sent
  * @returns {Promise<void>}
  */
-async function executeAppGlobalCommand(appname, command, zelidauth, paramA, runHere, replica = null) {
+async function executeAppGlobalCommand(appname, command, zelidauth, paramA, runHere, replica = null, { query } = {}) {
   try {
     // get a list of the specific app locations
     let locations = await appLocation(appname);
@@ -138,9 +139,11 @@ async function executeAppGlobalCommand(appname, command, zelidauth, paramA, runH
       if (paramA) {
         url += `/${paramA}`;
       }
-      if (replica != null) {
-        url += `?replica=${encodeURIComponent(replica)}`;
-      }
+      const queries = [
+        ...(replica != null ? [`replica=${encodeURIComponent(replica)}`] : []),
+        ...(query ? [query] : []),
+      ];
+      if (queries.length) url += `?${queries.join('&')}`;
       // Fire-and-forget: each node's delivery, with its own bounded retry of a
       // boot-gate 503, runs on its own while the loop paces the sends.
       deliverGlobalCommand(url, axiosConfig);

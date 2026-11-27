@@ -482,7 +482,9 @@ async function appYieldApi(req, res) {
  */
 async function appRestart(req, res) {
   try {
-    const { appname, global = false, replica = null } = req.inputs;
+    const {
+      appname, global = false, replica = null, unlessstopped = false,
+    } = req.inputs;
 
     const mainAppName = deploymentProvider.appNameFromRequest(appname);
 
@@ -490,6 +492,18 @@ async function appRestart(req, res) {
     if (!authorized) {
       const errMessage = messageHelper.errUnauthorizedMessage();
       return res ? res.json(errMessage) : errMessage;
+    }
+
+    // Another instance's restore asks this one to read the data it replaced: what
+    // runs is restarted, and what its owner stopped stays stopped. It restarts this
+    // node only, so it is refused with global.
+    if (unlessstopped) {
+      if (global) throw new Error('unlessstopped restarts this node only, and cannot be combined with global');
+      const { restarted, appName: restartedName } = await restartUnlessStopped(appname, { replica });
+      const answer = messageHelper.createDataMessage(restarted.length
+        ? `Application ${restartedName} will be restarted: ${restarted.join(', ')}`
+        : `Application ${restartedName} was not restarted: its owner stopped it`);
+      return res ? res.json(answer) : answer;
     }
 
     if (global) {
@@ -542,6 +556,35 @@ async function appRestart(req, res) {
     );
     return res ? res.json(errorResponse) : errorResponse;
   }
+}
+
+/**
+ * Restarts the components of an app here that their owner has not stopped, and
+ * changes no stop lock. A component whose lock cannot be read is not restarted:
+ * an unread lock is not an absent one.
+ * @param {string} appname Application or component name.
+ * @param {{replica?: ?string}} [options]
+ * @returns {Promise<{ids: string[], restarted: string[], appName: string}>}
+ */
+async function restartUnlessStopped(appname, { replica = null } = {}) {
+  const { registered, ids } = await deploymentProvider.resolveRequestTargets(appname, { replica });
+  const restarted = [];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const id of ids) {
+    // eslint-disable-next-line no-await-in-loop
+    await reconcilerQueue.applyIntent(id, async () => {
+      const stopped = await appsRuntimeState.operatorStoppedOrThrow(id).catch((error) => {
+        log.warn(`restartUnlessStopped - ${id}: not restarted, its stop lock could not be read: ${error.message}`);
+        return true;
+      });
+      if (!stopped) {
+        await appsRuntimeState.requestRestart(id);
+        restarted.push(id);
+      }
+      fluxEventBus.publish('app:restartRequested', { identifier: id, restarted: !stopped });
+    });
+  }
+  return { ids, restarted, appName: registered.name };
 }
 
 /**

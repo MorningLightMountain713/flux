@@ -535,7 +535,7 @@ module.exports = [
   { method: 'get', path: '/apps/appstart/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', global: 'boolean?', replica: 'string?' }, handler: 'appManagement/appController#appStart' },
   { method: 'get', path: '/apps/appstop/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', global: 'boolean?', replica: 'string?' }, handler: 'appManagement/appController#appStop' },
   { method: 'get', path: '/apps/appyield/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', global: 'boolean?', replica: 'string?' }, handler: 'appManagement/appController#appYieldApi' },
-  { method: 'get', path: '/apps/apprestart/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', global: 'boolean?', replica: 'string?' }, handler: 'appManagement/appController#appRestart' },
+  { method: 'get', path: '/apps/apprestart/:appname?/:global?', guards: ['alwaysRespond'], needs: ['bootReconcileDecided'], inputs: { appname: 'string', global: 'boolean?', replica: 'string?', unlessstopped: 'boolean?' }, handler: 'appManagement/appController#appRestart' },
   // No :global - a kill is deliberately per-node. Its privilege is the same as
   // its siblings' above: every run-state verb asks for appownerorfluxteam, so
   // the node operator can order none of them on an app they only host.

@@ -1495,7 +1495,7 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
     // moves - and an unsynced component's data never left this node.
     if (targets.some((target) => target.synced && !target.elected)) {
       report('Restarting other instances...\n');
-      globalCommand.executeAppGlobalCommand(appname, 'apprestart', zelidauth); // do not wait
+      globalCommand.executeAppGlobalCommand(appname, 'apprestart', zelidauth, undefined, undefined, null, { query: 'unlessstopped=true' }); // do not wait
     }
     report('Finalizing...\n');
     await serviceHelper.delay(5 * 1000);

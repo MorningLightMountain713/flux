@@ -98,6 +98,16 @@ describe('globalCommand tests', () => {
     sinon.assert.calledWithMatch(axiosStub, 'http://192.168.1.2:16127/apps/appstop/TestApp?replica=r1');
   });
 
+  it('sends every other instance the query it is given, after the replica', async () => {
+    sinon.stub(appsRepository, 'appLocationFromEvents').resolves([
+      { ip: '192.168.1.2:16127', name: 'TestApp', replica: 'r1' },
+    ]);
+
+    await globalCommand.executeAppGlobalCommand('TestApp', 'apprestart', 'test-auth', undefined, undefined, 'r1', { query: 'unlessstopped=true' });
+
+    sinon.assert.calledWithMatch(axiosStub, 'http://192.168.1.2:16127/apps/apprestart/TestApp?replica=r1&unlessstopped=true');
+  });
+
   it('forwards the caller authorization so each peer re-authorizes', async () => {
     sinon.stub(appsRepository, 'appLocationFromEvents').resolves([
       { ip: '192.168.1.1:16127', name: 'TestApp' },
