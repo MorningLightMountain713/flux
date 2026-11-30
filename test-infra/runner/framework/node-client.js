@@ -258,7 +258,6 @@ export function nodeClient(nodeNum) {
         'dos:changed',
         'dosRecurrence:changed',
         'explorer:ready',
-        'explorer:appPayment',
         'app:paidMessageNotHeld',
         // a block that did not follow the last processed one, and the height the records were restored to
         'explorer:reorganised',
@@ -270,7 +269,6 @@ export function nodeClient(nodeNum) {
         'firewall:containerEgressApplied',
         'firewall:defaultsWritten',
         'fileops:recovered',
-        'locations:moved',
         'messageCapability:changed',
         'networkstate:updated',
         'orchestrator:started',
@@ -286,14 +284,7 @@ export function nodeClient(nodeNum) {
         'image:pullStalled',
         'image:pullDownloading',
         'app:removed',
-        'app:rebuilt',
         'app:softRedeployed',
-        // a test run: its containers started, its report, and the boot sweep of
-        // what runs that did not end left behind
-        'testrun:started',
-        'testrun:ended',
-        'testrun:swept',
-        'reinstall:passEnded',
         'app:componentRedeployed',
         'app:reconciled',
         'app:specStored',
@@ -301,7 +292,6 @@ export function nodeClient(nodeNum) {
         // what this node records of when it took each app it holds
         'app:placementRecorded',
         'app:placementsDated',
-        'app:announcementRefused',
         'app:announcing',
         'fileoperation:imageAcquired',
         'fileoperation:imageDiscarded',
@@ -503,7 +493,6 @@ export function nodeClient(nodeNum) {
         'hashSync:ephemeralRound',
         'hashRequest:received',
         'hashRequest:responded',
-        'message:dispatched',
         'reconciler:actuated',
         'reconciler:desiredChanged',
         // a backup or restore holding a component stopped through the reconciler, or releasing it
