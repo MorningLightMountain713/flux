@@ -133,7 +133,9 @@ describe('appDataEntries', () => {
     it('archives the app entries behind a manifest that is the first member, and removes the manifest afterwards', async () => {
       runCommand.resolves({ error: null, stdout: 'appdata\nlogs\n', stderr: '' });
 
-      const status = await appDataEntries.archiveAppData(VOL, `${VOL}/backup/local/backup_web.tar.gz`, { component: 'web', replica: null });
+      const { signal } = new AbortController();
+
+      const status = await appDataEntries.archiveAppData(VOL, `${VOL}/backup/local/backup_web.tar.gz`, { component: 'web', replica: null, signal });
 
       expect(status).to.deep.equal({ status: true });
       const manifestPath = path.join(VOL, appDataEntries.MANIFEST_MEMBER);
@@ -142,7 +144,7 @@ describe('appDataEntries', () => {
       expect(manifest).to.include({ format: appDataEntries.ARCHIVE_FORMAT, component: 'web', replica: null });
       expect(manifest.entries).to.deep.equal(['appdata', 'logs']);
       expect(IOUtils.createTarGz.firstCall.args).to.deep.equal([
-        VOL, `${VOL}/backup/local/backup_web.tar.gz`, [appDataEntries.MANIFEST_MEMBER, 'appdata', 'logs'],
+        VOL, `${VOL}/backup/local/backup_web.tar.gz`, [appDataEntries.MANIFEST_MEMBER, 'appdata', 'logs'], { signal },
       ]);
       expect(fsp.rm.calledWith(manifestPath), 'the manifest lives in the archive, not the volume').to.equal(true);
     });
@@ -224,7 +226,7 @@ describe('appDataEntries', () => {
       expect(status).to.deep.equal({ status: true });
       const wipe = runCommand.getCalls().find((call) => call.args[0] === 'find');
       expect(wipe, 'the wipe runs').to.not.equal(undefined);
-      expect(IOUtils.untarFile.firstCall.args).to.deep.equal([VOL, '/a.tar.gz']);
+      expect(IOUtils.untarFile.firstCall.args).to.deep.equal([VOL, '/a.tar.gz', { signal: undefined }]);
       expect(fsp.rm.calledWith(path.join(VOL, appDataEntries.MANIFEST_MEMBER))).to.equal(true);
       expect(IOUtils.removeDirectory.called, 'no directory is cleared by name').to.equal(false);
     });
@@ -248,7 +250,7 @@ describe('appDataEntries', () => {
 
       expect(status).to.deep.equal({ status: true });
       expect(IOUtils.removeDirectory.firstCall.args).to.deep.equal([primaryDir, true]);
-      expect(IOUtils.untarFile.firstCall.args).to.deep.equal([primaryDir, '/a.tar.gz']);
+      expect(IOUtils.untarFile.firstCall.args).to.deep.equal([primaryDir, '/a.tar.gz', { signal: undefined }]);
       expect(runCommand.getCalls().some((call) => call.args[0] === 'find'), 'other app entries are untouched').to.equal(false);
     });
 

@@ -481,9 +481,13 @@ describe('appController tests', () => {
     // The route parses its inputs (lib/routeInputs): an absent appname, or a
     // global that is not a boolean, never reaches the handler.
     it('is routed with appname required, global an optional boolean and replica optional', () => {
-      ['appStart', 'appStop', 'appYieldApi', 'appRestart'].forEach((verb) => {
+      ['appStart', 'appStop', 'appYieldApi'].forEach((verb) => {
         const route = routeTable.find((entry) => entry.handler === `appManagement/appController#${verb}`);
         expect(route.inputs).to.deep.equal({ appname: 'string', global: 'boolean?', replica: 'string?' });
+      });
+      const restart = routeTable.find((entry) => entry.handler === 'appManagement/appController#appRestart');
+      expect(restart.inputs).to.deep.equal({
+        appname: 'string', global: 'boolean?', replica: 'string?', unlessstopped: 'boolean?',
       });
       const kill = routeTable.find((entry) => entry.handler === 'appManagement/appController#appKill');
       expect(kill.inputs).to.deep.equal({ appname: 'string', replica: 'string?' });
@@ -726,6 +730,7 @@ describe('appController tests', () => {
 
     it('Api wrapper: global fans out the appyield verb and does not run locally', async () => {
       verificationHelperStub.resolves(true);
+      installedHolds(await flatApp('TestApp', { identity: 'TestApp' }));
       const fanout = sinon.stub(globalCommand, 'executeAppGlobalCommand');
 
       const req = { inputs: { appname: 'TestApp', global: true }, headers: { zelidauth: 'auth' } };
