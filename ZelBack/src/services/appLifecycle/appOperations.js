@@ -78,6 +78,7 @@ const activeStandbyElection = require('./activeStandbyElection');
 const primaryRole = require('./primaryRole');
 const { callerAddress } = require('../utils/apiSocket');
 const fluxosTrial = require('../utils/fluxosTrial');
+const { InstallStatus } = require('./installStatus');
 
 /**
  * Redeploy a single component of an application.
@@ -531,6 +532,8 @@ async function redeployApplicationHolding(appName, options, op) {
     }
 
     status(`Application ${appName} ${operation} complete`);
+    // A redeploy that keeps the volumes says how it ended, as an install does.
+    if (!createVolumes) fluxEventBus.publish('app:softRedeployed', { name: appName, outcome: InstallStatus.INSTALLED });
     appReconciler.enqueueApp(appName);
   } catch (error) {
     if (error instanceof operationRegistry.OperationPreemptedError) {
@@ -545,6 +548,7 @@ async function redeployApplicationHolding(appName, options, op) {
       `${operation} of ${appName} failed: ${error.message}. `
       + 'No forced uninstall - convergence is left to the reconciler.',
     ));
+    if (!createVolumes) fluxEventBus.publish('app:softRedeployed', { name: appName, outcome: InstallStatus.FAILED });
     appReconciler.enqueueApp(appName);
   }
 }
