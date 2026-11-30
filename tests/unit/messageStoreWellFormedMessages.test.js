@@ -104,6 +104,11 @@ describe('the store takes only well-formed reports and removals', () => {
   });
 
   describe('dropMalformedStoredEvents', () => {
+    // The sweep is of the whole collection.
+    beforeEach(async () => {
+      await events.deleteMany({});
+    });
+
     const stored = (type, data) => ({
       ip: data.ip, type, dedupKey: `${type}:${data.broadcastedAt}`, broadcastedAt: new Date(data.broadcastedAt), data, envelope: {},
     });
