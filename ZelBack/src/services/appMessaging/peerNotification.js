@@ -7,6 +7,8 @@ const capabilities = require('../utils/capabilities');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const geolocationService = require('../geolocationService');
 const ownMessages = require('./ownMessages');
+const appRunningMessageVersion = require('../utils/appRunningMessage');
+const { isAppRunningEntry } = require('../utils/broadcastShape');
 const meshBroadcast = require('../appMesh/meshBroadcast');
 const log = require('../../lib/log');
 const globalState = require('../utils/globalState');
@@ -170,6 +172,21 @@ function onListUpdated() {
 // How long the first announcement waits for the reconciler's first pass over the
 // apps held at boot before it goes out anyway.
 const BOOT_RECONCILE_PASS_DEADLINE_MS = 2 * 60 * 1000;
+
+/**
+ * The entries of a version 2 announcement: each app once, by its name, hash and the
+ * earliest time this node took any of its replicas.
+ * @param {object[]} apps the version 3 entries, one per replica
+ * @returns {Array<{name: string, hash: string, runningSince: string}>}
+ */
+function versionTwoEntries(apps) {
+  const byName = new Map();
+  apps.forEach(({ name, hash, runningSince }) => {
+    const held = byName.get(name);
+    if (!held || runningSince < held.runningSince) byName.set(name, { name, hash, runningSince });
+  });
+  return [...byName.values()];
+}
 
 /**
  * Resolves when `bootReconcilePassed` is up, or at the deadline.
@@ -348,17 +365,31 @@ async function checkAndNotifyPeersOfRunningApps() {
       if (apps.length === 0) {
         return;
       }
+      // Version 3 once every node reads it; until then version 2 exactly, one entry
+      // per app. Every peer refuses a message whose entries are not exactly its
+      // version's, so an app this node cannot state that way - an installed app
+      // without its specification's hash - is left out, and named.
+      const version = appRunningMessageVersion.sendsVersion3() ? 3 : 2;
+      const entries = version === 3 ? apps : versionTwoEntries(apps);
+      const announced = entries.filter((entry) => isAppRunningEntry(entry, version));
+      const unannounced = [...new Set(entries.filter((entry) => !isAppRunningEntry(entry, version)).map((entry) => entry.name))];
+      if (unannounced.length) {
+        log.warn(`checkAndNotifyPeersOfRunningApps - installed apps without a name and hash are not announced: ${unannounced.join(', ')}`);
+      }
+      if (announced.length === 0) {
+        return;
+      }
       const appRunningMessage = {
         type: 'fluxapprunning',
-        version: 2,
-        apps,
+        version,
+        apps: announced,
         ip: localSocketAddr,
         broadcastedAt: snapshotAt,
         osUptime: os.uptime(),
         staticIp: geolocationService.isStaticIP(),
         // The block every mesh voucher in this broadcast commits to; present
         // only when at least one entry carries mesh fields.
-        ...(mesh.anchor ? { meshAnchor: mesh.anchor } : {}),
+        ...(mesh.anchor && announced.some((entry) => Object.hasOwn(entry, 'meshCa')) ? { meshAnchor: mesh.anchor } : {}),
       };
       // The announcement is one fact, recorded here as a peer records it and then
       // sent: a peer that links while it is being sent is answered from this record
@@ -372,8 +403,8 @@ async function checkAndNotifyPeersOfRunningApps() {
       }
       await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.APPS_BEFORE_ANNOUNCEMENT_SENT);
       await own.send();
-      fluxEventBus.publish('app:running', { apps, ip: appRunningMessage.ip });
-      log.info(`App Running Message broadcasted: ${apps.length} apps`);
+      fluxEventBus.publish('app:running', { apps: announced, ip: appRunningMessage.ip, unannounced });
+      log.info(`App Running Message broadcasted: ${announced.length} apps`);
       moveUnannounced = false;
       listUpdatesDue = 0;
     } catch (err) {

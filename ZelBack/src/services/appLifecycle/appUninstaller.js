@@ -974,9 +974,9 @@ async function removeHolding(appName, options, op, onPrelude) {
     // broadcast — and drop it from the local running-apps cache.
     // A sibling replica keeps the app alive on this node: its containers still
     // run, so the running-name cache must survive - only the last identity's
-    // removal clears it. (An old peer receiving the replica-tagged appremoved
-    // clears its whole collapsed row; the sibling's next presence broadcast
-    // recreates it within a cycle.)
+    // removal clears it. A peer reads the removal by the app's name and drops
+    // every row of the app at this node; the sibling's next presence broadcast
+    // names it again within a cycle.
     // The instances still hosted are the ones not marked owed — read from the
     // store rather than probed from docker, where an unreachable daemon would
     // read as "no siblings" and clear a running sibling.
@@ -992,9 +992,9 @@ async function removeHolding(appName, options, op, onPrelude) {
       // and sent by the announcement cycle once it can.
       if (!ip || !nodeConfirmationService.canSendMessages()) {
         await keptRemovals.keepRemoval(appName, replica ?? null);
-        if (ip) await keptRemovals.recordUnannouncedRemoval(appName, replica ?? null, ip);
+        if (ip) await keptRemovals.recordUnannouncedRemoval(appName, ip);
       } else {
-        keptRemovals.sendRemoval(appName, replica ?? null, ip)
+        keptRemovals.sendRemoval(appName, ip)
           .catch((e) => log.warn(`appremoved broadcast failed: ${e.message}`));
         if (lastReplica) {
           const { runningAppsCache } = globalState;

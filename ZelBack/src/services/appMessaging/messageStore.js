@@ -450,7 +450,7 @@ async function releaseInstallingClaims(message) {
     return new Error('Invalid Flux App Running message for storing');
   }
 
-  if (message.version !== 1 && message.version !== 2) {
+  if (message.version !== 1 && !namesAppList(message)) {
     return new Error(`Invalid Flux App Running message for storing version ${message.version} not supported`);
   }
 
@@ -465,7 +465,7 @@ async function releaseInstallingClaims(message) {
     appsMessages.push(app);
   }
 
-  if (message.version === 2) {
+  if (namesAppList(message)) {
     if (!message.apps || !Array.isArray(message.apps)) {
       return new Error('Invalid Flux App Running message for storing');
     }
@@ -485,9 +485,9 @@ async function releaseInstallingClaims(message) {
   const db = dbHelper.databaseConnection();
   const database = db.db(config.get('database.appsglobal.database'));
 
-  // A v2 announcement with no apps says the node holds nothing: every seat it
+  // An announcement naming no apps says the node holds nothing: every seat it
   // reserved is released, not just the ones it named.
-  if (message.version === 2 && appsMessages.length === 0) {
+  if (namesAppList(message) && appsMessages.length === 0) {
     await dbHelper.removeDocumentsFromCollection(database, globalAppsInstallingLocations, { ip: message.ip });
     await dbHelper.removeDocumentsFromCollection(database, appsInstallingBroadcasts, { 'data.ip': message.ip });
     return { released: 0 };
@@ -881,8 +881,18 @@ async function lowercaseStoredAppNames(collection) {
   );
 }
 
+/**
+ * Whether a running announcement names every app its node runs: version 2, and
+ * version 3, v9's, which says more of each.
+ * @param {object} data
+ * @returns {boolean}
+ */
+function namesAppList(data) {
+  return data.version === 2 || data.version === 3;
+}
+
 function namesOnlyRefusedApps(data) {
-  return data.version === 2 && Array.isArray(data.apps) && data.apps.length > 0 && !wellFormed(data);
+  return namesAppList(data) && Array.isArray(data.apps) && data.apps.length > 0 && !wellFormed(data);
 }
 
 /**
@@ -911,7 +921,7 @@ async function handleAppRunningEvent({ signedBroadcast, announcer = null }) {
     const db = dbHelper.databaseConnection();
     const database = db.db(config.get('database.appsglobal.database'));
 
-    if (data.version !== 2 || !Array.isArray(data.apps)) return { isNewer: false };
+    if (!namesAppList(data) || !Array.isArray(data.apps)) return { isNewer: false };
     if (data.apps.length === 0) {
       const existing = await database.collection(globalAppStateEvents).findOne({ ip: data.ip, type: APP_STATE_EVENT_TYPES.APPRUNNING });
       if (!existing) return { isNewer: false };
@@ -1666,7 +1676,7 @@ async function storeBatchAppRunningEvents(verifiedBroadcasts, announcers = new M
     if (!broadcastedAtUsable(data.broadcastedAt, RUNNING_EXPIRY_MS)) continue;
     const validTill = data.broadcastedAt + RUNNING_EXPIRY_MS;
     if (namesOnlyRefusedApps(data)) continue;
-    if (data.version !== 2 || !Array.isArray(data.apps)) continue;
+    if (!namesAppList(data) || !Array.isArray(data.apps)) continue;
 
     const dedupKey = 'v2';
     const envelope = { version: broadcast.version, timestamp: broadcast.timestamp, pubKey: broadcast.pubKey, signature: broadcast.signature };

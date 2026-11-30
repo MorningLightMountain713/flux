@@ -892,6 +892,11 @@ module.exports = {
     // minimumFluxOSAllowedVersion is at least this, the removals a node announces
     // while one is being sent go out in one message (utils/appRemovedMessage.js).
     appRemovedListFrom: '8.25.0',
+    // The first release that reads a fluxapprunning version 3, v9's: an entry's
+    // shutdown state, replica and mesh fields, and the message's mesh anchor. Once
+    // minimumFluxOSAllowedVersion is at least this, a node announces version 3;
+    // below it, version 2 exactly (utils/appRunningMessage.js).
+    appRunningV3From: '9.0.0',
     // Admitting an unpaid app message (services/appMessaging/admissionQuorum.js).
     // Only an ArcaneOS node admits one, only while it holds admissionQuorum
     // authenticated links on distinct IPs, and answers success only once peers on

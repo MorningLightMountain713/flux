@@ -31,25 +31,57 @@ function hasExactly(data, fields) {
 
 const APP_RUNNING_FIELDS = ['type', 'version', 'apps', 'ip', 'broadcastedAt', 'osUptime', 'staticIp'];
 const APP_RUNNING_ENTRY_FIELDS = ['name', 'hash', 'runningSince'];
+// What version 3 adds: an entry's shutdown state always, its replica and mesh fields
+// when it has them, and the message's mesh anchor when any entry carries mesh fields.
+const APP_RUNNING_V3_ENTRY_FIELDS = [...APP_RUNNING_ENTRY_FIELDS, 'state'];
+const APP_RUNNING_V3_ENTRY_OPTIONAL = ['replica', 'meshCa', 'meshVoucher', 'meshPort', 'meshMtu'];
+const APP_SHUTDOWN_STATES = new Set(['active', 'draining', 'stopping']);
 
-/**
- * Whether an app a running message names is exactly an app's name, its
- * specification's hash and when its node took it.
- * @param {*} entry
- * @returns {boolean}
- */
-function isAppRunningEntry(entry) {
-  return entry !== null && typeof entry === 'object' && !Array.isArray(entry)
-    && hasExactly(entry, APP_RUNNING_ENTRY_FIELDS)
-    && isAppName(entry.name) && isSpecHash(entry.hash) && isIsoTime(entry.runningSince);
+// Whether an object carries every one of `fields`, any of `optional`, and no other.
+function hasFields(data, fields, optional) {
+  const allowed = new Set([...fields, ...optional]);
+  return fields.every((field) => Object.hasOwn(data, field)) && Object.keys(data).every((key) => allowed.has(key));
 }
 
-// Version 2 names every app its node runs; no release on the network sends
-// version 1, which named one.
+const isPort = (value) => Number.isInteger(value) && value > 0 && value <= 65_535;
+
+function isV3Entry(entry) {
+  if (!hasFields(entry, APP_RUNNING_V3_ENTRY_FIELDS, APP_RUNNING_V3_ENTRY_OPTIONAL)) return false;
+  if (!APP_SHUTDOWN_STATES.has(entry.state)) return false;
+  if (Object.hasOwn(entry, 'replica') && !isText(entry.replica)) return false;
+  const mesh = ['meshCa', 'meshVoucher', 'meshPort'].filter((field) => Object.hasOwn(entry, field));
+  if (mesh.length === 0) return !Object.hasOwn(entry, 'meshMtu');
+  return mesh.length === 3 && isText(entry.meshCa) && isText(entry.meshVoucher) && isPort(entry.meshPort)
+    && (!Object.hasOwn(entry, 'meshMtu') || (Number.isInteger(entry.meshMtu) && entry.meshMtu > 0));
+}
+
+/**
+ * Whether an app a running message names is exactly what its version carries: an
+ * app's name, its specification's hash and when its node took it, and in version 3
+ * its shutdown state, replica and mesh fields.
+ * @param {*} entry
+ * @param {number} [version]
+ * @returns {boolean}
+ */
+function isAppRunningEntry(entry, version = 2) {
+  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  if (!isAppName(entry.name) || !isSpecHash(entry.hash) || !isIsoTime(entry.runningSince)) return false;
+  return version === 3 ? isV3Entry(entry) : hasExactly(entry, APP_RUNNING_ENTRY_FIELDS);
+}
+
+const isMeshAnchor = (anchor) => anchor !== null && typeof anchor === 'object' && !Array.isArray(anchor)
+  && hasExactly(anchor, ['height', 'hash']) && Number.isInteger(anchor.height) && anchor.height >= 0 && isText(anchor.hash);
+
+// Version 2 names every app its node runs, and version 3 what v9 says of each; no
+// release on the network sends version 1, which named one.
 function appRunningShape(data) {
-  return data.version === 2 && hasExactly(data, APP_RUNNING_FIELDS)
-    && isNodeAddress(data.ip) && typeof data.osUptime === 'number' && typeof data.staticIp === 'boolean'
-    && Array.isArray(data.apps) && data.apps.length <= MAX_APPS_PER_NODE && data.apps.every(isAppRunningEntry);
+  if (data.version !== 2 && data.version !== 3) return false;
+  const exact = data.version === 3 ? hasFields(data, APP_RUNNING_FIELDS, ['meshAnchor']) : hasExactly(data, APP_RUNNING_FIELDS);
+  if (!exact || !isNodeAddress(data.ip) || typeof data.osUptime !== 'number' || typeof data.staticIp !== 'boolean') return false;
+  if (!Array.isArray(data.apps) || data.apps.length > MAX_APPS_PER_NODE || !data.apps.every((entry) => isAppRunningEntry(entry, data.version))) return false;
+  if (data.version === 2) return true;
+  const meshed = data.apps.some((entry) => Object.hasOwn(entry, 'meshCa'));
+  return Object.hasOwn(data, 'meshAnchor') ? meshed && isMeshAnchor(data.meshAnchor) : !meshed;
 }
 
 // An app message carries a signed specification and no time of its own, so its

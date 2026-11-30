@@ -577,6 +577,11 @@ const harnessOverrides = {
     dockerStopSlackMs: 30_000,
     dockerRequestTimeoutMs: 120_000,
     appRemovedListFrom: '8.25.0',
+    // The first release that reads a fluxapprunning version 3, v9's: an entry's
+    // shutdown state, replica and mesh fields, and the message's mesh anchor. Once
+    // minimumFluxOSAllowedVersion is at least this, a node announces version 3;
+    // below it, version 2 exactly (utils/appRunningMessage.js).
+    appRunningV3From: '9.0.0',
     // events per message of an answer to a peer's state sync
     syncAnswerBatchSize: 2000,
     syncAnswerBatchBytes: 8 * 1024 * 1024,

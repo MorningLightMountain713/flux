@@ -3,6 +3,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
+const { wellFormed } = require('../../ZelBack/src/services/utils/broadcastShape');
 const { AsyncLock } = require('../../ZelBack/src/services/utils/asyncLock');
 const { asConfig } = require('./fixtures/config');
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
@@ -48,6 +49,8 @@ describe('peerNotification tests', () => {
   let announceStub;
   let drainingAppsMap;
   let meshFieldsStub;
+  // whether every node on the network reads version 3
+  let sendsVersion3;
   let announceKeptStub;
 
   before(async function loadLibrary() {
@@ -77,6 +80,7 @@ describe('peerNotification tests', () => {
     '../geolocationService': {
       isStaticIP: sinon.stub().returns(true),
     },
+    '../utils/appRunningMessage': { sendsVersion3: () => sendsVersion3() },
     // Signs and records here as a peer records it; announceStub sees each send.
     './ownMessages': {
       record: async (data) => ({ message: { data }, send: () => announceStub(data) }),
@@ -173,6 +177,7 @@ describe('peerNotification tests', () => {
     }));
     drainingAppsMap = new Map();
     meshFieldsStub = sinon.stub().resolves({ anchor: null, perApp: new Map() });
+    sendsVersion3 = sinon.stub().returns(true);
     announceKeptStub = sinon.stub().resolves();
 
     peerNotification = proxyquire('../../ZelBack/src/services/appMessaging/peerNotification', moduleStubs());
@@ -471,6 +476,46 @@ describe('peerNotification tests', () => {
       const message = announceStub.firstCall.args[0];
       expect(message.apps).to.have.length(1);
       expect(message.apps[0]).to.not.have.property('replica');
+    });
+
+    // Below the floor every node reads only version 2, and refuses a message not
+    // exactly that.
+    it('announces version 2 exactly until every node reads version 3: each app once, at its earliest replica', async () => {
+      sendsVersion3.returns(false);
+      listInstalledIdentitiesStub.resolves(['r0', 'r1']);
+      announcedSinceStub.withArgs('app1', 'r0').resolves('2025-02-01T00:00:00.000Z');
+      announcedSinceStub.withArgs('app1', 'r1').resolves('2025-01-15T00:00:00.000Z');
+      drainingAppsMap.set('app1', 'draining');
+
+      await peerNotification.checkAndNotifyPeersOfRunningApps();
+
+      const message = announceStub.firstCall.args[0];
+      expect(message.version).to.equal(2);
+      expect(message.apps).to.deep.equal([{ name: 'app1', hash: APP_HASH, runningSince: '2025-01-15T00:00:00.000Z' }]);
+      expect(wellFormed(message), 'a version 2 every node takes').to.equal(true);
+    });
+
+    it('announces version 3 once every node reads it, and every node takes it', async () => {
+      await peerNotification.checkAndNotifyPeersOfRunningApps();
+
+      const message = announceStub.firstCall.args[0];
+      expect(message.version).to.equal(3);
+      expect(wellFormed(message)).to.equal(true);
+    });
+
+    // An entry not exactly its version's would have every peer refuse the whole message.
+    it('leaves out, and names, an installed app it cannot state with its hash', async () => {
+      listInstalledAppsStub.resolves([
+        await installedRow(await v9Spec({ name: 'app1' })),
+        await installedRow(await v9Spec({ name: 'app2' }), { hash: '' }),
+      ]);
+
+      await peerNotification.checkAndNotifyPeersOfRunningApps();
+
+      const message = announceStub.firstCall.args[0];
+      expect(message.apps.map((app) => app.name)).to.deep.equal(['app1']);
+      expect(wellFormed(message)).to.equal(true);
+      expect(logStub.warn.args.some(([line]) => String(line).includes('not announced: app2'))).to.equal(true);
     });
 
     it('does not consult docker to build the snapshot', async () => {

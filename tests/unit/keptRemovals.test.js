@@ -67,30 +67,30 @@ describe('keptRemovals', () => {
   const keeps = () => updateOneStub.getCalls().filter((call) => call.args[1] === 'unannouncedRemovals').map((call) => call.args.slice(2));
 
   describe('sendRemoval', () => {
-    it('sends the replica it names, and none for the loose instance', async () => {
-      await keptRemovals.sendRemoval('app', 's1', ADDRESS);
-      await keptRemovals.sendRemoval('app', null, ADDRESS);
+    // Exactly version 1: every node reads a removal by the app's name.
+    it('sends the removal of an app as exactly version 1', async () => {
+      await keptRemovals.sendRemoval('app', ADDRESS);
 
-      expect(broadcastStub.firstCall.args[0]).to.include({ type: 'fluxappremoved', version: 1, appName: 'app', ip: ADDRESS, replica: 's1' });
-      expect(broadcastStub.secondCall.args[0]).to.include({ type: 'fluxappremoved', appName: 'app', ip: ADDRESS });
-      expect(broadcastStub.secondCall.args[0]).to.not.have.property('replica');
+      expect(broadcastStub.firstCall.args[0]).to.deep.equal({
+        type: 'fluxappremoved', version: 1, appName: 'app', ip: ADDRESS, broadcastedAt: broadcastStub.firstCall.args[0].broadcastedAt,
+      });
     });
 
     // Removals asked while one is being sent wait for it and go out together.
     function askWhileSending() {
       let finishFirst;
       broadcastStub.onFirstCall().returns(new Promise((resolve) => { finishFirst = resolve; }));
-      const sent = [keptRemovals.sendRemoval('first', null, ADDRESS)];
+      const sent = [keptRemovals.sendRemoval('first', ADDRESS)];
       sent.push(
-        keptRemovals.sendRemoval('second', null, ADDRESS),
-        keptRemovals.sendRemoval('third', null, ADDRESS),
-        keptRemovals.sendRemoval('pinned', 's1', ADDRESS),
+        keptRemovals.sendRemoval('second', ADDRESS),
+        keptRemovals.sendRemoval('third', ADDRESS),
+        keptRemovals.sendRemoval('pinned', ADDRESS),
       );
       finishFirst();
       return Promise.all(sent);
     }
 
-    it('sends the loose removals asked together in one message once the network reads several', async () => {
+    it('sends the removals asked together in one message once the network reads several', async () => {
       severalStub.returns(true);
 
       await askWhileSending();
@@ -100,10 +100,7 @@ describe('keptRemovals', () => {
           type: 'fluxappremoved', version: 2, apps: ['first'], ip: ADDRESS, broadcastedAt: broadcastStub.firstCall.args[0].broadcastedAt,
         },
         {
-          type: 'fluxappremoved', version: 2, apps: ['second', 'third'], ip: ADDRESS, broadcastedAt: broadcastStub.secondCall.args[0].broadcastedAt,
-        },
-        {
-          type: 'fluxappremoved', version: 1, appName: 'pinned', replica: 's1', ip: ADDRESS, broadcastedAt: broadcastStub.thirdCall.args[0].broadcastedAt,
+          type: 'fluxappremoved', version: 2, apps: ['second', 'third', 'pinned'], ip: ADDRESS, broadcastedAt: broadcastStub.secondCall.args[0].broadcastedAt,
         },
       ]);
     });
@@ -120,8 +117,8 @@ describe('keptRemovals', () => {
       broadcastStub.rejects(new Error('no peers'));
 
       const outcomes = await Promise.allSettled([
-        keptRemovals.sendRemoval('first', null, ADDRESS),
-        keptRemovals.sendRemoval('second', null, ADDRESS),
+        keptRemovals.sendRemoval('first', ADDRESS),
+        keptRemovals.sendRemoval('second', ADDRESS),
       ]);
 
       expect(outcomes.map((outcome) => outcome.status)).to.deep.equal(['rejected', 'rejected']);
@@ -130,17 +127,17 @@ describe('keptRemovals', () => {
 
   describe('recordUnannouncedRemoval', () => {
     it('records here, signed from this node\'s address, a removal it cannot send', async () => {
-      await keptRemovals.recordUnannouncedRemoval('app', 's1', ADDRESS);
+      await keptRemovals.recordUnannouncedRemoval('app', ADDRESS);
 
       sinon.assert.notCalled(broadcastStub);
       sinon.assert.calledOnce(recordStub);
-      expect(recordStub.firstCall.args[0]).to.include({ type: 'fluxappremoved', appName: 'app', ip: ADDRESS, replica: 's1' });
+      expect(recordStub.firstCall.args[0]).to.include({ type: 'fluxappremoved', version: 1, appName: 'app', ip: ADDRESS });
     });
 
     it('logs a removal it cannot record, and does not throw', async () => {
       recordStub.rejects(new Error('test: store refused'));
 
-      await keptRemovals.recordUnannouncedRemoval('app', null, ADDRESS);
+      await keptRemovals.recordUnannouncedRemoval('app', ADDRESS);
 
       sinon.assert.calledOnce(logStub.error);
     });

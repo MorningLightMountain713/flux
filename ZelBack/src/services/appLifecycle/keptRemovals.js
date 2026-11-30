@@ -31,31 +31,29 @@ function keptStore() {
   };
 }
 
-function removalMessage(appName, replica, ip) {
+// A removal names apps, not replicas: every node reads a removal by the app's name, and
+// a replica's siblings here are named again by this node's next announcement.
+function removalMessage(appName, ip) {
   return {
     type: 'fluxappremoved', version: 1, appName, ip, broadcastedAt: Date.now(),
-    ...(replica != null ? { replica } : {}),
   };
 }
 
 /**
- * The messages that tell one turn's removals from `ip`: the loose instances in one
- * message naming them all once the network reads that, one message each until
- * then; a replica's removal in a message of its own.
- * @param {{appName: string, replica: (string|null)}[]} removals
+ * The messages that tell one turn's removals from `ip`: one message naming every app
+ * once the network reads that, one message each until then.
+ * @param {{appName: string}[]} removals
  * @param {string} ip
  * @returns {object[]}
  */
 function turnMessages(removals, ip) {
-  const loose = [...new Set(removals.filter((removal) => removal.replica == null).map((removal) => removal.appName))];
-  const ofReplicas = removals.filter((removal) => removal.replica != null)
-    .map((removal) => removalMessage(removal.appName, removal.replica, ip));
-  if (loose.length && appRemovedMessage.namesSeveralApps()) {
+  const names = [...new Set(removals.map((removal) => removal.appName))];
+  if (appRemovedMessage.namesSeveralApps()) {
     return [{
-      type: 'fluxappremoved', version: 2, apps: loose, ip, broadcastedAt: Date.now(),
-    }, ...ofReplicas];
+      type: 'fluxappremoved', version: 2, apps: names, ip, broadcastedAt: Date.now(),
+    }];
   }
-  return [...loose.map((appName) => removalMessage(appName, null, ip)), ...ofReplicas];
+  return names.map((appName) => removalMessage(appName, ip));
 }
 
 /**
@@ -90,14 +88,13 @@ async function sendAsked() {
 /**
  * Sends this node's fluxappremoved for an app, from `ip`, and records it here.
  * @param {string} appName
- * @param {string|null} replica The replica removed; null for the loose instance.
  * @param {string} ip This node's socket address now.
  * @returns {Promise<void>} Settles once the message naming it is sent.
  */
-function sendRemoval(appName, replica, ip) {
+function sendRemoval(appName, ip) {
   const sent = new Promise((resolve, reject) => {
     asked.push({
-      appName, replica: replica ?? null, ip, resolve, reject,
+      appName, ip, resolve, reject,
     });
   });
   if (!sending) sending = sendAsked();
@@ -109,13 +106,12 @@ function sendRemoval(appName, replica, ip) {
  * records it, so it counts itself as not running the app while the removal waits to
  * be sent. Never throws.
  * @param {string} appName
- * @param {string|null} replica The replica removed; null for the loose instance.
  * @param {string} ip This node's socket address now.
  * @returns {Promise<void>}
  */
-async function recordUnannouncedRemoval(appName, replica, ip) {
+async function recordUnannouncedRemoval(appName, ip) {
   try {
-    await ownMessages.record(removalMessage(appName, replica, ip));
+    await ownMessages.record(removalMessage(appName, ip));
   } catch (error) {
     log.error(`${appName} removed, and its removal could not be recorded here: ${error.message}`);
   }
@@ -190,7 +186,7 @@ async function announceKeptRemovals(ip) {
       await dbHelper.removeDocumentsFromCollection(database, collection, { appName, replica });
     }
   }
-  await Promise.all(due.map(({ appName, replica }) => sendRemoval(appName, replica, ip)));
+  await Promise.all(due.map(({ appName }) => sendRemoval(appName, ip)));
   // eslint-disable-next-line no-restricted-syntax
   for (const { appName, replica } of due) {
     // eslint-disable-next-line no-await-in-loop

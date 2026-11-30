@@ -162,6 +162,9 @@ module.exports = {
     appSpecsEnforcementHeights: {
       1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0,
     },
+    // Every node of a fleet runs this release, so every node reads v9's running
+    // announcement: the fleet's floor reaches it.
+    appRunningV3From: '0.0.0',
     hddFileSystemMinimum: 2,
     defaultSwap: 0,
     appSyncPeerThreshold: 2,

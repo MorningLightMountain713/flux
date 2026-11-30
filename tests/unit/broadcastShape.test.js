@@ -75,7 +75,7 @@ describe('broadcastShape', () => {
     ['a removal together naming an app by a name no app may have', { ...shapes['removed together'], apps: ['a', 'a'.repeat(64)] }],
     ['a removal from an address that is not a node\'s', { ...shapes['removed together'], ip: 'not an address' }],
     ['apps that are not a list', { ...running, apps: {} }],
-    ['an unknown version', { ...running, version: 3 }],
+    ['an unknown version', { ...running, version: 4 }],
     ['an install error that is not text', { ...shapes['install error'], error: { $add: [1, 2] } }],
     ['a removal naming no app', { ...shapes['removed together'], apps: [] }],
     ['a removal naming an app that is not text', { ...shapes['removed together'], apps: ['a', { $ne: '' }] }],
@@ -83,6 +83,42 @@ describe('broadcastShape', () => {
   ].forEach(([name, data]) => {
     it(`refuses ${name}`, () => {
       expect(wellFormed(data)).to.equal(false);
+    });
+  });
+
+  // v9's announcement: what version 2 says of each app, its shutdown state, and its
+  // replica and mesh fields when it has them; the message's mesh anchor with mesh entries.
+  describe('a version 3 running message', () => {
+    const entry = { ...running.apps[0], state: 'active' };
+    const meshed = {
+      ...entry, replica: 's1', meshCa: 'ca', meshVoucher: 'voucher', meshPort: 30_001, meshMtu: 1420,
+    };
+    const v3 = { ...running, version: 3, apps: [entry] };
+    const anchor = { height: 2_100_000, hash: 'b'.repeat(64) };
+
+    it('takes one, with and without mesh entries', () => {
+      expect(wellFormed(v3)).to.equal(true);
+      expect(wellFormed({ ...v3, apps: [entry, meshed], meshAnchor: anchor })).to.equal(true);
+      expect(isAppRunningEntry(meshed, 3)).to.equal(true);
+    });
+
+    [
+      ['an entry without its shutdown state', { ...v3, apps: [running.apps[0]] }],
+      ['an entry in a state no node announces', { ...v3, apps: [{ ...entry, state: 'paused' }] }],
+      ['an entry with a field no entry carries', { ...v3, apps: [{ ...entry, extra: 1 }] }],
+      ['an entry whose replica is not text', { ...v3, apps: [{ ...entry, replica: 1 }] }],
+      ['an entry with part of the mesh fields', { ...v3, apps: [{ ...entry, meshCa: 'ca' }], meshAnchor: anchor }],
+      ['an entry whose mesh port is not a port', { ...v3, apps: [{ ...meshed, meshPort: 70_000 }], meshAnchor: anchor }],
+      ['an entry with a link MTU and no mesh', { ...v3, apps: [{ ...entry, meshMtu: 1420 }] }],
+      ['mesh entries without an anchor', { ...v3, apps: [meshed] }],
+      ['an anchor without mesh entries', { ...v3, meshAnchor: anchor }],
+      ['an anchor that is not a block', { ...v3, apps: [meshed], meshAnchor: { height: 'x', hash: 'b' } }],
+      ['a version 2 message carrying an anchor', { ...running, meshAnchor: anchor }],
+      ['a version 2 message carrying a version 3 entry', { ...running, apps: [entry] }],
+    ].forEach(([name, data]) => {
+      it(`refuses ${name}`, () => {
+        expect(wellFormed(data)).to.equal(false);
+      });
     });
   });
 
