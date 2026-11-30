@@ -130,7 +130,8 @@ describe('network profiles', () => {
       const resolved = resolveFor({});
       expect(resolved.network).to.equal('mainnet');
       expect(resolved.daemon.port).to.equal(16_125);
-      expect(resolved.fluxapps.epochstart).to.equal(694_000);
+      expect(resolved.daemon.chain).to.equal('main');
+      expect(resolved.fluxapps.messageAuthorityAddress).to.equal(mainnet.fluxapps.messageAuthorityAddress);
     });
 
     it('resolves each named network from its profile', () => {
@@ -141,17 +142,14 @@ describe('network profiles', () => {
       const lab = resolveFor({ network: 'labnet' });
       expect(lab.network).to.equal('labnet');
       expect(lab.daemon).to.include({
-        port: 36_125, rpcport: 36_124, chainValidHeight: 0, initialHeaderFloor: 0, chainSubdir: 'labnet',
+        port: 36_125, rpcport: 36_124, chainValidHeight: 0, initialHeaderFloor: 0, chainSubdir: 'labnet', chain: 'labnet',
       });
       expect(lab.benchmark).to.include({ port: 36_225, rpcport: 36_224 });
       expect(lab.fluxTeamFluxID).to.equal(labnet.fluxTeamFluxID);
-      expect(lab.fluxapps.daemonPONFork).to.equal(2);
-      expect(lab.fluxapps).to.include({
-        address: 'tmRj9rspfGbyuhVZvupXNttvP4j9YmzWbkv',
-        addressMultisig: 'tmRj9rspfGbyuhVZvupXNttvP4j9YmzWbkv',
-        addressMultisigB: 'tmRj9rspfGbyuhVZvupXNttvP4j9YmzWbkv',
-        multisigAddressChange: 0,
-      });
+      expect(lab.fluxapps.legacyMessageAuthorities).to.eql(['tmRj9rspfGbyuhVZvupXNttvP4j9YmzWbkv', 'tmRj9rspfGbyuhVZvupXNttvP4j9YmzWbkv']);
+      expect(lab.fluxapps.messageAuthorityAddress).to.equal('tmRj9rspfGbyuhVZvupXNttvP4j9YmzWbkv');
+      expect(lab.fluxapps.usersToExtend).to.eql([{ height: 0, addresses: [labnet.fluxTeamFluxID] }]);
+      expect(lab.marketplace.apiBaseUrl).to.equal(labnet.marketplace.apiBaseUrl);
       expect(lab.policy.publicKeys).to.eql(labnet.policy.publicKeys);
       expect(lab.policy.minConfirmingPeers).to.equal(1);
       expect(lab.analytics.url).to.equal('');
@@ -165,11 +163,6 @@ describe('network profiles', () => {
     it('applies every app rule from labnet\'s first block, at mainnet\'s heights on mainnet', () => {
       const ruleHeights = {
         minimumInstancesV8Block: 2_176_519,
-        newMinBlocksAllowanceBlock: 1_630_040,
-        cancel1BlockMinBlocksAllowanceBlock: 1_964_447,
-        removeBlocksAllowanceIntervalBlock: 1_625_000,
-        applyMinimumPriceOn3Instances: 1_691_000,
-        applyMinimumForExtraInstances: 1_890_000,
       };
       const main = resolveFor({ network: 'mainnet' });
       const lab = resolveFor({ network: 'labnet' });
@@ -182,14 +175,6 @@ describe('network profiles', () => {
     it('refuses to load for a network it does not know', () => {
       expect(() => resolveFor({ network: 'testnet' })).to.throw(/network 'testnet' has no profile/);
       expect(() => resolveFor({ network: 'constructor' })).to.throw(/network 'constructor' has no profile/);
-    });
-
-    it('scans from a height the explorer cursor can hold on every network', () => {
-      // The bootstrap fallback sets the cursor to epochstart - 1, and the cursor
-      // is read back only from heights of 0 and above.
-      [mainnet, labnet].forEach((profile) => {
-        expect(profile.fluxapps.epochstart - 1).to.be.at.least(0);
-      });
     });
   });
 

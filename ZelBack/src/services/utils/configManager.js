@@ -78,7 +78,7 @@ class ConfigManager {
       return `initial.apiport ${initial.apiport} is not an allowed port`;
     }
 
-    const booleans = ['testnet', 'development', 'debug', 'upnp'];
+    const booleans = ['debug', 'upnp'];
     const badBoolean = booleans.find(
       (key) => initial[key] !== undefined && typeof initial[key] !== 'boolean',
     );

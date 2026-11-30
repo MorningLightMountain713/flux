@@ -22,6 +22,7 @@ module.exports = {
     rpcport: 36_124,
     initialHeaderFloor: 0,
     chainSubdir: 'labnet',
+    chain: 'labnet',
   },
   benchmark: {
     port: 36_225,
@@ -32,11 +33,6 @@ module.exports = {
   fluxapps: {
     // Every app rule applies from the first block.
     minimumInstancesV8Block: 0,
-    newMinBlocksAllowanceBlock: 0,
-    cancel1BlockMinBlocksAllowanceBlock: 0,
-    removeBlocksAllowanceIntervalBlock: 0,
-    applyMinimumPriceOn3Instances: 0,
-    applyMinimumForExtraInstances: 0,
     price: [
       {
         height: -1,
@@ -50,22 +46,14 @@ module.exports = {
       },
     ],
     teamSupportAddress: [{ height: 0, address: LAB_TEAM_FLUXID }],
-    usersToExtend: [LAB_TEAM_FLUXID],
+    usersToExtend: [{ height: 0, addresses: [LAB_TEAM_FLUXID] }],
     appSpecsEnforcementHeights,
     // Storage links must be https at this host. labnet runs no storage service.
     storageHost: 'network.invalid',
-    // Every receiver is the one lab address, so the receiver a deployment is
-    // told to pay is that address at every height, and a node
-    // accepts no other. As the multisig receivers, it also signs soft-fork
-    // messages.
-    address: LAB_PAYMENT_ADDRESS,
+    messageAuthorityAddress: LAB_PAYMENT_ADDRESS,
+    // The one lab address signs every soft-fork message.
     addressMultisig: LAB_PAYMENT_ADDRESS,
     addressMultisigB: LAB_PAYMENT_ADDRESS,
-    multisigAddressChange: 0,
-    // 1, not 0: the scan cursor is set to epochstart - 1 when the explorer
-    // bootstrap fails, and the cursor holds heights from 0. Genesis carries no
-    // app message.
-    epochstart: 1,
     publicepochstart: 1,
     portBlockheightChange,
     explorerInsightSkipRanges: [],
@@ -83,7 +71,6 @@ module.exports = {
     appSyncMinCompletions: 1,
     appSyncMinPeerUptime: 0,
     appSyncFallbackMinutes: 5,
-    daemonPONFork: 2,
   },
   enterprisePublicKeys: [],
   fdmAddresses: [],
@@ -105,5 +92,11 @@ module.exports = {
   },
   analytics: {
     url: '',
+  },
+  marketplace: {
+    apiBaseUrl: `${LAB_VM}:3001`,
+  },
+  fluxDrive: {
+    blobApiUrl: '',
   },
 };

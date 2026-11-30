@@ -1123,9 +1123,9 @@ async function trySpawningGlobalApplication() {
         // geolocation admits, with no regard for whether those nodes have room
         // or take apps at all, so the better-placed candidate it assumes may not
         // exist in practice: the other domains can be full, and the refusal also
-        // left the hash in the twelve-hour spawn cache. Seen on mainnet: synced
-        // apps pinned to Minnesota and to Missouri sat at 1 of 2, with 41 of 50
-        // and 105 of 122 of those states' nodes in the running copy's own domain.
+        // left the hash in the twelve-hour spawn cache: a synced app pinned to one
+        // region can sit below its instances with most of that region's nodes in
+        // the running copy's own domain.
         //
         // So this node steps aside for longer than any spawn deferral a node in
         // another domain may be sitting out, and if the app is still short when

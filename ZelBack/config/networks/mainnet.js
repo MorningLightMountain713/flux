@@ -26,6 +26,8 @@ module.exports = {
     initialHeaderFloor: 1_136_836,
     // Where fluxd keeps this network's chain and debug.log, under its datadir.
     chainSubdir: '',
+    // fluxd's name for the chain (`getblockchaininfo.chain`).
+    chain: 'main',
   },
   benchmark: {
     port: 16_225,
@@ -43,11 +45,6 @@ module.exports = {
   ],
   fluxapps: {
     minimumInstancesV8Block: 2_176_519, // block height where v8+ apps can have 1 instance - expected around December 19th 2025
-    newMinBlocksAllowanceBlock: 1_630_040, // block where we will start looking at new min blocks allowance. block expected on 26th of April 2024
-    cancel1BlockMinBlocksAllowanceBlock: 1_964_447, // block where we will start allowing 1 block lifetime updates - Expected August 6th 2025
-    removeBlocksAllowanceIntervalBlock: 1_625_000, // after this block we can start having app updates without extending subscription - block expected in April 19th 2024
-    applyMinimumPriceOn3Instances: 1_691_000, // after this block we use the min. usd price on prices per 3 instances.
-    applyMinimumForExtraInstances: 1_890_000,
     // in flux main chain per month (blocksLasting)
     price: [
       { // any price fork can be done by adjusting object similarily.
@@ -154,15 +151,14 @@ module.exports = {
     // the value is not overridden anywhere and a config that changed it would
     // fail TLS against that certificate.
     storageHost: 'storage.runonflux.io',
+    // Authority for the v9 foundation soft-fork messages; empty rejects them.
+    messageAuthorityAddress: 't1eW962yoqbfCYKzFYaZJVYzeopSmhaKL4f',
     // App-payment receivers. `address` from genesis, `addressMultisig` from
     // appSpecsEnforcementHeights[6], `addressMultisigB` from
     // multisigAddressChange; new deployments pay to the latest in force. The two
     // multisigs also sign the soft-fork messages.
-    address: 't1LUs6quf7TB2zVZmexqPQdnqmrFMGZGjV6',
     addressMultisig: 't3aGJvdtd8NR6GrnqnRuVEzH6MbrXuJFLUX',
     addressMultisigB: 't3NryfAQLGeFs9jEoeqsxmBN2QLRaRKFLUX',
-    multisigAddressChange: 1_670_000,
-    epochstart: 694_000,
     publicepochstart: 705_000,
     portBlockheightChange,
     // Heights the explorer skips because no app message lies strictly between
@@ -194,7 +190,6 @@ module.exports = {
     // at least once. That is what makes waiting it out equivalent to a view,
     // and it is why there is no shorter variant of it for anyone.
     appSyncFallbackMinutes: 125,
-    daemonPONFork: 2_020_000, // block height where PON (Proof of Node) fork activates - chain works 4x faster after this block
   },
   enterprisePublicKeys: [ // list of whitelisted nodes indentity public keys. Most trusted node operators that are publicly known, kyc. Eg Flux team members, Titan.
     '045bd4f81d7bda582141793463edb58e0f3228a873bd6b6680b78586db2969f51dfeda672eae65e64ca814316f77557012d02c73db7876764f5eddb6b6d9d02b5b',
@@ -276,5 +271,11 @@ module.exports = {
   },
   analytics: {
     url: 'https://cloudaudit.runonflux.io',
+  },
+  marketplace: {
+    apiBaseUrl: 'https://api.marketplace.runonflux.io',
+  },
+  fluxDrive: {
+    blobApiUrl: '',
   },
 };

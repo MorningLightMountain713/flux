@@ -1208,8 +1208,8 @@ async function bootstrapSoftForks(currentDaemonHeight) {
   // naming them.
   const { addresses, firstKeyHeight } = discoverOracleAddresses(new Set(staticSigners));
   if (addresses.length === 0) {
-    // The state on mainnet today. No OracleKeyMessage has been published, so no rate
-    // message is authorised anyway and there is nothing for this phase to find.
+    // No OracleKeyMessage has been published, so no rate message is authorised and
+    // there is nothing for this phase to find.
     log.info('Bootstrap phase 2 (oracle): no oracle key in force, no rate history to rebuild');
     return;
   }

@@ -254,7 +254,7 @@ module.exports = {
     // fluxd's name for the chain this node runs on (`getblockchaininfo.chain`).
     // The flux-spec library reads every height on this chain, and boot refuses
     // a daemon that reports another.
-    chain: 'main',
+    chain: net.daemon.chain,
     // The height v9's rules start at, on the harness chain only; null reads
     // the library's height. The library refuses one on any other chain.
     harnessV9ActivationHeight: null,
@@ -514,10 +514,9 @@ module.exports = {
     // Authority for the v9 foundation soft-fork messages (PriceMessage,
     // PriceModifierMessage, OracleKeyMessage, PolicyGroupMessage). Deliberately
     // separate from the legacy authorities above. Empty = fail-closed (those messages are rejected).
-    // TEST VALUE (a key we control on the dev oracle server) — MUST be changed
-    // to the production foundation authority address before mainnet.
-    // See fluxModels PRICING_ORACLE / ROLLOUT docs.
-    messageAuthorityAddress: 't1eW962yoqbfCYKzFYaZJVYzeopSmhaKL4f',
+    // Mainnet's is a key on the dev oracle server until the foundation authority
+    // address replaces it.
+    messageAuthorityAddress: net.fluxapps.messageAuthorityAddress,
 
     portMinLegacy: 31_000, // ports 30000 - 30999 are reserved for local applications
     portMaxLegacy: 39_999,
@@ -1329,12 +1328,12 @@ module.exports = {
     url: net.analytics.url, // analytics server URL. Empty = disabled.
   },
   marketplace: {
-    // v2 marketplace API (versioned v9 templates). Dev/prod switched by the development flag.
-    apiBaseUrl: 'https://api.marketplace.runonflux.io',
+    // v2 marketplace API (versioned v9 templates).
+    apiBaseUrl: net.marketplace.apiBaseUrl,
   },
   fluxDrive: {
-    // FluxDrive blob API base for content delivery (upload + fetch-by-locator). Set
-    // per environment; empty disables content uploads (the client fails loud).
-    blobApiUrl: '',
+    // FluxDrive blob API base for content delivery (upload + fetch-by-locator);
+    // empty disables content uploads (the client fails loud).
+    blobApiUrl: net.fluxDrive.blobApiUrl,
   },
 };
