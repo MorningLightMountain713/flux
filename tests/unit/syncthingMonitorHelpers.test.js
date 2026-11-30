@@ -17,6 +17,8 @@ const peerIdentityService = require('../../ZelBack/src/services/peerIdentityServ
 const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 const globalState = require('../../ZelBack/src/services/utils/globalState');
 const syncthingFolderWrites = require('../../ZelBack/src/services/appMonitoring/syncthingFolderWrites');
+const appRecords = require('../../ZelBack/src/services/appDatabase/appRecords');
+const appsRuntimeState = require('../../ZelBack/src/services/appManagement/appsRuntimeState');
 
 const { IdentityVerdict } = peerIdentityService;
 
@@ -669,6 +671,17 @@ describe('syncthingMonitorHelpers tests', () => {
     { id: 'fluxdb_other', path: `${appsBase}db_otherident`, type: 'sendreceive' },
     { id: 'fluxweb_app', path: `${appsBase}web_bident`, type: 'sendreceive' },
   ];
+  // Its volume is mounted and no unfinished restore holds its component, so the
+  // folder may send.
+  const mayResume = () => {
+    sandbox.stub(volumeService, 'isPathMounted').withArgs(`${appsBase}web_bident`).resolves(true);
+    sandbox.stub(appRecords, 'instanceResources').returns({
+      bySyncFolderId: sinon.stub().withArgs('fluxweb_app').resolves({
+        blockOfSyncFolder: (folderId) => (folderId === 'fluxweb_app' ? { identifier: 'web_bident' } : null),
+      }),
+    });
+    sandbox.stub(appsRuntimeState, 'isRestoreUnfinished').withArgs('web_bident').resolves(false);
+  };
 
   describe('setSyncthingFolderPaused', () => {
     it('pauses the folder with the id the resources record, by that id, and says so', async () => {
@@ -683,6 +696,7 @@ describe('syncthingMonitorHelpers tests', () => {
     });
 
     it('resumes it by the same id', async () => {
+      mayResume();
       sandbox.stub(syncthingService, 'getConfigFolders').resolves(beforeV9());
       const adjust = sandbox.stub(syncthingService, 'adjustConfigFolders').resolves({ status: 'success', data: {} });
 
@@ -743,6 +757,7 @@ describe('syncthingMonitorHelpers tests', () => {
 
     it('covers the restart of a sending folder it resumes', async () => {
       globalState.promotedFolderIds = new Set(['fluxweb_app']);
+      mayResume();
       sandbox.stub(syncthingService, 'getConfigFolders').resolves(beforeV9());
       sandbox.stub(syncthingService, 'adjustConfigFolders').resolves({});
       const scan = sandbox.stub(syncthingService, 'scanFolder').resolves({});

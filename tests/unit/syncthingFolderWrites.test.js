@@ -830,7 +830,7 @@ describe('a folder whose component an unfinished restore holds', () => {
     syncthingService.getConfigFolders.resolves([{ id: folder, path, type: 'sendreceive' }]);
 
     expect(await syncthingFolderWrites.changeSyncthingFolderType(folder, 'receiveonly')).to.equal(true);
-    sinon.assert.calledWithMatch(adjust, 'patch', { type: 'receiveonly' }, folder);
+    sinon.assert.calledWithMatch(adjust, { method: 'patch', config: { type: 'receiveonly' }, id: folder });
   });
 
   it('refuses a patch that would make it send', async () => {
@@ -863,7 +863,7 @@ describe('a folder whose component an unfinished restore holds', () => {
 
     syncthingService.getConfigFolders.resolves([{ id: folder, path, type: 'receiveonly', paused: true }]);
     expect((await syncthingFolderWrites.patchFolder(folder, { paused: false })).status).to.equal('success');
-    sinon.assert.calledOnceWithExactly(adjust, 'patch', { paused: false }, folder);
+    sinon.assert.calledOnceWithExactly(adjust, { method: 'patch', config: { paused: false }, id: folder });
   });
 
   it('is not unpaused when the record cannot be read, nor when its config cannot be', async () => {
@@ -887,7 +887,7 @@ describe('a folder whose component an unfinished restore holds', () => {
     appsRuntimeState.isRestoreUnfinished.withArgs(folder).resolves(false);
 
     expect(await syncthingFolderWrites.changeSyncthingFolderType(folder, 'sendreceive')).to.equal(true);
-    sinon.assert.calledWithMatch(adjust, 'patch', { type: 'sendreceive' }, folder);
+    sinon.assert.calledWithMatch(adjust, { method: 'patch', config: { type: 'sendreceive' }, id: folder });
   });
 });
 
@@ -981,6 +981,9 @@ describe('a planned shutdown', () => {
 
   it('unpauses as before when the node is not shutting down', async () => {
     shuttingDown.get(() => false);
+    configFolders().resolves([{
+      id: 'fluxprobe_app', path: `${appsFolder}fluxprobe_app`, type: 'sendreceive', paused: true,
+    }]);
     const adjust = sinon.stub(syncthingService, 'adjustConfigFolders').resolves({ status: 'success' });
 
     await syncthingFolderWrites.patchFolder('fluxprobe_app', { paused: false });
@@ -1298,6 +1301,15 @@ describe('a device added back to a folder', () => {
 describe('a folder of an app registered before v9', () => {
   const folder = 'fluxweb_app';
   const directory = `${appsFolder}web_ab12cd34ef56`;
+
+  beforeEach(() => {
+    sinon.stub(appRecords, 'instanceResources').returns({
+      bySyncFolderId: sinon.stub().withArgs(folder).resolves({
+        blockOfSyncFolder: (folderId) => (folderId === folder ? { identifier: 'web_app' } : null),
+      }),
+    });
+    sinon.stub(appsRuntimeState, 'isRestoreUnfinished').withArgs('web_app').resolves(false);
+  });
 
   afterEach(() => {
     sinon.restore();
