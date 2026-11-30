@@ -20,6 +20,7 @@ const mastershipGrantGate = require('../../ZelBack/src/services/appLifecycle/mas
 const primaryRoleChanges = require('../../ZelBack/src/services/appLifecycle/primaryRoleChanges');
 const nodeConfirmationService = require('../../ZelBack/src/services/nodeConfirmationService');
 const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
+const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
 const { requireMongo } = require('./dbTestHelper');
@@ -414,6 +415,42 @@ describe('appController tests', () => {
       expect(res.json.firstCall.args[0].status).to.equal('success');
       sinon.assert.calledOnceWithExactly(clearControllerDesired, 'TestApp');
       sinon.assert.callOrder(clearControllerDesired, enqueueComponent);
+    });
+
+    // An owner action is taken now or refused: while another operation holds the
+    // app it records no intent for later.
+    ['appStart', 'appStop', 'appRestart', 'appKill'].forEach((verb) => {
+      it(`${verb} is refused, recording nothing, while another operation holds the app`, async () => {
+        verificationHelperStub.resolves(true);
+        installedHolds(await flatApp('TestApp'));
+        const token = operationRegistry.acquire('TestApp', 'backup', 'test');
+        try {
+          const res = { json: sinon.fake((param) => param) };
+
+          await appController[verb]({ inputs: { appname: 'TestApp' } }, res);
+
+          const result = res.json.firstCall.args[0];
+          expect(result.status).to.equal('error');
+          expect(result.data.message).to.include('backup');
+          sinon.assert.notCalled(setOperatorStopped);
+          sinon.assert.notCalled(enqueueComponent);
+          expect(operationRegistry.get('TestApp').type, 'the backup still holds the app').to.equal('backup');
+        } finally {
+          operationRegistry.release('TestApp', token);
+        }
+      });
+    });
+
+    it('holds the app as an owner action while the intent is recorded, and releases it', async () => {
+      verificationHelperStub.resolves(true);
+      installedHolds(await flatApp('TestApp'));
+      let heldBy = null;
+      setOperatorStopped.callsFake(async () => { heldBy = operationRegistry.get('TestApp')?.type ?? null; });
+
+      await appController.appStart({ inputs: { appname: 'TestApp' } }, { json: sinon.fake((param) => param) });
+
+      expect(heldBy).to.equal('control');
+      expect(operationRegistry.isHeld('TestApp')).to.equal(false);
     });
 
     // The route parses its inputs (lib/routeInputs): an absent appname, or a

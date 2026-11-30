@@ -12,6 +12,7 @@ const deploymentProvider = require('../appRuntime/deploymentProvider');
 const globalCommand = require('./globalCommand');
 const mastershipGrantGate = require('../appLifecycle/mastershipGrantGate');
 const primaryRoleChanges = require('../appLifecycle/primaryRoleChanges');
+const operationRegistry = require('../utils/operationRegistry');
 const fluxEventBus = require('../utils/fluxEventBus');
 const { getSpecBackend } = require('../utils/specLibs');
 const verificationHelper = require('../verificationHelper');
@@ -77,6 +78,19 @@ async function driveOperatorCommand(ids, recordIntent, intent) {
     if (!actuated) allActuated = false;
   }
   return allActuated;
+}
+
+/**
+ * Runs an owner's start, stop, restart, kill or yield of an app as an operation of
+ * the app's manager: an action taken now, refused while another operation holds
+ * the app.
+ * @param {string} appname Application or component name.
+ * @param {function(): Promise<*>} action
+ * @returns {Promise<*>} What `action` returns. Rejects with OperationRefusedError
+ *   while another operation holds the app.
+ */
+function asOwnerAction(appname, action) {
+  return operationRegistry.submit(deploymentProvider.appNameFromRequest(appname), 'control', action, { owner: 'owner action' });
 }
 
 /**
@@ -305,11 +319,11 @@ async function appStart(req, res) {
     // a FluxOS restart already produces — running containers are left as-is,
     // stopped decider-owned ones wait for their decider to rule again.
     const electedIds = electedIdentifiers(deployments);
-    const actuated = await driveOperatorCommand(ids, async (id) => {
+    const actuated = await asOwnerAction(appname, () => driveOperatorCommand(ids, async (id) => {
       const awaitsElection = await recordStart(id, electedIds);
       appReconciler.clearControllerDesired(id);
       return awaitsElection;
-    }, { stopped: false });
+    }, { stopped: false }));
 
     // Accepted, not applied. The intent is durable and the reconciler will
     // converge, so an error here would be false - but so is reporting a start
@@ -372,7 +386,7 @@ async function appStop(req, res) {
     // operator stop persists (the reconciler will not restart a stopped app); the
     // reconciler does the actual stop + stops monitoring on its stop branch.
     const electedIds = electedIdentifiers(deployments);
-    const actuated = await driveOperatorCommand(ids, (id) => recordStop(id, electedIds), { stopped: true });
+    const actuated = await asOwnerAction(appname, () => driveOperatorCommand(ids, (id) => recordStop(id, electedIds), { stopped: true }));
 
     const outcome = actuated
       ? await containersReachedStopped(ids)
@@ -427,8 +441,10 @@ async function appYield(appname, { replica = null } = {}) {
   // A yield IS a stop, so it goes down in the reverse of the order it came up,
   // exactly like appstop. THE ORDER AGAINST THE RELEASE IS SEPARATE and stated
   // above: stop first, then release.
-  await driveOperatorCommand(ids, (id) => appsRuntimeState.setOperatorStopped(id, true), { stopped: true });
-  const { held } = await mastershipGrantGate.yieldMastership(registered.identity);
+  const { held } = await asOwnerAction(appname, async () => {
+    await driveOperatorCommand(ids, (id) => appsRuntimeState.setOperatorStopped(id, true), { stopped: true });
+    return mastershipGrantGate.yieldMastership(registered.identity);
+  });
 
   return { name: registered.name, held };
 }
@@ -530,12 +546,12 @@ async function appRestart(req, res) {
     // its decider re-asserts only on a transition, so withdrawing its live verdict
     // would hold it at awaitingController and the restart would never happen.
     const electedIds = electedIdentifiers(deployments);
-    const actuated = await driveOperatorCommand(ids, async (id) => {
+    const actuated = await asOwnerAction(appname, () => driveOperatorCommand(ids, async (id) => {
       if (await appsRuntimeState.isOperatorStopped(id)) appReconciler.clearControllerDesired(id);
       const awaitsElection = await recordStart(id, electedIds);
       await appsRuntimeState.requestRestart(id);
       return awaitsElection;
-    }, { stopped: false, restartRequested: true });
+    }, { stopped: false, restartRequested: true }));
 
     const outcome = actuated
       ? await containersRestarted(ids)
@@ -561,7 +577,8 @@ async function appRestart(req, res) {
 /**
  * Restarts the components of an app here that their owner has not stopped, and
  * changes no stop lock. A component whose lock cannot be read is not restarted:
- * an unread lock is not an absent one.
+ * an unread lock is not an absent one. An owner action: refused while another
+ * operation holds the app.
  * @param {string} appname Application or component name.
  * @param {{replica?: ?string}} [options]
  * @returns {Promise<{ids: string[], restarted: string[], appName: string}>}
@@ -569,21 +586,23 @@ async function appRestart(req, res) {
 async function restartUnlessStopped(appname, { replica = null } = {}) {
   const { registered, ids } = await deploymentProvider.resolveRequestTargets(appname, { replica });
   const restarted = [];
-  // eslint-disable-next-line no-restricted-syntax
-  for (const id of ids) {
-    // eslint-disable-next-line no-await-in-loop
-    await reconcilerQueue.applyIntent(id, async () => {
-      const stopped = await appsRuntimeState.operatorStoppedOrThrow(id).catch((error) => {
-        log.warn(`restartUnlessStopped - ${id}: not restarted, its stop lock could not be read: ${error.message}`);
-        return true;
+  await asOwnerAction(appname, async () => {
+    // eslint-disable-next-line no-restricted-syntax
+    for (const id of ids) {
+      // eslint-disable-next-line no-await-in-loop
+      await reconcilerQueue.applyIntent(id, async () => {
+        const stopped = await appsRuntimeState.operatorStoppedOrThrow(id).catch((error) => {
+          log.warn(`restartUnlessStopped - ${id}: not restarted, its stop lock could not be read: ${error.message}`);
+          return true;
+        });
+        if (!stopped) {
+          await appsRuntimeState.requestRestart(id);
+          restarted.push(id);
+        }
+        fluxEventBus.publish('app:restartRequested', { identifier: id, restarted: !stopped });
       });
-      if (!stopped) {
-        await appsRuntimeState.requestRestart(id);
-        restarted.push(id);
-      }
-      fluxEventBus.publish('app:restartRequested', { identifier: id, restarted: !stopped });
-    });
-  }
+    }
+  });
   return { ids, restarted, appName: registered.name };
 }
 
@@ -619,7 +638,7 @@ async function appKill(req, res) {
     // mode (so a crash never downgrades it to the app's graceful window); the
     // reconciler's desired-stopped branch honours force with appDockerKill.
     const electedIds = electedIdentifiers(deployments);
-    const actuated = await driveOperatorCommand(ids, (id) => recordStop(id, electedIds, true), { stopped: true, force: true });
+    const actuated = await asOwnerAction(appname, () => driveOperatorCommand(ids, (id) => recordStop(id, electedIds, true), { stopped: true, force: true }));
 
     const outcome = actuated
       ? await containersReachedStopped(ids)
