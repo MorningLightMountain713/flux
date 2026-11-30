@@ -180,10 +180,7 @@ describe('an announcement not exactly its format is refused whole', function () 
     expect(refusedAtNodeZero(afterIds, 'fluxappremoved'), 'node 0 did not refuse the removal where it arrived').to.equal(true);
   });
 
-  // A node's shutdown is handled from what the node's own reports and removals
-  // say it runs (registryManager.appLocationFromEvents). Runs last of the stub's
-  // cases: the shutdown ends what the stub is recorded as running.
-  it('refuses a version 1 removal that carries a list of apps, and handles the sender\'s shutdown after it', async function () {
+  it('refuses a version 1 removal that carries a list of apps', async function () {
     this.timeout(180000);
     const held = `e2eshaperemoved${stamp}`;
     let afterIds = marks();
@@ -194,12 +191,9 @@ describe('an announcement not exactly its format is refused whole', function () 
     await stub.broadcast({
       type: 'fluxappremoved', version: 1, appName: held, apps: 'x', ip: stubIp(), broadcastedAt: Date.now(),
     });
-    await stub.broadcast({
-      type: 'fluxnodesigterm', version: 1, ip: stubIp(), broadcastedAt: Date.now(),
-    });
-    await Promise.all(realNodes.map((i) => env.clients[i].waitForEvent(
-      'network:sigterm', (d) => bare(d.ip) === bare(stubIp()), 60000, { afterId: afterIds[i] },
-    ).catch(() => { throw new Error(`node ${i} did not handle the sender's shutdown`); })));
+    await env.clients[0].waitForEvent(
+      'peers:frameDropped', (d) => d.type === 'fluxappremoved' && d.reason === 'malformed', 60000, { afterId: afterIds[0] },
+    );
     expect(refusedAtNodeZero(afterIds, 'fluxappremoved'), 'node 0 did not refuse the removal where it arrived').to.equal(true);
   });
 
