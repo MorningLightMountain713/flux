@@ -88,10 +88,16 @@ exports.mochaHooks = {
     this.test.parent.suites.forEach((suite) => {
       if (!firstSuiteOfFile.has(suite.file)) firstSuiteOfFile.set(suite.file, suite);
     });
-    firstSuiteOfFile.forEach((suite, file) => suite.beforeAll(() => {
-      if (currentFile) cancelWhatTheFileLeft(currentFile);
-      currentFile = path.relative(process.cwd(), file);
-    }));
+    // The switch runs before the suite's own before hooks, so what they start -
+    // the connection a suite opens - is the file's own.
+    firstSuiteOfFile.forEach((suite, file) => {
+      suite.beforeAll(() => {
+        if (currentFile) cancelWhatTheFileLeft(currentFile);
+        currentFile = path.relative(process.cwd(), file);
+      });
+      // eslint-disable-next-line no-underscore-dangle
+      suite._beforeAll.unshift(suite._beforeAll.pop());
+    });
   },
   afterAll() {
     if (currentFile) cancelWhatTheFileLeft(currentFile);
