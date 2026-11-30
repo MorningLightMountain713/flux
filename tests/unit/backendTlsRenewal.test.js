@@ -93,7 +93,6 @@ async function installedRow(spec) {
 
 describe('backendTlsRenewal.renewalSweep', () => {
   let deps;
-  let anyHeld;
   let managedSpec;
 
   before(async function loadLibrary() {
@@ -103,7 +102,6 @@ describe('backendTlsRenewal.renewalSweep', () => {
   });
 
   beforeEach(async () => {
-    anyHeld = sinon.stub(operationRegistry, 'anyHeld').returns(false);
     managedSpec = await specOf({ web: MANAGED });
     deps = {
       listInstalled: sinon.stub().resolves([await installedRow(managedSpec)]),
@@ -227,13 +225,18 @@ describe('backendTlsRenewal.renewalSweep', () => {
     expect(deps.provisionCert.calledOnce).to.equal(true);
   });
 
-  it('skips the pass while a lifecycle operation holds the node', async () => {
-    anyHeld.returns(true);
+  // An app an operation holds is passed over; the rest of the node is renewed.
+  it('passes over an app an operation holds', async () => {
+    const [row] = await deps.listInstalled();
+    const token = operationRegistry.acquire(row.name, 'redeploy', 'test');
+    try {
+      const result = await backendTlsRenewal.renewalSweep(deps);
 
-    const result = await backendTlsRenewal.renewalSweep(deps);
-
-    expect(result).to.deep.equal({ skipped: 'operation in flight' });
-    expect(deps.listInstalled.called).to.equal(false);
+      expect(result).to.deep.equal({ checked: 0, renewed: 0 });
+      expect(deps.getDeployments.called).to.equal(false);
+    } finally {
+      operationRegistry.release(row.name, token);
+    }
   });
 
   it('reads the hosted apps from their store when no lister is given', async () => {
@@ -260,7 +263,8 @@ describe('backendTlsRenewal.runSweep', () => {
   afterEach(() => sinon.restore());
 
   it('never throws - a sweep failure is logged and retried on the next cadence', async () => {
-    sinon.stub(operationRegistry, 'anyHeld').throws(new Error('boom'));
+    stubHostedInstances().apps.resolves([{ name: 'someapp' }]);
+    sinon.stub(operationRegistry, 'isHeld').throws(new Error('boom'));
 
     const result = await backendTlsRenewal.runSweep();
 

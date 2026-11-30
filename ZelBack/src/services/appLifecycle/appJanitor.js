@@ -3,7 +3,6 @@
 const config = require('config');
 const log = require('../../lib/log');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
-const operationRegistry = require('../utils/operationRegistry');
 const fluxEventBus = require('../utils/fluxEventBus');
 const dockerService = require('../dockerService');
 const appsRepository = require('../appDatabase/appsRepository');
@@ -46,13 +45,9 @@ async function hostedApps(sweep) {
  * @returns {Promise<object>} sweep summary
  */
 async function dockerOrphanSweep() {
-  // Never race an install/remove/redeploy/reconcile/backup/restore anywhere on
-  // the node: mid-operation container state is not debris.
-  if (operationRegistry.anyHeld()) {
-    log.info('appJanitor - orphan sweep skipped: an operation is in progress');
-    return { skipped: 'operation in flight' };
-  }
-
+  // No operation shows an app as an orphan: an install writes its records before
+  // its containers and a removal removes its containers before its records. Each
+  // removal goes to its app's manager like any other.
   const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
   if (!localSocketAddr) {
     log.warn('appJanitor - orphan sweep skipped: unable to get node IP');
@@ -148,13 +143,8 @@ async function contentManifestSweep() {
  * @returns {Promise<object>} sweep summary
  */
 async function dockerDebrisSweep() {
-  // Never race an install/remove/redeploy/reconcile/backup/restore anywhere on
-  // the node: mid-operation state is not debris.
-  if (operationRegistry.anyHeld()) {
-    log.info('appJanitor - debris sweep skipped: an operation is in progress');
-    return { skipped: 'operation in flight' };
-  }
-
+  // No operation leaves an app's network unowned: an install writes its records
+  // before it makes the network, and a removal removes the network before its records.
   const appsInstalled = await hostedApps('debris');
   if (!appsInstalled) return { skipped: 'installed list failed' };
   // Session networks are outside the app namespace and carry the session's own

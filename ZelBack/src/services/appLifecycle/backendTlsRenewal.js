@@ -86,14 +86,6 @@ async function renewalSweep(deps = {}) {
     ...reactDeps
   } = deps;
 
-  // Never renew across an install/remove/redeploy/reconcile: mid-operation a
-  // component's containers and volumes are being rebuilt underneath us, and the
-  // provisioner reissues on that path anyway. There are ~10 days of slack before
-  // a cert actually expires, so waiting for the next pass costs nothing.
-  if (operationRegistry.anyHeld()) {
-    return { skipped: 'operation in flight' };
-  }
-
   let installed;
   try {
     installed = await listInstalled();
@@ -105,6 +97,10 @@ async function renewalSweep(deps = {}) {
   let checked = 0;
   let renewed = 0;
   for (const app of installed) {
+    // An app an operation holds is passed over: its containers and volumes may be
+    // rebuilt underneath the renewal, and the provisioner reissues on that path
+    // anyway. A cert has ~10 days of slack, so the next pass costs nothing.
+    if (operationRegistry.isHeld(app.name)) continue;
     // One deployment per identity installed here: co-located replicas each run
     // their own container with their own cert, so each needs its own check.
     // eslint-disable-next-line no-await-in-loop

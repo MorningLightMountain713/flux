@@ -964,13 +964,8 @@ async function decideApp(deployment, {
  * @returns {Promise<void>}
  */
 async function electionPass() {
-  let coordinateToken = null;
   try {
-    // The node-wide destructive sweeps and the installer's docker prune stand down
-    // while this pass may be starting and stopping containers.
-    coordinateToken = operationRegistry.acquire(operationRegistry.ACTIVE_STANDBY_COORDINATOR_KEY, 'coordinate', 'activeStandbyElection', 'activeStandby election cycle');
-    // Backup and restore are skipped per app, below.
-    if (operationRegistry.anyHeldOfType('install', 'remove', 'redeploy', 'rebuild', 'reconcile')) return;
+    // An app an operation holds is passed over, below; every other app is decided.
     if (globalState.shutdownInProgress) return;
     // The syncthing monitor's first run performs the startup mount-safety check;
     // electing earlier could start a primary on an unmounted folder.
@@ -1011,7 +1006,6 @@ async function electionPass() {
   } catch (error) {
     log.error(`activeStandby: ${error}`);
   } finally {
-    operationRegistry.release(operationRegistry.ACTIVE_STANDBY_COORDINATOR_KEY, coordinateToken);
     fluxEventBus.count('masterSlave:cycles');
   }
 }

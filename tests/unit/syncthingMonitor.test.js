@@ -430,7 +430,9 @@ describe('syncthingMonitor tests', () => {
       expect(monitorControl.isActive()).to.be.false;
     });
 
-    it('should not run while a folder-set-changing operation is in flight', async () => {
+    // One app's operation holds no other app: the cycle runs and leaves the held
+    // app's folders as they are.
+    it('runs while another app\'s install is in flight', async () => {
       operationRegistry.acquire('someapp', 'install', 'test');
 
       monitorControl = syncthingMonitor.syncthingApps(
@@ -441,7 +443,7 @@ describe('syncthingMonitor tests', () => {
       // Wait for first execution to complete
       await clock.tickAsync(100);
 
-      sinon.assert.notCalled(deploymentProviderMock.listInstalledDeploymentsDetailed);
+      sinon.assert.called(deploymentProviderMock.listInstalledDeploymentsDetailed);
       expect(mockState.updateSyncthingRunning).to.be.false;
     });
 

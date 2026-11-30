@@ -7,7 +7,6 @@ const serviceHelper = require('../serviceHelper');
 const dockerService = require('../dockerService');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const hostStorageCapability = require('../utils/hostStorageCapability');
-const operationRegistry = require('../utils/operationRegistry');
 const appUninstaller = require('../appLifecycle/appUninstaller');
 const appOperations = require('../appLifecycle/appOperations');
 const log = require('../../lib/log');
@@ -20,15 +19,11 @@ async function monitorSharedDBApps() {
   try {
     const deployments = await deploymentProvider.listInstalledDeployments();
 
+    // Each app's removal is sent as the app is found, and stops whatever operation
+    // holds that app; the pass ends once every removal it sent has.
+    const removals = [];
     // eslint-disable-next-line no-restricted-syntax
     for (const deployment of deployments) {
-      // Skip an app mid-operation: this monitor's action is a destructive uninstall,
-      // which must not race a lifecycle operation on that app. Per-app (any lease
-      // type) - a busy app no longer blocks monitoring every other app.
-      if (operationRegistry.isHeld(deployment.appName)) {
-        // eslint-disable-next-line no-continue
-        continue;
-      }
       const sharedDbEntry = deployment.componentEntries().find(([, comp]) => comp.image.includes('runonflux/shared-db'));
       if (sharedDbEntry) {
         const [, sharedDbComp] = sharedDbEntry;
@@ -44,8 +39,10 @@ async function monitorSharedDBApps() {
             if (operatorStatus.data.status === 'UNINSTALL') {
               log.info(`monitorSharedDBApps: ${deployment.appName} operatorStatus is UNINSTALL, going to uninstall the app`);
               log.warn(`REMOVAL REASON: Operator uninstall request - ${deployment.appName} operator status set to UNINSTALL (sharedDB monitoring)`);
-              // eslint-disable-next-line no-await-in-loop
-              await appUninstaller.uninstallApplication(deployment.appName, { forceKill: true, broadcastRemoval: true });
+              removals.push({
+                name: deployment.appName,
+                removal: appUninstaller.uninstallApplication(deployment.appName, { forceKill: true, broadcastRemoval: true }),
+              });
             } else {
               log.info(`monitorSharedDBApps: ${deployment.appName} operatorStatus is ${operatorStatus.data.status}`);
             }
@@ -55,6 +52,10 @@ async function monitorSharedDBApps() {
         }
       }
     }
+    const settled = await Promise.allSettled(removals.map(({ removal }) => removal));
+    settled.forEach((result, index) => {
+      if (result.status === 'rejected') log.error(`monitorSharedDBApps: ${removals[index].name} removal error: ${result.reason}`);
+    });
   } catch (error) {
     log.error(`monitorSharedDBApps: ${error}`);
   } finally {

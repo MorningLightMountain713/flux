@@ -55,17 +55,13 @@ describe('appEnforcement tests', () => {
     let listInstalledDeploymentsStub;
     let uninstallStub;
     let axiosGetStub;
-    let isHeldStub;
-
     function load() {
       listInstalledDeploymentsStub = sinon.stub().resolves([]);
       uninstallStub = sinon.stub().resolves();
       axiosGetStub = sinon.stub().resolves(null);
-      isHeldStub = sinon.stub().returns(false);
       return proxyquire('../../ZelBack/src/services/appManagement/appEnforcement', {
         '../appRuntime/deploymentProvider': { listInstalledDeployments: listInstalledDeploymentsStub },
         '../appLifecycle/appUninstaller': { uninstallApplication: uninstallStub },
-        '../utils/operationRegistry': { isHeld: isHeldStub },
         '../../lib/log': logStub,
         // The pass RE-ARMS ITSELF: its finally awaits a five-minute delay and
         // then calls itself again. So the delay is what ends a run, not a return
@@ -129,18 +125,19 @@ describe('appEnforcement tests', () => {
       sinon.assert.notCalled(uninstallStub);
     });
 
-    it('does not touch an app that is mid-operation', async () => {
-      // The action here is a destructive uninstall; it must not race a lifecycle
-      // operation holding that app's lease.
+    // Each removal goes to its app's manager, which stops whatever operation holds
+    // the app: the pass sends every removal it finds before waiting for any.
+    it('sends every removal it finds at once, and ends once each has', async () => {
       const inspector = load();
-      listInstalledDeploymentsStub.resolves([await sharedDb('shareddbapp')]);
+      listInstalledDeploymentsStub.resolves([await sharedDb('first'), await sharedDb('second')]);
       axiosGetStub.resolves({ data: { status: 'UNINSTALL' } });
-      isHeldStub.returns(true);
+      let finishFirst;
+      uninstallStub.withArgs('first').returns(new Promise((resolve) => { finishFirst = resolve; }));
 
       await onePass(inspector);
 
-      sinon.assert.notCalled(axiosGetStub);
-      sinon.assert.notCalled(uninstallStub);
+      expect(uninstallStub.args.map(([name]) => name)).to.deep.equal(['first', 'second']);
+      finishFirst();
     });
 
     it('asks nothing of an app that is not a shared-db app', async () => {

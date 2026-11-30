@@ -140,12 +140,14 @@ describe('activeStandbyElection', () => {
       expect(deploymentProviderStub.called).to.be.false;
     });
 
-    it('should skip execution while a folder-set-changing operation is in flight', async () => {
+    // One app's operation holds no other app: the pass runs and passes over the
+    // app held.
+    it('runs while another app\'s install is in flight', async () => {
       operationRegistry.acquire('someapp', 'install', 'test');
 
       await activeStandbyElection.electionPass();
 
-      expect(deploymentProviderStub.called).to.be.false;
+      expect(deploymentProviderStub.called).to.be.true;
     });
 
     it('should skip apps in backup progress', async () => {

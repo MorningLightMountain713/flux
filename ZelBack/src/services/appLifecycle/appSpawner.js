@@ -82,10 +82,6 @@ const globalState = require('../utils/globalState');
 const capabilities = require('../utils/capabilities');
 const operationRegistry = require('../utils/operationRegistry');
 
-// The node-wide app operations the spawner gives way to - the same set
-// appOperations and syncthingMonitor stand down for. Per-app leases like
-// 'backup' and 'stopping' are not on it: they hold one app, not the node.
-const NODE_WIDE_OPERATIONS = ['install', 'remove', 'redeploy', 'rebuild', 'reconcile'];
 const enterpriseNetwork = require('../utils/enterpriseNetwork');
 const { FluxCacheManager } = require('../utils/cacheManager');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
@@ -1637,21 +1633,6 @@ async function trySpawningGlobalApplication() {
       if (claimantsInMine.length > 1) {
         log.info(`trySpawningGlobalApplication - Application ${appToRun} uses syncthing, this node is claim ${claimantsAhead + 1} of ${remainingShare} remaining in fault domain ${myDomain}, continuing (claims: ${describeRanking(claimantsInMine, 'broadcastedAt')})`);
       }
-    }
-
-    // The node is already doing something to an app, and the spawner is the one
-    // that gives way: the periodic reinstall pass holds this flag across its own
-    // teardown-and-rebuild, and an install started inside that window is refused
-    // when the pass comes back for its node - leaving the app it tore down with
-    // nothing to rebuild it. The claim is withdrawn rather than held, so another
-    // node can take the placement now instead of waiting this one out.
-    const held = operationRegistry.list().find((lease) => NODE_WIDE_OPERATIONS.includes(lease.type));
-    if (held) {
-      const heldBy = `${held.type} of ${held.key}`;
-      log.info(`trySpawningGlobalApplication - Application ${appToRun} not installed, this node is undergoing ${heldBy}`);
-      await withdrawInstallingClaim(`node is undergoing ${heldBy}`);
-      globalState.trySpawningGlobalAppCache.delete(appHash);
-      return shortDelayTime;
     }
 
     // The dearest check, so the last: it maps the app's ports on the router and has

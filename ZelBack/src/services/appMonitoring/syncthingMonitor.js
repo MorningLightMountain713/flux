@@ -670,12 +670,9 @@ async function syncthingAppsCore(state, getGlobalStateFn) {
   // Sync global state before checking
   getGlobalStateFn();
 
-  // The cycle rebuilds the global folder set and prunes folders no longer backing
-  // an installed app, so it must not run while any app's folder set is changing.
-  // Node-wide for those operation classes (NOT backup/restore - those are handled
-  // per-app below so one app's backup never freezes the whole sweep). The
-  // updateSyncthingRunning re-entrancy guard is unchanged.
-  if (operationRegistry.anyHeldOfType('install', 'remove', 'redeploy', 'rebuild', 'reconcile') || state.updateSyncthingRunning) {
+  // An app an operation holds is passed over, below, its folders left as they are;
+  // every other app is configured.
+  if (state.updateSyncthingRunning) {
     return;
   }
 

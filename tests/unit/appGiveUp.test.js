@@ -255,15 +255,16 @@ describe('appGiveUp - handing an app back', () => {
     });
   });
 
-  it('holds off while any folder-set-changing operation is in flight', async () => {
-    // Not per-app: an install elsewhere moves the same syncthing configuration
-    // these decisions rest on.
+  // A hand-back is taken now or not at all, and one app's operation holds no
+  // other app: the pass passes over the app held and hands back the next.
+  it('passes over an app another operation holds, and hands back the next', async () => {
     operationRegistry.acquire('someotherapp', 'install', 'test');
+    operationRegistry.acquire('appone', 'backup', 'test');
 
     const result = await appGiveUp.checkAndGiveUpAnApp(deps());
 
-    expect(result.considered).to.equal(0);
-    expect(uninstall.called).to.be.false;
+    expect(result.gaveUp).to.equal('apptwo');
+    sinon.assert.neverCalledWith(uninstall, 'appone');
   });
 
   describe('what it reports', () => {

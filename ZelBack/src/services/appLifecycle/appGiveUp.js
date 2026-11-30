@@ -578,12 +578,6 @@ async function runPass(deps) {
 
   await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.GIVEUP_BEFORE_PASS);
 
-  // A folder-set-changing operation anywhere on the node means the picture this
-  // pass reads is mid-change. Not per-app: an install elsewhere moves the same
-  // syncthing configuration these decisions rest on.
-  if (operationRegistry.anyHeldOfType('install', 'remove', 'redeploy', 'rebuild', 'reconcile')) {
-    return { considered: 0, gaveUp: null };
-  }
   const evacuating = residentialNodeDosService.isEvacuating();
   const names = await residentialNodeDosService.listInstalledApps() || [];
   // Once per app per pass.
@@ -623,6 +617,9 @@ async function runPass(deps) {
   const liveness = peerFolderLiveness.createPeerFolderLiveness();
   let considered = 0;
   for (const appName of leaving) {
+    // A hand-back is taken now or not at all: an app another operation holds is
+    // asked again next pass.
+    if (operationRegistry.isHeld(appName)) continue;
     // eslint-disable-next-line no-await-in-loop
     const locations = await registryManager.appLocation(appName);
     // eslint-disable-next-line no-await-in-loop

@@ -136,14 +136,16 @@ describe('appJanitor tests', () => {
   });
 
   describe('sweepDockerOrphans', () => {
-    it('skips while any operation is in flight', async () => {
+    // No operation on another app shows an orphan, so the sweep runs whatever
+    // else the node is doing; each removal goes to its app's manager.
+    it('runs while another app\'s operation is in flight', async () => {
       operationRegistry.acquire('someapp', 'install', 'test');
       appQueryServiceStub.listAllApps.resolves({ status: 'success', data: [container('/fluxcomp_ghost')] });
 
       const result = await appJanitor.sweepDockerOrphans();
 
-      expect(result.skipped).to.equal('operation in flight');
-      expect(appUninstallerStub.uninstallApplication.called).to.be.false;
+      expect(result.skipped).to.equal(undefined);
+      sinon.assert.calledOnceWithMatch(appUninstallerStub.uninstallApplication, 'ghost');
     });
 
     it('resolves the app from the runonflux.app label, not the container name', async () => {
@@ -259,14 +261,13 @@ describe('appJanitor tests', () => {
   });
 
   describe('sweepDockerDebris', () => {
-    it('skips while any operation is in flight', async () => {
+    it('runs while an operation is in flight: ownership decides', async () => {
       operationRegistry.acquire('someapp', 'install', 'test');
 
       const result = await appJanitor.sweepDockerDebris();
 
-      expect(result.skipped).to.equal('operation in flight');
-      expect(appDockerNetworkStub.removeUnownedAppNetworks.called).to.be.false;
-      expect(dockerServiceStub.appDockerForceRemove.called).to.be.false;
+      expect(result.skipped).to.equal(undefined);
+      expect(appDockerNetworkStub.removeUnownedAppNetworks.calledOnce).to.be.true;
     });
 
     it('runs while an installed app sits stopped - ownership decides, not run state', async () => {
