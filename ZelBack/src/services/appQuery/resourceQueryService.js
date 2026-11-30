@@ -49,7 +49,10 @@ async function appsResources({ excludeApp } = {}) {
   // This runs on every admission decision and every spawn cycle. A record
   // this node holds and cannot read is named by the collection and not read.
   const records = await appRecords.hostedInstances().apps();
-  const installed = records.filter((record) => record.name !== excludeApp);
+  // An app holding a reservation is counted by it, not by its records.
+  const reservations = admissionControl.reserved();
+  if (excludeApp) reservations.delete(excludeApp);
+  const installed = records.filter((record) => record.name !== excludeApp && !reservations.has(record.name));
   const readable = new Set(records.map((record) => record.name.toLowerCase()));
   const unhydrated = (await appRecords.hostedInstances().names()).filter((name) => !readable.has(name.toLowerCase()));
   const deployments = await deploymentProvider.listInstalledDeployments(installed);
@@ -80,13 +83,11 @@ async function appsResources({ excludeApp } = {}) {
     // flat (hddFileSystemMinimum + defaultSwap) * componentCount overhead.
     appsHddLocked += deployment.reservableHostDiskGb();
   }
-  // Add in-flight admissions: apps that passed resource admission but have not yet
-  // landed in the DB (the check->insertInstalledApp window). Without this a
-  // concurrent install of a different app would not see them and could double-admit.
-  const inflight = admissionControl.pendingResources();
-  appsCpusLocked += inflight.cpu;
-  appsRamLocked += inflight.memory;
-  appsHddLocked += inflight.hdd;
+  reservations.forEach(({ cpu, memory, hdd }) => {
+    appsCpusLocked += cpu;
+    appsRamLocked += memory;
+    appsHddLocked += hdd;
+  });
   const appsUsage = {
     appsCpusLocked,
     appsRamLocked,

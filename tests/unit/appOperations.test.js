@@ -15,6 +15,7 @@ const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const deploymentProvider = require('../../ZelBack/src/services/appRuntime/deploymentProvider');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
+const admissionControl = require('../../ZelBack/src/services/utils/admissionControl');
 const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 const globalState = require('../../ZelBack/src/services/utils/globalState');
 const appDataEntries = require('../../ZelBack/src/services/utils/appDataEntries');
@@ -114,6 +115,7 @@ describe('appOperations tests', () => {
   afterEach(() => {
     sinon.restore();
     operationRegistry.clear();
+    admissionControl.clear();
   });
 
   describe('updateAppGlobaly message type', () => {
@@ -375,6 +377,30 @@ describe('appOperations tests', () => {
       await appOperations.redeployComponent('myapp', 'frontend', { wait: false, onStatus: (msg) => messages.push(msg) });
       expect(messages).to.have.lengthOf(1);
       expect(messages[0].data.message).to.include('not started').and.to.include('installation');
+    });
+
+    // No other app's install takes the room the teardown frees.
+    it('keeps the app\'s room through its teardown and reinstall, until the redeploy ends', async () => {
+      const deployment = await oneComponentDeployment('myapp', 'frontend', { image: 'myrepo/app:v1' });
+      sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
+      sinon.stub(componentProvisioner, 'verifyComponentImage').resolves();
+      sinon.stub(serviceHelper, 'delay').resolves();
+      stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec())));
+      sinon.stub(deploymentProvider, 'buildDeployment').resolves(deployment);
+      sinon.stub(hwRequirements, 'checkNodeResourcesReclaiming').resolves();
+      sinon.stub(componentProvisioner, 'installComponent').resolves();
+      sinon.stub(appReconciler, 'enqueueApp');
+      let reservedDuring = null;
+      sinon.stub(appUninstaller, 'uninstallComponent').callsFake(async () => {
+        reservedDuring = admissionControl.reserved().get('myapp') ?? null;
+      });
+
+      expect(await appOperations.redeployComponent('myapp', 'frontend', { onStatus: () => {} })).to.equal(true);
+
+      expect(reservedDuring, 'reserved through the teardown').to.include({
+        cpu: deployment.resourceTotals().cpu, hdd: deployment.reservableHostDiskGb(),
+      });
+      expect(admissionControl.reserved().has('myapp'), 'released when the redeploy ends').to.equal(false);
     });
 
     it('waits for the operation holding the app, then runs', async () => {
@@ -2181,6 +2207,25 @@ describe('appOperations tests', () => {
         sinon.assert.calledOnce(uninstallComponentStub);
         sinon.assert.calledWithExactly(hwRequirements.checkNodeResourcesReclaiming, sinon.match.any, { excludeApp: 'myapp' });
         sinon.assert.calledWithExactly(publish, 'app:reconciled', { name: 'myapp', hash: registrySpec.hash, outcome: 'complete' });
+      });
+
+      // The room the new specification takes is claimed with the check, so no
+      // other app's install takes it while the component is replaced.
+      it('keeps the room for the new specification until the reconcile ends', async () => {
+        let reservedDuring = null;
+        uninstallComponentStub.callsFake(async () => { reservedDuring = admissionControl.reserved().get('myapp') ?? null; });
+
+        await adoptUpdate(null);
+
+        expect(reservedDuring, 'reserved while the component is replaced').to.not.equal(null);
+        expect(admissionControl.reserved().has('myapp'), 'released when the reconcile ends').to.equal(false);
+      });
+
+      it('claims no room, and holds nothing, when it cannot hold the new specification', async () => {
+        await adoptUpdate('Insufficient space on Flux Node to spawn an application');
+
+        expect(admissionControl.reserved().has('myapp')).to.equal(false);
+        expect(operationRegistry.isHeld('myapp')).to.equal(false);
       });
     });
 

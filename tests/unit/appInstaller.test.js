@@ -165,6 +165,7 @@ describe('appInstaller tests', () => {
       },
       '../appRuntime/deploymentProvider': {
         listInstalledDeployments: sinon.stub().resolves([]),
+        getInstalledDeployments: sinon.stub().resolves([]),
         resolveDeploymentIdentity: sinon.stub().resolves(null),
       },
       '../utils/fluxEventBus': {
@@ -472,6 +473,7 @@ describe('appInstaller tests', () => {
         },
         '../appRuntime/deploymentProvider': {
           listInstalledDeployments: sinon.stub().resolves([]),
+          getInstalledDeployments: sinon.stub().resolves([]),
           getInstalledDeployment: sinon.stub().resolves(deployment),
           buildDeployment,
           planDeployment,

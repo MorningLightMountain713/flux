@@ -264,8 +264,8 @@ async function provisionInstance(registered, options, op, state) {
     if (options.portClaim) options.portClaim.claim = ports.claim;
     // Check resources and reserve them atomically: two concurrent installs of
     // different apps must not both pass before either is accounted (the in-flight
-    // double-admit race). The reservation is released once the app is durably in
-    // the DB (counted by appsResources) or the install fails (the finally).
+    // double-admit race). The reservation counts the app in place of its records
+    // until the install's hold of the app ends.
     //
     // A shortfall is not automatically this app's verdict. Some of what the node
     // has committed is free, interruptible work - a playground session - and if
@@ -275,7 +275,11 @@ async function provisionInstance(registered, options, op, state) {
     const admitted = await admissionControl.withLock(async () => {
       const shortfall = capacityShortfall(await hwRequirements.nodeCapacity(), deployment.resourceTotals());
       if (!shortfall) {
-        admissionControl.reserve(appName, deployment);
+        // Counted in place of the app's records, so the app's other replicas here
+        // are reserved with it.
+        const siblings = (await deploymentProvider.getInstalledDeployments(appName))
+          .filter((sibling) => (sibling.replica ?? null) !== (replica ?? null));
+        admissionControl.reserve(appName, [...siblings, deployment]);
         return { reserved: true };
       }
       const withoutReclaimable = await hwRequirements.nodeCapacity({ ignoreReclaimable: true });
@@ -286,10 +290,8 @@ async function provisionInstance(registered, options, op, state) {
     if (!admitted.reserved) {
       if (!admitted.reclaimable) throw new Error(admitted.shortfall);
 
-      // Outside the lock, and it must stay that way: reclaiming tears down
-      // containers, and AsyncLock force-releases a slot held past its watchdog -
-      // so reclaiming under it would silently drop the check-and-reserve
-      // atomicity every other admission depends on.
+      // Outside the lock: reclaiming tears down containers, and every other
+      // admission would wait behind it.
       //
       // DEFERRED, never FAILED. The spawner benches a failed hash for SEVEN DAYS,
       // so reporting a transient shortfall as a failure would cost a paid app a
@@ -354,9 +356,6 @@ async function provisionInstance(registered, options, op, state) {
     // Installed from here: a peer deciding a cold-start seed waits on this node
     // until its monitor has measured what it holds.
     folderStates.installed(deployment);
-    // Now counted by appsResources (it is in the DB); drop the pending reservation
-    // so it is not double-counted. The finally releases it on any earlier failure.
-    admissionControl.release(appName);
 
     await appRecords.instanceResources().setNetwork(appName, replica ?? null, { name: deployment.networkName });
     await appDockerNetwork.ensureAppDockerNetwork(appName, { onStatus, networkName: deployment.networkName });
@@ -527,11 +526,6 @@ async function provisionInstance(registered, options, op, state) {
     }
 
     return { status: InstallStatus.FAILED, reason: error.message || (typeof error === 'string' ? error : JSON.stringify(error)) };
-  } finally {
-    // Safety net for every pre-insert failure/early-return path: a reserved-but-
-    // not-installed app must never leak its pending resources. Idempotent with the
-    // explicit release after the records are put.
-    admissionControl.release(appName);
   }
   return null;
 }

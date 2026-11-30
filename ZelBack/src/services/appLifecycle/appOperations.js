@@ -59,6 +59,7 @@ const relationshipResolver = require('./relationshipResolver');
 const telemetrySinkCache = require('../telemetrySinkCache');
 const telemetryIdentityService = require('../telemetryIdentityService');
 const hwRequirements = require('../appRequirements/hwRequirements');
+const admissionControl = require('../utils/admissionControl');
 const {
   resolveSubmission, assertSecretsNotConflicting, assertRepoauthNotConflicting, parseMultipartSubmission, uploadSealedContent, assertNamesWhatStands,
   holdsEnoughPeersToSubmit,
@@ -200,6 +201,9 @@ async function redeployComponentHolding(appName, componentName, options, op) {
     if (deployments.length === 0) {
       throw new Error(`Application ${appName} not found`);
     }
+    // The room the app takes is kept through its teardown and reinstall, until the
+    // redeploy ends: no other app's install takes what the teardown frees.
+    await admissionControl.withLock(async () => admissionControl.reserve(appName, deployments));
 
     // A bare component name targets the component in EVERY local identity; a
     // co-located pair rolls one identity's copy at a time (sibling keeps serving).
@@ -346,6 +350,9 @@ async function redeployApplicationHolding(appName, options, op) {
     if (deployments.length === 0) {
       throw new Error(`Application ${appName} not found`);
     }
+    // The room the app takes is kept through its teardown and reinstall, until the
+    // redeploy ends: no other app's install takes what the teardown frees.
+    await admissionControl.withLock(async () => admissionControl.reserve(appName, deployments));
 
     status(`Beginning ${operation} of ${appName}...`);
 
@@ -2271,18 +2278,35 @@ async function reconcileApp(installed, registrySpec) {
   });
   if (oldDeployments.length === 0 || newDeployments.length === 0) return;
 
-  if (operationRegistry.isHeld(installed.name)) {
+  // reconcile is an app-scoped lease on the same key as install/remove/backup/
+  // restore — mutually exclusive with them.
+  const reconcileToken = operationRegistry.acquire(installed.name, 'reconcile', 'appOperations', `reconcile ${installed.name}`);
+  if (!reconcileToken) {
     log.warn(`Skipping ${installed.name} — an operation is in progress for it`);
     return;
   }
 
-  // Decided before anything is touched: a node that cannot hold the app at its
-  // new specification gives the app up and tells the network, which places it on
-  // a node that can.
+  // Decided before anything is touched, and as one step with the claim on the
+  // room: a node that cannot hold the app at its new specification gives the app
+  // up and tells the network, which places it on a node that can; one that can
+  // keeps that room until the reconcile ends.
+  const newReplicas = new Set(newDeployments.map((deployment) => deployment.replica ?? null));
   const replacing = newDeployments.filter((deployment) => oldDeployments
     .some((old) => (old.replica ?? null) === (deployment.replica ?? null)));
-  const shortfall = await hwRequirements.replacementShortfall(installed.name, replacing);
+  const kept = oldDeployments.filter((old) => !newReplicas.has(old.replica ?? null));
+  let shortfall;
+  try {
+    shortfall = await admissionControl.withLock(async () => {
+      const short = await hwRequirements.replacementShortfall(installed.name, replacing);
+      if (!short) admissionControl.reserve(installed.name, [...replacing, ...kept]);
+      return short;
+    });
+  } catch (error) {
+    operationRegistry.release(installed.name, reconcileToken);
+    throw error;
+  }
   if (shortfall) {
+    operationRegistry.release(installed.name, reconcileToken);
     log.warn(`REMOVAL REASON: this node cannot hold ${installed.name} at its new specification - ${shortfall}`);
     await appUninstaller.uninstallApplication(installed.name, { broadcastRemoval: true });
     fluxEventBus.publish('app:reconciled', {
@@ -2291,9 +2315,6 @@ async function reconcileApp(installed, registrySpec) {
     return;
   }
 
-  // reconcile is an app-scoped lease on the same key as install/remove/backup/
-  // restore — mutually exclusive with them.
-  const reconcileToken = operationRegistry.acquire(installed.name, 'reconcile', 'appOperations', `reconcile ${installed.name}`);
   try {
     log.info(`Application ${installed.name} version is obsolete, reconciling...`);
     // One identity at a time under the one app lease, each diffed against its

@@ -252,7 +252,7 @@ describe('resourceQueryService tests', () => {
         .to.equal(50 + 25 + (2 * LEGACY_OVERHEAD_PER_COMPONENT));
     });
 
-    it('adds pending (in-flight) admissions to the locked totals', async () => {
+    it('adds reservations of apps not yet in the DB to the locked totals', async () => {
       // An app that passed resource admission but is not yet in the DB - a concurrent
       // install must see its footprint or the node double-admits.
       const pending = await deploymentOfSize({
@@ -287,6 +287,42 @@ describe('resourceQueryService tests', () => {
       expect(response.data.appsCpusLocked).to.equal(2);
       expect(response.data.appsRamLocked).to.equal(4000);
       expect(response.data.appsHddLocked).to.equal(50);
+    });
+
+    // An app's row and its reservation describe the same app: a redeploy's row is
+    // gone between its teardown and its reinstall, and its reservation is what
+    // keeps the room, so an app holding one is counted by it alone.
+    it('counts an app holding a reservation by the reservation, not its row', async () => {
+      await insertApps([legacyRow({
+        version: 3,
+        name: 'App1',
+        description: 'Test app 1',
+        owner: OWNER,
+        repotag: 'test/app1:latest',
+        ports: [31_001],
+        containerPorts: [8080],
+        domains: [''],
+        enviromentParameters: [],
+        commands: [],
+        containerData: '/data',
+        cpu: 1,
+        ram: 2000,
+        hdd: 25,
+        instances: 3,
+      })]);
+      const reserved = await deploymentOfSize({
+        cpu: 2, memory: 4000, storageGb: 49, rootFsGb: 1,
+      });
+      admissionControl.reserve('App1', reserved);
+
+      const response = await resourceQueryService.appsResources();
+
+      expect(response.data.appsCpusLocked).to.equal(2);
+      expect(response.data.appsRamLocked).to.equal(4000);
+      expect(response.data.appsHddLocked).to.equal(50);
+
+      const without = await resourceQueryService.appsResources({ excludeApp: 'App1' });
+      expect(without.data.appsCpusLocked, 'the app left out is left out whole').to.equal(0);
     });
 
     it('should calculate resources for version 3 tiered apps using base values', async () => {

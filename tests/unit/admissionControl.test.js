@@ -2,6 +2,7 @@
 
 const { expect } = require('chai');
 const admissionControl = require('../../ZelBack/src/services/utils/admissionControl');
+const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const {
   loadSpecLibrary, V9_SUBMISSION, v9Spec, assertAnswers,
 } = require('./fixtures/fluxSpec');
@@ -46,6 +47,15 @@ async function deploymentOf(size) {
   return flux.DeploymentSpec.fromSpec(spec, APPS_FOLDER, { replica: null });
 }
 
+/** Every reservation's footprint, summed: what appsResources adds for them. */
+function reservedTotal() {
+  let cpu = 0;
+  let memory = 0;
+  let hdd = 0;
+  admissionControl.reserved().forEach((r) => { cpu += r.cpu; memory += r.memory; hdd += r.hdd; });
+  return { cpu, memory, hdd };
+}
+
 describe('admissionControl', () => {
   // Four real apps, sized so their host footprints are 50, 25, 60 and 100 GB.
   let web; // cpu 2, 4000 MB, 40 + 10 = 50 GB
@@ -71,11 +81,14 @@ describe('admissionControl', () => {
     });
   });
 
-  afterEach(() => admissionControl.clear());
+  afterEach(() => {
+    admissionControl.clear();
+    operationRegistry.clear();
+  });
 
-  describe('reserve / release / pendingResources', () => {
-    it('empty pendingResources is all zero', () => {
-      expect(admissionControl.pendingResources()).to.deep.equal({ cpu: 0, memory: 0, hdd: 0 });
+  describe('reserve / release / reserved', () => {
+    it('nothing is reserved at first', () => {
+      expect(admissionControl.reserved().size).to.equal(0);
     });
 
     // The two members reserve() reads, on the class that actually arrives. A
@@ -85,9 +98,9 @@ describe('admissionControl', () => {
       assertAnswers(web, ['resourceTotals', 'reservableHostDiskGb']);
     });
 
-    it('reserve records a footprint that pendingResources reports', () => {
+    it('reserve records a footprint under its key', () => {
       admissionControl.reserve('web', web);
-      expect(admissionControl.pendingResources()).to.deep.equal({ cpu: 2, memory: 4000, hdd: 50 });
+      expect(reservedTotal()).to.deep.equal({ cpu: 2, memory: 4000, hdd: 50 });
     });
 
     // The disk figure a node must hold is the FULL host footprint — persistent
@@ -99,29 +112,47 @@ describe('admissionControl', () => {
       admissionControl.reserve('web', web);
       expect(web.resourceTotals().storageGb, 'the declared persistent size').to.equal(40);
       expect(web.reservableHostDiskGb(), 'the host footprint the node commits').to.equal(50);
-      expect(admissionControl.pendingResources().hdd).to.equal(web.reservableHostDiskGb());
+      expect(reservedTotal().hdd).to.equal(web.reservableHostDiskGb());
     });
 
-    it('pendingResources sums multiple reservations', () => {
+    it('reservations of different keys add up', () => {
       admissionControl.reserve('web', web);
       admissionControl.reserve('db', db);
-      expect(admissionControl.pendingResources()).to.deep.equal({ cpu: 3, memory: 6000, hdd: 75 });
+      expect(reservedTotal()).to.deep.equal({ cpu: 3, memory: 6000, hdd: 75 });
     });
 
     it('reserve is idempotent per app — re-reserve overwrites, never double-counts', () => {
       admissionControl.reserve('web', web);
       admissionControl.reserve('web', webBigger);
-      expect(admissionControl.pendingResources()).to.deep.equal({ cpu: 3, memory: 6000, hdd: 60 });
+      expect(reservedTotal()).to.deep.equal({ cpu: 3, memory: 6000, hdd: 60 });
     });
 
     it('release drops a reservation', () => {
       admissionControl.reserve('web', web);
       expect(admissionControl.release('web')).to.equal(true);
-      expect(admissionControl.pendingResources()).to.deep.equal({ cpu: 0, memory: 0, hdd: 0 });
+      expect(reservedTotal()).to.deep.equal({ cpu: 0, memory: 0, hdd: 0 });
     });
 
     it('release is idempotent (false for an unknown app)', () => {
       expect(admissionControl.release('nope')).to.equal(false);
+    });
+
+    // An app's replicas on the node are counted by one reservation under its name.
+    it('reserve of several deployments records their sum', () => {
+      admissionControl.reserve('web', [web, db]);
+      expect(admissionControl.reserved().get('web')).to.include({ cpu: 3, memory: 6000, hdd: 75 });
+    });
+
+    // The reservation keeps the room through the whole operation - a redeploy's
+    // row is gone between its teardown and its reinstall - and goes when it ends.
+    it('a reservation under an app\'s name lasts until the operation holding the app ends', () => {
+      const token = operationRegistry.acquire('web', 'install', 'test');
+      admissionControl.reserve('web', web);
+      admissionControl.reserve('op_s1', db, { reclaimable: true });
+
+      operationRegistry.release('web', token);
+
+      expect([...admissionControl.reserved().keys()], 'the session\'s reservation is its own to release').to.deep.equal(['op_s1']);
     });
   });
 
@@ -150,8 +181,9 @@ describe('admissionControl', () => {
       expect(order).to.deep.equal(['first-start', 'first-end', 'second-start']);
     });
 
-    it('releases the lock even if the critical section throws', async () => {
-      await admissionControl.withLock(async () => { throw new Error('boom'); }).catch(() => {});
+    it('releases the lock even if the critical section throws, and answers with the throw', async () => {
+      const thrown = await admissionControl.withLock(async () => { throw new Error('boom'); }).catch((error) => error);
+      expect(thrown.message).to.equal('boom');
       let ran = false;
       await admissionControl.withLock(async () => { ran = true; });
       expect(ran).to.equal(true);
@@ -165,7 +197,7 @@ describe('admissionControl', () => {
       // app B's check (under the lock) now sees A's in-flight footprint
       let seenByB;
       await admissionControl.withLock(async () => {
-        seenByB = admissionControl.pendingResources();
+        seenByB = reservedTotal();
       });
       expect(seenByB).to.deep.equal({ cpu: 2, memory: 4000, hdd: 50 });
     });
@@ -175,17 +207,17 @@ describe('admissionControl', () => {
   // that cannot otherwise fit asks for it back rather than being refused —
   // a refusal costs the app seven days in the spawner's error cache.
   describe('reclaimable reservations', () => {
-    it('counts a reclaimable reservation in the pending total like any other', () => {
+    it('counts a reclaimable reservation like any other', () => {
       admissionControl.reserve('op_s1', web, { reclaimable: true });
       // It IS committed capacity — a second session must not be admitted against it.
-      expect(admissionControl.pendingResources()).to.deep.equal({ cpu: 2, memory: 4000, hdd: 50 });
+      expect(reservedTotal()).to.deep.equal({ cpu: 2, memory: 4000, hdd: 50 });
     });
 
     it('reports only the reclaimable share separately', () => {
       admissionControl.reserve('paidapp', paidapp);
       admissionControl.reserve('op_s1', web, { reclaimable: true });
 
-      expect(admissionControl.pendingResources()).to.deep.equal({ cpu: 6, memory: 12_000, hdd: 150 });
+      expect(reservedTotal()).to.deep.equal({ cpu: 6, memory: 12_000, hdd: 150 });
       expect(admissionControl.reclaimableResources()).to.deep.equal({ cpu: 2, memory: 4000, hdd: 50 });
     });
 
