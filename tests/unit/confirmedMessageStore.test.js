@@ -18,6 +18,8 @@ describe('confirmedMessageStore', () => {
   let storedMeanwhile;
   let writes;
   let store;
+  // hashes the database refuses to write, alone or with others
+  let unwritable;
 
   beforeEach(() => {
     records = new Map();
@@ -28,6 +30,7 @@ describe('confirmedMessageStore', () => {
     attestationValid = true;
     storedMeanwhile = false;
     writes = 0;
+    unwritable = new Set();
     store = proxyquire('../../ZelBack/src/services/appMessaging/confirmedMessageStore', {
       config: asConfig({}),
       '../../lib/log': { warn: sinon.stub(), info: sinon.stub(), error: sinon.stub() },
@@ -42,6 +45,7 @@ describe('confirmedMessageStore', () => {
           storeContentsMany: async (list) => {
             writes += 1;
             if (insertError) throw insertError;
+            if (list.some((contents) => unwritable.has(contents.hash))) throw new Error('document too large');
             const written = { stored: [], alreadyStored: [] };
             for (const contents of list) {
               if (storedMeanwhile || storedHashes.has(contents.hash)) {
@@ -287,6 +291,21 @@ describe('confirmedMessageStore', () => {
     const result = await store.storeConfirmedMessages([message]);
     expect(result.stored).to.deep.equal([]);
     expect(result.alreadyStored).to.deep.equal([message.hash]);
+  });
+
+  // A batch failing on one message would fail it again on every retry, and the
+  // rest with it.
+  it('stores the rest of a batch when the database cannot store one message of it, and refuses only that one', async () => {
+    const messages = await Promise.all([1, 2, 3].map((n) => domain.paidTempMessage({ version: 1, timestamp: 1_760_000_000_000 + n })));
+    expect(new Set(messages.map((message) => message.hash)).size, 'fixture: three distinct messages').to.equal(3);
+    messages.forEach((message) => pay(message));
+    unwritable.add(messages[1].hash);
+
+    const result = await store.storeConfirmedMessages(messages);
+
+    expect(result.stored.map(({ hash }) => hash)).to.deep.equal([messages[0].hash, messages[2].hash]);
+    expect(result.refused).to.deep.equal([{ hash: messages[1].hash, reason: 'the database cannot store it: document too large' }]);
+    expect(result.alreadyStored).to.deep.equal([]);
   });
 
   it('raises any other failure to write', async () => {

@@ -232,9 +232,30 @@ async function storeConfirmedMessages(candidates) {
     });
   }
   if (accepted.length) {
-    const written = await messages.storeContentsMany(accepted.map(({ contents }) => contents));
-    const stored = new Set(written.stored);
+    const stored = new Set();
+    // One message the database cannot store costs only that message: the batch's
+    // write failing, each is written alone. A database that writes none of them is
+    // not taking writes, and that is raised.
+    const unwritable = new Map();
+    try {
+      (await messages.storeContentsMany(accepted.map(({ contents }) => contents))).stored.forEach((hash) => stored.add(hash));
+    } catch (batchError) {
+      log.warn(`confirmedMessageStore - ${accepted.length} message(s) not written together (${batchError.message}); writing each alone`);
+      let written = 0;
+      for (const { hash, contents } of accepted) {
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          (await messages.storeContentsMany([contents])).stored.forEach((one) => stored.add(one));
+          written += 1;
+        } catch (error) {
+          unwritable.set(hash, error.message);
+        }
+      }
+      if (written === 0) throw batchError;
+      unwritable.forEach((reason, hash) => result.refused.push({ hash, reason: `the database cannot store it: ${reason}` }));
+    }
     for (const { hash, event, record } of accepted) {
+      if (unwritable.has(hash)) continue;
       if (stored.has(hash)) result.stored.push({ hash, event, record });
       else result.alreadyStored.push(hash);
     }
