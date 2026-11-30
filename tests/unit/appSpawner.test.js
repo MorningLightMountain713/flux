@@ -287,6 +287,8 @@ describe('appSpawner tests', () => {
     appSpawner = proxyquire('../../ZelBack/src/services/appLifecycle/appSpawner', {
       config: asConfig(configStub),
       '../utils/spawnerControl': spawnerControlStub,
+      // asked for an app's convergence after an install, which it runs later
+      './specReconciler': { requestAppConvergence: sinon.stub().resolves() },
       '../utils/specCutover': {
         ensureProvidersRegistered: ensureProvidersRegisteredStub,
       },
@@ -660,12 +662,15 @@ describe('appSpawner tests', () => {
 
     it('pauses at the spawner checkpoint, keyed by the chosen app, before judging its instance count', async () => {
       let resume;
-      const checkpointStub = sinon.stub().callsFake(() => new Promise((resolve) => { resume = resolve; }));
+      // the pass reaches other checkpoints too; only this one is held
+      const checkpointStub = sinon.stub().callsFake((name) => (name === 'spawner:beforeAttempt'
+        ? new Promise((resolve) => { resume = resolve; })
+        : Promise.resolve()));
       const candidate = await makeCandidate();
       buildModule({ candidates: [candidate], checkpointStub });
       const pass = appSpawner.trySpawningGlobalApplication().catch(() => {});
       await new Promise((resolve) => setImmediate(resolve));
-      expect(checkpointStub.calledOnceWith('spawner:beforeAttempt', candidate.registered.name)).to.equal(true);
+      sinon.assert.calledOnceWithExactly(checkpointStub.withArgs('spawner:beforeAttempt'), 'spawner:beforeAttempt', candidate.registered.name);
       expect(registryManagerStub.appLocation.called, 'the instance count is judged only past the checkpoint').to.equal(false);
       resume();
       await pass;
@@ -1891,7 +1896,7 @@ describe('appSpawner tests', () => {
       // Sent to EVERY peer, not only the appInstallingClaims-capable ones: a peer that
       // cannot read the claim still holds the row, and only a retraction it receives
       // releases the seat before the TTL.
-      expect(clearedCall.args[1], 'a retraction must not be capability-gated').to.equal(undefined);
+      expect(clearedCall.args[1]?.requireCapability, 'a retraction must not be capability-gated').to.equal(undefined);
     });
 
     it('does not clear when the install succeeds', async () => {
