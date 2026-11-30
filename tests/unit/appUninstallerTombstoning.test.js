@@ -175,7 +175,6 @@ describe('appUninstaller tombstoning teardown', () => {
         appDockerKill: sinon.stub().resolves(),
         appDockerRemove: sinon.stub().resolves(),
         appDockerForceRemove: sinon.stub().resolves(),
-        clearFluxRemovedContainers: sinon.stub(),
         // container gone after a successful remove: the teardown reclaims host storage
         getDockerContainer: sinon.stub().resolves(null),
         appDockerImageRemove: sinon.stub().resolves(),
@@ -340,8 +339,6 @@ describe('appUninstaller tombstoning teardown', () => {
         serviceHelper.runCommand.getCalls().some((c) => c.args[0] === 'umount'),
         'volume unmounted once the container is confirmed gone',
       ).to.be.true;
-      // The app has left the node: nothing reconciles an app with no record.
-      expect(stubs.dockerService.clearFluxRemovedContainers.calledOnceWith([onlyComponent().identifier])).to.be.true;
     });
 
     it('removes the whole-app docker network (force-disconnecting any endpoints first)', async () => {
@@ -360,12 +357,11 @@ describe('appUninstaller tombstoning teardown', () => {
     // The network, like the telemetry sink and the content store, is the app's,
     // shared by every instance of it here: it goes when no instance is still
     // hosted. The instance being removed is marked owed and does not count.
-    it('keeps the network while a sibling instance is still hosted, and the removal records with it', async () => {
+    it('keeps the network while a sibling instance is still hosted', async () => {
       records.set(recordKey('app', 's2'), { replica: 's2', owed: null });
       await appUninstaller.runTeardown(target());
       expect(stubs.dockerService.forceRemoveFluxAppDockerNetwork.called, 'the sibling still uses the network').to.be.false;
       expect(stubs.installedApps.remove.calledOnceWith('app', null), 'the instance itself goes').to.be.true;
-      expect(stubs.dockerService.clearFluxRemovedContainers.called, 'the sibling keeps the reader of the removal records').to.be.false;
     });
 
     it('does NOT take the records if a condemned stamp failed to drop (the owed mark re-drives)', async () => {

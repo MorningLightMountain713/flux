@@ -120,7 +120,6 @@ describe('appUninstaller tests', () => {
       dockerListContainers: sinon.stub().resolves([]),
       forceRemoveFluxAppDockerNetwork: sinon.stub().resolves(),
       removeFluxAppDockerNetwork: sinon.stub().resolves(),
-      clearFluxRemovedContainers: sinon.stub(),
       getAppIdentifier: sinon.stub().returns('testapp'),
       getBaseAppName: sinon.stub().callsFake((id) => id),
     };
@@ -212,8 +211,8 @@ describe('appUninstaller tests', () => {
       '../nodeConfirmationService': { ownCollateral: sinon.stub().resolves({ txhash: 'txh', txindex: 0 }), canSendMessages: canSendMessagesStub },
       // The message itself, onto the sender stub the announcement tests read.
       './keptRemovals': {
-        sendRemoval: (appName, replica, ip) => broadcastAllStub({
-          type: 'fluxappremoved', version: 1, appName, ip, ...(replica != null ? { replica } : {}),
+        sendRemoval: async (appName, ip) => broadcastAllStub({
+          type: 'fluxappremoved', version: 1, appName, ip,
         }),
         keepRemoval: keepRemovalStub,
         recordUnannouncedRemoval: recordUnannouncedStub,
@@ -732,6 +731,8 @@ describe('appUninstaller tests', () => {
 
       expect(result.status).to.equal(appUninstaller.UninstallStatus.REMOVED);
       expect(markedDuring.app, 'the app was still claimed while it was being handed back').to.equal(true);
+      // answered at its prelude: the removal holds the app through its teardown
+      await operationRegistry.whenNoneHeldOfType('remove');
       expect(realDepartingApps.has('leaving'), 'the mark outlived the removal').to.equal(false);
       sinon.assert.calledOnce(broadcast);
     });
@@ -753,7 +754,7 @@ describe('appUninstaller tests', () => {
       sinon.assert.called(canSendMessagesStub);
       sinon.assert.notCalled(broadcast);
       sinon.assert.calledOnceWithExactly(keepRemovalStub, 'leaving', null);
-      sinon.assert.calledOnceWithExactly(recordUnannouncedStub, 'leaving', null, '7.7.7.7:16127');
+      sinon.assert.calledOnceWithExactly(recordUnannouncedStub, 'leaving', '7.7.7.7:16127');
     });
 
     it('keeps the removal of the replica it names, while this node\'s address is unknown', async () => {

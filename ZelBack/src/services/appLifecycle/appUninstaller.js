@@ -1233,8 +1233,7 @@ async function acquireRemovingLease(dockerName, identifier) {
 /**
  * The instance is fully gone: its records go, or the owed-teardown record a
  * release before the resources left is cleared. Once no instance of the app
- * remains, the app is gone for good: nothing reconciles an app with no record,
- * so its removal records have no reader left; a sibling keeps them.
+ * remains, the app is gone for good.
  */
 async function finishTeardown(target, status) {
   await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.REMOVAL_BEFORE_ROW_DELETE, target.name);
@@ -1246,7 +1245,6 @@ async function finishTeardown(target, status) {
   }
   const remaining = await appRecords.hostedInstances().keys(target.name, { includeOwed: true });
   if (remaining.length === 0) {
-    dockerService.clearFluxRemovedContainers(target.components.map((c) => c.identifier));
     // Nor is there an app left for boot's location check to decide: an install of
     // the same name from here on is a new app.
     globalState.unconfirmedApps.delete(target.name);
