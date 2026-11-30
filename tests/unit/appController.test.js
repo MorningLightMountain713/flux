@@ -381,9 +381,34 @@ describe('appController tests', () => {
   describe('appStart tests', () => {
     let enqueueComponent;
     let setOperatorStopped;
+    let restoreUnfinished;
+    let setRestoreUnfinished;
     beforeEach(() => {
       enqueueComponent = stubApplyIntent();
       setOperatorStopped = sinon.stub(appsRuntimeState, 'setOperatorStopped').resolves();
+      restoreUnfinished = sinon.stub(appsRuntimeState, 'isRestoreUnfinished').resolves(false);
+      setRestoreUnfinished = sinon.stub(appsRuntimeState, 'setRestoreUnfinished').resolves();
+    });
+
+    // A start is the owner accepting the component's data as it is, a folder an
+    // unfinished restore left half-replaced included.
+    it('releases a component an unfinished restore holds', async () => {
+      verificationHelperStub.resolves(true);
+      installedHolds(await flatApp('TestApp'));
+      restoreUnfinished.withArgs('TestApp').resolves(true);
+
+      await appController.appStart({ inputs: { appname: 'TestApp' } }, { json: sinon.fake((param) => param) });
+
+      sinon.assert.calledOnceWithExactly(setRestoreUnfinished, 'TestApp', false);
+    });
+
+    it('releases nothing a restore does not hold', async () => {
+      verificationHelperStub.resolves(true);
+      installedHolds(await flatApp('TestApp'));
+
+      await appController.appStart({ inputs: { appname: 'TestApp' } }, { json: sinon.fake((param) => param) });
+
+      sinon.assert.notCalled(setRestoreUnfinished);
     });
 
     it('clears the operator lock and enqueues the reconciler (no direct docker start)', async () => {

@@ -107,6 +107,8 @@ async function createAppVolume(deployComp, res) {
       emitStatus(res, { status: 'Creating filesystem...' });
       await serviceHelper.runCommand('mke2fs', { params: ['-t', 'ext4', '-U', volumeFsUuid, volumeFile], runAsRoot: true });
       await appRecords.instanceResources().setComponent(deployComp.appName, deployComp.replica ?? null, deployComp.componentKey, 'volume', { ...volume, fsUuid: volumeFsUuid });
+      // an unfinished restore describes the data on the volume this one replaces
+      if (await appsRuntimeState.isRestoreUnfinished(identifier)) await appsRuntimeState.setRestoreUnfinished(identifier, false);
       emitStatus(res, { status: 'Filesystem created' });
 
       emitStatus(res, { status: 'Making directory...' });

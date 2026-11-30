@@ -14,6 +14,7 @@ const syncthingFolderWrites = require('../../ZelBack/src/services/appMonitoring/
 const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const appsRuntimeState = require('../../ZelBack/src/services/appManagement/appsRuntimeState');
+const appRecords = require('../../ZelBack/src/services/appDatabase/appRecords');
 
 // syncthing's folder config, one stub per test: a test sets what syncthing holds on it.
 const configFolders = () => (syncthingService.getConfigFolders.restore
@@ -38,6 +39,8 @@ const recordCollection = {
 const mountEveryVolume = () => {
   sinon.stub(volumeService, 'isPathMounted').resolves(true);
   sinon.stub(appsRuntimeState, 'isRestoreUnfinished').resolves(false);
+  // A folder named as its component is (a v9 registration): no resources map it apart.
+  sinon.stub(appRecords, 'instanceResources').returns({ bySyncFolderId: sinon.stub().resolves(null) });
   configFolders().resolves([]);
   records = new Map();
   asked = [];
@@ -782,6 +785,21 @@ describe('a folder whose volume is not mounted', () => {
 
 describe('a folder whose component an unfinished restore holds', () => {
   beforeEach(mountEveryVolume);
+
+  // The record is the component's: a folder of an app registered before v9 is named
+  // apart from its component, and is read through the identifier its resources record.
+  it('reads the record of the component its resources say shares the folder', async () => {
+    const legacyFolder = 'fluxweb_oldapp';
+    appRecords.instanceResources.returns({
+      bySyncFolderId: sinon.stub().withArgs(legacyFolder).resolves({
+        blockOfSyncFolder: (folderId) => (folderId === legacyFolder ? { identifier: 'web_oldapp' } : null),
+      }),
+    });
+    appsRuntimeState.isRestoreUnfinished.withArgs('web_oldapp').resolves(true);
+
+    expect(await syncthingFolderWrites.restoreHolds(legacyFolder)).to.equal(true);
+    sinon.restore();
+  });
 
   const folder = 'fluxapp_app';
   const path = `${appsFolder}${folder}`;

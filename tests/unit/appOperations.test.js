@@ -16,6 +16,7 @@ const deploymentProvider = require('../../ZelBack/src/services/appRuntime/deploy
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const admissionControl = require('../../ZelBack/src/services/utils/admissionControl');
+const appsRuntimeState = require('../../ZelBack/src/services/appManagement/appsRuntimeState');
 const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 const globalState = require('../../ZelBack/src/services/utils/globalState');
 const appDataEntries = require('../../ZelBack/src/services/utils/appDataEntries');
@@ -96,6 +97,9 @@ describe('appOperations tests', () => {
   }
 
   beforeEach(() => {
+    // No component is held by an unfinished restore unless a test says so.
+    sinon.stub(appsRuntimeState, 'isRestoreUnfinished').resolves(false);
+    sinon.stub(appsRuntimeState, 'setRestoreUnfinished').resolves();
     // Delegate the plural provider entries to the singular stubs each test
     // installs, at call time, so per-test failure injection flows through.
     sinon.stub(deploymentProvider, 'getInstalledDeployments').callsFake(async (name) => {
@@ -2747,6 +2751,29 @@ describe('appOperations tests', () => {
       expect(drive.calledWith(['web_myapp'], 'released'), 'the untouched app is started again').to.be.true;
     });
 
+    // A clear that fails part way leaves the directory neither copy: the mark goes on
+    // before it, and comes off once the unpack has landed.
+    it('marks each component before it clears its data, and unmarks it once its unpack lands', async () => {
+      const { restoreAppData } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
+
+      const failure = await runRestore('myapp', [{ component: 'web', restore: true }], 'local');
+
+      expect(failure, `the restore must complete: ${failure?.message}`).to.equal(null);
+      const marks = appsRuntimeState.setRestoreUnfinished.getCalls().map((call) => call.args);
+      expect(marks).to.deep.equal([['web_myapp', true], ['web_myapp', false]]);
+      expect(appsRuntimeState.setRestoreUnfinished.firstCall.calledBefore(restoreAppData.firstCall)).to.be.true;
+      expect(appsRuntimeState.setRestoreUnfinished.secondCall.calledAfter(restoreAppData.firstCall)).to.be.true;
+    });
+
+    it('leaves the mark on a component whose unpack failed', async () => {
+      const { restoreAppData } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
+      restoreAppData.resolves({ status: false, error: 'disk full' });
+
+      await runRestore('myapp', [{ component: 'web', restore: true }], 'local');
+
+      expect(appsRuntimeState.setRestoreUnfinished.getCalls().map((call) => call.args)).to.deep.equal([['web_myapp', true]]);
+    });
+
     it('holds still only the folders of the components named', async () => {
       const { pause } = await restoreStubs('bkapp', await syncedApp('bkapp', { web: 'syncFirst', worker: 'syncFirst' }));
 
@@ -3108,6 +3135,24 @@ describe('appOperations tests', () => {
       sinon.assert.notCalled(tar);
       sinon.assert.notCalled(pauseFolder);
       sinon.assert.notCalled(stopped);
+    });
+
+    // Its data is not the app's, and its archive would replace the last good one.
+    it('refuses to back up a component an unfinished restore holds, before stopping anything', async () => {
+      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
+      const deployment = await oneComponentDeployment('bkapp', 'web');
+      sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
+      sinon.stub(volumeService, 'listComponentVolumeMounts').resolves([{ replica: null, mount: '/vol/web', identifier: 'web_bkapp' }]);
+      appsRuntimeState.isRestoreUnfinished.withArgs('web_bkapp').resolves(true);
+      const drive = stubHold();
+      const tar = sinon.stub(appDataEntries, 'archiveAppData').resolves({ status: true });
+
+      const ok = await runBackup({ body: { appname: 'bkapp', backup: [{ component: 'web', backup: true }] } });
+
+      expect(ok, 'the backup must refuse').to.be.false;
+      expect(reported.join(' ')).to.include('a restore of web did not finish');
+      sinon.assert.notCalled(tar);
+      sinon.assert.neverCalledWith(drive, sinon.match.any, 'stopped');
     });
 
     describe('an incomplete copy is not archived', () => {

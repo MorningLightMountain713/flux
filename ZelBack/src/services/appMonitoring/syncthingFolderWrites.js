@@ -10,6 +10,7 @@ const fluxEventBus = require('../utils/fluxEventBus');
 const { OWNED_FOLDER_SETTINGS } = require('./syncthingMonitorConstants');
 const volumeService = require('../utils/volumeService');
 const appsRuntimeState = require('../appManagement/appsRuntimeState');
+const appRecords = require('../appDatabase/appRecords');
 const { ConfigMethod } = require('../utils/syncthingConstants');
 
 // Every write FluxOS makes to an app folder's syncthing config goes through this
@@ -395,7 +396,11 @@ const RESTORE_UNFINISHED_REFUSAL = Object.freeze({ status: 'error', data: { mess
  */
 async function restoreRecord(folderId) {
   try {
-    return await appsRuntimeState.isRestoreUnfinished(folderId);
+    // The record is the component's, by its identifier; a folder of an app
+    // registered before v9 is named apart from it, as its resources record.
+    const resources = await appRecords.instanceResources().bySyncFolderId(folderId);
+    const identifier = resources?.blockOfSyncFolder(folderId)?.identifier ?? folderId;
+    return await appsRuntimeState.isRestoreUnfinished(identifier);
   } catch (error) {
     log.warn(`Syncthing folder ${folderId}: the restore record could not be read (${error.message})`);
     return null;

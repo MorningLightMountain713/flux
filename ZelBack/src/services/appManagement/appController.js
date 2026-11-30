@@ -322,6 +322,10 @@ async function appStart(req, res) {
     const actuated = await asOwnerAction(appname, () => driveOperatorCommand(ids, async (id) => {
       const awaitsElection = await recordStart(id, electedIds);
       appReconciler.clearControllerDesired(id);
+      // A start is the owner accepting the component's data as it is, including a
+      // folder a restore left half-replaced. A restart accepts nothing: it is what a
+      // restore sends every other instance.
+      if (await appsRuntimeState.isRestoreUnfinished(id)) await appsRuntimeState.setRestoreUnfinished(id, false);
       return awaitsElection;
     }, { stopped: false }));
 

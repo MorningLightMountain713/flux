@@ -172,11 +172,12 @@ describe('appVolumeService.createAppVolume (disk selection + in-lock recheck)', 
   });
 
   function load({
-    disks, condemned = false, teardownOwed = false, recordFails = false, fsStub = null,
+    disks, condemned = false, teardownOwed = false, recordFails = false, fsStub = null, restoreUnfinished = false,
   } = {}) {
     const runCommand = sinon.stub().resolves({ error: null });
     const setComponent = recordFails
       ? sinon.stub().rejects(new Error('record write failed')) : sinon.stub().resolves();
+    const setRestoreUnfinished = sinon.stub().resolves();
     const svc = proxyquire('../../ZelBack/src/services/appLifecycle/appVolumeService', {
       config: asConfig({ lockedSystemResources: { extrahdd: 5 } }),
       '../serviceHelper': { runCommand },
@@ -184,13 +185,19 @@ describe('appVolumeService.createAppVolume (disk selection + in-lock recheck)', 
       '../utils/volumeService': { placementVolumesInGib: sinon.stub().resolves(disks) },
       '../appDatabase/appRecords': { instanceResources: () => ({ setComponent }) },
       '../utils/hostMutationLock': { withHostMutationLock: (fn) => fn() },
-      '../appManagement/appsRuntimeState': { isCondemned: sinon.stub().resolves(condemned) },
+      '../appManagement/appsRuntimeState': {
+        isCondemned: sinon.stub().resolves(condemned),
+        isRestoreUnfinished: sinon.stub().resolves(restoreUnfinished),
+        setRestoreUnfinished,
+      },
       './owedRemovals': { removalOwedFor: sinon.stub().resolves(teardownOwed) },
       '../messageHelper': { createSuccessMessage: (m) => ({ status: 'success', data: m }) },
       '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
       ...(fsStub ? { 'node:fs/promises': fsStub } : {}),
     });
-    return { svc, runCommand, setComponent };
+    return {
+      svc, runCommand, setComponent, setRestoreUnfinished,
+    };
   }
 
   // [{ cmd, params }] for every runCommand call
@@ -209,6 +216,14 @@ describe('appVolumeService.createAppVolume (disk selection + in-lock recheck)', 
     const mountIdx = calls.findIndex((c) => c.cmd === 'mount' && c.params.includes('loop'));
     expect(chattrIdx, 'set the mountpoint immutable').to.be.greaterThan(-1);
     expect(chattrIdx, 'immutable flag set before the mount shadows the bare dir').to.be.lessThan(mountIdx);
+  });
+
+  // An unfinished restore describes the data on the volume this one replaces.
+  it('releases the component from an unfinished restore once its new filesystem is made', async () => {
+    const { svc, runCommand, setRestoreUnfinished } = load({ disks: [disk('/dat', 500)], restoreUnfinished: true });
+    await svc.createAppVolume(deployComp, null, false);
+    sinon.assert.calledOnceWithExactly(setRestoreUnfinished, deployComp.identifier, false);
+    expect(setRestoreUnfinished.calledAfter(runCommand.getCalls().find((c) => c.args[0] === 'mke2fs'))).to.be.true;
   });
 
   // The file, its disk and its mount directory are the node's choices, in the

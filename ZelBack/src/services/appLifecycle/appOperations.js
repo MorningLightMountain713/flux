@@ -60,6 +60,7 @@ const telemetrySinkCache = require('../telemetrySinkCache');
 const telemetryIdentityService = require('../telemetryIdentityService');
 const hwRequirements = require('../appRequirements/hwRequirements');
 const admissionControl = require('../utils/admissionControl');
+const appsRuntimeState = require('../appManagement/appsRuntimeState');
 const {
   resolveSubmission, assertSecretsNotConflicting, assertRepoauthNotConflicting, parseMultipartSubmission, uploadSealedContent, assertNamesWhatStands,
   holdsEnoughPeersToSubmit,
@@ -1010,6 +1011,19 @@ async function runBackupTask(appname, backup, force, report) {
     // partial copy of a component nobody asked for is not this request's
     // problem.
     const requested = new Set(backup.filter((item) => item.backup).map((item) => item.component));
+    // A component an unfinished restore holds is not the app's data, and its archive
+    // would replace the last good one: no backup of it, forced or not.
+    const unfinished = [];
+    for (const item of backup.filter((entry) => entry.backup)) {
+      // eslint-disable-next-line no-await-in-loop
+      for (const volume of await taskVolumes(appname, item.component, item.replica)) {
+        // eslint-disable-next-line no-await-in-loop
+        if (await appsRuntimeState.isRestoreUnfinished(volume.identifier)) unfinished.push(item.component);
+      }
+    }
+    if (unfinished.length > 0) {
+      throw new Error(`Refused: a restore of ${[...new Set(unfinished)].join(', ')} did not finish, so its data is not the app's. Restore it again, or start it to keep its data as it is, before backing it up.`);
+    }
     const incomplete = [];
     for (const comp of backupSynced.filter((c) => requested.has(c.name))) {
       const folderId = comp.syncFolderId;
@@ -1473,6 +1487,12 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         if (target.synced && !folder) {
           throw new Error(`Refused: no syncthing folder is recorded for ${volume.identifier}`);
         }
+        // From here the directory is neither copy. A clear that reports failure may
+        // still have removed most of it, so the mark goes on first, and it is durable:
+        // a crash or restart part way must not start the component on what is left,
+        // nor make its folder send it.
+        // eslint-disable-next-line no-await-in-loop
+        await appsRuntimeState.setRestoreUnfinished(volume.identifier, true);
         swapsInFlight.push({ identifier: volume.identifier, folderId: folder?.id ?? null, synced: target.synced });
         // eslint-disable-next-line no-await-in-loop
         await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.RESTORE_BEFORE_CLEAR, folder?.id ?? volume.identifier);
@@ -1483,6 +1503,11 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
           operationRegistry.throwIfPreempted(signal);
           throw new Error(`Error: Failed to restore ${volume.forWhich} from its archive, ${tarStatus.error}`);
         }
+        // A component is restored once its record is cleared: until then it fails as
+        // any other component left mid-replacement does.
+        // eslint-disable-next-line no-await-in-loop
+        await appsRuntimeState.setRestoreUnfinished(volume.identifier, false);
+        swapsInFlight.splice(swapsInFlight.findIndex((swap) => swap.identifier === volume.identifier), 1);
         if (target.synced) {
           // eslint-disable-next-line no-await-in-loop
           await appCaches.setSyncedMark(appCaches.receiveOnlySyncthingAppsCache, folder.id, volume.identifier, {
@@ -1494,7 +1519,6 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
       }
     }
     // Every unpack landed: the directories are whole copies again.
-    swapsInFlight.length = 0;
     await pauseUnlessStopped(5 * 1000, signal);
     report('Starting application...\n');
     await startApplication(heldIds);
