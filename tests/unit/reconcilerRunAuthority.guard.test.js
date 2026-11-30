@@ -52,12 +52,11 @@ describe('reconciler run-authority guard', () => {
     // ForceRemove counts: destroying a (possibly running) container is the strongest
     // run-state mutation there is.
     const owners = {
-      // The sole authority, all ten enumerated so a new one has to be justified here:
-      // network-detach heal force-remove (1186); volume-unavailable pending stop, which
-      // is TWO calls, kill and stop, on the forceKill branch (1344, 1346); paused-container
-      // stop (1416); data-clear stop (1455); force kill (1516); graceful stop (1521);
-      // restart-generation bounce (1606); unhealthy restart (1654); start (1919).
-      'appMonitoring/appReconciler.js': 10,
+      // The sole authority, all nine enumerated so a new one has to be justified here:
+      // network-detach heal force-remove; volume-unavailable pending stop, which is TWO
+      // calls, kill and stop, on the forceKill branch; paused-container stop; force kill;
+      // graceful stop; restart-generation bounce; unhealthy restart; start.
+      'appMonitoring/appReconciler.js': 9,
       // Terminal teardown, one per component since c585afdcd: the shared core's
       // kill+stop fallback (368, 370), its force-remove (396) and escalated
       // force-remove (416), and runTeardown's pre-lock kill+stop fallback (1141, 1144).

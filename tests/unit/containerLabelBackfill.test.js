@@ -261,7 +261,7 @@ describe('containerLabelBackfill tests', () => {
       const result = await containerLabelBackfill.backfillContainerLabels();
 
       sinon.assert.calledOnceWithExactly(
-        stubs.appOperations.redeployComponent, 'App', 'db', { createVolumes: false },
+        stubs.appOperations.redeployComponent, 'App', 'db', { createVolumes: false, wait: false },
       );
       expect(result.restamped).to.deep.equal(['db_App']);
       expect(result.deferred).to.equal(1);

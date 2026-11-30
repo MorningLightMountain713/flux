@@ -777,11 +777,9 @@ describe('geolocationService tests', () => {
       });
     }
 
-    it('lets a watched change override the table behind NAT', async () => {
-      // The correction. This node SAW this address move three days ago. That is
-      // the only evidence here about this exact address rather than about the
-      // range around it, so a hosting verdict for the range does not answer it -
-      // an address that moved is what an app requiring a fixed one cares about.
+    it('reads DYNAMIC behind NAT, whatever change it watched and whatever the table says', async () => {
+      // NAT is asked first: a node with no public address on an interface keeps
+      // neither promise of `staticip`, so the watched change has nothing to decide.
       fluxNetworkHelperStub.hasPublicIpOnInterface.resolves(false);
       serviceHelperStub.axiosGet.resolves(ipApiResponse());
       changedThreeDaysAgo();
@@ -790,7 +788,7 @@ describe('geolocationService tests', () => {
 
       await geolocationService.setNodeGeolocation();
 
-      expect(geolocationService.getStaticIpState()).to.equal('UNKNOWN');
+      expect(geolocationService.getStaticIpState()).to.equal('DYNAMIC');
     });
 
     it('lets a watched change override the table when the interface is unreadable', async () => {

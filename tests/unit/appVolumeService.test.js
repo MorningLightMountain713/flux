@@ -223,7 +223,7 @@ describe('appVolumeService.createAppVolume (disk selection + in-lock recheck)', 
     const { svc, runCommand, setRestoreUnfinished } = load({ disks: [disk('/dat', 500)], restoreUnfinished: true });
     await svc.createAppVolume(deployComp, null, false);
     sinon.assert.calledOnceWithExactly(setRestoreUnfinished, deployComp.identifier, false);
-    expect(setRestoreUnfinished.calledAfter(runCommand.getCalls().find((c) => c.args[0] === 'mke2fs'))).to.be.true;
+    expect(setRestoreUnfinished.firstCall.calledAfter(runCommand.getCalls().find((c) => c.args[0] === 'mke2fs'))).to.equal(true);
   });
 
   // The file, its disk and its mount directory are the node's choices, in the

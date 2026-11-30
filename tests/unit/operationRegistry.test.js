@@ -149,7 +149,7 @@ describe('operationRegistry tests', () => {
     operationRegistry.release('app1', token);
     await waiting;
 
-    expect(seen).to.deep.equal([['released', 'app1'], ['redeploy runs']]);
+    expect(seen).to.deep.equal([['released', 'app1'], ['redeploy runs'], ['released', 'app1']]);
   });
 
   it('says whether a removal of the app is pending or running', async () => {

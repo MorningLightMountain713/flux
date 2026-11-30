@@ -221,8 +221,9 @@ describe('keptRemovals', () => {
 
       await keptRemovals.announceKeptRemovals(ADDRESS);
 
-      expect(broadcastStub.getCalls().map((call) => [call.args[0].appName, call.args[0].replica ?? null, call.args[0].ip]))
-        .to.deep.equal([['gone', null, ADDRESS], ['sibling', 's1', ADDRESS]]);
+      // a removal names the app; the replicas still hosted are named by the next announcement
+      expect(broadcastStub.getCalls().map((call) => [call.args[0].appName, call.args[0].ip]))
+        .to.deep.equal([['gone', ADDRESS], ['sibling', ADDRESS]]);
       expect(removeStub.getCalls().map((call) => call.args[2])).to.deep.equal([
         { appName: 'lapsed', replica: null },
         { appName: 'back', replica: 's1' },

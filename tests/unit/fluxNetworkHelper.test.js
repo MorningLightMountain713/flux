@@ -1047,15 +1047,15 @@ describe('fluxNetworkHelper tests', () => {
       nodeDosState.setDosMessage(null);
     });
 
-    it('allows the runtime the fleet already runs', () => {
-      runningOn('24.14.1');
+    it('allows a later release of the floor\'s major', () => {
+      runningOn('24.15.0');
 
       expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(true);
       expect(nodeDosState.getStickyDosMessage()).to.equal(null);
     });
 
     it('allows the floor itself', () => {
-      runningOn('20.8.0');
+      runningOn('24.14.1');
 
       expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(true);
       expect(nodeDosState.getStickyDosMessage()).to.equal(null);
@@ -1067,13 +1067,13 @@ describe('fluxNetworkHelper tests', () => {
 
       expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(false);
       const reported = fluxNetworkHelper.getDOSState().data;
-      expect(reported.dosMessage).to.include('20.8.0');
+      expect(reported.dosMessage).to.include('24.14.1');
       expect(reported.dosMessage).to.include('16.20.2');
       expect(reported.dosState).to.equal(100);
     });
 
     it('refuses a version below the floor within the same major', () => {
-      runningOn('20.7.0');
+      runningOn('24.14.0');
 
       expect(fluxNetworkHelper.checkNodeJsVersionAllowed()).to.equal(false);
       expect(fluxNetworkHelper.getDOSState().data.dosState).to.equal(100);

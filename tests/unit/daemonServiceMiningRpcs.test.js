@@ -273,7 +273,7 @@ describe('daemonServiceMiningRpcs tests', () => {
 
     it('asks for the node operator or the flux team, not any user', async () => {
       verifyPrivilegeStub.returns(false);
-      const req = { params: { txid: 'ABC212345F09848', prioritydelta: '45', feedelta: '5' } };
+      const req = { inputs: { txid: 'ABC212345F09848', prioritydelta: '45', feedelta: '5' } };
 
       await daemonServiceMiningRpcs.prioritiseTransaction(req, generateResponse());
 
