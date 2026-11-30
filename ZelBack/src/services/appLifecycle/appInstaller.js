@@ -304,6 +304,8 @@ async function provisionInstance(registered, options, op, state) {
       return { status: InstallStatus.DEFERRED, reason };
     }
 
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.INSTALL_AFTER_ADMISSION, appName);
+
     // Admission decision, taken before any state is mutated so neither outcome needs
     // cleanup: a blocked image is a rejection (won't change on retry); an unreachable
     // blocklist is a deferral (transient - retry rather than admit something unchecked).

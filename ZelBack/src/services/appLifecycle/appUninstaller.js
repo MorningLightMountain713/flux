@@ -430,6 +430,17 @@ async function teardownComponentCore(c, opts = {}) {
   let removed = false;
   let cleanupFailed = false;
   try {
+    // Recorded before the removal is sent, so the container's absence is never read
+    // as tampering. A removal that fails leaves the record: docker may still complete
+    // it, and the reconciler clears it once it sees the container in place. A record
+    // that cannot be written sends no removal and keeps the teardown owed.
+    try {
+      await appsRuntimeState.setRemovedByFluxOs(c.identifier, true);
+    } catch (error) {
+      log.error(`Teardown of ${c.identifier}: could not record that FluxOS removes its container (${error.message}); keeping it owed`);
+      return { removed: false, cleanupFailed: false };
+    }
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.CONTAINER_BEFORE_REMOVE, c.identifier);
     status(`Removing Flux App ${c.label} container...`);
     if (forceKill) {
       await dockerService.appDockerForceRemove(c.identifier).catch((e) => log.warn(`force remove ${c.appId}: ${e.message}`));

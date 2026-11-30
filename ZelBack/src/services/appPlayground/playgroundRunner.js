@@ -9,6 +9,7 @@ const fluxNetworkHelper = require('../fluxNetworkHelper');
 const playgroundNetwork = require('./playgroundNetwork');
 const playgroundWatcher = require('./playgroundWatcher');
 const componentProvisioner = require('../appLifecycle/componentProvisioner');
+const imageReaper = require('../appLifecycle/imageReaper');
 const { verifyRepository } = require('../appSecurity/imageManager');
 const { getSpecBackend } = require('../utils/specLibs');
 
@@ -142,37 +143,44 @@ async function startComponent(component, session, status) {
   const { LABEL_KEYS: labelKeys } = await getSpecBackend();
 
   const pullConfig = await componentProvisioner.verifyComponentImage(component);
-  // Says so when it is actually waiting, rather than reporting a pull that has
-  // not begun: a session whose progress reads "Pulling..." for two minutes
-  // because another session holds the slot looks stuck to its owner.
-  if (pullLock.locked) status(`Waiting to pull ${component.name} (another session is pulling)...`);
-  const releasePull = await pullLock.acquire({ label: `playground pull ${id}` });
+  // The pull holds every image on the node until the container that references it
+  // exists, so the image reaper cannot remove it in between.
+  const releaseImages = imageReaper.holdImages();
   try {
-    status(`Pulling ${component.name}...`);
-    await dockerPullStreamPromise(pullConfig, null);
-    status(`Pulled ${component.name}`);
+    // Says so when it is actually waiting, rather than reporting a pull that has
+    // not begun: a session whose progress reads "Pulling..." for two minutes
+    // because another session holds the slot looks stuck to its owner.
+    if (pullLock.locked) status(`Waiting to pull ${component.name} (another session is pulling)...`);
+    const releasePull = await pullLock.acquire({ label: `playground pull ${id}` });
+    try {
+      status(`Pulling ${component.name}...`);
+      await dockerPullStreamPromise(pullConfig, null);
+      status(`Pulled ${component.name}`);
+    } finally {
+      releasePull();
+    }
+
+    const measuredImageSizeBytes = await dockerService.appDockerImageSize(component.image);
+
+    status(`Creating ${component.name}...`);
+    await dockerService.appDockerCreate(component, {
+      measuredImageSizeBytes,
+      // The session's own network, stated rather than derived from the spec's
+      // app name - which would attach a guest to a same-named paid app's network.
+      networkName: session.networkName,
+      // No host binding, no firewall hole, no UPnP mapping: a session is reachable
+      // from nowhere. The ports stay exposed inside the session's own network so
+      // components can still talk to each other and the TCP probe can connect.
+      publishPorts: false,
+      // A guest's aggregate load is capped separately from the apps this node is
+      // paid to run, so a playground can never crowd them out.
+      cgroupSlice: 'flux-playground.slice',
+      labels: { [labelKeys.PLAYGROUND_SESSION]: session.sessionId },
+      owner: session.fluxId,
+    });
   } finally {
-    releasePull();
+    releaseImages();
   }
-
-  const measuredImageSizeBytes = await dockerService.appDockerImageSize(component.image);
-
-  status(`Creating ${component.name}...`);
-  await dockerService.appDockerCreate(component, {
-    measuredImageSizeBytes,
-    // The session's own network, stated rather than derived from the spec's
-    // app name - which would attach a guest to a same-named paid app's network.
-    networkName: session.networkName,
-    // No host binding, no firewall hole, no UPnP mapping: a session is reachable
-    // from nowhere. The ports stay exposed inside the session's own network so
-    // components can still talk to each other and the TCP probe can connect.
-    publishPorts: false,
-    // A guest's aggregate load is capped separately from the apps this node is
-    // paid to run, so a playground can never crowd them out.
-    cgroupSlice: 'flux-playground.slice',
-    labels: { [labelKeys.PLAYGROUND_SESSION]: session.sessionId },
-    owner: session.fluxId,
-  });
 
   status(`Starting ${component.name}...`);
   await dockerService.appDockerStart(id);

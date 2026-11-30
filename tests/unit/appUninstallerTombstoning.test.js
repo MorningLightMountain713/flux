@@ -187,6 +187,7 @@ describe('appUninstaller tombstoning teardown', () => {
       },
       appsRuntimeState: {
         setCondemned: sinon.stub().resolves(),
+        setRemovedByFluxOs: sinon.stub().resolves(),
         remove: sinon.stub().resolves(true),
         getState: sinon.stub().resolves(null),
       },
@@ -423,6 +424,16 @@ describe('appUninstaller tombstoning teardown', () => {
       expect(stubs.installedApps.remove.called, 'records kept owed for retry').to.be.false;
     });
 
+    // An absence FluxOS cannot account for would read as tampering, so no removal
+    // is sent without the record.
+    it('sends no removal, and keeps the records owed, when it cannot record that FluxOS removes the container', async () => {
+      stubs.appsRuntimeState.setRemovedByFluxOs.rejects(new Error('store down'));
+      await appUninstaller.runTeardown(target());
+      expect(stubs.dockerService.appDockerRemove.called, 'no removal sent').to.be.false;
+      expect(stubs.dockerService.appDockerForceRemove.called, 'no removal sent').to.be.false;
+      expect(stubs.installedApps.remove.called, 'records kept owed for retry').to.be.false;
+    });
+
     it('force teardown kills + force-removes the container and force-removes the network', async () => {
       await appUninstaller.runTeardown(target({ owed: { force: true } }));
       expect(stubs.dockerService.appDockerKill.calledOnce).to.be.true;
@@ -481,6 +492,10 @@ describe('appUninstaller tombstoning teardown', () => {
       expect(stubs.installedApps.markOwed.calledBefore(stubs.appsRuntimeState.setCondemned)).to.be.true;
       // foreground (background:false default) actually runs the destructive teardown
       expect(stubs.dockerService.appDockerRemove.called).to.be.true;
+      // recorded as FluxOS's own removal before the removal is sent, so the
+      // container's absence is never read as tampering
+      sinon.assert.calledWith(stubs.appsRuntimeState.setRemovedByFluxOs, onlyComponent().identifier, true);
+      expect(stubs.appsRuntimeState.setRemovedByFluxOs.calledBefore(stubs.dockerService.appDockerRemove)).to.be.true;
 
       // The mark names the removal: why, how, whether announced, and the stop
       // budget the daemon is given, the real shutdown planner's answer over the

@@ -55,6 +55,8 @@ describe('playgroundRunner', () => {
         decompressedSizeClearanceBytes: opts.imageBytes ?? 100_000_000,
       }),
       verifyComponentImage: sinon.stub().resolves({ repoTag: 'nginx:latest' }),
+      // the image hold, and whether it is held, read by the create
+      imagesHeld: 0,
       delay: sinon.stub().callsFake(() => new Promise((r) => { setTimeout(r, 5); })),
     };
 
@@ -117,6 +119,12 @@ describe('playgroundRunner', () => {
       },
       './playgroundWatcher': { createSessionWatcher: stubs.createSessionWatcher },
       '../appLifecycle/componentProvisioner': { verifyComponentImage: stubs.verifyComponentImage },
+      '../appLifecycle/imageReaper': {
+        holdImages: () => {
+          stubs.imagesHeld += 1;
+          return () => { stubs.imagesHeld -= 1; };
+        },
+      },
       '../appSecurity/imageManager': { verifyRepository: stubs.verifyRepository },
       util: { promisify: () => (opts.pull ?? (async () => 'pulled')) },
     });
@@ -169,6 +177,12 @@ describe('playgroundRunner', () => {
       },
       './playgroundWatcher': { createSessionWatcher: stubs.createSessionWatcher },
       '../appLifecycle/componentProvisioner': { verifyComponentImage: stubs.verifyComponentImage },
+      '../appLifecycle/imageReaper': {
+        holdImages: () => {
+          stubs.imagesHeld += 1;
+          return () => { stubs.imagesHeld -= 1; };
+        },
+      },
       '../appSecurity/imageManager': { verifyRepository: stubs.verifyRepository },
       util: { promisify: () => async () => 'pulled' },
     });
@@ -594,6 +608,19 @@ describe('playgroundRunner', () => {
       stubs.inspect.resolves(running('healthy'));
       await runner.runSession(session());
       expect(stubs.create.firstCall.args[1].publishPorts).to.equal(false);
+    });
+
+    // A session holds no app, so nothing else keeps the image reaper off the
+    // image it pulled before the container that references it exists.
+    it('holds every image from the pull until the container is created', async () => {
+      stubs.inspect.resolves(running('healthy'));
+      let heldAtCreate = null;
+      stubs.create.callsFake(async () => { heldAtCreate = stubs.imagesHeld; });
+
+      await runner.runSession(session());
+
+      expect(heldAtCreate, 'held when the container is created').to.equal(1);
+      expect(stubs.imagesHeld, 'let go once it exists').to.equal(0);
     });
 
     it('labels the container with the session id so the reaper can find it', async () => {

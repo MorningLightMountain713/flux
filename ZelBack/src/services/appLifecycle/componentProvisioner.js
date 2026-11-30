@@ -370,6 +370,8 @@ async function installComponent(component, options = {}) {
     requiresEncryption,
     measuredImageSizeBytes,
   });
+  // the container exists: no absence of it is left to account for
+  await appsRuntimeState.clearRemovedByFluxOs(component.identifier);
 
   // Set the log ACL and announce identity to flux-telemetryd before the
   // container starts (Arcane-only; no-op for non-telemetry apps).

@@ -8,12 +8,11 @@
 //   - a cache pin holds one of its tags (imageCacheRetention.shouldRetainImage: a
 //     pin not failed, a pull for the cache in flight, or pins that cannot be read), or
 //   - anything may be between pulling an image and creating its container: an
-//     install, redeploy or rebuild holding its app, or a test run in progress
-//     (holdImages). While one is, nothing is removed and a later pass takes it.
+//     install, redeploy or rebuild holding its app, or a playground session's
+//     pull (holdImages). While one is, nothing is removed and a later pass takes it.
 // Every image this node removes goes through reclaimImages, so no removal site
 // decides on its own. pruneUnusedImages offers every image on the node to it, at
-// boot, every imageReapPeriod blocks, after the image update check and after a
-// test run.
+// boot, every imageReapPeriod blocks and after the image update check.
 //
 // The check that nothing is being built and the call that removes the image run
 // in one synchronous step, with no await between them: an operation that starts
@@ -39,7 +38,7 @@ let holders = 0;
 
 /**
  * Holds every image on the node for work that pulls images without holding an
- * app (a test run), until the returned function is called.
+ * app (a playground session), until the returned function is called.
  * @returns {function(): void} Lets the hold go; a second call does nothing.
  */
 function holdImages() {

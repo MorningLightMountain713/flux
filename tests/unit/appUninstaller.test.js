@@ -105,6 +105,7 @@ describe('appUninstaller tests', () => {
 
     runtimeStateStub = {
       setCondemned: sinon.stub().resolves(),
+      setRemovedByFluxOs: sinon.stub().resolves(),
       remove: sinon.stub().resolves(true),
       removeControllerState: sinon.stub().resolves(),
     };
