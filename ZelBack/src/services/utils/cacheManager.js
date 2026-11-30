@@ -187,6 +187,15 @@ class FluxCacheManager {
       max: 5000,
       ttl: 5 * FluxCacheManager.oneMinute,
     },
+    // Messages this node asked for after a peer announced them, by message hash. A
+    // late message for a paid hash is relayed only when it arrived this way or by
+    // the delivery route, never when it answers this node's own request for the
+    // hash: a node catching up asks for hundreds its peers already hold. Kept as
+    // long as a relaying envelope is valid.
+    fetchedAfterAnnouncement: {
+      max: 10_000,
+      ttl: 5 * FluxCacheManager.oneMinute,
+    },
     // The peers that announced a message to this node: it does not announce it back.
     announcementPeers: {
       max: 6000,

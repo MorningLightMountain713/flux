@@ -4,7 +4,6 @@
 const config = require('config');
 const hash = require('object-hash');
 const WebSocket = require('ws');
-const { TTLCache } = require('@isaacs/ttlcache');
 const log = require('../lib/log');
 const { callerAddress } = require('./utils/apiSocket');
 const serviceHelper = require('./serviceHelper');
@@ -49,18 +48,11 @@ const {
 } = require('./utils/messageRoutes');
 
 const {
-  announcementSeen, announcementStore, announcementPeers, wsPeerCache,
+  announcementSeen, announcementStore, announcementPeers, wsPeerCache, fetchedAfterAnnouncement,
 } = cacheManager;
 // The hashes of app messages being handled from copies that cannot settle them (see
 // dispatchFluxMessage), each only while its copy is handled.
 const unsettledInHand = new Set();
-
-// Messages this node asked for after a peer announced them, by message hash. A
-// late message for a paid hash is relayed only when it arrived this way or by
-// the delivery route, never when it answers this node's own request for the
-// hash: a node catching up asks for hundreds its peers already hold. Kept as
-// long as a relaying envelope is valid.
-const fetchedAfterAnnouncement = new TTLCache({ max: 10_000, ttl: 5 * 60 * 1000 });
 
 /* const LRUTest = {
   max: 25000000, // 25M
