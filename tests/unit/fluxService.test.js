@@ -40,6 +40,7 @@ const daemonServiceBenchmarkRpcs = require('../../ZelBack/src/services/daemonSer
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
 const daemonServiceBlockchainRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceBlockchainRpcs');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
+const dockerService = require('../../ZelBack/src/services/dockerService');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const logLib = require('../../ZelBack/src/lib/log');
 const syncthingService = require('../../ZelBack/src/services/syncthingService');
@@ -118,6 +119,10 @@ describe('fluxService tests', () => {
 
     function setup(blocksSinceConfirmed) {
       sinon.stub(serviceHelper, 'isPrivateAddress').returns(true);
+      // the caller is on the host's network, not an app's
+      sinon.stub(dockerService, 'getFluxDockerNetworkSubnets').resolves(['172.23.5.0/24']);
+      // the prep's own release timer, which no case waits out
+      sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       sinon.stub(serviceHelper, 'runCommand').resolves({ error: new Error('stopped here') });
       sinon.stub(daemonServiceBlockchainRpcs, 'getBlockchainInfo').resolves({ value: { bestblockhash: 'aa'.repeat(32), blocks: LAST_CONFIRMED + blocksSinceConfirmed } });
       sinon.stub(daemonServiceBlockchainRpcs, 'getBlock').resolves({
@@ -590,13 +595,13 @@ describe('fluxService tests', () => {
   // while its tests stayed green.
   describe('rebuildUi tests', () => {
     let verifyPrivilegeStub;
-    let runUpdateScriptStub;
+    let rebuildIfIdleStub;
     let runCmdStub;
     let watchdogOwnsStub;
 
     beforeEach(() => {
       verifyPrivilegeStub = sinon.stub(verificationHelper, 'verifyPrivilege');
-      runUpdateScriptStub = sinon.stub(cloudUIUpdateService, 'runUpdateScript');
+      rebuildIfIdleStub = sinon.stub(cloudUIUpdateService, 'rebuildIfIdle');
       watchdogOwnsStub = sinon.stub(cloudUIUpdateService, 'watchdogManagesCloudUI').returns(false);
       runCmdStub = sinon.stub(serviceHelper, 'runCommand');
     });
@@ -620,24 +625,24 @@ describe('fluxService tests', () => {
       await fluxService.rebuildUi(undefined, res);
 
       sinon.assert.calledWithExactly(res.json, expectedResponse);
-      sinon.assert.notCalled(runUpdateScriptStub);
+      sinon.assert.notCalled(rebuildIfIdleStub);
     });
 
     it('should report success when the UI is fetched', async () => {
       verifyPrivilegeStub.returns(true);
-      runUpdateScriptStub.resolves(true);
+      rebuildIfIdleStub.resolves('installed');
       const res = generateResponse();
 
       await fluxService.rebuildUi(undefined, res);
 
-      sinon.assert.calledOnce(runUpdateScriptStub);
+      sinon.assert.calledOnce(rebuildIfIdleStub);
       expect(res.json.firstCall.args[0].status).to.equal('success');
       expect(res.json.firstCall.args[0].data.message).to.equal('Flux UI successfully rebuilt');
     });
 
     it('should report an error when the fetch fails', async () => {
       verifyPrivilegeStub.returns(true);
-      runUpdateScriptStub.resolves(false);
+      rebuildIfIdleStub.resolves('failed');
       const res = generateResponse();
 
       await fluxService.rebuildUi(undefined, res);
@@ -646,10 +651,20 @@ describe('fluxService tests', () => {
       expect(res.json.firstCall.args[0].data.message).to.contain('Error rebuilding Flux UI');
     });
 
-    // The script removes the served directory before it copies the new one in.
-    // On ArcaneOS the watchdog owns CloudUI, which is why the periodic check
-    // stands aside there - reaching the script directly from here would walk
-    // under that and tear down a directory this node does not manage.
+    it('answers at once that an update is in progress when another run holds the lock', async () => {
+      verifyPrivilegeStub.returns(true);
+      rebuildIfIdleStub.resolves('busy');
+      const res = generateResponse();
+
+      await fluxService.rebuildUi(undefined, res);
+
+      sinon.assert.calledOnce(rebuildIfIdleStub);
+      expect(res.json.firstCall.args[0].status).to.equal('error');
+      expect(res.json.firstCall.args[0].data.message).to.contain('already in progress');
+    });
+
+    // On ArcaneOS the watchdog owns CloudUI, so the route leaves it alone, as the
+    // periodic check does.
     it('refuses on ArcaneOS, where the watchdog owns CloudUI', async () => {
       verifyPrivilegeStub.returns(true);
       watchdogOwnsStub.returns(true);
@@ -657,7 +672,7 @@ describe('fluxService tests', () => {
 
       await fluxService.rebuildUi(undefined, res);
 
-      sinon.assert.notCalled(runUpdateScriptStub);
+      sinon.assert.notCalled(rebuildIfIdleStub);
       expect(res.json.firstCall.args[0].status).to.equal('error');
       expect(res.json.firstCall.args[0].data.message).to.contain('managed by the watchdog');
     });
@@ -666,7 +681,7 @@ describe('fluxService tests', () => {
     // be deleted somewhere else without anything failing until a node runs it.
     it('should not spawn a package script of its own', async () => {
       verifyPrivilegeStub.returns(true);
-      runUpdateScriptStub.resolves(true);
+      rebuildIfIdleStub.resolves('installed');
 
       await fluxService.rebuildUi(undefined, generateResponse());
 
@@ -2030,6 +2045,7 @@ describe('fluxService tests', () => {
       fluxNetworkHelperStub = sinon.stub(fluxNetworkHelper, 'getIncomingConnectionsInfo');
       syncthingServiceStub = sinon.stub(syncthingService, 'systemVersion');
       sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves('44.192.51.11:16127');
+      sinon.stub(dockerService, 'dockerVersion').resolves({ Version: '27.5.1' });
     });
 
     afterEach(() => {
@@ -2744,6 +2760,8 @@ describe('fluxService tests', () => {
 
       daemonServiceUtilsStub = sinon.stub(daemonServiceUtils, 'buildFluxdClient');
       tarPackStub = sinon.stub(tar, 'create');
+      // the caller is on the host's network, not an app's
+      sinon.stub(dockerService, 'getFluxDockerNetworkSubnets').resolves(['172.23.5.0/24']);
     });
 
     afterEach(() => {
@@ -3253,6 +3271,8 @@ describe('fluxService tests', () => {
     let child;
     let publishStub;
     let files;
+    // A restart request a test leaves waiting on pm2.
+    let asked;
     const registration = (killTimeout) => JSON.stringify([
       { pm_id: 2, name: 'watchdog', pm2_env: {} },
       { pm_id: 3, name: 'flux', pm2_env: killTimeout === undefined ? {} : { kill_timeout: killTimeout } },
@@ -3278,9 +3298,15 @@ describe('fluxService tests', () => {
       });
       fsPromisesStubs.writeFile.resetHistory();
       process.env.pm_id = '3';
+      asked = null;
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+      if (asked) {
+        // Ended as pm2 reports a restart that failed.
+        process.emit('SIGUSR2');
+        await asked;
+      }
       delete fsPromisesStubs.readFile;
       process.removeAllListeners('SIGUSR2');
       sinon.restore();
@@ -3288,9 +3314,9 @@ describe('fluxService tests', () => {
     });
 
     it('records the boot, asks pm2 detached from this process, and waits for the restart', async () => {
-      const pending = fluxService.ensurePm2KillTimeout();
+      asked = fluxService.ensurePm2KillTimeout();
 
-      expect(await returnedBy(pending), 'returned while the restart is under way').to.equal(false);
+      expect(await returnedBy(asked), 'returned while the restart is under way').to.equal(false);
       sinon.assert.calledWithExactly(fsPromisesStubs.writeFile, REQUEST, 'boot-a');
       sinon.assert.calledOnce(spawnStub);
       const [cmd, args, opts] = spawnStub.firstCall.args;
@@ -3394,7 +3420,7 @@ describe('fluxService tests', () => {
     it('asks again on a later machine boot', async () => {
       files[REQUEST] = 'boot-before\n';
 
-      fluxService.ensurePm2KillTimeout();
+      asked = fluxService.ensurePm2KillTimeout();
       await new Promise((resolve) => { setImmediate(resolve); });
 
       sinon.assert.calledOnce(spawnStub);
