@@ -3,6 +3,7 @@ const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
 const { requireMongo } = require('./dbTestHelper');
+const { specHash } = require('./fixtures/specHash');
 
 // On a real Mongo, so what is asserted is what the server stored.
 describe('what a message carries reaches an update pipeline as data', () => {
@@ -49,7 +50,13 @@ describe('what a message carries reaches an update pipeline as data', () => {
 
   it('stores a live apprunning message as it was signed', async () => {
     const data = {
-      type: 'fluxapprunning', version: 2, ip, broadcastedAt: Date.now(), apps: [{ name: 'app', hash: 'hash' }], ...expressions,
+      type: 'fluxapprunning',
+      version: 2,
+      ip,
+      broadcastedAt: Date.now(),
+      osUptime: 1,
+      staticIp: false,
+      apps: [{ name: 'app', hash: specHash('app'), runningSince: new Date(Date.now() - 60_000).toISOString() }],
     };
 
     await messageStore.storeAppStateEvent('apprunning', {
@@ -61,17 +68,17 @@ describe('what a message carries reaches an update pipeline as data', () => {
     expect((await rowOf('appStateEvents', { type: 'apprunning' })).data).to.deep.equal(data);
   });
 
-  it('stores a synced running report whose app fields read as expressions', async () => {
+  it('stores no synced running report whose app fields read as expressions', async () => {
     const data = {
-      type: 'fluxapprunning', version: 2, ip, broadcastedAt: Date.now(), osUptime: 1, staticIp: false, apps: [{ name: '$ip', hash: '$name' }],
+      type: 'fluxapprunning', version: 2, ip, broadcastedAt: Date.now(), osUptime: 1, staticIp: false, apps: [{ name: '$ip', hash: '$name', runningSince: '$broadcastedAt' }],
     };
 
-    await messageStore.storeBatchAppRunningEvents([{
+    const result = await messageStore.storeBatchAppRunningEvents([{
       version: 1, timestamp: 1, pubKey: 'key', signature: 'sig', data,
     }]);
 
-    const [app] = (await rowOf('appStateEvents', { type: 'apprunning' })).data.apps;
-    expect(app).to.deep.equal({ name: '$ip', hash: '$name' });
+    expect(result.stored).to.equal(0);
+    expect(await rowOf('appStateEvents', { type: 'apprunning' })).to.equal(null);
   });
 
   it('writes an install error from text that reads as a field path', async () => {

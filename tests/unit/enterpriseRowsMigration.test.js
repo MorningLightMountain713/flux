@@ -7,13 +7,11 @@ const config = require('config');
 
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const { blankStoredEnterpriseSecrets } = require('../../ZelBack/src/services/migrations/enterpriseRows');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { requireMongo } = require('./dbTestHelper');
 
 const { expect } = chai;
 
 describe('enterprise app rows boot step', () => {
-  after(releaseMongo);
-
   before(requireMongo);
 
   let apps;

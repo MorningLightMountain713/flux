@@ -4,7 +4,7 @@ const proxyquire = require('proxyquire').noCallThru();
 const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const repository = require('../../ZelBack/src/services/appDatabase/policyArtifactRepository');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { requireMongo } = require('./dbTestHelper');
 
 // The module reads its settings through config.get('a.b.c').
 function configStub(values) {
@@ -146,7 +146,6 @@ describe('policyArtifactRepository - the stored bundle against a database', () =
   after(async () => {
     // a before that skipped, with no database to reach, opened no connection
     if (dbHelper.databaseConnection()) await clear();
-    await releaseMongo();
   });
 
   it('keeps the newer when the older is written after it', async () => {

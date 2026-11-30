@@ -5,51 +5,37 @@ const { specHash } = require('./fixtures/specHash');
 const config = require('config');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
-const { RUNNING_EXPIRY_MS } = require('../../ZelBack/src/services/utils/appConstants');
-const { requireMongo, releaseMongo } = require('./dbTestHelper');
+const { requireMongo } = require('./dbTestHelper');
 
 // A report or removal is stored only when it is exactly the message its type and
 // version describe (broadcastShape); any other is refused whole.
 describe('the store takes only well-formed reports and removals', () => {
   before(requireMongo);
-  after(releaseMongo);
 
   const ip = '203.0.113.21:16127';
   const otherIp = '203.0.113.22:16127';
   const weeksAgo = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000);
 
-  let locations;
   let events;
 
   const without = (data, field) => Object.fromEntries(Object.entries(data).filter(([key]) => key !== field));
   const app = (name) => ({ name, hash: specHash(`${name}hash`), runningSince: weeksAgo.toISOString() });
-  const row = (name, rowIp, broadcastedAt) => ({
-    name,
-    ip: rowIp,
-    hash: specHash(`${name}hash`),
-    broadcastedAt: new Date(broadcastedAt),
-    expireAt: new Date(broadcastedAt + RUNNING_EXPIRY_MS),
-    runningSince: weeksAgo,
-  });
   const message = (apps, broadcastedAt = Date.now(), from = ip) => ({
     type: 'fluxapprunning', version: 2, apps, ip: from, broadcastedAt, osUptime: 1000, staticIp: true,
   });
   const signed = (data) => ({
     version: 1, timestamp: data.broadcastedAt, pubKey: '04ab', signature: 'sig', data,
   });
-  const rowsAt = async (rowIp = ip) => (await locations.find({ ip: rowIp }).sort({ name: 1 }).toArray());
+  const storeReport = (data) => messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, { signedBroadcast: signed(data) });
   const storedReports = async () => (await events.find({ ip, type: 'apprunning' }).toArray()).map((event) => event.data.apps.map((a) => a.name));
 
   beforeEach(async () => {
     const database = dbHelper.databaseConnection().db(config.database.appsglobal.database);
-    locations = database.collection(config.database.appsglobal.collections.appsLocations);
     events = database.collection(config.database.appsglobal.collections.appStateEvents);
-    await locations.deleteMany({ ip: { $in: [ip, otherIp] } });
     await events.deleteMany({ ip: { $in: [ip, otherIp] } });
   });
 
   afterEach(async () => {
-    await locations.deleteMany({ ip: { $in: [ip, otherIp] } });
     await events.deleteMany({ ip: { $in: [ip, otherIp] } });
   });
 
@@ -61,79 +47,59 @@ describe('the store takes only well-formed reports and removals', () => {
     ['no uptime', () => without(message([app('web')]), 'osUptime')],
   ];
 
-  describe('storeAppRunningMessage', () => {
-    it('stores a well-formed report', async () => {
-      const result = await messageStore.storeAppRunningMessage(message([app('web'), app('db')]));
-
-      expect(result).to.deep.equal({
-        stored: true, rebroadcast: true, written: [app('web'), app('db')], cleared: false,
-      });
-      expect((await rowsAt()).map((r) => r.name)).to.deep.equal(['db', 'web']);
-    });
-
-    malformedReports.forEach(([what, data]) => {
-      it(`refuses a report with ${what} whole, and leaves the sender's rows as they were`, async () => {
-        const earlier = Date.now() - 10 * 60 * 1000;
-        await locations.insertOne(row('old', ip, earlier));
-
-        const result = await messageStore.storeAppRunningMessage(data());
-
-        expect(result).to.be.instanceOf(Error);
-        const kept = await rowsAt();
-        expect(kept.map((r) => r.name)).to.deep.equal(['old']);
-        expect(kept[0].broadcastedAt.getTime()).to.equal(earlier);
-      });
-    });
-
-    it('deletes the sender\'s older rows on a report that names no apps', async () => {
-      await locations.insertOne(row('web', ip, Date.now() - 10 * 60 * 1000));
-
-      const result = await messageStore.storeAppRunningMessage(message([]));
-
-      expect(result).to.deep.equal({
-        stored: true, rebroadcast: true, written: [], cleared: true,
-      });
-      expect(await rowsAt()).to.deep.equal([]);
-    });
-
-    it('reports no entry as written when a report changes no row', async () => {
-      const at = Date.now();
-      await messageStore.storeAppRunningMessage(message([app('web')], at));
-
-      const again = await messageStore.storeAppRunningMessage(message([app('web')], at));
-
-      expect(again).to.deep.equal({
-        stored: false, rebroadcast: false, written: [], cleared: false,
-      });
-    });
-
-    it('refuses a version 1 report', async () => {
-      const result = await messageStore.storeAppRunningMessage({
-        type: 'fluxapprunning', version: 1, name: 'probe', hash: specHash('probehash'), ip, broadcastedAt: Date.now(),
-      });
-
-      expect(result).to.be.instanceOf(Error);
-      expect(await rowsAt()).to.deep.equal([]);
-    });
-  });
-
   describe('the event log', () => {
+    it('stores a well-formed report', async () => {
+      const result = await storeReport(message([app('web'), app('db')]));
+
+      expect(result).to.deep.equal({ isNewer: true });
+      expect(await storedReports()).to.deep.equal([['web', 'db']]);
+    });
+
     malformedReports.forEach(([what, data]) => {
       it(`keeps the sender's last report over a later one with ${what}`, async () => {
-        await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, { signedBroadcast: signed(message([app('web')], Date.now() - 1000)) });
-        await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, { signedBroadcast: signed(data()) });
+        await storeReport(message([app('web')], Date.now() - 1000));
 
+        const result = await storeReport(data());
+
+        expect(result).to.deep.equal({ isNewer: false });
         expect(await storedReports()).to.deep.equal([['web']]);
       });
     });
+
+    it('replaces the sender\'s report with one that names no apps', async () => {
+      await storeReport(message([app('web')], Date.now() - 1000));
+
+      expect(await storeReport(message([]))).to.deep.equal({ isNewer: true });
+      expect(await storedReports()).to.deep.equal([[]]);
+    });
+
+    it('reports nothing newer when a report repeats the one held', async () => {
+      const at = Date.now();
+      await storeReport(message([app('web')], at));
+
+      expect(await storeReport(message([app('web')], at))).to.deep.equal({ isNewer: false });
+    });
+
+    it('refuses a version 1 report', async () => {
+      const result = await storeReport({
+        type: 'fluxapprunning', version: 1, name: 'probe', hash: specHash('probehash'), ip, broadcastedAt: Date.now(),
+      });
+
+      expect(result).to.deep.equal({ isNewer: false });
+      expect(await storedReports()).to.deep.equal([]);
+    });
   });
 
-  describe('storeBatchAppRunningMessages', () => {
-    it('writes a row for every app a well-formed synced report names', async () => {
-      const result = await messageStore.storeBatchAppRunningMessages([signed(message([app('web'), app('db')]))]);
+  describe('storeBatchAppRunningEvents', () => {
+    it('stores a well-formed synced report, and skips one that is not', async () => {
+      const result = await messageStore.storeBatchAppRunningEvents([
+        signed(message([app('web'), app('db')])),
+        signed(message([app('web'), without(app('probe'), 'hash')], Date.now(), otherIp)),
+      ]);
 
-      expect(result.writeFailed).to.equal(false);
-      expect((await rowsAt()).map((r) => r.name)).to.deep.equal(['db', 'web']);
+      expect(result).to.deep.equal({ stored: 1, writeFailed: false });
+      expect(await storedReports()).to.deep.equal([['web', 'db']]);
+      expect(await events.countDocuments({ ip: otherIp })).to.equal(0);
     });
   });
 
