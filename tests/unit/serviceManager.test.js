@@ -16,6 +16,7 @@ const appTamperingDetectionService = require('../../ZelBack/src/services/appTamp
 const appsRuntimeState = require('../../ZelBack/src/services/appManagement/appsRuntimeState');
 const explorerService = require('../../ZelBack/src/services/explorerService');
 const upnpMappingRecord = require('../../ZelBack/src/services/upnpMappingRecord');
+const enterpriseRows = require('../../ZelBack/src/services/migrations/enterpriseRows');
 const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
 const upnpService = require('../../ZelBack/src/services/upnpService');
 const portManager = require('../../ZelBack/src/services/appNetwork/portManager');
@@ -121,10 +122,14 @@ describe('serviceManager prepareDatabaseSchema, temp messages and install errors
     sinon.stub(appsRuntimeState, 'prepareCollection').resolves();
     sinon.stub(upnpMappingRecord, 'writeWaiting').resolves();
     sinon.stub(explorerService, 'prepareCollections').resolves();
+    const dropped = sinon.stub(messageStore, 'dropMalformedStoredEvents').resolves(0);
     const lowercased = sinon.stub(messageStore, 'lowercaseStoredAppNames').resolves();
+    const blanked = sinon.stub(enterpriseRows, 'blankStoredEnterpriseSecrets').resolves(0);
     sinon.stub(registryManager, 'prepareInstallingClaimsCollections').resolves();
     await prepareDatabaseSchema();
-    return { deletes, indexes, lowercased };
+    return {
+      deletes, indexes, dropped, lowercased, blanked,
+    };
   }
 
   const specsOf = (indexes, name) => indexes.getCalls().find((c) => c.args[0].collectionName === name).args[1];
@@ -153,6 +158,17 @@ describe('serviceManager prepareDatabaseSchema, temp messages and install errors
     sinon.assert.calledOnceWithMatch(lowercased, { collectionName: 'appstateevents' });
     const eventIndexes = indexes.getCalls().find((c) => c.args[0].collectionName === 'appstateevents');
     expect(eventIndexes.calledBefore(lowercased.firstCall), 'the names were lowercased before their indexes were in place').to.equal(true);
+  });
+
+  it('drops the stored events not exactly their format before it names the rest', async () => {
+    const { dropped, lowercased } = await prepared();
+    sinon.assert.calledOnceWithMatch(dropped, { collectionName: 'appstateevents' });
+    expect(dropped.calledBefore(lowercased), 'names were given to events about to be deleted').to.equal(true);
+  });
+
+  it('blanks the installed enterprise apps\' components and contacts', async () => {
+    const { blanked } = await prepared();
+    sinon.assert.calledOnceWithMatch(blanked, { collectionName: 'zelappsinformation' });
   });
 
   it('removes install error rows a ttl index cannot', async () => {
