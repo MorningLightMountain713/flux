@@ -3162,9 +3162,17 @@ describe('volumeExecutor tests', () => {
       // dockerd with nobody holding either end.
       containerStub.start = sinon.stub().rejects(new Error('no such image'));
       const vol = await openSession();
+      // A container that never started never exits: its cleanup waits out the
+      // stop's grace, and the clock runs it out here.
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-      await expect(upload(vol, sending(['data']))).to.be.rejectedWith(/no such image/);
-      expect(socket.destroy.called, 'the hijacked socket was left open').to.equal(true);
+      try {
+        await expect(upload(vol, sending(['data']))).to.be.rejectedWith(/no such image/);
+        expect(socket.destroy.called, 'the hijacked socket was left open').to.equal(true);
+        await clock.tickAsync((configStub.fluxapps.volumeOperations.cancelGraceSeconds * 1000) + 10_000);
+      } finally {
+        clock.restore();
+      }
     });
 
     it('closes the socket to dockerd when the operation fails after starting', async () => {
