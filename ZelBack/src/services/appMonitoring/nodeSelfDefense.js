@@ -27,12 +27,17 @@ const appUninstaller = require('../appLifecycle/appUninstaller');
 const appRecords = require('../appDatabase/appRecords');
 const hostStallUnload = require('../appLifecycle/hostStallUnload');
 const { removeWithinDeadline } = require('../appLifecycle/removalDeadline');
+const operationRegistry = require('../utils/operationRegistry');
+const appRemovedMessage = require('../utils/appRemovedMessage');
 
 let removalInProgress = false;
 
 /**
- * Removes every installed app, one whose install is running included: its
- * removal cancels the install.
+ * Removes every installed app, and every app an operation is installing or
+ * redeploying: a removal stops that operation at its next step, so nothing it
+ * goes on to create is left. Once the network reads a removal naming several
+ * apps they are removed at once, and their announcements go out together
+ * (keptRemovals); until then one after another, spaced.
  *
  * Re-lists after each pass: an app installed while the sweep ran, or one the
  * uninstaller deferred, is not in the first list. Stops when a pass finds
@@ -56,15 +61,13 @@ async function removeAllAppsLocally(reason) {
     for (;;) {
       if (hostStallUnload.isUnloading()) break;
       // eslint-disable-next-line no-await-in-loop
-      const names = await appRecords.hostedInstances().names();
+      const names = [...new Set([...await appRecords.hostedInstances().names(), ...operationRegistry.listArriving()])];
       if (names.length === 0) break;
 
       let removedThisPass = 0;
       remaining = [];
-      for (const name of names) {
-        if (hostStallUnload.isUnloading()) break;
+      const removeOne = async (name) => {
         log.warn(`nodeSelfDefense - removing ${name}: ${reason}`);
-        // eslint-disable-next-line no-await-in-loop
         const answer = await removeWithinDeadline(name, (app) => appUninstaller.uninstallApplication(app, { forceKill: true, broadcastRemoval: true }));
         // TIMED_OUT or STILL_REMOVING: the removal is still running
         const result = typeof answer === 'string' ? { status: answer, reason: null } : answer;
@@ -74,8 +77,20 @@ async function removeAllAppsLocally(reason) {
         } else if (result.status !== appUninstaller.UninstallStatus.SKIPPED) {
           remaining.push({ name, status: result.status, reason: result.reason ?? null });
         }
+      };
+      if (appRemovedMessage.namesSeveralApps()) {
         // eslint-disable-next-line no-await-in-loop
-        await serviceHelper.delay(config.get('fluxapps.nodeMonitorRemovalDelayMs'));
+        await Promise.all(names.map(removeOne));
+      } else {
+        for (const name of names) {
+          if (hostStallUnload.isUnloading()) break;
+          // eslint-disable-next-line no-await-in-loop
+          await removeOne(name);
+          // Each removal sends its own fluxappremoved, and every node relays each
+          // message: unspaced, a node holding maxAppsPerNode apps sends that many at once.
+          // eslint-disable-next-line no-await-in-loop
+          await serviceHelper.delay(config.get('fluxapps.nodeMonitorRemovalDelayMs'));
+        }
       }
       removed += removedThisPass;
       if (removedThisPass === 0) break;

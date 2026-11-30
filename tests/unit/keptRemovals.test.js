@@ -21,6 +21,7 @@ describe('keptRemovals', () => {
   let logStub;
   let storeStub;
   let signStub;
+  let severalStub;
 
   beforeEach(() => {
     holdersStub = sinon.stub().resolves([]);
@@ -33,6 +34,7 @@ describe('keptRemovals', () => {
     hostedKeysStub = sinon.stub().resolves([]);
     logStub = { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() };
     storeStub = sinon.stub().resolves({});
+    severalStub = sinon.stub().returns(false);
     signStub = sinon.stub().callsFake(async (data) => JSON.stringify({
       version: 1, timestamp: 1, pubKey: OWN_KEY, signature: 'sig', data,
     }));
@@ -57,6 +59,7 @@ describe('keptRemovals', () => {
       '../appDatabase/registryManager': { signedHoldersOf: holdersStub },
       '../appMessaging/messageStore': { storeAppStateEvent: storeStub, APP_STATE_EVENT_TYPES: { APPREMOVED: 'appremoved' } },
       '../utils/fluxBroadcastHelper': { serialiseAndSignFluxBroadcast: signStub },
+      '../utils/appRemovedMessage': { namesSeveralApps: severalStub },
     });
   });
 
@@ -102,6 +105,57 @@ describe('keptRemovals', () => {
       await keptRemovals.sendRemoval('app', null, ADDRESS);
 
       sinon.assert.notCalled(storeStub);
+    });
+
+    // Removals asked while one is being sent wait for it and go out together.
+    function askWhileSending() {
+      let finishFirst;
+      broadcastStub.onFirstCall().returns(new Promise((resolve) => { finishFirst = resolve; }));
+      const sent = [keptRemovals.sendRemoval('first', null, ADDRESS)];
+      sent.push(
+        keptRemovals.sendRemoval('second', null, ADDRESS),
+        keptRemovals.sendRemoval('third', null, ADDRESS),
+        keptRemovals.sendRemoval('pinned', 's1', ADDRESS),
+      );
+      finishFirst();
+      return Promise.all(sent);
+    }
+
+    it('sends the loose removals asked together in one message once the network reads several', async () => {
+      severalStub.returns(true);
+
+      await askWhileSending();
+
+      expect(broadcastStub.getCalls().map((call) => call.args[0])).to.deep.equal([
+        {
+          type: 'fluxappremoved', version: 2, apps: ['first'], ip: ADDRESS, broadcastedAt: broadcastStub.firstCall.args[0].broadcastedAt,
+        },
+        {
+          type: 'fluxappremoved', version: 2, apps: ['second', 'third'], ip: ADDRESS, broadcastedAt: broadcastStub.secondCall.args[0].broadcastedAt,
+        },
+        {
+          type: 'fluxappremoved', version: 1, appName: 'pinned', replica: 's1', ip: ADDRESS, broadcastedAt: broadcastStub.thirdCall.args[0].broadcastedAt,
+        },
+      ]);
+    });
+
+    it('sends one message each until the network reads several', async () => {
+      await askWhileSending();
+
+      expect(broadcastStub.getCalls().map((call) => [call.args[0].version, call.args[0].appName])).to.deep.equal([
+        [1, 'first'], [1, 'second'], [1, 'third'], [1, 'pinned'],
+      ]);
+    });
+
+    it('tells every removal of a turn whose send failed', async () => {
+      broadcastStub.rejects(new Error('no peers'));
+
+      const outcomes = await Promise.allSettled([
+        keptRemovals.sendRemoval('first', null, ADDRESS),
+        keptRemovals.sendRemoval('second', null, ADDRESS),
+      ]);
+
+      expect(outcomes.map((outcome) => outcome.status)).to.deep.equal(['rejected', 'rejected']);
     });
   });
 
@@ -206,9 +260,9 @@ describe('keptRemovals', () => {
       expect(broadcastStub.getCalls().map((call) => [call.args[0].appName, call.args[0].replica ?? null, call.args[0].ip]))
         .to.deep.equal([['gone', null, ADDRESS], ['sibling', 's1', ADDRESS]]);
       expect(removeStub.getCalls().map((call) => call.args[2])).to.deep.equal([
-        { appName: 'gone', replica: null },
         { appName: 'lapsed', replica: null },
         { appName: 'back', replica: 's1' },
+        { appName: 'gone', replica: null },
         { appName: 'sibling', replica: 's1' },
       ]);
     });
@@ -243,7 +297,7 @@ describe('keptRemovals', () => {
       sinon.assert.notCalled(removeStub);
     });
 
-    it('keeps the rest when one cannot be sent', async () => {
+    it('keeps every one when the send fails', async () => {
       findStub.resolves([
         { appName: 'first', replica: null, expireAt: future() },
         { appName: 'second', replica: null, expireAt: future() },

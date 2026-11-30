@@ -20,6 +20,8 @@ describe('nodeSelfDefense', () => {
   let unloading;
   let unload;
   let deadlineAnswer;
+  let arriving;
+  let namesSeveral;
   const UninstallStatus = Object.freeze({
     REMOVED: 'removed', SKIPPED: 'skipped', PENDING: 'pending', FAILED: 'failed',
   });
@@ -35,6 +37,8 @@ describe('nodeSelfDefense', () => {
     unloading = false;
     unload = sinon.stub().resolves();
     deadlineAnswer = null;
+    arriving = [];
+    namesSeveral = false;
 
     nodeSelfDefense = proxyquire('../../ZelBack/src/services/appMonitoring/nodeSelfDefense', {
       config: asConfig({ fluxapps: { nodeMonitorRemovalDelayMs: 0 } }),
@@ -61,6 +65,8 @@ describe('nodeSelfDefense', () => {
       '../appLifecycle/removalDeadline': {
         removeWithinDeadline: (name, remove) => (deadlineAnswer ? Promise.resolve(deadlineAnswer) : remove(name)),
       },
+      '../utils/operationRegistry': { listArriving: () => arriving },
+      '../utils/appRemovedMessage': { namesSeveralApps: () => namesSeveral },
       '../../lib/log': logStub,
     });
     nodeSelfDefense.initialize();
@@ -94,6 +100,32 @@ describe('nodeSelfDefense', () => {
     expect(uninstallApplication.firstCall.args[1]).to.deep.equal({ forceKill: true, broadcastRemoval: true });
     expect(result).to.deep.equal({ removed: 3, remaining: [] });
     expect(hostedNames.callCount).to.equal(3);
+  });
+
+  // An app an operation is installing has no row yet; its removal stops the install.
+  it('removes an app an operation is bringing on, which has no row yet', async () => {
+    hostedNames.onFirstCall().resolves(apps('A')).resolves(apps());
+    arriving = ['B'];
+    uninstallApplication.withArgs('B').callsFake(async () => { arriving = []; return { status: UninstallStatus.REMOVED, reason: null }; });
+
+    await listeners.confirmation();
+
+    expect(removedNames()).to.deep.equal(['A', 'B']);
+  });
+
+  // Their announcements then go out together rather than one per app.
+  it('removes every app at once once the network reads a removal naming several', async () => {
+    namesSeveral = true;
+    hostedNames.onFirstCall().resolves(apps('A', 'B')).resolves(apps());
+    const finish = {};
+    uninstallApplication.callsFake((name) => new Promise((resolve) => { finish[name] = resolve; }));
+
+    const sweep = listeners.confirmation();
+    await new Promise(setImmediate);
+    expect(removedNames(), 'the second sent before the first ends').to.deep.equal(['A', 'B']);
+    finish.A({ status: UninstallStatus.REMOVED, reason: null });
+    finish.B({ status: UninstallStatus.REMOVED, reason: null });
+    expect((await sweep).removed).to.equal(2);
   });
 
   it('gaining confirmation removes nothing: only the down edge is watched', () => {
