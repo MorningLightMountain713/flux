@@ -1515,7 +1515,9 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         // nor make its folder send it.
         // eslint-disable-next-line no-await-in-loop
         await appsRuntimeState.setRestoreUnfinished(volume.identifier, true);
-        swapsInFlight.push({ identifier: volume.identifier, folderId: folder?.id ?? null, synced: target.synced });
+        swapsInFlight.push({
+          identifier: volume.identifier, forWhich: volume.forWhich, folderId: folder?.id ?? null, synced: target.synced,
+        });
         // eslint-disable-next-line no-await-in-loop
         await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.RESTORE_BEFORE_CLEAR, folder?.id ?? volume.identifier);
         operationRegistry.throwIfPreempted(signal);
@@ -1590,6 +1592,12 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
     // error that brought us here.
     await resumeBackupSync(pausedSynced, report);
     operationRegistry.release(appname, taskToken);
+    // One line, so a caller that alerts on `Error:` shows the owner what is held
+    // and the one step that releases it.
+    if (swapsInFlight.length && error instanceof Error) {
+      const held = swapsInFlight.map((swap) => swap.forWhich).join(', ');
+      error.message = `${error.message}. The restore of ${held} did not finish, so it is stopped to protect your data. Run the restore again.`;
+    }
     throw error;
   }
 }

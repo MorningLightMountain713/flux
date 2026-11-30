@@ -3000,6 +3000,8 @@ describe('appOperations tests', () => {
       }
 
       expect(failure?.message, 'the caller is told the clear failed').to.match(/could not clear/i);
+      expect(failure?.message, 'the owner is told what is held and what to do')
+        .to.match(/The restore of web did not finish, so it is stopped to protect your data\. Run the restore again\.$/);
       sinon.assert.calledWith(appsRuntimeState.setRestoreUnfinished, 'web_myapp', true);
       sinon.assert.neverCalledWith(appsRuntimeState.setRestoreUnfinished, 'web_myapp', false);
     });
