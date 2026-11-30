@@ -708,96 +708,77 @@ async function componentIdentifiersFor(appname) {
 }
 
 /**
- * Bring an app's (or single component's) containers up — used by the restore flow
- * after it has swapped in the data. Drives run-state THROUGH the reconciler (the
- * sole actuator) and blocks until converged; never touches Docker. An operator-
- * stopped component correctly settles stopped rather than being force-started.
- * @param {string} appname - App or component name
+ * Lifts the operation's hold on the containers its stop held. Each goes where the
+ * reconciler puts it - a g: component as its election decides, an operator-stopped
+ * one stopped, one a restore left unfinished stopped - and starting one is the
+ * reconciler's, retried as any start is. Reads nothing, so the release does not
+ * depend on the database. Never throws.
+ * @param {string[]} identifiers - The component identifiers stopApplication held
  * @returns {Promise<void>}
  */
-async function startApplication(appname) {
+async function startApplication(identifiers) {
+  if (!identifiers.length) return;
   try {
-    const ids = await componentIdentifiersFor(appname);
-    await appReconciler.drive(ids, 'running');
+    await appReconciler.releaseHold(identifiers);
   } catch (error) {
     log.error(error);
   }
 }
 
-/**
- * Take an app's (or single component's) containers down and BLOCK until they are
- * actually stopped — used by backup/restore before they read or replace the volume.
- * Drives run-state through the reconciler (the sole actuator) via a transient hold;
- * never touches Docker. The hold is transient, so a crash mid-operation lets the app
- * recover rather than stay wrongly stopped.
- * @param {string} appname - App or component name
- * @returns {Promise<void>}
- */
-// How long the DAEMON gets to become able to answer - not how long a container
-// gets to stop. A stop legitimately takes hours under a graceful drain; a
-// dockerd restart clears in seconds.
-const DOCKER_SETTLE_POLL_MS = 5000;
-const DOCKER_SETTLE_ATTEMPTS = 12;
 // How often the stopping gate is re-read while flux-shutdownd drains an app.
 const DRAIN_POLL_MS = 1000;
+// How often a caller streaming progress is told what the stop still waits for:
+// the response has already returned 200, so a silent minute is one in which
+// anything between here and the browser may decide the connection is idle.
+const STOP_PROGRESS_MS = 20 * 1000;
 // The directories a restore may read an archive from, and so the only values its
 // type may take: the type names a directory inside the app's volume and reaches a
 // shell through tar.
 const RESTORE_TYPES = ['local', 'remote', 'upload'];
 
-/**
- * What docker says this container is actually doing, waiting out a daemon that
- * cannot answer yet.
- *
- * "I asked, and the container is up" and "docker did not answer" are different
- * facts and only one of them is about the container. observedContainerState separates
- * them by probing the daemon with a list call and using its ANSWER rather than
- * pattern-matching a version-dependent inspect error. The wait is not standing
- * in for the fact; it is how the fact becomes obtainable.
- *
- * @param {string} identifier - bare component identifier
- * @param {function(string): Promise<void>} [onWait] - told what is being waited for
- * @returns {Promise<object|null>} the state, or null if the daemon never answered
- */
-async function settledDockerState(identifier, onWait) {
-  for (let attempt = 1; attempt <= DOCKER_SETTLE_ATTEMPTS; attempt += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    const actual = await appReconciler.observedContainerState(identifier);
-    if (actual.reachable && !actual.indeterminate) return actual;
-    if (attempt === DOCKER_SETTLE_ATTEMPTS) break;
-    const waiting = `Docker is not answering for ${identifier} yet, waiting (${attempt}/${DOCKER_SETTLE_ATTEMPTS - 1})...`;
-    log.warn(`stopApplication - ${waiting}`);
-    // The response is a stream that has already returned 200, so a minute of
-    // silence is a minute in which anything between here and the browser may
-    // decide the connection is idle.
-    // eslint-disable-next-line no-await-in-loop
-    if (onWait) await onWait(waiting);
-    // eslint-disable-next-line no-await-in-loop
-    await serviceHelper.delay(DOCKER_SETTLE_POLL_MS);
-  }
-  return null;
-}
+// What the operator is told for each component holdStopped refused.
+const STOP_REFUSALS = {
+  unavailable: (id) => `docker is not answering for ${id}`,
+  busy: (id) => `${id} could not be stopped while another app operation runs on this node`,
+  nodeStarting: (id) => `${id} could not be stopped while this node is starting`,
+  running: (id) => `${id} is still running`,
+};
 
 /**
- * Stop an app's containers and PROVE they are down, for a caller that is about
- * to read or replace the volume underneath them.
+ * Stops every container the given app name covers through the reconciler, which
+ * holds them stopped for the operation, and refuses unless they are all down once
+ * the pass the hold causes has run - and, on a node where flux-shutdownd drains the
+ * app, once that drain is over. Appdata lives on a volume a running container is
+ * still writing to, so clearing or archiving it under one tears it.
  *
- * @param {string} appname - App or component name
- * @param {function(string): Promise<void>} [onWait] - progress, while waiting on the daemon
- * @returns {Promise<void>}
+ * The hold stays whatever the answer: startApplication lifts it, on every exit,
+ * from the identifiers onHold was given.
+ *
+ * @param {string} appname - App name, or a single component identifier
+ * @param {function(string): Promise<void>} [onWait] - progress, while the stop runs
+ * @param {function(string[]): void} [onHold] - told the component identifiers before they are held
+ * @returns {Promise<void>} Rejects, naming each component not down and why.
  */
-async function stopApplication(appname, onWait) {
+async function stopApplication(appname, onWait, onHold = () => {}) {
   const ids = await componentIdentifiersFor(appname);
-  const { converged, failed } = await appReconciler.drive(ids, 'stopped');
-  if (!converged) {
-    throw new Error(`Refusing to touch ${appname}'s data: ${failed.join(', ')} did not stop`);
+  onHold(ids);
+  // A graceful stop runs as long as the app's shutdown takes.
+  const stopping = appReconciler.holdStopped(ids);
+  let settled = false;
+  stopping.finally(() => { settled = true; }).catch(() => {});
+  // eslint-disable-next-line no-unmodified-loop-condition
+  while (!settled && onWait) {
+    // eslint-disable-next-line no-await-in-loop
+    await Promise.race([stopping.catch(() => {}), serviceHelper.delay(STOP_PROGRESS_MS)]);
+    // eslint-disable-next-line no-await-in-loop
+    if (!settled) await onWait(`Waiting for ${appname} to stop...`);
   }
+  const { refused } = await stopping;
 
   // On Arcane the reconciler hands a stop to flux-shutdownd and returns while the
   // daemon drains the app; the app-wide stopping gate stands until the daemon
-  // reports the stop done or the gate's own deadline passes. The containers are
-  // read only once that gate has lifted, so a drain in progress is waited out
-  // rather than read as a container that refused to stop.
+  // reports the stop done or the gate's own deadline passes. A container the pass
+  // read as running while it drained is read again once the gate has lifted.
   const appName = deploymentProvider.appNameFromRequest(appname);
   let told = false;
   while (globalState.getAppShutdownPipelineState(appName)) {
@@ -809,36 +790,19 @@ async function stopApplication(appname, onWait) {
     // eslint-disable-next-line no-await-in-loop
     await serviceHelper.delay(DRAIN_POLL_MS);
   }
-
-  // CONVERGENCE IS NOT THE FACT THIS CALLER NEEDS. awaitConvergence counts only
-  // the 'failed' verdict, and the anti-hang backstop answers 'provisional' after
-  // convergeBackstopMs - five minutes - which is NOT counted, so `converged` is
-  // true. Five minutes is nothing against a stop: the stopping lease is held for
-  // its duration, legitimately hours under a graceful drain, so 'provisional'
-  // here ordinarily means STILL STOPPING rather than anything being wrong.
-  //
-  // Both callers replace or archive the volume next, so the question has to be
-  // the container's actual state, asked of docker. It is authoritative whoever
-  // did the stopping - the reconciler, or flux-shutdownd's drain - and a
-  // container still draining reads as running, which is the correct refusal.
-  const stillRunning = [];
+  const refusals = [];
   // eslint-disable-next-line no-restricted-syntax
-  for (const identifier of ids) {
-    // eslint-disable-next-line no-await-in-loop
-    const actual = await settledDockerState(identifier, onWait);
-    if (!actual) {
-      // The daemon is a property of the node, not of this component: having
-      // waited it out once, waiting again per component only multiplies the
-      // refusal's latency by the compose count. Said as what it is - the daemon
-      // never answered - rather than as a container that refused to stop, which
-      // was never established.
-      throw new Error(`Refusing to touch ${appname}'s data: docker never became able to answer about ${identifier}`);
+  for (const { identifier, reason } of refused) {
+    if (reason === 'running') {
+      // eslint-disable-next-line no-await-in-loop
+      const actual = await appReconciler.observedContainerState(identifier);
+      // reachable and not running covers stopped AND gone; neither can write.
+      if (actual.reachable && !actual.indeterminate && !actual.running) continue;
     }
-    // reachable and not running covers stopped AND gone; neither can write.
-    if (actual.running) stillRunning.push(identifier);
+    refusals.push(STOP_REFUSALS[reason](identifier));
   }
-  if (stillRunning.length) {
-    throw new Error(`Refusing to touch ${appname}'s data: ${stillRunning.join(', ')} is still running`);
+  if (refusals.length) {
+    throw new Error(`Refusing to touch ${appname}'s data: ${refusals.join('; ')}`);
   }
 }
 
@@ -1003,6 +967,8 @@ async function runBackupTask(appname, backup, force, report) {
   let pausedSynced = [];
   // The app's lease's signal: a removal of the app stops the backup at its next step.
   let signal = null;
+  // The components this backup's stop held, released on every exit.
+  let heldIds = [];
   try {
     // backup is an app-scoped lease on the same key as install/remove/
     // reconcile, so it's mutually exclusive with them (no feature carve-out).
@@ -1096,8 +1062,9 @@ async function runBackupTask(appname, backup, force, report) {
 
     operationRegistry.throwIfPreempted(signal);
     report('Stopping application...\n');
-    await stopApplication(appname, report);
+    await stopApplication(appname, report, (ids) => { heldIds = ids; });
     await pauseUnlessStopped(5 * 1000, signal);
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.BACKUP_BEFORE_ARCHIVE, appname);
     // eslint-disable-next-line no-restricted-syntax
     for (const component of backup) {
       operationRegistry.throwIfPreempted(signal);
@@ -1150,7 +1117,7 @@ async function runBackupTask(appname, backup, force, report) {
     // Every component gets the stop hold back, the synced ones included: the
     // reconciler runs a component only where the election made this node the
     // writer, so a standby settles stopped and the elected primary comes back.
-    await startApplication(appname);
+    await startApplication(heldIds);
     report('Finalizing...\n');
     await serviceHelper.delay(5 * 1000);
     await resumeBackupSync(pausedSynced, report);
@@ -1164,7 +1131,7 @@ async function runBackupTask(appname, backup, force, report) {
     // this call owned the operation - an error path must never clear a foreign
     // operation's hold. startApplication settles on legitimate holds (operator
     // lock, controller), so this never force-starts.
-    if (taskToken) await startApplication(appname);
+    await startApplication(heldIds);
     // Owed back exactly as the run state above is: a failed operation must not
     // leave an app replicating nothing. Never throws, so it cannot replace the
     // error that brought us here.
@@ -1238,14 +1205,12 @@ async function appendRestoreTask(req, res) {
 
 /**
  * A restore that failed after clearing a component's appdata leaves that
- * directory neither copy. The component is held stopped, its synced folder
- * demoted to receiveonly so the partial copy is never offered to the peers, and
- * the rest of the app restarts on data the restore never touched.
- * @param {string} appname
+ * directory neither copy. The component is held stopped, and its synced folder
+ * demoted to receiveonly so the partial copy is never offered to the peers.
  * @param {Array<{identifier: string, folderId: ?string, synced: boolean}>} swaps components whose clear
  *   began, each synced one with the id of its syncthing folder as the instance's resources record it
  */
-async function holdPartialRestore(appname, swaps) {
+async function holdPartialRestore(swaps) {
   for (const swap of swaps) {
     if (swap.synced) {
       const { folderId } = swap;
@@ -1260,9 +1225,6 @@ async function holdPartialRestore(appname, swaps) {
     }
     appReconciler.setControllerDesired(swap.identifier, 'stopped', 'restore did not complete');
   }
-  const held = new Set(swaps.map((swap) => swap.identifier));
-  const others = (await componentIdentifiersFor(appname)).filter((identifier) => !held.has(identifier));
-  if (others.length) await appReconciler.drive(others, 'running');
 }
 
 /**
@@ -1314,9 +1276,9 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
   let taskToken = null;
   // The app's lease's signal: a removal of the app stops the restore at its next step.
   let signal = null;
+  // The components this restore's stop held, released on every exit.
+  let heldIds = [];
   const pausedSynced = [];
-  // Whether this call took the app down: only a stop it took is its to give back.
-  let stopped = false;
   // Components whose appdata clear has begun: until every unpack lands, their
   // directories are neither copy, and a failure in between holds them rather
   // than starting them on it.
@@ -1401,8 +1363,7 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
     }
     operationRegistry.throwIfPreempted(signal);
     report('Stopping application...\n');
-    await stopApplication(appname, report);
-    stopped = true;
+    await stopApplication(appname, report, (ids) => { heldIds = ids; });
     await pauseUnlessStopped(5 * 1000, signal);
 
     // The volumes each target replaces, each with the archive it reads.
@@ -1514,6 +1475,9 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         }
         swapsInFlight.push({ identifier: volume.identifier, folderId: folder?.id ?? null, synced: target.synced });
         // eslint-disable-next-line no-await-in-loop
+        await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.RESTORE_BEFORE_CLEAR, folder?.id ?? volume.identifier);
+        operationRegistry.throwIfPreempted(signal);
+        // eslint-disable-next-line no-await-in-loop
         const tarStatus = await appDataEntries.restoreAppData(volume.mount, volume.archivePath, target.comp, { signal });
         if (tarStatus.status === false) {
           operationRegistry.throwIfPreempted(signal);
@@ -1533,7 +1497,7 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
     swapsInFlight.length = 0;
     await pauseUnlessStopped(5 * 1000, signal);
     report('Starting application...\n');
-    await startApplication(appname);
+    await startApplication(heldIds);
 
     // Only a copy this task downloaded is its to remove. An uploaded or local
     // archive is the owner's restore point, and restoring from it must not
@@ -1571,13 +1535,10 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
     // start a component whose appdata it had begun to replace. Only a stop this
     // call took is its to give back - a refusal before it leaves the app as it
     // found it.
-    if (taskToken && stopped) {
-      if (swapsInFlight.length) {
-        await holdPartialRestore(appname, swapsInFlight);
-      } else {
-        await startApplication(appname);
-      }
-    }
+    if (swapsInFlight.length) await holdPartialRestore(swapsInFlight);
+    // A component whose appdata the restore had begun to replace stays down on the
+    // controller's word; the rest go back to what the reconciler says.
+    await startApplication(heldIds);
     // Owed back exactly as the run state above is: a failed operation must not
     // leave an app replicating nothing. Never throws, so it cannot replace the
     // error that brought us here.

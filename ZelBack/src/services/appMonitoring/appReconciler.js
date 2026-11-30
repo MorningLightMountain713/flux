@@ -2344,30 +2344,6 @@ async function awaitConvergence(ids, opts = {}) {
 }
 
 /**
- * Drive a set of components to a desired run-state THROUGH the reconciler and block
- * until they settle there — how an operation (backup/restore) that needs a container
- * actually stopped before its next step (then running again after) acts WITHOUT
- * touching Docker, so the reconciler stays the sole actuator. Sets the transient
- * operation hold, then reuses awaitConvergence (enqueue + await the settled verdict):
- * 'stopped' settles once the container is down, 'running' clears the hold and settles
- * once it is up — or legitimately held by a higher gate (e.g. the operator lock),
- * which is the correct end-state, so a backup never churns a start onto a deliberately
- * stopped app. The hold is transient: a crash drops it so an aborted operation's app
- * recovers rather than staying wrongly held down.
- *
- * @param {string[]} ids bare component identifiers
- * @param {'stopped'|'running'} state
- * @returns {Promise<{converged:boolean, failed:string[]}>}
- */
-async function drive(ids, state) {
-  ids.forEach((id) => {
-    if (state === 'stopped') operationDesired.set(id, 'stopped');
-    else operationDesired.delete(id);
-  });
-  return awaitConvergence(ids);
-}
-
-/**
  * Enqueue one APP's components, by app name — for callers that hold a name and
  * nothing else (the hourly sweep, boot recovery, reconnect, redeploy recovery).
  *
@@ -2943,7 +2919,6 @@ module.exports = {
   requestRestartOfComponents,
   enqueueDependents,
   awaitConvergence,
-  drive,
   setControllerDesired,
   clearControllerDesired,
   hasControllerOpinion,

@@ -118,6 +118,18 @@ describe('appOperations tests', () => {
     admissionControl.clear();
   });
 
+  // The reconciler's operation hold, recorded as calls of drive(ids, state): 'stopped'
+  // for each hold, 'released' for each release.
+  function stubHold({ stopped = true, refused = [] } = {}) {
+    const drive = sinon.stub();
+    sinon.stub(appReconciler, 'holdStopped').callsFake(async (ids) => {
+      drive(ids, 'stopped');
+      return { stopped, refused };
+    });
+    sinon.stub(appReconciler, 'releaseHold').callsFake(async (ids) => { drive(ids, 'released'); });
+    return drive;
+  }
+
   describe('updateAppGlobaly message type', () => {
     const params = (type) => ({
       appSpecification: {}, timestamp: 1, signature: 's', type, version: 1,
@@ -1602,7 +1614,7 @@ describe('appOperations tests', () => {
     });
   });
 
-  describe('the containers an app-wide start drives', () => {
+  describe('the containers an app-wide stop holds', () => {
     it('are this node\'s, named by its hosted instance whatever version the registry lists', async () => {
       const KEY = `c${'k'.repeat(52)}`;
       const install = installedRecord(await registeredSpec(await v9Spec({ name: 'myapp' }), { identity: IDENTITY }), {
@@ -1613,12 +1625,26 @@ describe('appOperations tests', () => {
       sinon.stub(deploymentProvider, 'buildDeployment').callsFake(async (record) => deploymentFor(record.spec, {
         identity: record.identity, componentKeys: record.componentKeys,
       }));
-      const drive = sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
+      const drive = stubHold();
+      sinon.stub(appReconciler, 'observedContainerState').resolves({
+        reachable: true, exists: true, running: false, indeterminate: false,
+      });
+      let held = null;
 
-      await appOperations.startApplication('myapp');
+      await appOperations.stopApplication('myapp', undefined, (ids) => { held = ids; });
 
       expect(deploymentProvider.buildDeployment.firstCall.args[0]).to.equal(install);
-      sinon.assert.calledOnceWithExactly(drive, [`${KEY}_${IDENTITY}`], 'running');
+      sinon.assert.calledOnceWithExactly(drive, [`${KEY}_${IDENTITY}`], 'stopped');
+      expect(held, 'told the caller what it holds').to.deep.equal([`${KEY}_${IDENTITY}`]);
+    });
+
+    // The release reads nothing, so a database that cannot answer still gives the app back.
+    it('are given back by exactly the identifiers the stop held, read from nowhere', async () => {
+      const drive = stubHold();
+
+      await appOperations.startApplication(['web_myapp']);
+
+      sinon.assert.calledOnceWithExactly(drive, ['web_myapp'], 'released');
     });
   });
 
@@ -2511,7 +2537,7 @@ describe('appOperations tests', () => {
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
       sinon.stub(deploymentProvider, 'buildDeployment').resolves(deployment);
       stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec({ name: appName }))));
-      const drive = sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
+      const drive = stubHold();
       sinon.stub(appReconciler, 'observedContainerState').resolves({
         reachable: true, exists: true, running: false, indeterminate: false,
       });
@@ -2718,7 +2744,7 @@ describe('appOperations tests', () => {
 
       expect(failure?.message).to.match(/archive for web is unreadable, not in gzip format/);
       sinon.assert.notCalled(restoreAppData);
-      expect(drive.calledWith(['web_myapp'], 'running'), 'the untouched app is started again').to.be.true;
+      expect(drive.calledWith(['web_myapp'], 'released'), 'the untouched app is started again').to.be.true;
     });
 
     it('holds still only the folders of the components named', async () => {
@@ -2833,7 +2859,7 @@ describe('appOperations tests', () => {
 
       expect(failure?.message).to.match(/download incomplete, got 400 of 1000 bytes/);
       sinon.assert.notCalled(restoreAppData);
-      expect(drive.calledWith(['web_myapp'], 'running'), 'the untouched app is started again').to.be.true;
+      expect(drive.calledWith(['web_myapp'], 'released'), 'the untouched app is started again').to.be.true;
     });
 
     it('keeps a local archive, and removes only the copy it downloaded', async () => {
@@ -2861,7 +2887,7 @@ describe('appOperations tests', () => {
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
       stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec({ name: 'myapp' }))));
       sinon.stub(deploymentProvider, 'buildDeployment').resolves(deployment);
-      const drive = sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
+      const drive = stubHold();
       sinon.stub(appReconciler, 'observedContainerState').resolves({
         reachable: true, exists: true, running: false, indeterminate: false,
       });
@@ -2883,7 +2909,7 @@ describe('appOperations tests', () => {
 
       expect(failure?.message, 'the caller is told the clear failed').to.match(/could not clear/i);
       expect(hold.calledWith('web_myapp', 'stopped'), 'the half-cleared component is held stopped').to.be.true;
-      const startedAgain = drive.getCalls().some((c) => c.args[1] === 'running' && c.args[0].includes('web_myapp'));
+      const startedAgain = drive.getCalls().some((c) => c.args[1] === 'released' && c.args[0].includes('web_myapp'));
       expect(startedAgain, 'a component whose appdata is neither copy was started').to.equal(false);
     });
   });
@@ -2997,10 +3023,8 @@ describe('appOperations tests', () => {
       const pauseFolder = sinon.stub(syncthingMonitorHelpers, 'setSyncthingFolderPaused').resolves('held');
       stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec({ name: 'bkapp' }))));
       sinon.stub(deploymentProvider, 'buildDeployment').resolves(composed);
-      sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
-      // The stop is proved against docker, not against the drive's verdict: the
-      // converge backstop answers 'provisional' and that is not counted, so
-      // `converged` is true of a container nobody has looked at.
+      stubHold();
+      // and docker reads each container stopped
       sinon.stub(appReconciler, 'observedContainerState').resolves({
         reachable: true, exists: true, running: false, indeterminate: false,
       });
@@ -3029,9 +3053,10 @@ describe('appOperations tests', () => {
     // whose deployment could not be BUILT, and reading either as "no synced
     // components" is what turned the gate off without saying so - archiving
     // whatever was on disk in the one case where least is known about the app.
-    // On Arcane the reconciler hands the stop to flux-shutdownd and its drive
-    // settles at the hand-off, while the daemon is still draining the app. The
-    // backup reads the containers only once the app's stopping gate has lifted.
+    // On Arcane the reconciler hands the stop to flux-shutdownd and its pass ends at
+    // the hand-off, while the daemon is still draining the app: the pass reads the
+    // container running. The backup reads it again once the app's stopping gate has
+    // lifted.
     it('waits out a flux-shutdownd drain before reading the containers', async () => {
       const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
@@ -3039,7 +3064,7 @@ describe('appOperations tests', () => {
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
       stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec({ name: 'bkapp' }))));
       sinon.stub(deploymentProvider, 'buildDeployment').resolves(deployment);
-      const drive = sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
+      const drive = stubHold({ stopped: false, refused: [{ identifier: 'comp1_bkapp', reason: 'running' }] });
       // The gate stands for two reads, and the container is up for exactly as long.
       const gate = sinon.stub(globalState, 'getAppShutdownPipelineState');
       gate.onCall(0).returns('stopping');
@@ -3063,7 +3088,7 @@ describe('appOperations tests', () => {
       expect(result, 'the backup must run once the drain has finished').to.be.true;
       sinon.assert.calledOnce(archiveAppData);
       expect(drive.calledWith(['comp1_bkapp'], 'stopped')).to.be.true;
-      expect(drive.calledWith(['comp1_bkapp'], 'running'), 'the hold is given back after the archive').to.be.true;
+      expect(drive.calledWith(['comp1_bkapp'], 'released'), 'the hold is given back after the archive').to.be.true;
     });
 
     it('refuses a backup it cannot resolve a deployment for, before stopping anything', async () => {
@@ -3107,10 +3132,8 @@ describe('appOperations tests', () => {
         sinon.stub(deploymentProvider, 'buildDeployment').resolves(composed);
         sinon.stub(syncthingFolderStateMachine, 'probeFolderSyncCompletion').resolves(probe);
         sinon.stub(syncthingMonitorHelpers, 'setSyncthingFolderPaused').resolves('held');
-        sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
-        // The stop is proved against docker, not against the drive's verdict: the
-        // converge backstop answers 'provisional' and that is not counted, so
-        // `converged` is true of a container nobody has looked at.
+        const drive = stubHold();
+        // and docker reads each container stopped
         sinon.stub(appReconciler, 'observedContainerState').resolves({
           reachable: true, exists: true, running: false, indeterminate: false,
         });
@@ -3125,7 +3148,9 @@ describe('appOperations tests', () => {
         const result = await pending;
         clock.restore();
         const said = reported.join('');
-        return { result, archiveAppData, said, drive: appReconciler.drive };
+        return {
+          result, archiveAppData, said, drive,
+        };
       }
 
       const behind = { status: { isSynced: false, globalBytes: 1000, inSyncBytes: 400, syncPercentage: 40 }, reason: 'ok' };
@@ -3205,12 +3230,13 @@ describe('appOperations tests', () => {
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
       stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec({ name: 'bkapp' }))));
       sinon.stub(deploymentProvider, 'buildDeployment').resolves(deployment);
-      // drive() awaits convergence but ANSWERS whether it happened. A component
-      // that ran out the converge backstop comes back unconverged, and archiving
-      // then reads a volume the app is still writing to.
-      const drive = sinon.stub(appReconciler, 'drive');
-      drive.withArgs(['comp1_bkapp'], 'stopped').resolves({ converged: false, failed: ['comp1_bkapp'] });
-      drive.withArgs(['comp1_bkapp'], 'running').resolves({ converged: true, failed: [] });
+      // The hold answers from the pass it causes; a component that pass left running
+      // is still up once any drain is over, and archiving would read a volume the app
+      // is still writing to.
+      const drive = stubHold({ stopped: false, refused: [{ identifier: 'comp1_bkapp', reason: 'running' }] });
+      sinon.stub(appReconciler, 'observedContainerState').resolves({
+        reachable: true, exists: true, running: true, indeterminate: false,
+      });
       sinon.stub(volumeService, 'listComponentVolumeMounts').resolves([{ replica: null, mount: '/vol' }]);
       const archiveAppData = sinon.stub(appDataEntries, 'archiveAppData').resolves({ status: true });
       sinon.stub(IOUtils, 'checkFileExists').resolves(false);
@@ -3224,7 +3250,7 @@ describe('appOperations tests', () => {
 
       expect(result).to.be.false;
       expect(archiveAppData.called, 'nothing may be archived from a volume still being written').to.be.false;
-      expect(drive.calledWith(['comp1_bkapp'], 'running'), 'and the app is given back').to.be.true;
+      expect(drive.calledWith(['comp1_bkapp'], 'released'), 'and the app is given back').to.be.true;
       expect(operationRegistry.isHeld('bkapp')).to.be.false;
     });
 
@@ -3250,10 +3276,8 @@ describe('appOperations tests', () => {
       sinon.stub(IOUtils, 'checkFileExists').resolves(false);
       sinon.stub(IOUtils, 'removeFile').resolves();
       const archiveAppData = sinon.stub(appDataEntries, 'archiveAppData').resolves({ status: true });
-      sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
-      // The stop is proved against docker, not against the drive's verdict: the
-      // converge backstop answers 'provisional' and that is not counted, so
-      // `converged` is true of a container nobody has looked at.
+      stubHold();
+      // and docker reads each container stopped
       sinon.stub(appReconciler, 'observedContainerState').resolves({
         reachable: true, exists: true, running: false, indeterminate: false,
       });
@@ -3281,10 +3305,8 @@ describe('appOperations tests', () => {
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
       stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec({ name: 'bkapp' }))));
       sinon.stub(deploymentProvider, 'buildDeployment').resolves(deployment);
-      const drive = sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
-      // The stop is proved against docker, not against the drive's verdict: the
-      // converge backstop answers 'provisional' and that is not counted, so
-      // `converged` is true of a container nobody has looked at.
+      const drive = stubHold();
+      // and docker reads each container stopped
       sinon.stub(appReconciler, 'observedContainerState').resolves({
         reachable: true, exists: true, running: false, indeterminate: false,
       });
@@ -3301,7 +3323,7 @@ describe('appOperations tests', () => {
 
       expect(result).to.be.false;
       expect(drive.calledWith(['comp1_bkapp'], 'stopped'), 'the backup must stop through the reconciler hold').to.be.true;
-      expect(drive.calledWith(['comp1_bkapp'], 'running'), 'the failed backup must give the hold back - the app must not stay stranded stopped').to.be.true;
+      expect(drive.calledWith(['comp1_bkapp'], 'released'), 'the failed backup must give the hold back - the app must not stay stranded stopped').to.be.true;
       expect(operationRegistry.isHeld('bkapp'), 'the backup lease must release on failure').to.be.false;
     });
 
@@ -3328,10 +3350,8 @@ describe('appOperations tests', () => {
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(composed);
       stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec({ name: 'bkapp' }))));
       sinon.stub(deploymentProvider, 'buildDeployment').resolves(composed);
-      const drive = sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
-      // The stop is proved against docker, not against the drive's verdict: the
-      // converge backstop answers 'provisional' and that is not counted, so
-      // `converged` is true of a container nobody has looked at.
+      const drive = stubHold();
+      // and docker reads each container stopped
       sinon.stub(appReconciler, 'observedContainerState').resolves({
         reachable: true, exists: true, running: false, indeterminate: false,
       });
@@ -3348,7 +3368,7 @@ describe('appOperations tests', () => {
       clock.restore();
 
       const started = drive.getCalls()
-        .filter((call) => call.args[1] === 'running')
+        .filter((call) => call.args[1] === 'released')
         .flatMap((call) => call.args[0]);
       expect(started, 'the synced component must get its hold back through the reconciler')
         .to.include('web_bkapp');
@@ -3357,10 +3377,8 @@ describe('appOperations tests', () => {
 
     it('never drives run-state when a foreign operation already holds the app', async () => {
       const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
-      const drive = sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
-      // The stop is proved against docker, not against the drive's verdict: the
-      // converge backstop answers 'provisional' and that is not counted, so
-      // `converged` is true of a container nobody has looked at.
+      const drive = stubHold();
+      // and docker reads each container stopped
       sinon.stub(appReconciler, 'observedContainerState').resolves({
         reachable: true, exists: true, running: false, indeterminate: false,
       });
@@ -3393,10 +3411,8 @@ describe('appOperations tests', () => {
         // resources, so the registration names its components.
         stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec({ name: 'bkapp' }))));
         stubInstanceResources();
-        sinon.stub(appReconciler, 'drive').resolves({ converged: true, failed: [] });
-        // The stop is proved against docker, not against the drive's verdict: the
-        // converge backstop answers 'provisional' and that is not counted, so
-        // `converged` is true of a container nobody has looked at.
+        stubHold();
+        // and docker reads each container stopped
         sinon.stub(appReconciler, 'observedContainerState').resolves({
           reachable: true, exists: true, running: false, indeterminate: false,
         });

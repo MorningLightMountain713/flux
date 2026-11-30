@@ -223,12 +223,10 @@ describe('appOperations application lifecycle tests', () => {
     };
 
     appReconcilerStub = {
-      drive: sinon.stub().resolves({ converged: true, failed: [] }),
+      holdStopped: sinon.stub().resolves({ stopped: true, refused: [] }),
+      releaseHold: sinon.stub().resolves(),
       setControllerDesired: sinon.stub(),
-      // The container is DOWN by default. A stop's convergence verdict does not
-      // establish that - the anti-hang backstop answers 'provisional' after five
-      // minutes and `converged` stays true - so the callers about to replace the
-      // volume ask docker itself.
+      // The container is DOWN by default, as docker reads it.
       observedContainerState: sinon.stub().resolves({
         reachable: true, exists: true, running: false, indeterminate: false,
       }),
@@ -300,7 +298,7 @@ describe('appOperations application lifecycle tests', () => {
       },
       './appUninstaller': { uninstallApplication: sinon.stub().resolves() },
       './componentProvisioner': { installComponent: sinon.stub().resolves() },
-      // No app is mid-drain: a stop reads its containers as soon as the drive settles.
+      // No app is mid-drain: a stop answers as soon as its hold's pass has run.
       '../utils/globalState': { getAppShutdownPipelineState: () => null },
       '../utils/appConstants': {
         localAppsInformation: 'test', globalAppsInformation: 'test', globalAppsInstallingErrorsLocations: 'test', appsFolder: APPS_FOLDER,
@@ -431,18 +429,21 @@ describe('appOperations application lifecycle tests', () => {
     expect(identifier.includes('_'), 'a real container identifier must contain it').to.be.true;
   }
 
-  // backup/restore drive run-state THROUGH the reconciler (the sole actuator) via
-  // appReconciler.drive() — they never touch Docker. A single component resolves to
-  // itself (no spec lookup); a whole app expands to every component identifier.
+  // A backup or restore stops an app through the reconciler (the sole actuator),
+  // which holds its containers stopped, and gives them back by releasing the hold;
+  // neither touches Docker. A single component resolves to itself (no spec lookup);
+  // a whole app expands to every component identifier.
   describe('stopApplication', () => {
-    it('should drive a single component to stopped through the reconciler', async () => {
+    it('holds a single component stopped through the reconciler', async () => {
       const { deployment } = await twoComponentApp();
       const [[, web]] = deployment.componentEntries();
       assertNameSplitsFromIdentifier(deployment.appName, web.identifier);
+      let held = null;
 
-      await appOperations.stopApplication(web.identifier);
+      await appOperations.stopApplication(web.identifier, undefined, (ids) => { held = ids; });
 
-      sinon.assert.calledOnceWithExactly(appReconcilerStub.drive, [web.identifier], 'stopped');
+      sinon.assert.calledOnceWithExactly(appReconcilerStub.holdStopped, [web.identifier]);
+      expect(held, 'told the caller what it holds, to release on every exit').to.deep.equal([web.identifier]);
       sinon.assert.notCalled(dockerServiceStub.appDockerStop);
     });
 
@@ -455,13 +456,8 @@ describe('appOperations application lifecycle tests', () => {
       sinon.assert.notCalled(installedByName);
     });
 
-    // These two used to assert that a failure here was logged and swallowed.
-    // It is raised now, and deliberately: both callers are backup and restore,
-    // which call this immediately before reading or replacing the volume. A
-    // swallowed failure told them the app was down when it was not, and a
-    // container still writing had its data archived or overwritten underneath
-    // it. The throw reaches each caller's catch, which restarts the app and
-    // releases the lease.
+    // Both callers read or replace the volume next, so a stop that cannot be
+    // established is raised, and nothing is held.
     it('refuses the whole app rather than reporting it stopped, when its specs are not found', async () => {
       installedByName.resolves(null);
 
@@ -470,28 +466,13 @@ describe('appOperations application lifecycle tests', () => {
 
       expect(raised, 'a caller about to touch the volume must not be told this succeeded').to.be.an('Error');
       expect(raised.message).to.equal('Application not found');
-      sinon.assert.notCalled(appReconcilerStub.drive);
+      sinon.assert.notCalled(appReconcilerStub.holdStopped);
     });
 
-    // CONVERGENCE IS NOT THE FACT THESE CALLERS NEED. awaitConvergence counts
-    // only the 'failed' verdict; the anti-hang backstop answers 'provisional'
-    // after convergeBackstopMs (five minutes) and that is not counted, so
-    // `converged` comes back true. Five minutes is nothing against a stop - the
-    // stopping lease is held for its duration, legitimately hours under a
-    // graceful drain - so 'provisional' ordinarily means STILL STOPPING.
-    it('proves the container is down with docker, not with the convergence verdict', async () => {
+    it('refuses, naming the component, when docker still reads it running after the pass', async () => {
       const { deployment } = await twoComponentApp();
       const [[, web]] = deployment.componentEntries();
-
-      await appOperations.stopApplication(web.identifier);
-
-      sinon.assert.calledWith(appReconcilerStub.observedContainerState, web.identifier);
-    });
-
-    it('refuses when docker says the container is still running, though the drive converged', async () => {
-      const { deployment } = await twoComponentApp();
-      const [[, web]] = deployment.componentEntries();
-      appReconcilerStub.drive.resolves({ converged: true, failed: [] });
+      appReconcilerStub.holdStopped.resolves({ stopped: false, refused: [{ identifier: web.identifier, reason: 'running' }] });
       appReconcilerStub.observedContainerState.resolves({
         reachable: true, exists: true, running: true, indeterminate: false,
       });
@@ -500,73 +481,42 @@ describe('appOperations application lifecycle tests', () => {
       await appOperations.stopApplication(web.identifier).catch((error) => { raised = error; });
 
       expect(raised, 'a container still writing must not have its volume replaced').to.be.an('Error');
-      expect(raised.message).to.contain('is still running');
+      expect(raised.message).to.contain(`${web.identifier} is still running`);
     });
 
-    // A container that is draining answers "running", so it refuses at once
-    // rather than spending the daemon budget. The wait exists for a daemon that
-    // cannot answer, not for a container that is taking its time.
-    it('does not wait on a container that is merely still stopping', async () => {
+    // On Arcane the pass hands the stop to flux-shutdownd and reads the container
+    // still draining; once the drain is over docker reads it down.
+    it('takes a component the pass read running once docker reads it down', async () => {
       const { deployment } = await twoComponentApp();
       const [[, web]] = deployment.componentEntries();
-      appReconcilerStub.observedContainerState.resolves({
-        reachable: true, exists: true, running: true, indeterminate: false,
-      });
-
-      await appOperations.stopApplication(web.identifier).catch(() => {});
-
-      sinon.assert.calledOnce(appReconcilerStub.observedContainerState);
-    });
-
-    // "I asked, and the container is up" and "docker did not answer" are
-    // different facts, and only one of them is about the container. A dockerd
-    // restart clears in seconds, so it is waited out - bounded, and then refused
-    // as what it is rather than as a container that refused to stop.
-    it('waits out a daemon that cannot answer, then refuses naming the daemon', async () => {
-      const { deployment } = await twoComponentApp();
-      const [[, web]] = deployment.componentEntries();
-      appReconcilerStub.observedContainerState.resolves({ reachable: false });
-      const progress = [];
-
-      let raised = null;
-      await appOperations.stopApplication(web.identifier, (line) => { progress.push(line); })
-        .catch((error) => { raised = error; });
-
-      expect(raised).to.be.an('Error');
-      expect(raised.message).to.contain('docker never became able to answer');
-      expect(raised.message, 'never blamed on the container').to.not.contain('did not stop');
-      expect(appReconcilerStub.observedContainerState.callCount, 'bounded, not forever').to.equal(12);
-      expect(progress.length, 'a 200 already went out, so silence risks the connection').to.equal(11);
-    });
-
-    // The daemon answered but that one inspect failed - docker is fine and the
-    // run-state is unknown. Unknown is not down.
-    it('waits out an indeterminate answer rather than reading it as stopped', async () => {
-      const { deployment } = await twoComponentApp();
-      const [[, web]] = deployment.componentEntries();
-      appReconcilerStub.observedContainerState.resolves({
-        reachable: true, exists: true, running: false, indeterminate: true,
-      });
-
-      let raised = null;
-      await appOperations.stopApplication(web.identifier).catch((error) => { raised = error; });
-
-      expect(raised, 'an unknown run-state must not read as down').to.be.an('Error');
-      expect(raised.message).to.contain('docker never became able to answer');
-    });
-
-    // A container docker confirms is gone cannot write either.
-    it('accepts a container docker confirms is gone', async () => {
-      const { deployment } = await twoComponentApp();
-      const [[, web]] = deployment.componentEntries();
-      appReconcilerStub.observedContainerState.resolves({
-        reachable: true, exists: false, running: false, indeterminate: false,
-      });
+      appReconcilerStub.holdStopped.resolves({ stopped: false, refused: [{ identifier: web.identifier, reason: 'running' }] });
 
       await appOperations.stopApplication(web.identifier);
+
+      sinon.assert.calledWith(appReconcilerStub.observedContainerState, web.identifier);
     });
 
-    it('should drive all components of a whole app to stopped', async () => {
+    // Nothing waits past the pass the hold causes: the operator retries.
+    [
+      ['unavailable', 'docker is not answering for'],
+      ['busy', 'while another app operation runs on this node'],
+      ['nodeStarting', 'while this node is starting'],
+    ].forEach(([reason, said]) => {
+      it(`refuses at once, saying why, when the hold answers ${reason}`, async () => {
+        const { deployment } = await twoComponentApp();
+        const [[, web]] = deployment.componentEntries();
+        appReconcilerStub.holdStopped.resolves({ stopped: false, refused: [{ identifier: web.identifier, reason }] });
+
+        let raised = null;
+        await appOperations.stopApplication(web.identifier).catch((error) => { raised = error; });
+
+        expect(raised).to.be.an('Error');
+        expect(raised.message).to.contain(said);
+        sinon.assert.notCalled(appReconcilerStub.observedContainerState);
+      });
+    });
+
+    it('should hold all components of a whole app stopped', async () => {
       const { spec, deployment } = await twoComponentApp();
       installedByName.resolves(installedRecord(await registeredSpec(spec)));
 
@@ -576,7 +526,7 @@ describe('appOperations application lifecycle tests', () => {
       // container-identifier rule — `<component>_<app>` for an unqualified identity.
       const identifiers = deployment.componentEntries().map(([, comp]) => comp.identifier);
       expect(identifiers, 'the real container-naming rule').to.deep.equal(['web_testapp', 'api_testapp']);
-      sinon.assert.calledOnceWithExactly(appReconcilerStub.drive, identifiers, 'stopped');
+      sinon.assert.calledOnceWithExactly(appReconcilerStub.holdStopped, identifiers);
 
       // The row handed to the (stubbed) provider must answer what the real
       // toDeployments reads off it: the encryption flag it branches on, the
@@ -595,46 +545,37 @@ describe('appOperations application lifecycle tests', () => {
     it('raises a reconciler failure rather than reporting the component stopped', async () => {
       const { deployment } = await twoComponentApp();
       const [[, web]] = deployment.componentEntries();
-      appReconcilerStub.drive.rejects(new Error('converge failed'));
+      appReconcilerStub.holdStopped.rejects(new Error('hold failed'));
 
       let raised = null;
       await appOperations.stopApplication(web.identifier).catch((error) => { raised = error; });
 
       expect(raised, 'the reconciler could not answer, so nothing may act as though it did').to.be.an('Error');
-      expect(raised.message).to.equal('converge failed');
+      expect(raised.message).to.equal('hold failed');
     });
   });
 
   describe('startApplication', () => {
-    it('should drive a single component to running through the reconciler', async () => {
-      const { deployment } = await twoComponentApp();
-      const [[, web]] = deployment.componentEntries();
-      assertNameSplitsFromIdentifier(deployment.appName, web.identifier);
+    it('releases exactly the components given, reading nothing', async () => {
+      await appOperations.startApplication(['web_testapp', 'api_testapp']);
 
-      await appOperations.startApplication(web.identifier);
-
-      sinon.assert.calledOnceWithExactly(appReconcilerStub.drive, [web.identifier], 'running');
+      sinon.assert.calledOnceWithExactly(appReconcilerStub.releaseHold, ['web_testapp', 'api_testapp']);
+      sinon.assert.notCalled(installedByName);
       sinon.assert.notCalled(dockerServiceStub.appDockerStart);
     });
 
-    it('should drive all components of a whole app to running', async () => {
-      const { spec, deployment } = await twoComponentApp();
-      installedByName.resolves(installedRecord(await registeredSpec(spec)));
+    it('releases nothing when nothing was held', async () => {
+      await appOperations.startApplication([]);
 
-      await appOperations.startApplication(spec.name);
-
-      const identifiers = deployment.componentEntries().map(([, comp]) => comp.identifier);
-      expect(identifiers, 'the real container-naming rule').to.deep.equal(['web_testapp', 'api_testapp']);
-      sinon.assert.calledOnceWithExactly(appReconcilerStub.drive, identifiers, 'running');
+      sinon.assert.notCalled(appReconcilerStub.releaseHold);
     });
 
-    it('should log error and not drive when app not found', async () => {
-      installedByName.resolves(null);
+    it('logs a release that fails, and does not throw', async () => {
+      appReconcilerStub.releaseHold.rejects(new Error('release failed'));
 
-      await appOperations.startApplication('testapp');
+      await appOperations.startApplication(['web_testapp']);
 
       sinon.assert.calledOnce(logStub.error);
-      sinon.assert.notCalled(appReconcilerStub.drive);
     });
   });
 });

@@ -9,7 +9,7 @@ const path = require('path');
 // is an explicit, named exception. This guard greps the whole services tree and fails
 // if any appDockerStart/Stop/Restart/Kill call — or raw dockerode start/stop/restart/
 // kill — appears outside the allowlist. A new offender means: route it through the
-// reconciler (set durable/operation intent + enqueue, or drive()), don't actuate Docker
+// reconciler (set durable/operation intent + enqueue, or holdStopped), don't actuate Docker
 // directly. If the authority surface legitimately changes, update the expected counts
 // here ON PURPOSE — that conscious edit is the point.
 //

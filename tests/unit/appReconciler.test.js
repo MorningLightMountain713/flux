@@ -1347,7 +1347,7 @@ describe('appReconciler tests', () => {
 
       it('is remembered once the stop for an operation hold is made', async () => {
         running();
-        await appReconciler.drive(['www_app'], 'stopped');
+        await appReconciler.holdStopped(['www_app']);
         expect(stubs.dockerService.appDockerStop.calledOnceWith('www_app')).to.be.true;
         const marked = stubs.appsRuntimeState.setStoppedByReconciler.withArgs('www_app', true);
         expect(marked.calledOnce).to.be.true;
@@ -2187,7 +2187,7 @@ describe('appReconciler tests', () => {
       });
 
       // backup/restore do NOT freeze the reconciler — they hold run-state through
-      // the transient operationDesired (drive()), so the reconciler keeps actuating.
+      // the transient operation hold (holdStopped), so the reconciler keeps actuating.
       // The lease alone must never strand a component.
       ['backup', 'restore'].forEach((type) => {
         it(`keeps actuating while a ${type} lease is held (run-state is held via drive, not the lease)`, async () => {
@@ -2201,10 +2201,10 @@ describe('appReconciler tests', () => {
       // hold, the reconciler keeps it stopped and never recreates a missing
       // container (the desired-false short-circuit runs before the recreate path),
       // so it cannot race the volume work.
-      it('holds a driven component stopped and does not recreate it when missing during a backup', async () => {
+      it('holds a component stopped and does not recreate it when missing during a backup', async () => {
         operationRegistry.acquire('app', 'backup', 'test');
         stubs.dockerService.dockerContainerInspect.resolves(null); // docker's list has no match: confirmed absent
-        await appReconciler.drive(['www_app'], 'stopped');
+        await appReconciler.holdStopped(['www_app']);
         expect(stubs.dockerService.appDockerStart.called).to.be.false;
         expect(stubs.containerHealthMonitor.recreateMissingContainers.called).to.be.false;
         expect(stubs.appUninstaller.uninstallApplication.called).to.be.false;
@@ -2459,51 +2459,68 @@ describe('appReconciler tests', () => {
     });
   });
 
-  // An in-flight operation (backup/restore) drives a component to a desired
-  // run-state THROUGH the reconciler (the sole actuator) via drive(), which sets a
-  // transient hold (operationDesired) and awaits convergence — it never calls
-  // Docker itself.
-  describe('drive (operation run-state hold)', () => {
-    it('drives a running component to stopped and resolves converged', async () => {
-      stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });
-      const result = await appReconciler.drive(['www_app'], 'stopped');
-      expect(result.converged).to.be.true;
+  // A backup or restore holds its components stopped THROUGH the reconciler (the
+  // sole actuator) and answers from the pass the hold causes; releasing the hold
+  // gives each component back to what its other inputs say. Neither calls Docker.
+  describe('the operation hold (holdStopped, releaseHold)', () => {
+    // A container that runs until the reconciler stops it.
+    const runsUntilStopped = () => {
+      let up = true;
+      stubs.dockerService.appDockerStop.callsFake(async () => { up = false; });
+      stubs.dockerService.dockerContainerInspect.callsFake(async () => (up
+        ? { State: { Running: true, Status: 'running', ExitCode: 0 } }
+        : { State: { Running: false, Status: 'exited', ExitCode: 0 } }));
+    };
+
+    it('stops a running component and answers it stopped', async () => {
+      runsUntilStopped();
+      const result = await appReconciler.holdStopped(['www_app']);
+      expect(result).to.deep.equal({ stopped: true, refused: [] });
       expect(stubs.dockerService.appDockerStop.calledOnceWith('www_app')).to.be.true;
-      expect(stubs.appInspector.stopAppMonitoring.calledOnceWith('www_app', false)).to.be.true;
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
+      expect(appReconciler.isOperationHeld('www_app')).to.be.true;
     });
 
-    it('keeps a held component stopped on a later reconcile (transient hold persists)', async () => {
+    it('refuses, naming the component, when the pass leaves it running', async () => {
+      stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });
+      const result = await appReconciler.holdStopped(['www_app']);
+      expect(result).to.deep.equal({ stopped: false, refused: [{ identifier: 'www_app', reason: 'running' }] });
+      expect(appReconciler.isOperationHeld('www_app'), 'the hold stays whatever the answer').to.be.true;
+    });
+
+    it('keeps a held component stopped on a later reconcile', async () => {
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 0 } });
-      await appReconciler.drive(['www_app'], 'stopped');
+      await appReconciler.holdStopped(['www_app']);
       stubs.dockerService.appDockerStart.resetHistory();
       await appReconciler.reconcile('www_app');
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
     });
 
-    it('drives a held component back to running once the hold is released', async () => {
+    it('starts a held component again once the hold is released', async () => {
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 0 } });
-      await appReconciler.drive(['www_app'], 'stopped');
-      const result = await appReconciler.drive(['www_app'], 'running');
-      expect(result.converged).to.be.true;
+      await appReconciler.holdStopped(['www_app']);
+      await appReconciler.releaseHold(['www_app']);
+      await appReconciler.reconcile('www_app');
+      expect(appReconciler.isOperationHeld('www_app')).to.be.false;
       expect(stubs.dockerService.appDockerStart.calledOnceWith('www_app')).to.be.true;
     });
 
-    it('settles a running drive to stopped on a standby the controller holds down (an operation hold given back starts nothing the election did not choose)', async () => {
+    it('starts nothing the election did not choose when the hold on a standby is released', async () => {
       await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
       appReconciler.setControllerDesired('db_app', 'stopped', 'masterSlave standby');
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 0 } });
-      await appReconciler.drive(['db_app'], 'stopped');
-      const result = await appReconciler.drive(['db_app'], 'running');
-      expect(result.converged).to.be.true;
+      await appReconciler.holdStopped(['db_app']);
+      await appReconciler.releaseHold(['db_app']);
+      await appReconciler.reconcile('db_app');
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
     });
 
-    it('settles a driveRunning to stopped when the operator lock still holds (no churn start)', async () => {
+    it('starts nothing the operator stopped when the hold is released', async () => {
       stubs.appsRuntimeState.isOperatorStopped.resolves(true);
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 0 } });
-      const result = await appReconciler.drive(['www_app'], 'running');
-      expect(result.converged).to.be.true;
+      await appReconciler.holdStopped(['www_app']);
+      await appReconciler.releaseHold(['www_app']);
+      await appReconciler.reconcile('www_app');
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
     });
   });
