@@ -561,6 +561,23 @@ describe('appOperations tests', () => {
       expect(operationRegistry.isHeld('myapp')).to.be.false;
     });
 
+    it('tears nothing down when the node cannot hold the app, and tells the caller', async () => {
+      sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(await oneComponentDeployment('myapp', 'frontend', { image: 'myrepo/app:v1' }));
+      sinon.stub(componentProvisioner, 'verifyComponentImage').resolves();
+      sinon.stub(contentSlotService, 'stageComponentContent').resolves();
+      const reclaiming = sinon.stub(hwRequirements, 'checkNodeResourcesReclaiming').rejects(new Error('Insufficient RAM: needs 4096 MB'));
+      const uninstallComponent = sinon.stub(appUninstaller, 'uninstallComponent').resolves();
+      sinon.stub(appReconciler, 'enqueueApp');
+      const messages = [];
+
+      await appOperations.redeployComponent('myapp', 'frontend', { onStatus: (msg) => messages.push(msg) });
+
+      sinon.assert.calledOnceWithExactly(reclaiming, sinon.match.object, { excludeApp: 'myapp' });
+      sinon.assert.notCalled(uninstallComponent);
+      expect(messages.find((msg) => msg && msg.status === 'error')?.data?.message).to.include('Insufficient RAM');
+      expect(operationRegistry.isHeld('myapp')).to.be.false;
+    });
+
     // A same-spec redeploy reinstalls the identical component, so its port set never
     // changes. Both the teardown and the reinstall must leave the app's ufw/UPnP rules
     // in place (skipPorts) — no firewall flap, no UPnP re-map churn.
@@ -578,9 +595,8 @@ describe('appOperations tests', () => {
       const freshDeployment = await oneComponentDeployment('myapp', 'frontend', { image: 'myrepo/app:v1' });
       sinon.stub(deploymentProvider, 'buildDeployment').resolves(freshDeployment);
       sinon.stub(hwRequirements, 'checkNodeResources').resolves();
-      // The redeploy/update path uses the reclaiming variant: these run AFTER
-      // the containers are gone, so a shortfall leaves a paid app destroyed and
-      // free session capacity must never be what causes one.
+      // The redeploy path uses the reclaiming variant: free session capacity must
+      // never be what refuses a paid app's redeploy.
       const reclaiming = sinon.stub(hwRequirements, 'checkNodeResourcesReclaiming').resolves();
       const uninstallComponent = sinon.stub(appUninstaller, 'uninstallComponent').resolves();
       const installComponent = sinon.stub(componentProvisioner, 'installComponent').resolves();
@@ -655,9 +671,12 @@ describe('appOperations tests', () => {
   });
 
   describe('redeployApplication pre-teardown dependency check', () => {
+    let reclaiming;
 
     beforeEach(() => {
       operationRegistry.clear();
+      // the node can hold the app, unless a case says otherwise
+      reclaiming = sinon.stub(hwRequirements, 'checkNodeResourcesReclaiming').resolves(true);
     });
 
     // A rebuilt app starts, and boot has yet to decide whether this one may.
@@ -711,6 +730,27 @@ describe('appOperations tests', () => {
       expect(uninstallComponent.called, 'must NOT tear down the old version when a dependency is missing').to.be.false;
       expect(uninstallApplication.called, 'and must NOT destroy the app').to.be.false;
       expect(enqueue.calledOnceWith('myapp')).to.be.true;
+      expect(operationRegistry.isHeld('myapp')).to.be.false;
+    });
+
+    it('tears nothing down when the node cannot hold the app', async () => {
+      sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(
+        await oneComponentDeployment('myapp', 'frontend', { image: 'myrepo/app:v1' }),
+      );
+      sinon.stub(componentProvisioner, 'verifyComponentImage').resolves();
+      sinon.stub(serviceHelper, 'delay').resolves();
+      stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec())));
+      sinon.stub(relationshipResolver, 'checkAppDependencyRequirements').resolves();
+      reclaiming.rejects(new Error('Insufficient RAM: needs 4096 MB'));
+      const uninstallComponent = sinon.stub(appUninstaller, 'uninstallComponent').resolves();
+      const uninstallApplication = sinon.stub(appUninstaller, 'uninstallApplication').resolves();
+      sinon.stub(appReconciler, 'enqueueApp');
+
+      await appOperations.redeployApplication('myapp', { onStatus: () => {} });
+
+      sinon.assert.calledWith(reclaiming, sinon.match.object, { excludeApp: 'myapp' });
+      expect(uninstallComponent.called, 'the old version was torn down').to.equal(false);
+      expect(uninstallApplication.called, 'the app was removed').to.equal(false);
       expect(operationRegistry.isHeld('myapp')).to.be.false;
     });
 

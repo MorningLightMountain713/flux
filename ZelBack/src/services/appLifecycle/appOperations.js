@@ -231,6 +231,13 @@ async function redeployComponentHolding(appName, componentName, options, op) {
       await contentSlotService.stageComponentContent(deployComp, { appName });
     }
 
+    // And the node can hold the app as it is, its own share left out, before any
+    // container comes down: one it cannot leaves the app running untouched.
+    for (const deployment of deployments) {
+      // eslint-disable-next-line no-await-in-loop
+      await hwRequirements.checkNodeResourcesReclaiming(deployment, { excludeApp: appName });
+    }
+
     for (const deployComp of targets) {
       operationRegistry.throwIfPreempted(op.signal);
       if (createVolumes) {
@@ -260,8 +267,6 @@ async function redeployComponentHolding(appName, componentName, options, op) {
       const install = await appRecords.hostedInstances().byName(appName);
       // eslint-disable-next-line no-await-in-loop
       const freshDeployment = await deploymentProvider.buildDeployment(install, { replica: deployComp.replica ?? null });
-      // eslint-disable-next-line no-await-in-loop
-      await hwRequirements.checkNodeResourcesReclaiming(freshDeployment, { excludeApp: appName });
 
       status(`Installing ${deployComp.identifier}...`);
       // eslint-disable-next-line no-await-in-loop
@@ -405,6 +410,12 @@ async function redeployApplicationHolding(appName, options, op) {
       return;
     }
     await relationshipResolver.checkAppDependencyRequirements(preTeardownSpec);
+    // And the node can hold the app as it is, its own share left out, before any
+    // container comes down: one it cannot leaves the app running untouched.
+    for (const deployment of deployments) {
+      // eslint-disable-next-line no-await-in-loop
+      await hwRequirements.checkNodeResourcesReclaiming(deployment, { excludeApp: appName });
+    }
 
     // Roll ONE identity at a time: tear down and rebuild its components while a
     // co-located sibling keeps serving — the whole-app redeploy is a rolling
@@ -474,8 +485,6 @@ async function redeployApplicationHolding(appName, options, op) {
       if (!freshDeployment) {
         throw new Error(`Application ${appName} deployment not found after requirement check`);
       }
-      // eslint-disable-next-line no-await-in-loop
-      await hwRequirements.checkNodeResourcesReclaiming(freshDeployment, { excludeApp: appName });
 
       // Re-seed telemetry routing before recreating containers, in case the
       // redeploy carries a rotated sink (or dropped telemetry entirely).
