@@ -30,6 +30,7 @@ const { signMessage } = require('../../ZelBack/src/services/verificationHelper')
 const { requireMongo } = require('./dbTestHelper');
 const { asConfig } = require('./fixtures/config');
 const { v8Spec, registeredSpec } = require('./fixtures/fluxSpec');
+const { installedRecord } = require('./fixtures/appRecords');
 const appRecords = require('../../ZelBack/src/services/appDatabase/appRecords');
 
 const insertUsers = [
@@ -777,24 +778,26 @@ describe('verificationHelperUtils tests', () => {
         loginPhrase: '1623904359736pja76q7y68deb4264olbml6o8gyhot2yvj5oevgv9k2',
         signature: 'H4lWS4PcrR1tMo8RCLzeYYrd042tsJC9PteIKZvn091ZAYE4K9ydfri8M1KKWe905NHdS4LPPsClqvA4nY/G+II=',
       };
+      // PolkadotNode installed on this node for `owner`, as the install records it.
       const installLocally = async (owner) => {
         const database = dbHelper.databaseConnection().db(config.database.appslocal.database);
-        const collection = config.database.appslocal.collections.appsInformation;
-        await database.collection(collection).deleteMany({});
-        await dbHelper.insertOneToDatabase(database, collection, { name: 'PolkadotNode', owner });
+        await database.collection(config.database.appslocal.collections.appsInformation).deleteMany({});
+        await appRecords.hostedInstances().put(installedRecord(await registeredSpec(
+          await v8Spec({ name: 'PolkadotNode', owner }), { hash: 'h-polkadot-installed', height: 1, identity: POLKADOT_IDENTITY },
+        )));
       };
 
       // The registry names this identity the owner; the install on this node was
       // made for someone else, because the name was released and registered again.
       it('refuses the registry owner, whose files these are not', async () => {
-        await installLocally('1previousOwnerOfThisNameXXXXXXXXXXXX');
+        await installLocally('1E1NSwDHtvCziYP4CtgiDMcgvgZL64PhkR');
         expect(await verificationHelperUtils.verifyAppOwnerOrFluxTeamSession(ownerAuth, 'PolkadotNode')).to.be.false;
       });
 
       it('still admits the owner it was installed for, and the flux team', async () => {
         await installLocally('1KPKzyp9VyB9ouAA4spZ48x8g32sxLVK6W');
         expect(await verificationHelperUtils.verifyAppOwnerOrFluxTeamSession(ownerAuth, 'PolkadotNode')).to.be.true;
-        await installLocally('1previousOwnerOfThisNameXXXXXXXXXXXX');
+        await installLocally('1E1NSwDHtvCziYP4CtgiDMcgvgZL64PhkR');
         expect(await verificationHelperUtils.verifyAppOwnerOrFluxTeamSession(teamAuth, 'PolkadotNode')).to.be.true;
       });
     });

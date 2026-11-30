@@ -11,8 +11,8 @@ const signatureVerifier = require('./signatureVerifier');
 const { sessionOf } = require('./utils/privileges');
 const dbHelper = require('./dbHelper');
 const configManager = require('./utils/configManager');
-const { appNameRegex } = require('./utils/appIdentity');
 const appsRepository = require('./appDatabase/appsRepository');
+const appRecords = require('./appDatabase/appRecords');
 
 /**
  * The Flux ID this node's operator administers it with, or null when the node
@@ -298,16 +298,7 @@ async function verifyAppOwnerSession(zelidauth, appName, identity = null) {
  * @returns {Promise<boolean>}
  */
 async function ownsInstalledApp(zelid, appName) {
-  const database = dbHelper.databaseConnection().db(config.get('database.appslocal.database'));
-  const collection = config.get('database.appslocal.collections.appsInformation');
-  const installed = await dbHelper.findOneInDatabase(
-    database,
-    collection,
-    // A name shaped like a legacy container identifier is matched exactly, as
-    // the registry lookup does.
-    { name: /^(flux|zel)/.test(appName) ? appName : appNameRegex(appName) },
-    { projection: { _id: 0, owner: 1 } },
-  );
+  const installed = await appRecords.hostedInstances().byName(appName);
   return !installed || installed.owner === zelid;
 }
 
