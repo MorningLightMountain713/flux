@@ -138,9 +138,11 @@ async function registrationOf(installed) {
  *
  * @param {{name: string, replica: string|null}} row
  * @param {{isAppIdentity: Function, appIdentityFromUuid: Function}} spec
+ * @param {string|null} [heldToken] The lease a held row's move keeps; the plan
+ *   takes it rather than a new one, and leaves it held when the row is not planned.
  * @returns {Promise<object>}
  */
-async function planRow(row, { isAppIdentity, appIdentityFromUuid }) {
+async function planRow(row, { isAppIdentity, appIdentityFromUuid }, heldToken = null) {
   const { name, replica } = row;
   let installed = await appRecords.hostedInstances().byReplica(name, replica);
   if (!installed) return { name, replica, skipped: 'the row cannot be read yet' };
@@ -152,7 +154,7 @@ async function planRow(row, { isAppIdentity, appIdentityFromUuid }) {
     installed = await appRecords.hostedInstances().byReplica(name, replica);
   }
   const to = appIdentityFromUuid(registration.uuid);
-  const token = operationRegistry.acquire(name, 'move', 'appIdentityMove', `moving ${name} onto ${to}`);
+  const token = heldToken ?? operationRegistry.acquire(name, 'move', 'appIdentityMove', `moving ${name} onto ${to}`);
   if (!token) return { name, replica, skipped: 'held by another operation' };
   try {
     const former = await deploymentProvider.buildDeployment(installed, { replica });
@@ -163,7 +165,7 @@ async function planRow(row, { isAppIdentity, appIdentityFromUuid }) {
       name, replica, installed, registration, from: installed.identity, to, former, next, token,
     };
   } catch (error) {
-    operationRegistry.release(name, token);
+    if (!heldToken) operationRegistry.release(name, token);
     return { name, replica, skipped: `its deployment cannot be built: ${error.message}` };
   }
 }
@@ -375,6 +377,7 @@ function hold(plan, results, error) {
  * @returns {Promise<{moved: object[], deferred: object[], held: object[]}>}
  */
 async function retryHeldApps() {
+  if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
   const results = { moved: [], deferred: [], held: [] };
   if (held.size === 0) return results;
@@ -383,7 +386,7 @@ async function retryHeldApps() {
   for (const [key, stale] of [...held]) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      const plan = await planRow({ name: stale.name, replica: stale.replica }, spec);
+      const plan = await planRow({ name: stale.name, replica: stale.replica }, spec, stale.token);
       if (plan.done) {
         operationRegistry.release(stale.name, stale.token);
         held.delete(key);
