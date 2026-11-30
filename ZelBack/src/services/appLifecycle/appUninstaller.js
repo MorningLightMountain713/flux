@@ -1214,8 +1214,8 @@ async function driveOwedTeardown(ref) {
 // nor drop it to boot recovery (an owed record only re-drives at restart, so the app
 // would run un-condemned until then); instead we WAIT bounded for the lease to clear -
 // the acquire succeeding is the concrete signal the start settled, never a fixed guess.
-// Returns the lease token, or null if nothing settled within the budget (pathological:
-// a leaked/stuck transition, force-released by its own TTL eventually).
+// Returns the lease token, or null if nothing settled within the budget (a stuck
+// transition): the teardown stays owed and is driven again.
 const REMOVING_LEASE_WAIT_MS = 5000;
 const REMOVING_LEASE_POLL_MS = 100;
 async function acquireRemovingLease(dockerName, identifier) {
