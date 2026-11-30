@@ -127,7 +127,11 @@ async function createAppVolume(deployComp, res) {
       }
 
       emitStatus(res, { status: 'Mounting volume...' });
-      await serviceHelper.runCommand('mount', { params: ['-o', 'loop', volumeFile, appsFolder + appId], runAsRoot: true });
+      // The host's namespace: a mount made in FluxOS's own is invisible to the container engine.
+      const mounted = await serviceHelper.runCommand('mount', {
+        params: ['-o', 'loop', volumeFile, appsFolder + appId], runAsRoot: true, hostMountNamespace: true,
+      });
+      if (mounted.error) throw mounted.error;
       emitStatus(res, { status: 'Volume mounted' });
     });
 
@@ -176,7 +180,9 @@ async function createAppVolume(deployComp, res) {
     clearInterval(global.allocationInterval);
     clearInterval(global.verificationInterval);
     emitStatus(res, { status: 'ERROR OCCURED: Pre-removal cleaning...' });
-    const umountResult = await serviceHelper.runCommand('umount', { params: [appsFolder + appId], runAsRoot: true, logError: false });
+    const umountResult = await serviceHelper.runCommand('umount', {
+      params: [appsFolder + appId], runAsRoot: true, hostMountNamespace: true, logError: false,
+    });
     if (umountResult.error) {
       log.warn('Volume not mounted or already unmounted during cleanup');
     }

@@ -218,6 +218,19 @@ describe('appVolumeService.createAppVolume (disk selection + in-lock recheck)', 
     expect(chattrIdx, 'immutable flag set before the mount shadows the bare dir').to.be.lessThan(mountIdx);
   });
 
+  // A mount made in FluxOS's own namespace is invisible to the container engine.
+  it('mounts the volume in the host\'s mount namespace, and fails when the mount does', async () => {
+    const { svc, runCommand } = load({ disks: [disk('/dat', 500)] });
+    await svc.createAppVolume(deployComp, null, false);
+    const mount = runCommand.getCalls().find((c) => c.args[0] === 'mount');
+    expect(mount.args[1].hostMountNamespace).to.equal(true);
+
+    const failing = load({ disks: [disk('/dat', 500)] });
+    failing.runCommand.withArgs('mount').resolves({ error: new Error('mount: wrong fs type') });
+    const failure = await failing.svc.createAppVolume(deployComp, null, false).then(() => null, (error) => error);
+    expect(failure, 'the create was told the mount failed').to.not.equal(null);
+  });
+
   // An unfinished restore describes the data on the volume this one replaces.
   it('releases the component from an unfinished restore once its new filesystem is made', async () => {
     const { svc, runCommand, setRestoreUnfinished } = load({ disks: [disk('/dat', 500)], restoreUnfinished: true });

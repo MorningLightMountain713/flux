@@ -356,6 +356,7 @@ describe('appUninstaller tests', () => {
 
         const umount = umountCall();
         expect(umount, 'the volume was unmounted').to.not.equal(undefined);
+        expect(umount.args[1].hostMountNamespace, 'unmounted in the host\'s namespace, where it was mounted').to.equal(true);
         sinon.assert.calledOnceWithExactly(fileOperationRecoveryStub.endFileOperationsOn, umount.args[1].params[0], 'The app was removed from this node');
         expect(fileOperationRecoveryStub.endFileOperationsOn.firstCall.calledBefore(umount)).to.equal(true);
         sinon.assert.calledOnce(reopenVolumeStub);

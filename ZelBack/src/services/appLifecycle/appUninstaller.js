@@ -137,7 +137,9 @@ async function unmountVolume(appId, options = {}) {
   if (!await volumeService.isPathMounted(appsFolder + appId)) return;
 
   status(`Unmounting volume of ${entityName}...`);
-  const result = await serviceHelper.runCommand('umount', { params: [appsFolder + appId], runAsRoot: true, logError: false });
+  const result = await serviceHelper.runCommand('umount', {
+    params: [appsFolder + appId], runAsRoot: true, hostMountNamespace: true, logError: false,
+  });
   if (result.error) {
     log.error(result.error);
     status(`An error occured while unmounting ${entityName} storage. Continuing...`);
