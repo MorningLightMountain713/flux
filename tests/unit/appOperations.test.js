@@ -269,21 +269,19 @@ describe('appOperations tests', () => {
       expect(response.data.message).to.include('Invalid app name format');
     });
 
-    it('should skip redeploy if the app holds an operation lease', async () => {
+    // The redeploy waits in the app's manager, and the caller reads why.
+    it('tells the caller it waits for the operation holding the app', async () => {
       req.inputs.appname = 'myapp';
       req.inputs.component = 'frontend';
-
-      // A restore (or any operation) holding the app lease must skip the redeploy.
       operationRegistry.acquire('myapp', 'restore', 'test', 'restore myapp');
-
       sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
 
-      await appOperations.redeployComponentAPI(req, res);
+      appOperations.redeployComponentAPI(req, res);
+      await new Promise(setImmediate);
 
-      expect(res.json.calledOnce).to.be.true;
-      const response = res.json.firstCall.args[0];
-      expect(response.status).to.equal('warning');
-      expect(response.data.message).to.include('Operation in progress');
+      const written = res.write.getCalls().map((call) => String(call.args[0]));
+      expect(written.some((text) => text.includes('Waiting for the restore of myapp to finish before its redeploy'))).to.equal(true);
+      sinon.assert.notCalled(res.end);
     });
 
     it('should return unauthorized error if not authorized', async () => {
@@ -313,13 +311,13 @@ describe('appOperations tests', () => {
       });
       sinon.stub(dbHelper, 'findOneInDatabase').resolves(null);
 
-      const acquire = sinon.spy(operationRegistry, 'acquire');
+      const submit = sinon.spy(operationRegistry, 'submit');
 
       await appOperations.redeployComponentAPI(req, res);
 
-      // force is what separates a rebuild from a redeploy, and the lease is
-      // where that word first has an effect.
-      sinon.assert.calledWith(acquire, 'myapp', 'rebuild');
+      // force is what separates a rebuild from a redeploy: one operation on the
+      // app, named a rebuild to whoever reads why it holds the app.
+      sinon.assert.calledWith(submit, 'myapp', 'redeploy', sinon.match.func, sinon.match({ owner: 'appOperations rebuild' }));
     });
 
     // The caller holds the connection open and reads progress off it, so the
@@ -421,7 +419,7 @@ describe('appOperations tests', () => {
 
     it('waits for the operation holding the app, then runs', async () => {
       const token = operationRegistry.acquire('myapp', 'backup', 'test');
-      const getDeployments = sinon.stub(deploymentProvider, 'getInstalledDeployments').resolves([]);
+      const getDeployments = deploymentProvider.getInstalledDeployments.resolves([]);
       sinon.stub(appReconciler, 'enqueueApp');
       const messages = [];
       const redeploy = appOperations.redeployComponent('myapp', 'frontend', { onStatus: (msg) => messages.push(msg) });
@@ -2202,8 +2200,9 @@ describe('appOperations tests', () => {
     // restarts nothing.
     // A storage change on a node with room for the new specification alone.
     describe('an update this node may not have room for', () => {
-      async function adoptUpdate(shortfall) {
+      async function adoptUpdate(shortfall, { onReplace = null } = {}) {
         setup();
+        if (onReplace) uninstallComponentStub.callsFake(onReplace);
         hwRequirements.replacementShortfall.resolves(shortfall);
         const oldDeployment = await makeDeployment({ hostPorts: [80], storage: 5 }, { identity: IDENTITY });
         const newDeployment = await makeDeployment({ hostPorts: [80], storage: 10 }, { identity: IDENTITY });
@@ -2270,9 +2269,8 @@ describe('appOperations tests', () => {
       // other app's install takes it while the component is replaced.
       it('keeps the room for the new specification until the reconcile ends', async () => {
         let reservedDuring = null;
-        uninstallComponentStub.callsFake(async () => { reservedDuring = admissionControl.reserved().get('myapp') ?? null; });
 
-        await adoptUpdate(null);
+        await adoptUpdate(null, { onReplace: async () => { reservedDuring = admissionControl.reserved().get('myapp') ?? null; } });
 
         expect(reservedDuring, 'reserved while the component is replaced').to.not.equal(null);
         expect(admissionControl.reserved().has('myapp'), 'released when the reconcile ends').to.equal(false);
@@ -2731,7 +2729,9 @@ describe('appOperations tests', () => {
 
       it('takes the most recent former name that has an archive', async () => {
         expect((await restoreSite(['web', 'www'], ['web', 'www'])).inspect.firstCall.args[0]).to.equal(archive('www'));
-        sinon.restore();
+      });
+
+      it('takes an older former name when the most recent has no archive', async () => {
         expect((await restoreSite(['web', 'www'], ['web'])).inspect.firstCall.args[0]).to.equal(archive('web'));
       });
 
@@ -2934,18 +2934,19 @@ describe('appOperations tests', () => {
 
   describe('runRestoreTask hold on a failed clear', () => {
 
-    // A clear that fails leaves the directory neither copy: the component is
-    // held stopped rather than started on it, and the caller is told why.
-    it('holds the component whose data could not be cleared, in those words', async () => {
+    // A clear that fails leaves the directory neither copy: the restore's record
+    // stays on the component, which keeps it stopped once the operation lets it go,
+    // and the caller is told why.
+    it('leaves the component whose data could not be cleared held by its restore record, in those words', async () => {
       const deployment = await oneComponentDeployment('myapp', 'web');
       sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
       stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec({ name: 'myapp' }))));
       sinon.stub(deploymentProvider, 'buildDeployment').resolves(deployment);
-      const drive = stubHold();
+      stubHold();
       sinon.stub(appReconciler, 'observedContainerState').resolves({
         reachable: true, exists: true, running: false, indeterminate: false,
       });
-      const hold = sinon.stub(appReconciler, 'setControllerDesired');
+      sinon.stub(appReconciler, 'setControllerDesired');
       sinon.stub(serviceHelper, 'delay').resolves();
       sinon.stub(volumeService, 'listComponentVolumeMounts').resolves([{ replica: null, mount: '/vol', identifier: 'web_myapp' }]);
       sinon.stub(IOUtils, 'inspectTarGz').resolves({ status: true, entries: 3, bytes: 300 });
@@ -2962,9 +2963,8 @@ describe('appOperations tests', () => {
       }
 
       expect(failure?.message, 'the caller is told the clear failed').to.match(/could not clear/i);
-      expect(hold.calledWith('web_myapp', 'stopped'), 'the half-cleared component is held stopped').to.be.true;
-      const startedAgain = drive.getCalls().some((c) => c.args[1] === 'released' && c.args[0].includes('web_myapp'));
-      expect(startedAgain, 'a component whose appdata is neither copy was started').to.equal(false);
+      sinon.assert.calledWith(appsRuntimeState.setRestoreUnfinished, 'web_myapp', true);
+      sinon.assert.neverCalledWith(appsRuntimeState.setRestoreUnfinished, 'web_myapp', false);
     });
   });
 
@@ -3042,6 +3042,18 @@ describe('appOperations tests', () => {
     });
     beforeEach(() => { reported = []; });
 
+    // Drives the fake clock until the backup settles: between its timers it reads
+    // the filesystem, which the clock does not drive.
+    const settled = async (clock, pending) => {
+      let done = false;
+      const outcome = pending.finally(() => { done = true; });
+      for (let i = 0; i < 600 && !done; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await clock.tickAsync(1000);
+      }
+      return outcome;
+    };
+
     /**
      * What the completeness gate reads. A backup is refused unless this instance
      * holds a whole copy, so any synced-component case has to say which it is.
@@ -3088,9 +3100,7 @@ describe('appOperations tests', () => {
       sinon.stub(appDataEntries, 'archiveAppData').resolves({ status: false, error: 'No space left on device' });
 
       const req = { body: { appname: 'bkapp', backup: [{ component: 'web', backup: true }] } };
-      const pending = runBackup(req);
-      await clock.tickAsync(120_000);
-      await pending;
+      await settled(clock, runBackup(req));
       clock.restore();
 
       expect(pauseFolder.calledWith('fluxweb_bkapp', true), 'the synced component folder must be paused by its id').to.be.true;
@@ -3134,9 +3144,7 @@ describe('appOperations tests', () => {
       const archiveAppData = sinon.stub(appDataEntries, 'archiveAppData').resolves({ status: true });
 
       const req = { body: { appname: 'bkapp', backup: [{ component: 'comp1', backup: true }] } };
-      const pending = runBackup(req);
-      await clock.tickAsync(120_000);
-      const result = await pending;
+      const result = await settled(clock, runBackup(req));
       clock.restore();
 
       expect(result, 'the backup must run once the drain has finished').to.be.true;
@@ -3215,9 +3223,7 @@ describe('appOperations tests', () => {
         const archiveAppData = sinon.stub(appDataEntries, 'archiveAppData').resolves({ status: true });
 
         const req = { body: { appname: 'bkapp', backup: [{ component: 'web', backup: true }], ...(force ? { force: true } : {}) } };
-        const pending = runBackup(req);
-        await clock.tickAsync(120_000);
-        const result = await pending;
+        const result = await settled(clock, runBackup(req));
         clock.restore();
         const said = reported.join('');
         return {
@@ -3315,9 +3321,7 @@ describe('appOperations tests', () => {
       sinon.stub(IOUtils, 'removeFile').resolves();
 
       const req = { body: { appname: 'bkapp', backup: [{ component: 'comp1', backup: true }] } };
-      const pending = runBackup(req);
-      await clock.tickAsync(120_000);
-      const result = await pending;
+      const result = await settled(clock, runBackup(req));
       clock.restore();
 
       expect(result).to.be.false;
@@ -3355,9 +3359,7 @@ describe('appOperations tests', () => {
       });
 
       const req = { body: { appname: 'bkapp', backup: [{ component: 'comp1', backup: true }] } };
-      const pending = runBackup(req);
-      await clock.tickAsync(120_000);
-      const result = await pending;
+      const result = await settled(clock, runBackup(req));
       clock.restore();
 
       expect(result).to.be.false;
@@ -3388,9 +3390,7 @@ describe('appOperations tests', () => {
       sinon.stub(appDataEntries, 'archiveAppData').resolves({ status: false, error: 'No space left on device' });
 
       const req = { body: { appname: 'bkapp', backup: [{ component: 'comp1', backup: true }] } };
-      const pending = runBackup(req);
-      await clock.tickAsync(120_000); // flush sendChunk's per-chunk timers + delays
-      const result = await pending;
+      const result = await settled(clock, runBackup(req));
       clock.restore();
 
       expect(result).to.be.false;
@@ -3434,9 +3434,7 @@ describe('appOperations tests', () => {
       sinon.stub(appDataEntries, 'archiveAppData').resolves({ status: true });
 
       const req = { body: { appname: 'bkapp', backup: [{ component: 'web', backup: true }] } };
-      const pending = runBackup(req);
-      await clock.tickAsync(120_000);
-      await pending;
+      await settled(clock, runBackup(req));
       clock.restore();
 
       const started = drive.getCalls()
@@ -3457,9 +3455,7 @@ describe('appOperations tests', () => {
       operationRegistry.acquire('bkapp', 'install', 'test', 'concurrent install');
 
       const req = { body: { appname: 'bkapp', backup: [{ component: 'comp1', backup: true }] } };
-      const pending = runBackup(req);
-      await clock.tickAsync(120_000);
-      const result = await pending;
+      const result = await settled(clock, runBackup(req));
       clock.restore();
 
       expect(result).to.be.false;
@@ -3499,9 +3495,7 @@ describe('appOperations tests', () => {
         const archiveAppData = await setupBackup(coLocated);
 
         const req = { body: { appname: 'bkapp', backup: [{ component: 'web', backup: true }] } };
-        const pending = runBackup(req);
-        await clock.tickAsync(120_000);
-        await pending;
+        await settled(clock, runBackup(req));
         clock.restore();
 
         expect(archiveAppData.callCount, 'one archive per replica').to.equal(2);
@@ -3514,9 +3508,7 @@ describe('appOperations tests', () => {
         const archiveAppData = await setupBackup(coLocated);
 
         const req = { body: { appname: 'bkapp', backup: [{ component: 'web', backup: true, replica: 's2' }] } };
-        const pending = runBackup(req);
-        await clock.tickAsync(120_000);
-        await pending;
+        await settled(clock, runBackup(req));
         clock.restore();
 
         expect(archiveAppData.callCount).to.equal(1);
@@ -3528,9 +3520,7 @@ describe('appOperations tests', () => {
         const archiveAppData = await setupBackup(coLocated);
 
         const req = { body: { appname: 'bkapp', backup: [{ component: 'web', backup: true, replica: 's9' }] } };
-        const pending = runBackup(req);
-        await clock.tickAsync(120_000);
-        const result = await pending;
+        const result = await settled(clock, runBackup(req));
         clock.restore();
 
         expect(result).to.be.false;
