@@ -42,6 +42,7 @@ const syncthingIgnorePolicy = require('../appSystem/syncthingIgnorePolicy');
 const { extractIp, socketAddressesMatch } = require('../utils/socketAddressUtils');
 const appReconciler = require('./appReconciler');
 const {
+  healHeldFolder,
   manageFolderSyncState,
   verifyFolderMountSafety,
   verifySendReceiveFolderSafety,
@@ -518,15 +519,28 @@ async function processContainerData(params) {
     await syncthingIgnorePolicy.ensureStignoreCovers(id, deployComp);
   }
 
+  // The restore record is read once per folder per pass, and everything below
+  // decides on that one answer. A record that cannot be read decides nothing: the
+  // folder is left as it is for the pass, and no write makes it send meanwhile.
+  const recordRead = await syncthingFolderWrites.restoreRecord(appId);
+  if (recordRead === null) {
+    fluxEventBus.count('syncthing:restoreUnfinished', appId, 'unknown');
+    return;
+  }
+  let restoreHeld = recordRead;
+
   // activeStandby (the election decides which instance runs) and syncFirst (the
   // sync-readiness decider starts it once data is complete) are the decider-owned
   // modes that drive the folder state machine.
   const isActiveStandby = deployComp.hasActiveStandbySyncthing();
-  if (deployComp.requiresSyncBeforeStart() || isActiveStandby) {
+  const decided = deployComp.requiresSyncBeforeStart() || isActiveStandby;
+  if (decided) {
     // Read before the pass: the state machine updates the entry in place.
     const wasReady = !!state.receiveOnlySyncthingAppsCache.get(appId)?.restarted;
     // Use state machine to manage folder sync transitions
-    const { syncthingFolder: updatedFolder, cache, skipProcessing } = await manageFolderSyncState({
+    const {
+      syncthingFolder: updatedFolder, cache, skipProcessing, restoreHeld: heldAfterPass,
+    } = await manageFolderSyncState({
       appId,
       identifier,
       syncFolder,
@@ -549,15 +563,20 @@ async function processContainerData(params) {
       // delivered on every node and the directories the spec keeps local are none
       // of them synced payload, so a volume holding only those is still empty.
       ignoreLines: await syncthingIgnorePolicy.ignoreLinesFor(deployComp),
+      restoreHeld,
     });
+    // false once the pass healed it
+    restoreHeld = heldAfterPass;
 
     // Update cache if provided
     if (cache !== null) {
       await appCaches.setSyncedMark(state.receiveOnlySyncthingAppsCache, appId, identifier, cache);
       // From here the election reads this holder as ready to take over. An
       // activeStandby standby stays receiveonly, so this, not the folder type, is
-      // when it becomes eligible.
+      // when it becomes eligible. A holder that stops being ready is no longer
+      // eligible, and its folder's health is no longer watched.
       if (cache.restarted && !wasReady) fluxEventBus.publish('syncthing:folderReady', { folder: appId });
+      if (!cache.restarted && wasReady) fluxEventBus.publish('syncthing:folderNotReady', { folder: appId });
     }
 
     // Skip processing if marked to skip
@@ -580,10 +599,14 @@ async function processContainerData(params) {
     syncthingFolder.type = 'sendreceive';
   }
 
-  // Nothing arrives in a folder whose local appdata is still to be cleared: what
-  // arrived before the clear would be cleared with it, and syncthing would hold
-  // an index of files the disk no longer has. The pass after the clear resumes it.
-  if (appReconciler.dataClearPending(identifier)) syncthingFolder.paused = true;
+  // A folder an unfinished restore holds receives, in every mode, until healing
+  // from a peer that holds the data, a restore that finishes, or its owner's start
+  // releases it. Its type is written even for an activeStandby folder, so one left
+  // sending is turned; one already receiving is left as it is. The state machine
+  // heals the folders it decides above; a sync folder is healed here.
+  if (restoreHeld && (decided || !(await healHeldFolder(appId, installedAppName, identifier)))) {
+    syncthingFolder.type = 'receiveonly';
+  }
 
   // Add to tracking arrays
   folderIds.push(id);
@@ -1411,10 +1434,6 @@ function syncthingApps(state, getGlobalStateFn) {
     onResync: () => accelerator.onResync(),
   });
 
-  // A folder held paused for a clear is resumed by the pass after it.
-  const onDataCleared = () => accelerator.onResync();
-  appReconciler.dataEvents.on('cleared', onDataCleared);
-
   // Return control object for graceful shutdown
   return {
     stop: () => {
@@ -1422,7 +1441,6 @@ function syncthingApps(state, getGlobalStateFn) {
         clearInterval(intervalId);
         intervalId = null;
         accelerator.stop();
-        appReconciler.dataEvents.off('cleared', onDataCleared);
         syncthingEventsConsumer.stop();
         log.info('syncthingApps - Monitoring service stopped');
       }

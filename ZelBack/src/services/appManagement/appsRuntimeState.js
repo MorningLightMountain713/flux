@@ -530,7 +530,7 @@ async function recordRestart(identifier, crashed = true) {
 
 /**
  * The reconciler's memory that it stopped this container itself: an operation
- * hold, a controller verdict, the operator's stop, a lost grant, a data clear.
+ * hold, a controller verdict, the operator's stop, a lost grant.
  * A container stopped this way exits with the code its signal gives it, 143
  * for a SIGTERM, which reads like a fault to anything that only sees the exit
  * code. Durable, so the resume after a FluxOS restart mid-operation still knows.

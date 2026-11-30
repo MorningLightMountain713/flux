@@ -317,7 +317,6 @@ describe('appReconciler tests', () => {
         isNetworkMissingError: () => false,
         classifyVolumeFault,
       },
-      dockerOperations: { appDeleteDataInMountPoint: sinon.stub().resolves() },
       serviceHelper: { delay: sinon.stub().resolves() },
       telemetrySinkCache: { setSink: sinon.stub(), extractSink: sinon.stub().returns(null) },
     };
@@ -382,7 +381,6 @@ describe('appReconciler tests', () => {
       '../appLifecycle/appUninstaller': stubs.appUninstaller,
       '../appLifecycle/pendingTeardownStore': stubs.pendingTeardownStore,
       '../appTamperingDetectionService': stubs.appTamperingDetectionService,
-      '../appManagement/dockerOperations': stubs.dockerOperations,
       '../serviceHelper': stubs.serviceHelper,
       '../telemetrySinkCache': stubs.telemetrySinkCache,
       // specLibs is deliberately NOT stubbed: the identifier rule the reconciler
@@ -1231,18 +1229,6 @@ describe('appReconciler tests', () => {
       expect(stubs.dockerService.appDockerStop.called).to.be.false;
     });
 
-    it('skips the data-clear wipe for a condemned component (never races the teardown rm -rf)', async () => {
-      stubs.appsRuntimeState.isCondemned.resolves(true);
-      appReconciler.requestStopAndClearData('www_app', 'test'); // dataDesired = 'clear'
-      stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });
-      await appReconciler.reconcile('www_app');
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.called).to.be.false;
-      // still stopped (condemned desired:false), just not wiped (calledWith, not
-      // calledOnce: requestStopAndClearData also enqueues a reconcile)
-      expect(stubs.dockerService.appDockerStop.calledWith('www_app')).to.be.true;
-      expect(stubs.dockerService.appDockerStart.called).to.be.false;
-    });
-
     it('aborts the start when condemned lands mid-reconcile (actuation-time re-read)', async () => {
       // not condemned at the entry gate, but condemned by the time we re-read at actuation
       stubs.appsRuntimeState.isCondemned.onCall(0).resolves(false);
@@ -1372,14 +1358,6 @@ describe('appReconciler tests', () => {
         expect(stubs.appsRuntimeState.setStoppedByReconciler.calledOnceWith('www_app', false)).to.be.true;
         expect(stubs.dockerService.appDockerStop.called).to.be.false;
         expect(stubs.dockerService.appDockerStart.called).to.be.false;
-      });
-
-      it('is remembered once the stop before a data clear is made', async () => {
-        running();
-        appReconciler.requestStopAndClearData('www_app', 'test');
-        await appReconciler.reconcile('www_app');
-        expect(stubs.dockerService.appDockerStop.calledWith('www_app')).to.be.true;
-        expect(stubs.appsRuntimeState.setStoppedByReconciler.calledWith('www_app', true)).to.be.true;
       });
     });
 
@@ -1656,7 +1634,6 @@ describe('appReconciler tests', () => {
       await appReconciler.reconcile('www_app');
       expect(stubs.dockerService.appDockerStart.called).to.be.false;
       expect(stubs.dockerService.appDockerStop.called).to.be.false;
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.called).to.be.false;
       const deferredLoud = stubs.log.error.getCalls().some((c) => /data volume not mounted/.test(c.args[0]));
       expect(deferredLoud, 'should log the volume defer loudly').to.equal(true);
     });
@@ -1673,7 +1650,6 @@ describe('appReconciler tests', () => {
         expect(stubs.dockerService.appDockerStop.calledWith('www_app')).to.be.true;
         expect(stubs.appsRuntimeState.setStoppedByReconciler.calledWith('www_app', true), 'a stop under an unmounted volume is the reconciler\'s too').to.be.true;
         expect(stubs.dockerService.appDockerStart.called).to.be.false;
-        expect(stubs.dockerOperations.appDeleteDataInMountPoint.called).to.be.false;
       } finally {
         appReconciler.clearControllerDesired('www_app');
       }
@@ -1786,14 +1762,6 @@ describe('appReconciler tests', () => {
       const volumeEvents = stubs.appTamperingDetectionService.recordEvent.getCalls()
         .filter((c) => c.args[1] === 'volume_missing');
       expect(volumeEvents, 'the reinstalled component\'s fault was swallowed').to.have.lengthOf(2);
-    });
-
-    it('ensures the volume is mounted before actuating a pending data wipe', async () => {
-      appReconciler.requestStopAndClearData('www_app', 'test wipe');
-      // requestStopAndClearData enqueues its own reconcile; wait for it to land
-      await new Promise((resolve) => { setTimeout(resolve, 50); });
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.calledOnce).to.be.true;
-      sinon.assert.callOrder(stubs.volumeService.ensureAppVolumeMounted, stubs.dockerOperations.appDeleteDataInMountPoint);
     });
 
     it('ensures mount sources exist (recreating any syncthing-cleaned source) before starting', async () => {
@@ -2328,120 +2296,6 @@ describe('appReconciler tests', () => {
       });
       await appReconciler.reconcile('www_app');
       sinon.assert.calledWithExactly(stubs.appsRuntimeState.restartWaitMs, 'www_app', { lastFinishedAtMs: null });
-    });
-  });
-
-  // The sync layer's first-run / new-app reset was previously an imperative
-  // stop+rm-rf done OUTSIDE the reconciler's single-flight, so a backoff-elapsed
-  // start could land in the wipe window and corrupt fresh data (the S1 data-loss
-  // race). The wipe is now declared as desired data-state and actuated by the
-  // reconciler - the sole container/data actuator - inside the per-key single-
-  // flight, which makes start-into-wipe structurally impossible.
-  describe('data-clear (sync-layer wipe via the reconciler)', () => {
-    // requestStopAndClearData is called with the bare component identifier — the
-    // key every desired-state input shares — and the reconciler re-prefixes for the
-    // on-disk wipe path, which is a docker-namespaced directory.
-    it('wipes local appdata (prefixed path) and does not start, on a clear request', async () => {
-      await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
-      stubs.capabilities.set('bootReconcileDecided', false);
-      appReconciler.requestStopAndClearData('db_app', 'syncthing first-run');
-      stubs.capabilities.set('bootReconcileDecided', true);
-      await appReconciler.reconcile('db_app');
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.calledOnceWith('fluxdb_app')).to.be.true;
-      expect(stubs.dockerService.appDockerStart.called).to.be.false;
-    });
-
-    // The structural guarantee: even with a contradictory running verdict, the
-    // pending clear is resolved before the run decision in the SAME single-flight,
-    // so a start can never race the wipe.
-    it('never starts while a clear is pending, even if the controller says running', async () => {
-      await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
-      stubs.capabilities.set('bootReconcileDecided', false);
-      appReconciler.requestStopAndClearData('db_app', 'syncthing first-run');
-      appReconciler.setControllerDesired('fluxdb_app', 'running', 'contrived contradiction');
-      stubs.capabilities.set('bootReconcileDecided', true);
-      await appReconciler.reconcile('db_app');
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.called).to.be.true;
-      expect(stubs.dockerService.appDockerStart.called).to.be.false;
-    });
-
-    it('stops a running container before wiping (no rm -rf under a live container)', async () => {
-      await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
-      stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });
-      stubs.capabilities.set('bootReconcileDecided', false);
-      appReconciler.requestStopAndClearData('db_app', 'syncthing reset');
-      stubs.capabilities.set('bootReconcileDecided', true);
-      await appReconciler.reconcile('db_app');
-      expect(stubs.dockerService.appDockerStop.calledWith('db_app')).to.be.true;
-      sinon.assert.callOrder(stubs.dockerService.appDockerStop, stubs.dockerOperations.appDeleteDataInMountPoint);
-    });
-
-    it('is one-shot: wipes first, then the next reconcile starts once the verdict is running', async () => {
-      await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
-      stubs.capabilities.set('bootReconcileDecided', false);
-      appReconciler.requestStopAndClearData('db_app', 'syncthing first-run');
-      // sync layer has already confirmed a source and elected running; the pending
-      // clear must still win the first pass
-      appReconciler.setControllerDesired('db_app', 'running', 'syncthing synced');
-      stubs.capabilities.set('bootReconcileDecided', true);
-
-      await appReconciler.reconcile('db_app'); // clear wins -> wipes, no start
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.calledOnce).to.be.true;
-      expect(stubs.dockerService.appDockerStart.called).to.be.false;
-
-      await appReconciler.reconcile('db_app'); // flag cleared -> now starts
-      expect(stubs.dockerService.appDockerStart.calledOnceWith('db_app')).to.be.true;
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.calledOnce).to.be.true; // no second wipe
-    });
-
-    it('keys the clear per-component (clearing one app does not wipe another)', async () => {
-      stubs.capabilities.set('bootReconcileDecided', false);
-      appReconciler.requestStopAndClearData('db_app', 'reset db');
-      appReconciler.setControllerDesired('web_other', 'running', 'synced');
-      stubs.capabilities.set('bootReconcileDecided', true);
-      await installApp(await v9App('other', { web: SYNC_FIRST }));
-      await appReconciler.reconcile('web_other');
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.called).to.be.false;
-      expect(stubs.dockerService.appDockerStart.calledOnceWith('web_other')).to.be.true;
-    });
-
-    // A failed stop/wipe (busy mount, fs error, docker blip) is the one actuation
-    // path that otherwise just drops to the hourly sweep (~1h down). It must arm its
-    // own quick retry like the start path does.
-    it('schedules its own retry when the wipe fails (not the hourly sweep)', async () => {
-      const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
-      await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
-      stubs.dockerOperations.appDeleteDataInMountPoint.rejects(new Error('mount busy'));
-      stubs.capabilities.set('bootReconcileDecided', false);
-      appReconciler.requestStopAndClearData('db_app', 'syncthing first-run');
-      stubs.capabilities.set('bootReconcileDecided', true);
-
-      await appReconciler.reconcile('db_app'); // must not throw
-
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.callCount).to.equal(1);
-      clock.tick(6000); // past the near-term retry (MANAGED_RETRY_MS)
-      await new Promise((resolve) => { setImmediate(() => { setImmediate(resolve); }); });
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.callCount).to.equal(2);
-      clock.restore();
-    });
-
-    // The data-safety invariant must survive a failed wipe: the clear stays pending so
-    // a later reconcile re-runs the (idempotent) wipe and can NEVER start the container
-    // on un-wiped data, even when the controller already says running.
-    it('keeps the clear pending on a failed wipe — never starts on un-wiped data', async () => {
-      await installApp(await v9App('app', { db: ACTIVE_STANDBY }));
-      stubs.dockerOperations.appDeleteDataInMountPoint.rejects(new Error('mount busy'));
-      stubs.capabilities.set('bootReconcileDecided', false);
-      appReconciler.requestStopAndClearData('db_app', 'syncthing first-run');
-      appReconciler.setControllerDesired('fluxdb_app', 'running', 'contrived contradiction');
-      stubs.capabilities.set('bootReconcileDecided', true);
-
-      await appReconciler.reconcile('db_app'); // first attempt: wipe throws, caught
-
-      stubs.dockerOperations.appDeleteDataInMountPoint.resetHistory();
-      await appReconciler.reconcile('db_app'); // flag still 'clear' -> re-wipes, no start
-      expect(stubs.dockerOperations.appDeleteDataInMountPoint.called).to.be.true;
-      expect(stubs.dockerService.appDockerStart.called).to.be.false;
     });
   });
 

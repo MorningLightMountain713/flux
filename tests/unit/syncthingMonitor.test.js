@@ -12,7 +12,6 @@ const realDockerService = require('../../ZelBack/src/services/dockerService');
 // and the test share it.
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const { appsFolder } = require('../../ZelBack/src/services/utils/appConstants');
-const { EventEmitter } = require('node:events');
 const {
   loadSpecLibrary, V9_SUBMISSION, v9Spec, assertAnswers,
 } = require('./fixtures/fluxSpec');
@@ -71,6 +70,7 @@ const syncthingFolderStateMachineMock = {
   // is I/O and stays stubbed. It was missing from this double entirely, which
   // meant the first-run scan threw into syncthingAppsCore's swallowing catch.
   verifySendReceiveFolderSafety: sinon.stub().resolves({ isSafe: true, isMounted: true, fileCount: 3 }),
+  healHeldFolder: sinon.stub().resolves(false),
 };
 
 const syncthingMonitorHelpersMock = {
@@ -139,9 +139,6 @@ const appCachesMock = {
 
 const appReconcilerMock = {
   setControllerDesired: sinon.stub(),
-  dataEvents: new EventEmitter(),
-  // No folder's local appdata is waiting to be cleared.
-  dataClearPending: sinon.stub().returns(false),
 };
 
 // LOUDNESS IS A BEHAVIOUR on the safety paths: a demotion this node could not
@@ -189,11 +186,18 @@ const ignorePolicyMock = {
 // The peer fence answers no fence; what this file checks is what the pass asks it.
 const peerFenceMock = { fenceFor: sinon.stub().returns(null) };
 
+// The restore record, a database read: no component is held unless a test says so.
+// A folder's resources name no other identifier, so the record is read by folder id.
+const appsRuntimeStateMock = { isRestoreUnfinished: sinon.stub().resolves(false) };
+const appRecordsMock = { instanceResources: () => ({ bySyncFolderId: async () => null }) };
+
 // The real writers, over the same syncthing double the monitor reads.
 const syncthingFolderWrites = proxyquire('../../ZelBack/src/services/appMonitoring/syncthingFolderWrites', {
   '../serviceHelper': serviceHelperMock,
   '../syncthingService': syncthingServiceMock,
   '../utils/volumeService': volumeServiceMock,
+  '../appManagement/appsRuntimeState': appsRuntimeStateMock,
+  '../appDatabase/appRecords': appRecordsMock,
 });
 const primaryRole = proxyquire('../../ZelBack/src/services/appLifecycle/primaryRole', {
   '../appMonitoring/appReconciler': appReconcilerMock,
@@ -357,6 +361,10 @@ describe('syncthingMonitor tests', () => {
       syncthingFolder: { type: 'sendreceive' },
       cache: null,
     });
+    syncthingFolderStateMachineMock.healHeldFolder.reset();
+    syncthingFolderStateMachineMock.healHeldFolder.resolves(false);
+    appsRuntimeStateMock.isRestoreUnfinished.reset();
+    appsRuntimeStateMock.isRestoreUnfinished.resolves(false);
     ignorePolicyMock.ensureStignoreCovers.resetHistory();
     ignorePolicyMock.ignoreLinesFor.resetHistory();
     syncthingServiceMock.getFolderIgnores.reset();
@@ -2059,6 +2067,98 @@ describe('syncthingMonitor tests', () => {
         await pass();
 
         expect(deleted()).to.deep.equal([]);
+      });
+    });
+
+    // The restore record is read once per folder per pass, and everything the pass
+    // decides for the folder decides on that one answer.
+    describe('a folder an unfinished restore holds', () => {
+      let plainSync;
+      const baseline = (deployment) => {
+        deploymentProviderMock.listInstalledDeployments.resolves([deployment]);
+        syncthingServiceMock.getConfigDevices.resolves([]);
+        syncthingServiceMock.getDeviceId.resolves('DEVICE-ID');
+        fluxNetworkHelperMock.getLocalSocketAddress.resolves('10.0.0.1:16127');
+        syncthingMonitorHelpersMock.folderNeedsUpdate.returns(true);
+      };
+      const written = () => {
+        const put = syncthingServiceMock.adjustConfigFolders.getCalls().find((call) => call.args[0]?.method === 'put');
+        return put ? Object.fromEntries(put.args[0].config.map((folder) => [folder.id, folder.type])) : {};
+      };
+
+      beforeEach(async () => {
+        plainSync = await deploymentFor('testapp', 'web', {
+          persistentStorage: { ...ACTIVE_STANDBY_STORAGE, sync: { mode: 'sync' } },
+        }, 'ab12cd34ef56');
+      });
+
+      it('writes a held sync folder receiveonly while its heal has not released it', async () => {
+        const comp = plainSync.getComponent('web');
+        baseline(plainSync);
+        syncthingServiceMock.getConfigFolders.resolves([{ id: comp.syncFolderId, path: comp.dir, type: 'sendreceive' }]);
+        appsRuntimeStateMock.isRestoreUnfinished.withArgs(comp.syncFolderId).resolves(true);
+
+        monitorControl = syncthingMonitor.syncthingApps(mockState, mockGetGlobalStateFn);
+        await clock.tickAsync(100);
+
+        sinon.assert.calledWithExactly(syncthingFolderStateMachineMock.healHeldFolder, comp.syncFolderId, 'testapp', comp.identifier);
+        expect(written()).to.deep.equal({ [comp.syncFolderId]: 'receiveonly' });
+      });
+
+      it('writes a held sync folder sending once it has healed', async () => {
+        const comp = plainSync.getComponent('web');
+        baseline(plainSync);
+        syncthingServiceMock.getConfigFolders.resolves([{ id: comp.syncFolderId, path: comp.dir, type: 'receiveonly' }]);
+        appsRuntimeStateMock.isRestoreUnfinished.withArgs(comp.syncFolderId).resolves(true);
+        syncthingFolderStateMachineMock.healHeldFolder.callsFake(async () => {
+          appsRuntimeStateMock.isRestoreUnfinished.withArgs(comp.syncFolderId).resolves(false);
+          return true;
+        });
+
+        monitorControl = syncthingMonitor.syncthingApps(mockState, mockGetGlobalStateFn);
+        await clock.tickAsync(100);
+
+        expect(written()).to.deep.equal({ [comp.syncFolderId]: 'sendreceive' });
+      });
+
+      it('hands the state machine the record it read, and writes an activeStandby folder it did not heal receiveonly', async () => {
+        baseline(syncDeployment);
+        syncthingServiceMock.getConfigFolders.resolves([{ id: syncFolderId, path: syncComp.dir, type: 'sendreceive' }]);
+        appsRuntimeStateMock.isRestoreUnfinished.withArgs(syncFolderId).resolves(true);
+        syncthingFolderStateMachineMock.manageFolderSyncState.callsFake(async ({ syncthingFolder, restoreHeld }) => ({
+          syncthingFolder, cache: { restarted: false, numberOfExecutions: 0 }, restoreHeld,
+        }));
+
+        monitorControl = syncthingMonitor.syncthingApps(mockState, mockGetGlobalStateFn);
+        await clock.tickAsync(100);
+
+        sinon.assert.calledWithMatch(syncthingFolderStateMachineMock.manageFolderSyncState, { appId: syncFolderId, restoreHeld: true });
+        sinon.assert.notCalled(syncthingFolderStateMachineMock.healHeldFolder);
+        expect(written()).to.deep.equal({ [syncFolderId]: 'receiveonly' });
+      });
+
+      it('leaves a folder whose record cannot be read as it is, asking the state machine nothing', async () => {
+        baseline(syncDeployment);
+        syncthingServiceMock.getConfigFolders.resolves([{ id: syncFolderId, path: syncComp.dir, type: 'sendreceive' }]);
+        appsRuntimeStateMock.isRestoreUnfinished.withArgs(syncFolderId).rejects(new Error('database unavailable'));
+
+        monitorControl = syncthingMonitor.syncthingApps(mockState, mockGetGlobalStateFn);
+        await clock.tickAsync(100);
+
+        sinon.assert.notCalled(syncthingFolderStateMachineMock.manageFolderSyncState);
+        sinon.assert.notCalled(syncthingFolderStateMachineMock.healHeldFolder);
+        expect(written()).to.deep.equal({});
+      });
+
+      it('reads the record once for the pass', async () => {
+        baseline(syncDeployment);
+        syncthingServiceMock.getConfigFolders.resolves([{ id: syncFolderId, path: syncComp.dir, type: 'receiveonly' }]);
+        syncthingMonitorHelpersMock.folderNeedsUpdate.returns(false);
+
+        monitorControl = syncthingMonitor.syncthingApps(mockState, mockGetGlobalStateFn);
+        await clock.tickAsync(100);
+
+        sinon.assert.calledOnceWithExactly(appsRuntimeStateMock.isRestoreUnfinished, syncFolderId);
       });
     });
 
