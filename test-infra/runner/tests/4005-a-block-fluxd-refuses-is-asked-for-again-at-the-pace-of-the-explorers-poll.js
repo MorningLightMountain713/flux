@@ -6,7 +6,7 @@
  * fluxd answers every call but getblock for the node under test, so the node keeps
  * reading fluxd as synced and its sync wait never paces the retry. The window is the
  * time between two of the node's reads of fluxd's height (daemonInfoIntervalMs):
- * paced by explorerPollIntervalMs, the explorer asks for the block at most
+ * paced by explorerIdlePollMs, the explorer asks for the block at most
  * window / poll + 1 times in it.
  *
  * A block above fluxd's chain is answered out of range (-8), and the explorer waits
@@ -30,7 +30,7 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 const NODES = 3;
 // The middle of the ring: every backward arc wraps onto index 0.
 const NODE = 1;
-const { daemonInfoIntervalMs, explorerPollIntervalMs } = loadSharedConfig().fluxapps;
+const { daemonInfoIntervalMs, explorerIdlePollMs } = loadSharedConfig().fluxapps;
 
 describe('a block fluxd refuses is asked for again at the pace of the explorer\'s poll', function () {
   let env;
@@ -82,9 +82,9 @@ describe('a block fluxd refuses is asked for again at the pace of the explorer\'
     const { total: asked } = await getJournal({ method: 'getblock', sourceIp: ip });
 
     const windowMs = Date.now() - openedAt;
-    const ceiling = Math.floor(windowMs / explorerPollIntervalMs) + 1;
+    const ceiling = Math.floor(windowMs / explorerIdlePollMs) + 1;
     expect(asked, 'the explorer never asked for the refused block').to.be.at.least(1);
-    expect(asked, `getblock asked ${asked} times in ${windowMs}ms against a poll of ${explorerPollIntervalMs}ms`).to.be.at.most(ceiling);
+    expect(asked, `getblock asked ${asked} times in ${windowMs}ms against a poll of ${explorerIdlePollMs}ms`).to.be.at.most(ceiling);
 
     mark = client.getLastEventId();
     await clearRpcFailures(ip);

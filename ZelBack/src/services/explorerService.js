@@ -40,6 +40,7 @@ const { pubKeyToAddr } = require('./utils/fluxCryptoUtils');
 const { nodeChain } = require('./utils/nodeChain');
 const specLibrary = require('./utils/specLibrary');
 const appOperations = require('./appLifecycle/appOperations');
+const imageReaper = require('./appLifecycle/imageReaper');
 
 const scannedHeightCollection = config.get('database.daemon.collections.scannedHeight');
 const chainParamsMessagesCollection = config.get('database.chainparams.collections.chainMessages');
@@ -825,9 +826,10 @@ async function scannedBlockAt(height) {
  * @param {number} blockHeight
  * @param {boolean} isInsightExplorer
  * @param {{atTip?: boolean}} [loopOptions]
- * @returns {Promise<number|{parent: {height: number, hash: string}}>} the height
- *   to process next, or the processed block this one does not follow: the chain
- *   reorganised, and nothing of this block was written.
+ * @returns {Promise<number|{parent: {height: number, hash: string}}|{notHeld: true}>}
+ *   the height to process next; the processed block this one does not follow: the
+ *   chain reorganised, and nothing of this block was written; or `notHeld`: fluxd's
+ *   chain does not reach this height yet, and nothing was written.
  */
 async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
   {
@@ -840,17 +842,25 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
     const database = db.db(config.get('database.daemon.database'));
     // get Block information
     const verbosity = 2;
-    const blockDataVerbose = await getVerboseBlock(blockHeight, verbosity);
+    let blockDataVerbose;
+    try {
+      blockDataVerbose = await getVerboseBlock(blockHeight, verbosity);
+    } catch (error) {
+      // fluxd's chain does not reach this height yet. Nothing has been written
+      // for the block, so there is nothing to restore: the poll asks again.
+      if (error?.code === -8) return { notHeld: true };
+      throw error;
+    }
     const parent = await scannedBlockAt(blockDataVerbose.height - 1);
     if (parent && blockDataVerbose.previousblockhash !== parent.hash) return { parent };
     cadence.processed(blockDataVerbose.height);
     if (blockDataVerbose.height % 50 === 0) {
       log.info(`Processing Explorer Block Height: ${blockDataVerbose.height}`);
     }
-    if (isInsightExplorer && blockDataVerbose.height > 699_420 && blockDataVerbose.height < 862_002) {
-      // speed up sync as there were no app messages between these two blocks
-      return 862_002;
-    }
+    // ranges of the chain that hold no app message
+    const skip = isInsightExplorer && config.get('fluxapps.explorerInsightSkipRanges')
+      .find(({ from, to }) => blockDataVerbose.height > from && blockDataVerbose.height < to);
+    if (skip) return skip.to;
     blockPayments = [];
     await processInsight(blockDataVerbose);
     paymentsToRequest.push(...await insertTransactions(blockPayments));
@@ -918,6 +928,9 @@ async function processOneBlock(blockHeight, isInsightExplorer, loopOptions) {
       const benchPeriod = config.get('fluxapps.benchUpnpPeriod') * speedMultiplier;
       if (blockWorkDue('benchUpnp', blockDataVerbose.height, benchPeriod)) {
         await scheduleUpnpBench(blockDataVerbose, benchPeriod);
+      }
+      if (blockWorkDue('imageReap', blockDataVerbose.height, config.get('fluxapps.imageReapPeriod') * speedMultiplier)) {
+        imageReaper.pruneUnusedImages().catch((error) => log.error(`imageReaper - ${error.message}`));
       }
       if (paymentsToRequest.length) {
         setTimeout(requestAppHashes, 1, paymentsToRequest);
@@ -1460,6 +1473,10 @@ async function drainToTip() {
       scanRequestPending = true;
       return;
     }
+    if (advanced?.notHeld) {
+      scheduleScan(config.get('fluxapps.explorerIdlePollMs'), 'block not held by fluxd yet');
+      return;
+    }
     next = advanced;
 
     // A block that does not move the scan forward would be an infinite drain. Nothing
@@ -1518,9 +1535,9 @@ async function requestScan(reason = 'requested', { toHeight = null } = {}) {
         log.error(`Recovery failed: ${recoveryError.message}`);
       }
 
-      // Backed off rather than retried immediately: a database that is gone stays
-      // gone for a while, and an immediate retry is a busy loop.
-      scheduleScan(config.get('fluxapps.explorerRecoveryRetryMs'), 'after error');
+      // Retried at the poll's pace, not as fast as fluxd answers: a block fluxd
+      // keeps refusing is otherwise a busy loop of restores.
+      scheduleScan(config.get('fluxapps.explorerIdlePollMs'), 'after error');
     } finally {
       scanDraining = false;
       scanDrainPromise = null;
@@ -1613,6 +1630,7 @@ function restoreTarget(deepRestore) {
  * @returns {Promise<void>} Resolves once the rewind has completed.
  */
 async function recoverFromError(deepRestore) {
+  fluxEventBus.count('explorer:recovery');
   const height = await chainState.rewind(deepRestore ? 'deep restore after error' : 'restore after error', restoreTarget(deepRestore));
   // A scan from zero starts on empty collections holding every index, however
   // the attempt before this one ended.

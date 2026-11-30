@@ -496,7 +496,6 @@ const harnessOverrides = {
     imageCacheMaxConcurrentPulls: 3,
     imageCacheMaxPullRetries: 3,
     imageCacheJobTtlMs: 10_800_000,
-    imageReaperIntervalMs: 86_400_000,
     adoptionStaggerStepMs: 60_000,
     adoptionStaggerWindowMs: 300_000,
     orphanSweepIntervalMs: 7_200_000,

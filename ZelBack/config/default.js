@@ -937,7 +937,6 @@ module.exports = {
     imageCacheMaxConcurrentPulls: 3, // parallel pull bound (a congested registry link favours few-at-once)
     imageCacheMaxPullRetries: 3, // transient-failure retries before a pull is marked failed
     imageCacheJobTtlMs: 10_800_000, // in-memory download-job/progress retention (3h)
-    imageReaperIntervalMs: 86_400_000, // cold-unused-image reaper cadence (daily; runs on ALL nodes, not gated on imageCacheEnabled)
     adoptionStaggerStepMs: 60_000, // named-replica rolling-update step (floors at the app's graceful-shutdown budget)
     adoptionStaggerWindowMs: 300_000, // loose-instance adoption spread window (bounds the fleet-wide restart stagger)
     orphanSweepIntervalMs: 7_200_000, // docker-orphan janitor cadence (containers with no installed-app row)
@@ -1109,7 +1108,6 @@ module.exports = {
     // explorer
     explorerCursorBatchSize: 500,
     explorerUnsyncedRetryMs: 5000,
-    explorerRecoveryRetryMs: 60_000,
     explorerIdlePollMs: 5000,
 
     // peer dialling

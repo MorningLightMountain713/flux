@@ -328,6 +328,44 @@ describe('explorerService tests', () => {
       sinon.restore();
     });
 
+    // fluxd answers a height its chain does not reach yet out of range: the block is
+    // waited for, and nothing is written or restored for it.
+    it('waits for a block fluxd does not hold yet, writing nothing', async () => {
+      daemonStatusStub.returns({ synced: true });
+      daemonServiceBlockchainRpcsStub.returns({ status: 'error', data: { code: -8, message: 'Block height out of range' } });
+
+      const step = await explorerService.processOneBlock(1_900_001, true, { atTip: true });
+
+      expect(step).to.deep.equal({ notHeld: true });
+      sinon.assert.notCalled(dbStubUpdate);
+      sinon.assert.notCalled(blockScannedStub);
+    });
+
+    it('fails on any other answer fluxd gives for the block', async () => {
+      daemonStatusStub.returns({ synced: true });
+      daemonServiceBlockchainRpcsStub.returns({ status: 'error', data: { code: -1, message: 'internal error' } });
+
+      let thrown = null;
+      await explorerService.processOneBlock(1_900_001, true, { atTip: true }).catch((error) => { thrown = error; });
+
+      expect(thrown).to.include({ code: -1 });
+    });
+
+    it('steps over a range of the chain the network profile says holds no app message', async () => {
+      daemonStatusStub.returns({ synced: true });
+      daemonServiceBlockchainRpcsStub.returns({
+        status: 'success',
+        data: {
+          tx: [], height: 700_000, time: 1_600_000_000, confirmations: 1,
+        },
+      });
+
+      const next = await explorerService.processOneBlock(700_000, true, { atTip: false });
+
+      expect(next).to.equal(862_002);
+      sinon.assert.notCalled(blockScannedStub);
+    });
+
     it('should update db if all parameters are passed correctly, block height == 695000', async () => {
       const blockHeight = 695_000;
       const isInsightExplorer = true;

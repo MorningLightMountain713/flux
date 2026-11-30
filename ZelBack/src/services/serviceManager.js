@@ -134,7 +134,6 @@ function bootDelay(ms) { return Math.round(ms * bootDelayMultiplier); }
 
 const cpuCheckIntervalMs = config.get('fluxapps.cpuCheckIntervalMs');
 const imageComplianceIntervalMs = config.get('fluxapps.imageComplianceIntervalMs');
-const imageReaperIntervalMs = config.get('fluxapps.imageReaperIntervalMs');
 const imageCacheEnabled = config.get('fluxapps.imageCacheEnabled');
 
 // State objects for monitoring services
@@ -1026,10 +1025,6 @@ async function startFluxFunctions() {
           setInterval(() => {
             appInspector.checkApplicationsCpuUSage(globalState.appsMonitored);
           }, cpuCheckIntervalMs);
-          imageReaper.pruneUnusedImages().catch((err) => log.error(`imageReaper boot run error: ${err.message}`));
-          setInterval(() => {
-            imageReaper.pruneUnusedImages().catch((err) => log.error(`imageReaper error: ${err.message}`));
-          }, imageReaperIntervalMs);
           // Both redeploy, which pulls under the policy. The updater spreads its own
           // first check; the writable-layer pass re-arms itself every 30 minutes.
           capabilities.whenUp('policyCurrent').then(() => {
