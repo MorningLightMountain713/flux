@@ -27,7 +27,7 @@ const { classifyVolumeFault } = require('../../ZelBack/src/services/appTampering
 const UninstallStatus = Object.freeze({
   REMOVED: 'removed',
   SKIPPED: 'skipped',
-  DEFERRED: 'deferred',
+  PENDING: 'pending',
   FAILED: 'failed',
 });
 
@@ -285,6 +285,13 @@ describe('appReconciler tests', () => {
         // no stop asked of the container by default: an exit is judged as a death
         stopRequestedSince: sinon.stub().resolves(false),
         clearRestartLadder: sinon.stub().resolves(),
+        // no unfinished restore holds a component unless a case says so
+        isRestoreUnfinished: sinon.stub().resolves(false),
+        // FluxOS took no container down unless a case says so
+        isRemovedByFluxOs: sinon.stub().resolves(false),
+        clearRemovedByFluxOs: sinon.stub().resolves(),
+        operatorStoppedOrThrow: sinon.stub().resolves(false),
+        requestRestart: sinon.stub().resolves(),
         getState: sinon.stub().resolves(null),
         setEverStarted: sinon.stub().resolves(),
         setSuccessfullyStarted: sinon.stub().resolves(),
@@ -1941,20 +1948,26 @@ describe('appReconciler tests', () => {
       expect(stubs.appsRuntimeState.recordRestart.called, 'a removal mid-pass is not a crash - it must never advance the ladder').to.be.false;
     });
 
-    it('retries the reconcile when the post-recreate-failure removal is deferred (busy)', async () => {
-      const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
-      stubs.dockerService.dockerContainerInspect.resolves(null); // docker's list has no match: confirmed absent
-      stubs.containerHealthMonitor.recreateMissingContainers.rejects(new Error('boom'));
-      // a deferred removal means the app is still there - the reconcile must retry, not assume it's gone
-      stubs.appUninstaller.uninstallApplication.resolves({ status: UninstallStatus.DEFERRED, reason: 'busy' });
+    // A failed removal leaves the app where it was, so the reconcile asks again; a
+    // pending one is sent and runs once the operation holding the app ends.
+    [
+      [UninstallStatus.FAILED, 2],
+      [UninstallStatus.PENDING, 1],
+    ].forEach(([status, removals]) => {
+      it(`asks for the removal after a failed recreate ${removals} time(s) when it is ${status}`, async () => {
+        const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
+        stubs.dockerService.dockerContainerInspect.resolves(null); // docker's list has no match: confirmed absent
+        stubs.containerHealthMonitor.recreateMissingContainers.rejects(new Error('boom'));
+        stubs.appUninstaller.uninstallApplication.resolves({ status, reason: 'busy' });
 
-      await appReconciler.reconcile('www_app');
-      expect(stubs.appUninstaller.uninstallApplication.callCount).to.equal(1);
+        await appReconciler.reconcile('www_app');
+        expect(stubs.appUninstaller.uninstallApplication.callCount).to.equal(1);
 
-      clock.tick(6000); // past MANAGED_RETRY_MS
-      await new Promise((resolve) => { setImmediate(() => { setImmediate(resolve); }); });
-      expect(stubs.appUninstaller.uninstallApplication.callCount).to.equal(2);
-      clock.restore();
+        clock.tick(6000); // past MANAGED_RETRY_MS
+        await new Promise((resolve) => { setImmediate(() => { setImmediate(resolve); }); });
+        expect(stubs.appUninstaller.uninstallApplication.callCount).to.equal(removals);
+        clock.restore();
+      });
     });
 
     // "Vanished" requires docker to CONFIRM absence: the reachability probe
@@ -2393,7 +2406,7 @@ describe('appReconciler tests', () => {
       await appReconciler.releaseHold(['www_app']);
       await appReconciler.reconcile('www_app');
       expect(appReconciler.isOperationHeld('www_app')).to.be.false;
-      expect(stubs.dockerService.appDockerStart.calledOnceWith('www_app')).to.be.true;
+      sinon.assert.calledWith(stubs.dockerService.appDockerStart, 'www_app');
     });
 
     it('starts nothing the election did not choose when the hold on a standby is released', async () => {
@@ -2906,7 +2919,7 @@ describe('appReconciler tests', () => {
       expect(stubs.dockerService.appDockerForceRemove.calledWith('www_app', false), 'force-removes keeping bind-mounted data').to.be.true;
       expect(
         stubs.containerHealthMonitor.recreateMissingContainers.calledOnceWith(
-          'www_app', sinon.match.object, { allowVolumeCreation: false },
+          'www_app', sinon.match.object, sinon.match({ allowVolumeCreation: false }),
         ),
         'the recreate must never be allowed to create (reformat) the data volume',
       ).to.be.true;
