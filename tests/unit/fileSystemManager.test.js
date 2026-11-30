@@ -61,6 +61,7 @@ describe('fileSystemManager tests', () => {
       resolve: sinon.stub().callsFake(async (p) => volumePath(p)),
       refuseReadOnlyWrite: sinon.stub().resolves(),
       refuseReadOnlyRemoval: sinon.stub().resolves(),
+      refuseLinkAtRoot: sinon.stub().resolves(),
       pair: sinon.stub().callsFake(async (source, destination) => ({
         source: volumePath(source),
         destination: volumePath(destination),
