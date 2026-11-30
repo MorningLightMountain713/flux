@@ -186,4 +186,48 @@ describe('spawnerControl', () => {
     other.end();
     installing.end();
   });
+  describe('the wait between passes', () => {
+    // Past the controller's zero-delay timer between passes.
+    const briefly = () => new Promise((resolve) => { setTimeout(resolve, 20); });
+    // A pass that answers at once that the next is a minute away.
+    let pass;
+    beforeEach(() => {
+      pass = async () => {
+        passes += 1;
+        return 60_000;
+      };
+      control.setRunner(() => pass());
+    });
+
+    it('waits the ms a pass answers, and a wake ends the wait', async () => {
+      await control.setReady(true);
+      await briefly();
+      expect(passes).to.equal(1);
+
+      control.wake();
+      await briefly();
+
+      expect(passes).to.equal(2);
+    });
+
+    it('skips the next wait for a wake asked for during a pass', async () => {
+      pass = async () => {
+        passes += 1;
+        if (passes === 1) control.wake();
+        return 60_000;
+      };
+      await control.setReady(true);
+      await briefly();
+
+      expect(passes, 'the wake asked for during the first pass ran the second at once').to.equal(2);
+    });
+
+    it('forgets a wake asked for while stopped once it starts', async () => {
+      control.wake();
+      await control.setReady(true);
+      await briefly();
+
+      expect(passes).to.equal(1);
+    });
+  });
 });

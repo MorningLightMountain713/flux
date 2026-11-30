@@ -3,7 +3,6 @@
 // App Spawner - Handles automatic spawning of global applications
 const config = require('config');
 const dbHelper = require('../dbHelper');
-const serviceHelper = require('../serviceHelper');
 const generalService = require('../generalService');
 const nodeConfirmationService = require('../nodeConfirmationService');
 const benchmarkService = require('../benchmarkService');
@@ -81,6 +80,7 @@ const { appsFolder, INSTALLING_RENEWAL_MS } = require('../utils/appConstants');
 const globalState = require('../utils/globalState');
 const capabilities = require('../utils/capabilities');
 const operationRegistry = require('../utils/operationRegistry');
+const spawnerControl = require('../utils/spawnerControl');
 
 const enterpriseNetwork = require('../utils/enterpriseNetwork');
 const { FluxCacheManager } = require('../utils/cacheManager');
@@ -98,23 +98,10 @@ let appsCountAvailableToInstallOnMyNode = 0;
 const collisionWaitMs = config.get('fluxapps.installCollisionWaitMs');
 const spawnReconfirmDelayMs = config.get('fluxapps.spawnReconfirmDelayMs');
 
-let spawnLoopRunning = false;
-
 // Last node socket address resolved by a spawn cycle. Cached at module scope so
 // notifySpecStored - which runs outside a spawn cycle, from the spec-store path -
 // can do the pinned-to-this-node check without re-querying benchmark.
 let lastKnownLocalSocketAddr = null;
-
-// One-shot resolver for the inter-cycle idle delay. Set only while the loop is
-// parked in that delay; calling it ends the delay early. Null at every other time,
-// so a wake outside the idle window is a harmless no-op.
-let idleWakeResolve = null;
-
-// One-bit latch for a wake that arrives while the loop is mid-cycle (idleWakeResolve
-// null): wakeIdleLoop sets it instead of dropping the signal, and spawnLoop checks +
-// clears it before the next idle delay so the wake is honored on the next park rather
-// than lost. Single-threaded event loop, so no race.
-let wakePending = false;
 
 /**
  * Number of nodes a spec pins via the placement model (IP / outpoint / operator
@@ -158,19 +145,41 @@ function isPinnedContended(placement, minInstances) {
   return pinCount > 0 && pinCount > minInstances;
 }
 
+/**
+ * One spawner pass, as the spawner's controller runs it.
+ * @returns {Promise<number>} The ms until the next pass.
+ */
+async function spawnPass() {
+  try {
+    // Crypto providers are otherwise registered lazily by the first
+    // specCutover call; the first spawn cycle can beat that and fail an
+    // encrypted app's createProvider into the spawn caches.
+    await ensureProvidersRegistered();
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SPAWNER_BEFORE_PASS);
+    await withdrawEarlierClaims()
+      .catch((error) => log.error(`trySpawningGlobalApplication - earlier installing claims not withdrawn: ${error.message}`));
+    return await trySpawningGlobalApplication();
+  } catch (error) {
+    // stopped before its attempt began; the controller does not run it again until started
+    if (error instanceof spawnerControl.SpawnerStopped) return 0;
+    log.error(`trySpawningGlobalApplication - ${error.message}`);
+    return config.get('fluxapps.installation.delay') * 1000;
+  }
+}
+
 function initialize() {
+  spawnerControl.setRunner(spawnPass);
   capabilities.onUp('spawnerReady', () => {
     log.info('spawnerReady up, starting spawn loop');
     globalState.spawnerPaused = false;
     fluxEventBus.publish('spawner:resumed', {});
-    if (!spawnLoopRunning) {
-      spawnLoop();
-    }
+    spawnerControl.setReady(true);
   });
   capabilities.onDown('spawnerReady', () => {
-    log.warn('spawnerReady down, spawner will pause on next iteration');
+    log.warn('spawnerReady down, stopping the spawner and its attempt in flight');
     globalState.spawnerPaused = true;
     fluxEventBus.publish('spawner:paused', {});
+    spawnerControl.setReady(false).then(() => log.info('Spawn loop exited (paused)'));
   });
 }
 
@@ -203,50 +212,6 @@ async function withdrawEarlierClaims() {
     await broadcastInstallingCleared(row.name, ip, row.replica ?? null);
   }
   earlierClaimsWithdrawn = true;
-}
-
-async function spawnLoop() {
-  spawnLoopRunning = true;
-  // Start each loop incarnation with a clean latch so a wake latched while paused never
-  // skips the first cycle's delay after a spawnerReady restart - the latch stays strictly
-  // intra-run.
-  wakePending = false;
-  try {
-    // Crypto providers are otherwise registered lazily by the first
-    // specCutover call; the first spawn cycle can beat that and fail an
-    // encrypted app's createProvider into the spawn caches.
-    await ensureProvidersRegistered();
-    while (!globalState.spawnerPaused) {
-      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SPAWNER_BEFORE_PASS);
-      await withdrawEarlierClaims()
-        .catch((error) => log.error(`trySpawningGlobalApplication - earlier installing claims not withdrawn: ${error.message}`));
-      const delayMs = await trySpawningGlobalApplication();
-      // A wake that fired while we were mid-cycle (idleWakeResolve null) latched wakePending
-      // instead of being dropped; honor it now by skipping this idle delay so a sibling
-      // pinned-enterprise spec stored during the cycle is picked up immediately. Checked +
-      // cleared in exactly this one place.
-      if (wakePending) {
-        wakePending = false;
-        // eslint-disable-next-line no-continue
-        continue;
-      }
-      // Race the inter-cycle delay against a one-shot wake so a spec this node must
-      // install, landing mid-delay, is picked up now instead of on the next poll tick.
-      // serviceHelper.delay still runs every idle iteration; the wake stays pending
-      // (inert) unless notifySpecStored fires.
-      if (delayMs > 0) {
-        const wake = new Promise((resolve) => { idleWakeResolve = resolve; });
-        try {
-          await Promise.race([serviceHelper.delay(delayMs), wake]);
-        } finally {
-          idleWakeResolve = null;
-        }
-      }
-    }
-  } finally {
-    spawnLoopRunning = false;
-    log.info('Spawn loop exited (paused)');
-  }
 }
 
 // Note: Docker Hub error classification and caching is now handled by imageManager.js
@@ -412,6 +377,9 @@ async function trySpawningGlobalApplication() {
   // must not retract or clear it. The second pass re-adopts the claim and drops this.
   let collisionClaimHeld = false;
   let renewalTimer = null;
+  // The app this attempt chose.
+  let appToRun = null;
+  const attempt = spawnerControl.beginAttempt();
   try {
     const synced = await generalService.checkSynced();
     if (synced !== true) {
@@ -522,7 +490,6 @@ async function trySpawningGlobalApplication() {
     }
     log.info(`trySpawningGlobalApplication - Found ${numberOfGlobalApps} apps that are missing instances on the network.`);
 
-    let appToRun = null;
     let selectedCandidate = null;
     let minInstances = null;
     let appFromAppsToBeCheckedLater = false;
@@ -880,6 +847,7 @@ async function trySpawningGlobalApplication() {
       }
     }
 
+    attempt.forApp(appToRun);
     log.info(`trySpawningGlobalApplication - App ${appToRun} hash: ${appHash}`);
 
     // Only permanent verdicts on the image are broadcast (transient registry
@@ -1576,7 +1544,7 @@ async function trySpawningGlobalApplication() {
       installingRecordKey = { name: registered.name, ip: localSocketAddr, replicas: assignedReplicas };
       renewalTimer = startInstallingRenewal(registered.name, localSocketAddr, announcedAt, assignedReplicas);
       await broadcastAnnounce();
-      await serviceHelper.delay(collisionWaitMs); // give it 1.5m so messages are propagated on the network
+      await attempt.sleep(collisionWaitMs); // give it 1.5m so messages are propagated on the network
     }
     if (collisionWindowElapsed) {
       // A pinned-contended app back from the deferred queue: the first pass stored +
@@ -1674,9 +1642,18 @@ async function trySpawningGlobalApplication() {
     try {
       // This node did not hold the app, so a teardown after a failed install takes back
       // the claim an announcement made while it ran. The spawner asks again next round,
-      // so an app another operation holds is not waited for.
-      installResult = await appInstaller.installAssignedReplicas(registered, { sendRemovalMessage: true, wait: false });
+      // so an app another operation holds is not waited for. Started under the
+      // spawner's lock, held until the node records the app: a stop that came first
+      // installs nothing, and one that comes later finds the app among the node's apps.
+      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.SPAWNER_BEFORE_INSTALL, appToRun);
+      const letGo = attempt.holdForInstall();
+      try {
+        installResult = await appInstaller.installAssignedReplicas(registered, { sendRemovalMessage: true, wait: false, onRecorded: letGo });
+      } finally {
+        letGo();
+      }
     } catch (error) {
+      if (error instanceof spawnerControl.SpawnerStopped) throw error;
       log.error(error);
       installError = error.message ?? String(error);
       installResult = { status: appInstaller.InstallStatus.FAILED, reason: error.message || String(error) };
@@ -1712,6 +1689,14 @@ async function trySpawningGlobalApplication() {
     const nextDelay = isEnterpriseNode ? 0 : delayTime;
     return nextDelay;
   } catch (error) {
+    // Stopped: readiness was lost, the node is moving, or the app was installed by
+    // another route. What this attempt decided no longer holds: the finally withdraws
+    // its claim, and it is not held against the app.
+    if (error instanceof spawnerControl.SpawnerStopped) {
+      log.info(`trySpawningGlobalApplication - the spawner was stopped; this attempt${appToRun ? ` for ${appToRun}` : ''} ends`);
+      fluxEventBus.publish('spawner:attemptStopped', { appName: appToRun, installed: installSucceeded });
+      return 0;
+    }
     log.error(error);
     // A database that did not answer says nothing about the app: the next pass
     // tries it again.
@@ -1726,6 +1711,7 @@ async function trySpawningGlobalApplication() {
     }
     return shortDelayTime || 5 * 60 * 1000;
   } finally {
+    attempt.end();
     if (testedPorts) {
       await portManager.releaseTestedPorts(testedPorts.ports, testedPorts.appName, testedPorts.holder)
         .catch((error) => log.error(error));
@@ -1756,19 +1742,11 @@ async function trySpawningGlobalApplication() {
 }
 
 /**
- * Wake the spawn loop if it is currently parked in its inter-cycle idle delay.
- * No-op when the loop is mid-cycle (no pending delay) or paused.
+ * Wake the spawner out of its wait between passes, or out of the next one when a
+ * pass is running.
  */
 function wakeIdleLoop() {
-  if (idleWakeResolve) {
-    const resolve = idleWakeResolve;
-    idleWakeResolve = null;
-    resolve();
-  } else {
-    // Loop is mid-cycle (no pending delay to interrupt): latch the wake so spawnLoop skips
-    // its NEXT idle delay instead of dropping the signal.
-    wakePending = true;
-  }
+  spawnerControl.wake();
 }
 
 /**

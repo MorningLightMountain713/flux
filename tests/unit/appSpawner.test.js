@@ -21,6 +21,7 @@ const hwRequirementsActual = require('../../ZelBack/src/services/appRequirements
 const { asConfig } = require('./fixtures/config');
 const { appSyncEvents } = require('../../ZelBack/src/services/utils/appSyncEvents');
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
+const { SpawnerStopped } = require('../../ZelBack/src/services/utils/spawnerControl');
 
 // The spec library is real here, not stubbed — see tests/unit/fixtures/fluxSpec.js
 // for why. Every candidate the spawner screens, targets, decrypts and installs is a
@@ -61,6 +62,8 @@ describe('appSpawner tests', () => {
   let delayStub;
   let daemonSyncStub;
   let ensureProvidersRegisteredStub;
+  let spawnerControlStub;
+  let attemptStub;
   let hwRequirementsStub;
   let messageStoreStub;
   let portManagerStub;
@@ -263,8 +266,23 @@ describe('appSpawner tests', () => {
       releaseTestedPorts: opts.releaseTestedPorts ?? sinon.stub().resolves(),
     };
 
+    // One attempt per pass: its waits are the collision waits, its lock the install's.
+    attemptStub = {
+      forApp: sinon.stub(),
+      sleep: opts.sleepStub ?? delayStub,
+      holdForInstall: opts.holdForInstall ?? sinon.stub().returns(() => {}),
+      end: sinon.stub(),
+    };
+    spawnerControlStub = {
+      SpawnerStopped,
+      setRunner: sinon.stub(),
+      setReady: sinon.stub().resolves(),
+      beginAttempt: sinon.stub().returns(attemptStub),
+      wake: sinon.stub(),
+    };
     appSpawner = proxyquire('../../ZelBack/src/services/appLifecycle/appSpawner', {
       config: asConfig(configStub),
+      '../utils/spawnerControl': spawnerControlStub,
       '../utils/specCutover': {
         ensureProvidersRegistered: ensureProvidersRegisteredStub,
       },
@@ -1328,29 +1346,21 @@ describe('appSpawner tests', () => {
   });
 
   describe('spawn loop', () => {
-    function waitForLoopExits(n, timeoutMs = 2000) {
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`Expected ${n} loop exit(s) within ${timeoutMs}ms`)), timeoutMs);
-        const check = () => {
-          const count = logStub.info.getCalls().filter(
-            (c) => c.args[0] === 'Spawn loop exited (paused)',
-          ).length;
-          if (count >= n) { clearTimeout(timer); resolve(); } else { setTimeout(check, 5); }
-        };
-        check();
-      });
+    // The spawner's controller runs one pass at a time; a test runs the passes.
+    function passes() {
+      appSpawner.initialize();
+      const pass = spawnerControlStub.setRunner.firstCall.args[0];
+      return async (n = 1) => {
+        const answers = [];
+        for (let i = 0; i < n; i += 1) {
+          // eslint-disable-next-line no-await-in-loop
+          answers.push(await pass());
+        }
+        return answers;
+      };
     }
 
     describe('the installing claims this node held before it started', () => {
-      const pausingAfter = (passes) => {
-        delayStub.resetBehavior();
-        let iterations = 0;
-        delayStub.callsFake(() => {
-          iterations += 1;
-          if (iterations >= passes) globalStateStub.spawnerPaused = true;
-          return Promise.resolve();
-        });
-      };
       const withdrawals = () => messageStoreStub.storeAppInstallingMessage.getCalls()
         .map((call) => call.args[0]).filter((message) => message.withdrawn === true);
 
@@ -1371,11 +1381,8 @@ describe('appSpawner tests', () => {
           { name: 'live', ip: MY_ADDR, replica: null },
         ]);
         operationRegistry.acquire('live', 'install', 'test');
-        pausingAfter(3);
 
-        appSpawner.initialize();
-        capabilitiesStub.set('spawnerReady', true);
-        await waitForLoopExits(1);
+        await passes()(3);
 
         expect(withdrawals().map(({ name, ip, replica }) => [name, ip, replica ?? null]))
           .to.deep.equal([['gone', MY_ADDR, null], ['seat', MY_ADDR, 's1']]);
@@ -1388,140 +1395,92 @@ describe('appSpawner tests', () => {
         const canSendMessages = sinon.stub().returns(false);
         buildModule({ canSendMessages });
         registryManagerStub.appInstallingLocation.resolves([{ name: 'gone', ip: MY_ADDR, replica: null }]);
-        let passes = 0;
-        delayStub.resetBehavior();
-        delayStub.callsFake(() => {
-          passes += 1;
-          if (passes === 2) canSendMessages.returns(true);
-          if (passes >= 4) globalStateStub.spawnerPaused = true;
-          return Promise.resolve();
-        });
+        const run = passes();
 
-        appSpawner.initialize();
-        capabilitiesStub.set('spawnerReady', true);
-        await waitForLoopExits(1);
+        await run(2);
+        canSendMessages.returns(true);
+        await run(2);
 
         expect(withdrawals().map(({ name }) => name)).to.deep.equal(['gone']);
         expect(canSendMessages.callCount, 'asked on every pass until it could send').to.be.gte(3);
       });
     });
 
-    it('should call trySpawningGlobalApplication repeatedly until paused', async () => {
+    it('runs on the spawner control, started when spawnerReady is up and stopped when it goes down', () => {
       buildModule();
-      delayStub.resetBehavior();
-      let iterations = 0;
-      delayStub.callsFake(() => {
-        iterations += 1;
-        if (iterations >= 3) globalStateStub.spawnerPaused = true;
-        return Promise.resolve();
-      });
-
       appSpawner.initialize();
-      capabilitiesStub.set('spawnerReady', true);
-      await waitForLoopExits(1);
 
-      expect(aliveStub.callCount).to.equal(3);
+      sinon.assert.calledOnceWithExactly(spawnerControlStub.setRunner, sinon.match.func);
+      capabilitiesStub.set('spawnerReady', true);
+      sinon.assert.calledWithExactly(spawnerControlStub.setReady, true);
+      expect(globalStateStub.spawnerPaused).to.equal(false);
+      capabilitiesStub.set('spawnerReady', false);
+      sinon.assert.calledWithExactly(spawnerControlStub.setReady, false);
+      expect(globalStateStub.spawnerPaused).to.equal(true);
     });
 
     it('registers crypto providers before the first spawn cycle', async () => {
       buildModule();
-      delayStub.resetBehavior();
-      delayStub.callsFake(() => {
-        globalStateStub.spawnerPaused = true;
-        return Promise.resolve();
-      });
 
-      appSpawner.initialize();
-      capabilitiesStub.set('spawnerReady', true);
-      await waitForLoopExits(1);
+      await passes()(1);
 
       expect(ensureProvidersRegisteredStub.calledOnce).to.be.true;
       // the first encrypted-app decrypt must never beat registration
       expect(ensureProvidersRegisteredStub.calledBefore(aliveStub)).to.be.true;
     });
 
-    it('should exit loop when spawnerPaused set mid-iteration', async () => {
+    it('answers each pass with the ms until the next', async () => {
       buildModule();
-      delayStub.resetBehavior();
-      delayStub.callsFake(() => {
-        globalStateStub.spawnerPaused = true;
-        return Promise.resolve();
-      });
 
-      appSpawner.initialize();
-      capabilitiesStub.set('spawnerReady', true);
-      await waitForLoopExits(1);
+      const [ms] = await passes()(1);
 
-      expect(aliveStub.callCount).to.equal(1);
-      expect(logStub.info.calledWith('Spawn loop exited (paused)')).to.be.true;
+      expect(ms).to.be.a('number');
+      expect(ms).to.be.greaterThan(0);
     });
 
-    it('should not start a second loop when spawnerReady is raised again while up', async () => {
-      buildModule();
-      delayStub.resetBehavior();
-      let iterations = 0;
-      delayStub.callsFake(() => {
-        iterations += 1;
-        if (iterations === 1) {
-          capabilitiesStub.set('spawnerReady', true);
-        }
-        if (iterations >= 3) globalStateStub.spawnerPaused = true;
-        return Promise.resolve();
+    // Readiness lost, a move, or an install of the app by another route: what the
+    // attempt decided no longer holds.
+    it('ends an attempt the spawner was stopped in, withdrawing its claim and holding nothing against the app', async () => {
+      const installStub = sinon.stub().resolves({ status: InstallStatus.INSTALLED, reason: null });
+      const candidate = await makeCandidate({ required: 3 });
+      buildModule({
+        candidates: [candidate],
+        installStub,
+        sleepStub: sinon.stub().resolves(),
+        holdForInstall: sinon.stub().throws(new SpawnerStopped()),
       });
 
-      appSpawner.initialize();
-      capabilitiesStub.set('spawnerReady', true);
-      await waitForLoopExits(1);
+      const answer = await appSpawner.trySpawningGlobalApplication();
 
-      const exitLogs = logStub.info.getCalls().filter(
-        (c) => c.args[0] === 'Spawn loop exited (paused)',
-      );
-      expect(exitLogs).to.have.lengthOf(1);
-      expect(aliveStub.callCount).to.equal(3);
+      expect(answer).to.equal(0);
+      sinon.assert.notCalled(installStub);
+      sinon.assert.calledWithMatch(eventBusPublishStub, 'spawner:attemptStopped', { appName: candidate.registered.name, installed: false });
+      expect(globalStateStub.trySpawningGlobalAppCache.has(candidate.registered.hash), 'nothing held against the app').to.equal(false);
+      sinon.assert.called(registryManagerStub.removeAppInstallingMessage);
+      sinon.assert.calledOnce(attemptStub.end);
     });
 
-    it('should restart the loop when spawnerReady comes back up after a pause', async () => {
-      buildModule();
-      delayStub.resetBehavior();
-      let iterations = 0;
-      delayStub.callsFake(() => {
-        iterations += 1;
-        if (iterations === 2) {
-          capabilitiesStub.set('spawnerReady', false);
-        }
-        if (iterations >= 5) globalStateStub.spawnerPaused = true;
-        return Promise.resolve();
+    it('installs under the spawner\'s lock, let go once the node records the app', async () => {
+      let letGo;
+      const holdForInstall = sinon.stub().callsFake(() => {
+        letGo = sinon.spy();
+        return letGo;
+      });
+      const installStub = sinon.stub().callsFake(async (registered, options) => {
+        expect(letGo.called, 'held while the install runs').to.equal(false);
+        options.onRecorded();
+        return { status: InstallStatus.INSTALLED, reason: null };
+      });
+      const candidate = await makeCandidate({ required: 3 });
+      buildModule({
+        candidates: [candidate], installStub, sleepStub: sinon.stub().resolves(), holdForInstall,
       });
 
-      appSpawner.initialize();
-      capabilitiesStub.set('spawnerReady', true);
-      await waitForLoopExits(1);
+      await appSpawner.trySpawningGlobalApplication();
 
-      expect(aliveStub.callCount).to.equal(2);
-
-      capabilitiesStub.set('spawnerReady', true);
-      await waitForLoopExits(2);
-
-      expect(aliveStub.callCount).to.be.gte(4);
-    });
-
-    it('should return delay value from trySpawningGlobalApplication not recurse', async () => {
-      buildModule();
-      delayStub.resetBehavior();
-      const delays = [];
-      delayStub.callsFake((ms) => {
-        delays.push(ms);
-        globalStateStub.spawnerPaused = true;
-        return Promise.resolve();
-      });
-
-      appSpawner.initialize();
-      capabilitiesStub.set('spawnerReady', true);
-      await waitForLoopExits(1);
-
-      expect(delays).to.have.lengthOf(1);
-      expect(delays[0]).to.be.a('number');
-      expect(delays[0]).to.be.greaterThan(0);
+      sinon.assert.calledOnce(installStub);
+      sinon.assert.called(letGo);
+      sinon.assert.calledWith(attemptStub.forApp, candidate.registered.name);
     });
   });
 
@@ -2131,27 +2090,6 @@ describe('appSpawner tests', () => {
       );
     }
 
-    function waitForLoopExits(n, timeoutMs = 2000) {
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`Expected ${n} loop exit(s) within ${timeoutMs}ms`)), timeoutMs);
-        const check = () => {
-          const count = logStub.info.getCalls().filter((c) => c.args[0] === 'Spawn loop exited (paused)').length;
-          if (count >= n) { clearTimeout(timer); resolve(); } else { setTimeout(check, 5); }
-        };
-        check();
-      });
-    }
-
-    function waitUntil(predicate, timeoutMs = 2000) {
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('waitUntil timed out')), timeoutMs);
-        const check = () => {
-          if (predicate()) { clearTimeout(timer); resolve(); } else { setTimeout(check, 5); }
-        };
-        check();
-      });
-    }
-
     // Run one spawn cycle so the module caches this node's socket address
     // (notifySpecStored's pin-match reads that cache).
     async function primeNodeAddr() {
@@ -2243,107 +2181,22 @@ describe('appSpawner tests', () => {
       expect(logStub.error.args.some((a) => `${a[0]}`.includes('notifySpecStored'))).to.be.true;
     });
 
-    it('ends the idle delay early and re-scans when a pinned spec is stored', async () => {
+    it('wakes the spawner out of its wait when a pinned spec is stored', async () => {
       buildModule({ getCachedEnterpriseIdentity: true, isEnterpriseAppOwner: () => true });
-      delayStub.resetBehavior();
-      let delayCalls = 0;
-      delayStub.callsFake(() => {
-        delayCalls += 1;
-        // 1st idle wait parks until woken; 2nd ends the loop so the test finishes
-        if (delayCalls >= 2) { globalStateStub.spawnerPaused = true; return Promise.resolve(); }
-        return new Promise(() => {});
-      });
+      await primeNodeAddr();
 
-      appSpawner.initialize();
-      capabilitiesStub.set('spawnerReady', true);
-      await waitUntil(() => aliveStub.callCount === 1 && delayCalls === 1);
-
-      // Causality guard: the first delay never resolves on its own, so the loop is parked
-      // at exactly one scan. Only the wake can advance it.
-      expect(aliveStub.callCount).to.equal(1);
       await appSpawner.notifySpecStored(await passingSpec());
-      await waitForLoopExits(1);
 
-      expect(aliveStub.callCount).to.equal(2);
+      sinon.assert.calledOnce(spawnerControlStub.wake);
     });
 
-    it('leaves the idle cadence intact when no relevant spec is stored', async () => {
-      // regression: the wake is inert; serviceHelper.delay still drives the loop
-      buildModule({ getCachedEnterpriseIdentity: true, isEnterpriseAppOwner: () => true });
-      delayStub.resetBehavior();
-      let delayCalls = 0;
-      delayStub.callsFake(() => {
-        delayCalls += 1;
-        globalStateStub.spawnerPaused = true;
-        return Promise.resolve();
-      });
+    it('leaves the spawner\'s cadence alone when no relevant spec is stored', async () => {
+      buildModule({ getCachedEnterpriseIdentity: false, isEnterpriseAppOwner: () => true });
+      await primeNodeAddr();
 
-      appSpawner.initialize();
-      capabilitiesStub.set('spawnerReady', true);
-      await waitForLoopExits(1);
+      await appSpawner.notifySpecStored(await passingSpec());
 
-      expect(delayCalls).to.equal(1);
-      expect(aliveStub.callCount).to.equal(1);
-    });
-  });
-
-  describe('spawn loop wake latch (mid-cycle wake)', () => {
-
-    afterEach(() => {
-      appSyncEvents.removeAllListeners();
-    });
-
-    function waitForLoopExits(n, timeoutMs = 2000) {
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`Expected ${n} loop exit(s)`)), timeoutMs);
-        const check = () => {
-          const count = logStub.info.getCalls().filter((c) => c.args[0] === 'Spawn loop exited (paused)').length;
-          if (count >= n) { clearTimeout(timer); resolve(); } else { setTimeout(check, 5); }
-        };
-        check();
-      });
-    }
-
-    it('latches a wake that fires mid-cycle and skips the next idle delay', async () => {
-      buildModule({ getCachedEnterpriseIdentity: true, isEnterpriseAppOwner: () => true });
-
-      // The record of a real spec pinned to this node, built up front so the
-      // wake below is a plain call rather than spec construction inside the cycle.
-      const storedRecord = await realRegistered({
-        name: 'edingoa', hash: 'wake2', instances: 1, placement: { targetIps: [MY_ADDR] },
-      });
-
-      const events = []; // ordered record of 'cycleN' and 'delay'
-      let cycle = 0;
-      aliveStub.resetBehavior();
-      aliveStub.callsFake(async () => {
-        cycle += 1;
-        events.push(`cycle${cycle}`);
-        if (cycle === 1) {
-          // Fire the wake DURING cycle 1, when idleWakeResolve is null (it is only set inside
-          // the inter-cycle Promise.race AFTER trySpawning returns). Await it so the async gate
-          // resolves and wakeIdleLoop latches wakePending BEFORE cycle 1 returns - the latch
-          // must then skip cycle 1's park. The cycle has already cached this node's address,
-          // so the pin-match passes.
-          await appSpawner.notifySpecStored(storedRecord);
-        }
-        return [];
-      });
-      delayStub.resetBehavior();
-      delayStub.callsFake(() => {
-        events.push('delay');
-        globalStateStub.spawnerPaused = true; // pause as soon as a delay actually runs
-        return Promise.resolve();
-      });
-
-      appSpawner.initialize();
-      capabilitiesStub.set('spawnerReady', true);
-      await waitForLoopExits(1);
-
-      // With the latch: cycle1 -> (latched wake -> skip delay) -> cycle2 -> delay -> pause.
-      // Without it: cycle1 -> delay -> pause, and cycle2 never runs (the wake was dropped).
-      expect(events).to.include('cycle2');
-      expect(events.indexOf('cycle2')).to.be.lessThan(events.indexOf('delay'));
+      sinon.assert.notCalled(spawnerControlStub.wake);
     });
   });
 

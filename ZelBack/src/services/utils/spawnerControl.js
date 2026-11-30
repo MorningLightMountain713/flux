@@ -13,6 +13,9 @@
 //
 // An install of an app from any other route stops an attempt for that app that
 // has not begun its own install: the decision it was acting on no longer holds.
+//
+// Between passes the spawner waits; a wake ends that wait early, and a wake asked
+// for during a pass ends the next wait before it begins.
 
 const { FluxController } = require('./fluxController');
 
@@ -33,13 +36,20 @@ let ready = false;
 // a move of this node's address whose apps or geolocation are still to be handled
 let moveDue = false;
 let stops = Promise.resolve();
+// ends the wait between passes, while one is running
+let endIdle = null;
+// a wake asked for while no wait was running, for the next wait of this run
+let wakePending = false;
 
 function wanted() {
   return Boolean(runner) && ready && !moveDue;
 }
 
 function startIfWanted() {
-  if (wanted() && !controller.running) controller.startLoop(runner);
+  if (wanted() && !controller.running) {
+    wakePending = false;
+    controller.startLoop(runner);
+  }
 }
 
 /**
@@ -146,10 +156,42 @@ function stopAttemptFor(appName) {
 }
 
 /**
+ * Waits `ms` between passes: a wake ends it early, a stop ends it at once.
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+async function idle(ms) {
+  if (wakePending) {
+    wakePending = false;
+    return;
+  }
+  if (ms <= 0) return;
+  const woken = new Promise((resolve) => { endIdle = resolve; });
+  try {
+    await Promise.race([controller.sleep(ms), woken]);
+  } catch {
+    // a stop ended the wait
+  } finally {
+    endIdle = null;
+  }
+}
+
+/**
+ * Ends the wait between passes, or the next one when no wait is running.
+ */
+function wake() {
+  if (endIdle) endIdle();
+  else wakePending = true;
+}
+
+/**
  * @param {function(): Promise<number>} fn One spawner pass; answers the ms until the next.
  */
 function setRunner(fn) {
-  runner = fn;
+  runner = async () => {
+    await idle(await fn());
+    return 0;
+  };
 }
 
 /**
@@ -188,6 +230,7 @@ async function setMoveDue(due) {
 module.exports = {
   SpawnerStopped,
   setRunner,
+  wake,
   setReady,
   setMoveDue,
   beginAttempt,

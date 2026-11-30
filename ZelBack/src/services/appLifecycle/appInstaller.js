@@ -28,6 +28,7 @@ const owedRemovals = require('./owedRemovals');
 const appHistory = require('../appDecisions/appHistory');
 const componentKeyMap = require('./componentKeyMap');
 const admissionControl = require('../utils/admissionControl');
+const spawnerControl = require('../utils/spawnerControl');
 const cpuBurstHelper = require('../utils/cpuBurstHelper');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const telemetrySinkCache = require('../telemetrySinkCache');
@@ -99,6 +100,8 @@ async function storeAndBroadcastInstallError(appName, hash, error) {
  *   wait: false refuses the install, as DEFERRED, while another operation holds the
  *   app, for a caller whose next round asks again; by default it waits in the app's
  *   manager.
+ *   onRecorded: called once the node records the instance, before any container is
+ *   made; never called for an install that ends before that.
  * @returns {Promise<{status: string, reason: string|null}>} status is an InstallStatus
  *   value: INSTALLED (success), SKIPPED (already installed), DEFERRED (transient - blocklist
  *   unreachable, the app busy, or stopped for its removal; retry later), REJECTED (blocked
@@ -109,6 +112,8 @@ async function attemptInstallApplication(registered, options = {}) {
   const onStatus = options.onStatus || null;
   const sendRemovalMessage = options.sendRemovalMessage || false;
   const appName = registered.name;
+  // A spawner attempt deciding on this app acted on a decision this install ends.
+  spawnerControl.stopAttemptFor(appName).catch((error) => log.error(error));
   // What the provisioning settles, for the convergence after it: the identity it
   // provisioned and its deployment.
   const state = { replica: 'replica' in options ? options.replica : undefined, deployment: null };
@@ -354,6 +359,7 @@ async function provisionInstance(registered, options, op, state) {
     fluxEventBus.publish('app:placementRecorded', {
       name: appName, replica: replica ?? null, placedAt: placedAt.toISOString(), source: 'install',
     });
+    if (options.onRecorded) options.onRecorded();
     log.info(`Database entry created for ${appName} BEFORE Docker container creation`);
     // Installed from here: a peer deciding a cold-start seed waits on this node
     // until its monitor has measured what it holds.
@@ -667,7 +673,8 @@ const STATUS_SEVERITY = [
  * installs the single unqualified identity, exactly today's install.
  *
  * @param {object} registered - RegisteredSpec
- * @param {object} [options] - forwarded to installApplication per identity
+ * @param {object} [options] - forwarded to installApplication per identity; onRecorded
+ *   is told once the last identity is recorded
  * @returns {Promise<{status: string, reason: string|null, results: object[]}>}
  *   the worst per-identity outcome, with every identity's result attached
  */
@@ -675,9 +682,13 @@ async function installAssignedReplicas(registered, options = {}) {
   const identities = await deploymentProvider.assignedIdentities(registered);
   const results = [];
   // eslint-disable-next-line no-restricted-syntax
-  for (const identity of identities) {
+  const { onRecorded, ...rest } = options;
+  // eslint-disable-next-line no-restricted-syntax
+  for (const [index, identity] of identities.entries()) {
+    // Told once the last identity is recorded: the node then holds every one it was assigned.
+    const last = index === identities.length - 1;
     // eslint-disable-next-line no-await-in-loop
-    const result = await installApplication(registered, { ...options, replica: identity });
+    const result = await installApplication(registered, { ...rest, replica: identity, ...(last && onRecorded ? { onRecorded } : {}) });
     results.push({ replica: identity, ...result });
   }
   if (results.length === 0) {
