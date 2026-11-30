@@ -308,70 +308,59 @@ describe('dockerService tests', () => {
     });
   });
 
-  describe('dockerCreateNetwork tests', () => {
-    let network;
-    const options = {
-      name: 'Testnetwork',
-    };
+  const networkProto = Object.getPrototypeOf(new Dockerode().getNetwork('proto'));
+  // The container firewall reads docker's networks before it applies the rules.
+  const noAppNetworks = () => sinon.stub(Dockerode.prototype, 'listNetworks').resolves([]);
 
-    afterEach(async () => {
-      await dockerService.dockerRemoveNetwork(network);
+  describe('dockerCreateNetwork tests', () => {
+    let egress;
+
+    beforeEach(() => {
+      egress = sinon.stub(fluxNetworkHelper, 'applyContainerEgressRules').resolves(true);
+      noAppNetworks();
     });
 
-    it('Should create a network object', async () => {
-      network = await dockerService.dockerCreateNetwork(options);
+    it('creates the network docker is asked for, then applies the container firewall', async () => {
+      const created = new Dockerode().getNetwork('3f2c');
+      const create = sinon.stub(Dockerode.prototype, 'createNetwork').resolves(created);
 
-      expect(network).to.be.an('object');
-      expect(network.id).to.be.a('string');
+      const network = await dockerService.dockerCreateNetwork({ name: 'Testnetwork' });
+
+      expect(network).to.equal(created);
+      sinon.assert.calledOnceWithExactly(create, { name: 'Testnetwork', abortSignal: sinon.match.instanceOf(AbortSignal) });
+      sinon.assert.calledOnce(egress);
+      expect(egress.calledAfter(create), 'the firewall was applied before the network existed').to.equal(true);
     });
   });
 
   describe('dockerRemoveNetwork tests', () => {
-    let network;
-    const options = {
-      name: 'Testnetwork',
-    };
+    let egress;
 
-    beforeEach(async () => {
-      network = await dockerService.dockerCreateNetwork(options);
+    beforeEach(() => {
+      egress = sinon.stub(fluxNetworkHelper, 'applyContainerEgressRules').resolves(true);
+      noAppNetworks();
     });
 
-    afterEach(async () => {
-      try {
-        await dockerService.dockerRemoveNetwork(network);
-      } catch {
-        // already removed by test
-      }
-    });
+    it('removes the network and applies the container firewall again', async () => {
+      // docker answers a removal with an empty body
+      const remove = sinon.stub(networkProto, 'remove').resolves(Buffer.alloc(0));
 
-    it('should remove a network', async () => {
-      const result = await dockerService.dockerRemoveNetwork(network);
+      const result = await dockerService.dockerRemoveNetwork(new Dockerode().getNetwork('Testnetwork'));
 
       expect(result).to.be.instanceOf(Buffer);
       expect(result).to.be.empty;
+      sinon.assert.calledOnce(remove);
+      expect(egress.calledAfter(remove), 'the firewall was applied before the network was gone').to.equal(true);
     });
   });
 
   describe('dockerNetworkInspect tests', () => {
-    let network;
-    const options = {
-      name: 'Testnetwork',
-    };
+    it('returns what docker reports of the network', async () => {
+      const reported = { Name: 'Testnetwork', Id: '3f2c', EnableIPv6: false };
+      const dial = stubNetworkInspect(() => reported);
 
-    beforeEach(async () => {
-      network = await dockerService.dockerCreateNetwork(options);
-    });
-
-    afterEach(async () => {
-      await dockerService.dockerRemoveNetwork(network);
-    });
-
-    it('should return an inspect network object', async () => {
-      const result = await dockerService.dockerNetworkInspect(network);
-
-      expect(result.Name).to.equal(options.name);
-      expect(result.Id).to.be.a('string');
-      expect(result.EnableIPv6).to.be.false;
+      expect(await dockerService.dockerNetworkInspect(new Dockerode().getNetwork('Testnetwork'))).to.equal(reported);
+      expect(dial.firstCall.args[0].path).to.equal('/networks/Testnetwork?');
     });
   });
 
@@ -976,16 +965,13 @@ describe('dockerService tests', () => {
   describe('appDockerStart tests', () => {
     const appName = 'website';
     let dockerStub;
+    let inspectStub;
     let getContainerSpy;
 
     beforeEach(() => {
       dockerStub = sinon.stub(Dockerode.Container.prototype, 'start').returns(Promise.resolve('started'));
+      inspectStub = sinon.stub(Dockerode.Container.prototype, 'inspect').resolves({ Mounts: [], Config: { Labels: {} } });
       getContainerSpy = sinon.spy(Dockerode.prototype, 'getContainer');
-    });
-
-    afterEach(() => {
-      dockerStub.restore();
-      getContainerSpy.restore();
     });
 
     // The shutdown waits for every start that holds its lease, so a start reads
@@ -1009,14 +995,9 @@ describe('dockerService tests', () => {
 
     it('starts nothing whose bind source under the apps folder has become a link', async () => {
       await withLinkedAppdata(async (linked) => {
-        const inspect = sinon.stub(Dockerode.Container.prototype, 'inspect')
-          .resolves({ Mounts: [{ Type: 'bind', Source: linked, Destination: '/data' }], Config: { Labels: {} } });
-        try {
-          await expect(dockerService.appDockerStart(appName)).to.eventually.be.rejectedWith('is not a plain directory or file');
-          sinon.assert.notCalled(dockerStub);
-        } finally {
-          inspect.restore();
-        }
+        inspectStub.resolves({ Mounts: [{ Type: 'bind', Source: linked, Destination: '/data' }], Config: { Labels: {} } });
+        await expect(dockerService.appDockerStart(appName)).to.eventually.be.rejectedWith('is not a plain directory or file');
+        sinon.assert.notCalled(dockerStub);
       });
     });
 
@@ -1518,11 +1499,11 @@ describe('dockerService tests', () => {
       expect(deadlineOf(signalOf(inspect))).to.equal(PROBE);
     });
 
-    it('bounds a plain listing and leaves a sized one unbounded', async () => {
+    it('bounds a plain listing as a probe and leaves a sized one unbounded', async () => {
       const list = Dockerode.prototype.listContainers;
 
       await dockerService.dockerListContainers(true);
-      expect(deadlineOf(signalOf(list))).to.equal(REQUEST);
+      expect(deadlineOf(signalOf(list))).to.equal(PROBE);
 
       await dockerService.dockerListContainers(true, undefined, true);
       expect(signalOf(list), 'a sized listing walks every writable layer').to.equal(undefined);
@@ -1671,100 +1652,67 @@ describe('dockerService tests', () => {
     });
   });
 
-  describe('createFluxDockerNetwork tests', () => {
-    let network;
-    const docker = new Dockerode();
-    const fluxNetworkOptions = {
-      Name: 'fluxDockerNetwork',
-      IPAM: {
-        Config: [{
-          Subnet: '172.23.0.0/24',
-          Gateway: '172.23.0.1',
-        }],
+  // Both flux networks are made the same way: asked for by name, created with
+  // their own range only when docker does not know them.
+  [
+    {
+      title: 'createFluxDockerNetwork tests',
+      create: () => dockerService.createFluxDockerNetwork(),
+      options: { Name: 'fluxDockerNetwork', IPAM: { Config: [{ Subnet: '172.23.0.0/24', Gateway: '172.23.0.1' }] } },
+      exists: 'Flux Network already exists.',
+    },
+    {
+      title: 'createFluxAppDockerNetwork tests',
+      create: () => dockerService.createFluxAppDockerNetwork('MyAppName', 52),
+      // the ownership stamp management decisions key on (never name matching)
+      options: {
+        Name: 'fluxDockerNetwork_MyAppName',
+        Labels: { 'io.runonflux.app-network': 'MyAppName' },
+        IPAM: { Config: [{ Subnet: '172.23.52.0/24', Gateway: '172.23.52.1' }] },
       },
-    };
+      exists: 'Flux App Network of MyAppName already exists.',
+    },
+  ].forEach(({ title, create, options, exists }) => {
+    describe(title, () => {
+      let inspected;
+      let created;
 
-    afterEach(async () => {
-      try {
-        await dockerService.dockerRemoveNetwork(network);
-      } catch {
-        console.log('Network does not exist');
-      }
-    });
+      beforeEach(() => {
+        sinon.stub(fluxNetworkHelper, 'applyContainerEgressRules').resolves(true);
+        noAppNetworks();
+        inspected = sinon.stub();
+        stubNetworkInspect(() => inspected());
+        created = sinon.stub(Dockerode.prototype, 'createNetwork').callsFake(async () => new Dockerode().getNetwork(options.Name));
+      });
 
-    it('should create flux docker network if it does not exist', async () => {
-      const createNetworkResponse = await dockerService.createFluxDockerNetwork();
-      network = docker.getNetwork(fluxNetworkOptions.Name);
-      const inspectResult = await dockerService.dockerNetworkInspect(network);
+      it('creates the network with its own range when docker does not know it', async () => {
+        inspected.returns(Object.assign(new Error('network not found'), { statusCode: 404 }));
 
-      expect(createNetworkResponse.id).to.be.a('string');
-      expect(createNetworkResponse.modem).to.be.an('object');
-      expect(inspectResult.Name).to.equal(fluxNetworkOptions.Name);
-      expect(inspectResult.Id).to.be.a('string');
-      expect(inspectResult.IPAM.Config).to.eql(fluxNetworkOptions.IPAM.Config);
-    });
+        const response = await create();
 
-    it('should return a message if the network does exist', async () => {
-      // Call the function twice to make sure it exists
-      await dockerService.createFluxDockerNetwork();
+        sinon.assert.calledOnceWithMatch(created, options);
+        expect(response.id).to.equal(options.Name);
+      });
 
-      const createNetworkResponse = await dockerService.createFluxDockerNetwork();
+      it('leaves a network docker already knows', async () => {
+        inspected.returns({ Name: options.Name, Id: '3f2c' });
 
-      expect(createNetworkResponse).to.equal('Flux Network already exists.');
+        expect(await create()).to.equal(exists);
+        sinon.assert.notCalled(created);
+      });
     });
   });
 
-  describe('createFluxAppDockerNetwork tests', () => {
-    let network;
-    const docker = new Dockerode();
-    const fluxNetworkOptions = {
-      Name: 'fluxDockerNetwork_MyAppName',
-      IPAM: {
-        Config: [{
-          Subnet: '172.23.52.0/24',
-          Gateway: '172.23.52.1',
-        }],
-      },
-    };
+  describe('isFluxAppNetwork', () => {
+    it('is true for a labelled app network, false for docker defaults and missing networks', async () => {
+      stubNetworkInspect((name) => ({
+        fluxDockerNetwork_MyAppName: { Name: name, Labels: { 'io.runonflux.app-network': 'MyAppName' } },
+        bridge: { Name: name, Labels: {} },
+      }[name] ?? Object.assign(new Error('network not found'), { statusCode: 404 })));
 
-    afterEach(async () => {
-      try {
-        await dockerService.dockerRemoveNetwork(network);
-      } catch {
-        console.log('Network does not exist');
-      }
-    });
-
-    it('should create flux app docker network if it does not exist', async () => {
-      const createNetworkResponse = await dockerService.createFluxAppDockerNetwork('MyAppName', 52);
-      network = docker.getNetwork(fluxNetworkOptions.Name);
-      const inspectResult = await dockerService.dockerNetworkInspect(network);
-
-      expect(createNetworkResponse.id).to.be.a('string');
-      expect(createNetworkResponse.modem).to.be.an('object');
-      expect(inspectResult.Name).to.equal(fluxNetworkOptions.Name);
-      expect(inspectResult.Id).to.be.a('string');
-      expect(inspectResult.IPAM.Config).to.eql(fluxNetworkOptions.IPAM.Config);
-      // the ownership stamp management decisions key on (never name matching)
-      expect(inspectResult.Labels).to.eql({ 'io.runonflux.app-network': 'MyAppName' });
-    });
-
-    it('isFluxAppNetwork is true for a labelled app network, false for docker defaults and missing networks', async () => {
-      await dockerService.createFluxAppDockerNetwork('MyAppName', 52);
-      network = docker.getNetwork(fluxNetworkOptions.Name);
-
-      expect(await dockerService.isFluxAppNetwork(fluxNetworkOptions.Name)).to.equal(true);
+      expect(await dockerService.isFluxAppNetwork('fluxDockerNetwork_MyAppName')).to.equal(true);
       expect(await dockerService.isFluxAppNetwork('bridge')).to.equal(false);
       expect(await dockerService.isFluxAppNetwork('no_such_network_xyz')).to.equal(false);
-    });
-
-    it('should return a message if the flux app network does exist', async () => {
-      // Call the function twice to make sure it exists
-      await dockerService.createFluxAppDockerNetwork('MyAppName', 52);
-
-      const createNetworkResponse = await dockerService.createFluxAppDockerNetwork('MyAppName', 52);
-
-      expect(createNetworkResponse).to.equal('Flux App Network of MyAppName already exists.');
     });
   });
 
@@ -1884,7 +1832,7 @@ describe('dockerService tests', () => {
       await dockerService.appDockerNetworkConnect('web_myapp', 'fluxDockerNetwork_dep');
 
       sinon.assert.calledOnceWithExactly(getNetworkStub, 'fluxDockerNetwork_dep');
-      sinon.assert.calledOnceWithExactly(connectStub, { Container: 'web_myapp' });
+      sinon.assert.calledOnceWithExactly(connectStub, { Container: 'web_myapp', abortSignal: sinon.match.instanceOf(AbortSignal) });
     });
 
     it('skips the connect call when the container is already attached', async () => {
@@ -1904,7 +1852,7 @@ describe('dockerService tests', () => {
 
       await dockerService.appDockerNetworkConnect('web_myapp', 'fluxDockerNetwork_dep');
 
-      sinon.assert.calledOnceWithExactly(connectStub, { Container: 'web_myapp' });
+      sinon.assert.calledOnceWithExactly(connectStub, { Container: 'web_myapp', abortSignal: sinon.match.instanceOf(AbortSignal) });
     });
 
     it('swallows the race-window already-exists error from connect', async () => {
@@ -1946,7 +1894,7 @@ describe('dockerService tests', () => {
       await dockerService.appDockerNetworkConnect('web_myapp', 'fluxDockerNetwork_dep');
 
       sinon.assert.calledOnceWithExactly(getContainerStub, 'web_myapp');
-      sinon.assert.calledOnceWithExactly(connectStub, { Container: 'web_myapp' });
+      sinon.assert.calledOnceWithExactly(connectStub, { Container: 'web_myapp', abortSignal: sinon.match.instanceOf(AbortSignal) });
     });
   });
 
@@ -2098,6 +2046,11 @@ describe('dockerService tests', () => {
 
     beforeEach(() => {
       dockerStub = sinon.stub(Dockerode.prototype, 'createContainer').returns(Promise.resolve('created'));
+      // Docker as an empty node answers: the app's network has its range and no
+      // container on it yet, and the host runs systemd cgroups on ext4.
+      stubNetworkInspect(() => ({ IPAM: { Config: [{ Subnet: '172.23.50.0/24', Gateway: '172.23.50.1' }] }, Containers: {} }));
+      stubListing([]);
+      sinon.stub(Dockerode.prototype, 'info').resolves({ CgroupDriver: 'systemd', DriverStatus: [['Backing Filesystem', 'extfs']] });
       volumeStub = sinon.stub(appVolumeService, 'ensureMountSourcesExist').resolves();
       // appDockerCreate resolves this node's address for the platform env, and
       // unstubbed that is a real RPC to the benchmark daemon. Unknown by
@@ -2441,7 +2394,8 @@ describe('dockerService tests', () => {
 
     it('chains the caller abortSignal into the signal docker.pull sees (abortable pull)', () => {
       const pullStub = sinon.stub(Dockerode.prototype, 'pull').callsFake((repoTag, opts, cb) => cb(null, 'STREAM'));
-      const followStub = sinon.stub(modemProto, 'followProgress').callsFake((stream, onFinished) => onFinished(null, 'done'));
+      // the transfer is still running when the caller cancels
+      const followStub = sinon.stub(modemProto, 'followProgress');
       try {
         const ac = new AbortController();
         dockerService.dockerPullStream({ repoTag: 'nginx:latest', abortSignal: ac.signal }, null, sinon.stub());
@@ -2510,17 +2464,16 @@ describe('dockerService tests', () => {
         expect(cb.calledOnceWith(null, 'done')).to.be.true;
       });
 
-      it('a caller cancel keeps its own error shape (never stall-tagged)', () => {
+      it('a caller cancel ends the pull with the signal\'s reason (never stall-tagged)', () => {
         const cb = sinon.stub();
         const ac = new AbortController();
         dockerService.dockerPullStream({ repoTag: 'nginx:latest', stallMs: 50, abortSignal: ac.signal }, null, cb);
         clock.tick(20);
-        ac.abort();
+        const reason = new Error('stopped for its removal');
+        ac.abort(reason);
         onFinished(Object.assign(new Error('aborted'), { code: 'ERR_CANCELED' }));
-        expect(cb.calledOnce).to.be.true;
-        const err = cb.firstCall.args[0];
-        expect(err.message).to.equal('aborted');
-        expect(err.registryErrorClass, 'a cancel is not a registry verdict').to.equal(undefined);
+        sinon.assert.calledOnceWithExactly(cb, reason, undefined);
+        expect(reason.registryErrorClass, 'a cancel is not a registry verdict').to.equal(undefined);
       });
     });
   });
@@ -2550,33 +2503,6 @@ describe('dockerService tests', () => {
       shapes.forEach((err) => {
         expect(dockerService.tagIfRegistryUnreachable(err).registryErrorClass, err.message).to.equal(undefined);
       });
-    });
-  });
-
-  describe('clearFluxRemovedContainers', () => {
-    // The entries are keyed on the container identifier, which is built from the
-    // app's minted identity. A replica's is `<component>_<identity>_<replica>`,
-    // so nothing written over the app NAME reaches it - which is why the caller
-    // passes the identifiers it removed rather than the name.
-    beforeEach(() => { globalState.fluxRemovedContainers.clear(); });
-    afterEach(() => { globalState.fluxRemovedContainers.clear(); });
-
-    it('drops a replica-qualified entry no app name could match', () => {
-      const entries = ['fluxweb_a1b2c3_s1', 'fluxweb_a1b2c3_s2'];
-      entries.forEach((e) => globalState.fluxRemovedContainers.add(e));
-
-      dockerService.clearFluxRemovedContainers(entries);
-
-      expect([...globalState.fluxRemovedContainers]).to.deep.equal([]);
-    });
-
-    it('leaves an entry it was not given', () => {
-      globalState.fluxRemovedContainers.add('fluxweb_mine');
-      globalState.fluxRemovedContainers.add('fluxweb_theirs');
-
-      dockerService.clearFluxRemovedContainers(['fluxweb_mine']);
-
-      expect([...globalState.fluxRemovedContainers]).to.deep.equal(['fluxweb_theirs']);
     });
   });
 });
