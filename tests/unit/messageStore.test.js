@@ -3,6 +3,7 @@
 const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 const { expect } = require('chai');
 const sinon = require('sinon');
+const { specHash } = require('./fixtures/specHash');
 const proxyquire = require('proxyquire').noCallThru();
 const realSpecLibs = require('../../ZelBack/src/services/utils/specLibs');
 const { asConfig } = require('./fixtures/config');
@@ -1431,11 +1432,13 @@ describe('messageStore tests', () => {
         type: 'fluxapprunning',
         version: 2,
         apps: [
-          { name: 'app1', hash: 'hash1' },
-          { name: 'app2', hash: 'hash2' },
+          { name: 'app1', hash: specHash('hash1'), runningSince: '2026-11-01T00:00:00.000Z' },
+          { name: 'app2', hash: specHash('hash2'), runningSince: '2026-11-01T00:00:00.000Z' },
         ],
         broadcastedAt: Date.now(),
         ip: '192.168.1.1',
+        osUptime: 1000,
+        staticIp: false,
       };
 
       const mockDb = { db: sinon.stub().returns('database') };
@@ -1454,10 +1457,14 @@ describe('messageStore tests', () => {
     it('a replica-tagged running entry releases only its own claim row and archived announce', async () => {
       const message = {
         type: 'fluxapprunning',
-        version: 2,
-        apps: [{ name: 'app1', hash: 'hash1', replica: 's1' }],
+        version: 3,
+        apps: [{
+          name: 'app1', hash: specHash('hash1'), runningSince: '2026-11-01T00:00:00.000Z', state: 'active', replica: 's1',
+        }],
         broadcastedAt: Date.now(),
         ip: '192.168.1.1',
+        osUptime: 1000,
+        staticIp: false,
       };
 
       const mockDb = { db: sinon.stub().returns('database') };
@@ -1485,6 +1492,8 @@ describe('messageStore tests', () => {
         apps: [],
         broadcastedAt: Date.now(),
         ip: '192.168.1.1',
+        osUptime: 1000,
+        staticIp: false,
       };
 
       const mockDb = { db: sinon.stub().returns('database') };
@@ -1945,7 +1954,7 @@ describe('messageStore tests', () => {
       const result = await messageStore.storeAppRemovedMessage(message);
 
       expect(result).to.be.instanceOf(Error);
-      expect(result.message).to.include('appName cannot be empty');
+      expect(result.message).to.include('no app named');
     });
 
     it('accepts a removal for relay without deleting any row', async () => {
@@ -2235,7 +2244,13 @@ describe('messageStore tests', () => {
         signedBroadcast: {
           version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
           data: {
-            type: 'fluxapprunning', version: 2, ip: '1.2.3.4', broadcastedAt, apps: [{ name: 'a', hash: 'h' }],
+            type: 'fluxapprunning',
+            version: 2,
+            ip: '1.2.3.4',
+            broadcastedAt,
+            osUptime: 1000,
+            staticIp: false,
+            apps: [{ name: 'a', hash: specHash('h'), runningSince: '2026-11-01T00:00:00.000Z' }],
           },
         },
       });
@@ -2247,9 +2262,7 @@ describe('messageStore tests', () => {
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(Date.now()),
         );
 
-        expect(result).to.deep.equal({
-          isNewer: true, written: [{ name: 'a', hash: 'h' }], refused: [], cleared: false,
-        });
+        expect(result).to.deep.equal({ isNewer: true });
       });
 
       it('is news when it advances the stored announcement', async () => {
@@ -2260,9 +2273,7 @@ describe('messageStore tests', () => {
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(now),
         );
 
-        expect(result).to.deep.equal({
-          isNewer: true, written: [{ name: 'a', hash: 'h' }], refused: [], cleared: false,
-        });
+        expect(result).to.deep.equal({ isNewer: true });
       });
 
       it('is NOT news when an older announcement arrives late', async () => {
@@ -2273,9 +2284,7 @@ describe('messageStore tests', () => {
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(now - 60_000),
         );
 
-        expect(result).to.deep.equal({
-          isNewer: false, written: [], refused: [], cleared: false,
-        });
+        expect(result).to.deep.equal({ isNewer: false });
       });
 
       it('is NOT news when the same announcement is seen again', async () => {
@@ -2286,9 +2295,7 @@ describe('messageStore tests', () => {
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(now),
         );
 
-        expect(result).to.deep.equal({
-          isNewer: false, written: [], refused: [], cleared: false,
-        });
+        expect(result).to.deep.equal({ isNewer: false });
       });
     });
 
@@ -2341,51 +2348,35 @@ describe('messageStore tests', () => {
         signedBroadcast: {
           version: 1, timestamp: Date.now(), pubKey: 'pk', signature: 'sig',
           data: {
-            type: 'fluxapprunning', version: 2, ip: '1.2.3.4:16127', broadcastedAt, ...data,
+            type: 'fluxapprunning', version: 2, ip: '1.2.3.4:16127', broadcastedAt, osUptime: 1000, staticIp: false, ...data,
           },
         },
       });
+      const entry = (name) => ({ name, hash: specHash(name), runningSince: '2026-11-01T00:00:00.000Z' });
 
-      it('writes the entries with a name and hash and refuses the rest by name', async () => {
+      it('stores an announcement whose every entry is exactly its format', async () => {
         dbHelperStub.findOneAndUpdateInDatabase.resolves(null);
 
         const result = await messageStore.storeAppStateEvent(
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING,
-          announcement(Date.now(), { apps: [{ name: 'kept', hash: 'h' }, { name: 'unhashed' }, null] }),
+          announcement(Date.now(), { apps: [entry('kept'), entry('other')] }),
         );
 
-        expect(result).to.deep.equal({
-          isNewer: true, written: [{ name: 'kept', hash: 'h' }], refused: ['unhashed', null], cleared: false,
-        });
+        expect(result).to.deep.equal({ isNewer: true });
+        sinon.assert.calledOnce(dbHelperStub.findOneAndUpdateInDatabase);
       });
 
-      it('writes nothing of an announcement that is not news, and still names what it refused', async () => {
-        const now = Date.now();
-        dbHelperStub.findOneAndUpdateInDatabase.resolves({ broadcastedAt: new Date(now) });
-
+      it('refuses whole an announcement with one entry not exactly its format, storing nothing', async () => {
         const result = await messageStore.storeAppStateEvent(
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING,
-          announcement(now - 60_000, { apps: [{ name: 'kept', hash: 'h' }, { name: 'unhashed' }] }),
+          announcement(Date.now(), { apps: [entry('kept'), { name: 'unhashed', runningSince: '2026-11-01T00:00:00.000Z' }] }),
         );
 
-        expect(result).to.deep.equal({
-          isNewer: false, written: [], refused: ['unhashed'], cleared: false,
-        });
-      });
-
-      it('stores nothing of an announcement whose every entry is refused', async () => {
-        const result = await messageStore.storeAppStateEvent(
-          messageStore.APP_STATE_EVENT_TYPES.APPRUNNING,
-          announcement(Date.now(), { apps: [{ name: 'unhashed' }] }),
-        );
-
-        expect(result).to.deep.equal({
-          isNewer: false, written: [], refused: ['unhashed'], cleared: false,
-        });
+        expect(result).to.deep.equal({ isNewer: false });
         sinon.assert.notCalled(dbHelperStub.findOneAndUpdateInDatabase);
       });
 
-      it('clears the sender\'s rows with an announcement naming no apps', async () => {
+      it('stores an announcement naming no apps for a sender it holds rows of', async () => {
         const now = Date.now();
         collectionStub.findOne = sinon.stub().resolves({ ip: '1.2.3.4:16127' });
         dbHelperStub.findOneAndUpdateInDatabase.resolves({ broadcastedAt: new Date(now - 60_000) });
@@ -2394,9 +2385,7 @@ describe('messageStore tests', () => {
           messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, announcement(now, { apps: [] }),
         );
 
-        expect(result).to.deep.equal({
-          isNewer: true, written: [], refused: [], cleared: true,
-        });
+        expect(result).to.deep.equal({ isNewer: true });
       });
 
       it('writes nothing of a version 1 announcement', async () => {
