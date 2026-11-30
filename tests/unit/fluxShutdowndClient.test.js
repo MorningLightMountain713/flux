@@ -104,15 +104,19 @@ describe('fluxShutdowndClient', () => {
       expect(globalStateStub.setAppShutdownPipelineState.called).to.equal(false);
     });
 
-    it('seeds the stopping LB gate synchronously, before the first await', () => {
-      const { client, globalStateStub } = load();
+    it('seeds the stopping LB gate synchronously, before the first await', async () => {
+      const { client, globalStateStub, sockets } = load();
       const deadline = futureDeadline();
-      client.beginAppStop('bident', 'app', 'ttl-expired', { deadline }); // not awaited
+      const stopping = client.beginAppStop('bident', 'app', 'ttl-expired', { deadline });
       expect(globalStateStub.setAppShutdownPipelineState.calledOnce).to.equal(true);
       const [name, state, expiresAt] = globalStateStub.setAppShutdownPipelineState.firstCall.args;
       expect(name).to.equal('app');
       expect(state).to.equal('stopping');
       expect(expiresAt).to.be.greaterThan(deadline * 1000); // deadline ms + slack
+
+      sockets[0].emit('connect');
+      sockets[0].emit('data', Buffer.from(okLine({ end_state: 'complete' })));
+      await stopping;
     });
 
     it('returns the daemon end_state (complete)', async () => {

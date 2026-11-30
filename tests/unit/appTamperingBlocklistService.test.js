@@ -333,6 +333,7 @@ describe('appTamperingBlocklistService tests', () => {
       capabilitiesStub.set('daemonSynced', true);
       await startPromise;
       expect(nodeDosStateStub.setStickyDos.called).to.be.true;
+      service.stop();
     });
 
     it('start() aborts without scheduling an interval if stop() is called during daemon-sync wait', async () => {

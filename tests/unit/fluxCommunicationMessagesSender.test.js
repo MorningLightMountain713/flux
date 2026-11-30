@@ -5,7 +5,7 @@ const chai = require('chai');
 const chaiAsPromised = require('chai-as-promised');
 const sinon = require('sinon');
 const WebSocket = require('ws');
-const { FluxTTLCache } = require('../../ZelBack/src/services/utils/cacheManager');
+const { FluxTTLCache, default: cacheManager } = require('../../ZelBack/src/services/utils/cacheManager');
 const routeTable = require('../../ZelBack/src/routeTableV1');
 const fluxCommunicationMessagesSender = require('../../ZelBack/src/services/fluxCommunicationMessagesSender');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
@@ -1789,5 +1789,10 @@ describe('fluxCommunicationMessagesSender tests', () => {
       await fluxCommunicationMessagesSender.respondWithContentManifests({ data: { identities: [] } }, peer());
       sinon.assert.notCalled(manifests.broadcasts);
     });
+  });
+
+  // The cache entries this file's cases wrote expire on timers.
+  after(() => {
+    cacheManager.resetCaches();
   });
 });

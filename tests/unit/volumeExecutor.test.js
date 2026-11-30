@@ -257,7 +257,10 @@ describe('volumeExecutor tests', () => {
     });
   });
 
-  afterEach(() => sinon.restore());
+  afterEach(() => {
+    volumeExecutor.stopImagePrefetch();
+    sinon.restore();
+  });
 
   describe('run - container configuration', () => {
     it('binds only the app volume, and binds the mount the session resolved', async () => {
@@ -3111,6 +3114,7 @@ describe('volumeExecutor tests', () => {
       // the refusal. The caller drains what is left.
       expect(source.destroyed, 'the caller\'s stream was destroyed').to.equal(false);
       expect(socket.destroyed, 'the container socket was left open').to.equal(true);
+      source.destroy();
     });
 
     it('refuses an upload that is not published through staging', async () => {

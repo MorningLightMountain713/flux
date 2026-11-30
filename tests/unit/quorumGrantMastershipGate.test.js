@@ -34,6 +34,14 @@ function plainComp() {
   return { identity: 'myapp', hasActiveStandbySyncthing: () => false };
 }
 
+// Every gate a case builds with its own stubs, each reset with the shared one.
+const built = [];
+function freshGate(stubs) {
+  const gate = proxyquire('../../ZelBack/src/services/appLifecycle/mastershipGrantGate', stubs);
+  built.push(gate);
+  return gate;
+}
+
 describe('quorumGrant mastershipGrantGate', () => {
   beforeEach(() => {
     mastershipGrantGate.resetForTests({ enabled: true });
@@ -74,6 +82,7 @@ describe('quorumGrant mastershipGrantGate', () => {
 
   afterEach(() => {
     mastershipGrantGate.resetForTests();
+    built.splice(0).forEach((gate) => gate.resetForTests());
     sinon.restore();
   });
 
@@ -146,7 +155,7 @@ describe('quorumGrant mastershipGrantGate', () => {
     // supplied: proxyquire replaces the module wholesale and a missing key would
     // read as undefined rather than fail.
     function gateWith({ activateAt, height, synced = true }) {
-      return proxyquire('../../ZelBack/src/services/appLifecycle/mastershipGrantGate', {
+      return freshGate({
         config: asConfig({
           fluxapps: {
             quorumGrantPursuitIntervalMs: 30_000,
@@ -213,7 +222,7 @@ describe('quorumGrant mastershipGrantGate', () => {
     const PRE_WINDOW = 40;
 
     function windowGate({ height, synced = true, extraConfig = {} }) {
-      return proxyquire('../../ZelBack/src/services/appLifecycle/mastershipGrantGate', {
+      return freshGate({
         config: asConfig({
           fluxapps: {
             quorumGrantPreWindowBlocks: PRE_WINDOW,
@@ -355,7 +364,7 @@ describe('quorumGrant mastershipGrantGate', () => {
     const ACTIVATE_AT = 2_100_000;
 
     function windowGate({ height }) {
-      return proxyquire('../../ZelBack/src/services/appLifecycle/mastershipGrantGate', {
+      return freshGate({
         config: asConfig({
           fluxapps: {
             quorumGrantPreWindowBlocks: 40,
@@ -498,7 +507,7 @@ describe('quorumGrant mastershipGrantGate', () => {
     let clock;
 
     function windowGate({ height }) {
-      return proxyquire('../../ZelBack/src/services/appLifecycle/mastershipGrantGate', {
+      return freshGate({
         config: asConfig({
           fluxapps: {
             quorumGrantPreWindowBlocks: 40,
@@ -632,7 +641,7 @@ describe('quorumGrant mastershipGrantGate', () => {
   // stated that inequality in a comment for months and never checked it.
   describe('the timing inequality is checked before the plane governs anything', () => {
     function gateWithTiming({ slack, lockDelay, askTimeout }) {
-      return proxyquire('../../ZelBack/src/services/appLifecycle/mastershipGrantGate', {
+      return freshGate({
         config: asConfig({
           fluxapps: {
             quorumGrantPursuitIntervalMs: 30_000,

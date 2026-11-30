@@ -89,9 +89,10 @@ describe('registryGovernor tests', () => {
       }
 
       let ninthAcquired = false;
-      (async () => {
-        await registryGovernor.acquire('registry-1.docker.io');
+      const ninth = (async () => {
+        const release = await registryGovernor.acquire('registry-1.docker.io');
         ninthAcquired = true;
+        return release;
       })();
 
       await new Promise((r) => { setTimeout(r, 0); });
@@ -100,6 +101,8 @@ describe('registryGovernor tests', () => {
       releases[0]();
       await new Promise((r) => { setTimeout(r, 0); });
       expect(ninthAcquired).to.be.true;
+      releases.slice(1).forEach((release) => release());
+      (await ninth)();
     });
 
     it('keeps providers independent, so one busy registry does not stall another', async () => {

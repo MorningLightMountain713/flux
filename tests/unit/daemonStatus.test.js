@@ -350,4 +350,8 @@ describe('daemonStatus tests', () => {
     });
 
   });
+
+  after(() => {
+    daemonStatus.resetForTests();
+  });
 });

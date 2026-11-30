@@ -21,6 +21,7 @@ const {
 } = require('../../ZelBack/src/services/utils/nodeDownCertificates');
 const { globalAppStateEvents } = require('../../ZelBack/src/services/utils/appConstants');
 const { NODE_DOWN_GRACE_MS, CLOCK_SKEW_ALLOWANCE_MS } = require('../../ZelBack/src/services/utils/appConstants');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 
 const T0 = 1_700_000_000_000;
 const S = 's'.repeat(64).slice(0, 64).concat(':0'); // distinctive test subject
@@ -835,5 +836,11 @@ describe('nodeDownStore — the record carries since and reason (R4)', () => {
     certificate.since = at - 1000;
     const result = await store.handleNodeDownEvent({ message: { certificate, broadcastedAt: at } });
     expect(result).to.include({ accepted: false, reason: 'since_mismatch' });
+  });
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
   });
 });

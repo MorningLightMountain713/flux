@@ -223,6 +223,13 @@ function setLastChainUpdateAgeMs(ageMs) {
   lastChainUpdateAt = process.hrtime.bigint() - BigInt(Math.round(ageMs * 1_000_000));
 }
 
+/** Test seam: forgets the last chain reading and cancels its staleness check. */
+function resetForTests() {
+  if (staleTimer) clearTimeout(staleTimer);
+  staleTimer = null;
+  lastChainUpdateAt = null;
+}
+
 // A chain fact since the PON fork.
 const BLOCK_MS = 30 * 1000;
 
@@ -259,4 +266,5 @@ module.exports = {
   getCurrentDaemonHeader,
   getElapsedSinceChainUpdateMs,
   setLastChainUpdateAgeMs,
+  resetForTests,
 };

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { expect } = require('chai');
 const express = require('express');
 const request = require('supertest');
-const apicache = require('apicache');
+const { clearApiCache } = require('./fixtures/apiCache');
 
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 const globalState = require('../../ZelBack/src/services/utils/globalState');
@@ -28,13 +28,13 @@ function appWith(table) {
 describe('routeBuilder', () => {
   beforeEach(() => {
     capabilities.resetForTests();
-    apicache.clear();
+    clearApiCache();
   });
 
   afterEach(() => {
     capabilities.resetForTests();
     globalState.appStateSyncDeadlinePassed = false;
-    apicache.clear();
+    clearApiCache();
   });
 
   // The state-sync timer is the second way app locations become complete: the

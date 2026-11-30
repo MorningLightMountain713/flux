@@ -23,6 +23,7 @@ const signedEnvelope = require('../../ZelBack/src/services/quorumGrant/signedEnv
 const masterleasePublisher = require('../../ZelBack/src/services/quorumGrant/masterleasePublisher');
 const core = require('../../ZelBack/src/services/quorumGrant/grantClientCore');
 const { selectCommittee } = require('../../ZelBack/src/services/utils/committeeSelector');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 
 // The client against a fake fleet whose grantors run the REAL register core —
 // the protocol exercised end to end with only the network stubbed out. The
@@ -2578,4 +2579,10 @@ describe('quorumGrant grantClient', () => {
     });
   });
 
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
+  });
 });

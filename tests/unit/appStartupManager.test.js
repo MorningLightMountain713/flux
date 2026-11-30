@@ -4,6 +4,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const { resetGlobalState } = require('./fixtures/globalState');
 const proxyquire = require('proxyquire').noCallThru();
+const appNetworkLinker = require('../../ZelBack/src/services/appLifecycle/appNetworkLinker');
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 const { asConfig } = require('./fixtures/config');
 const realConfig = require('config');
@@ -139,6 +140,7 @@ describe('appStartupManager tests', () => {
   });
 
   afterEach(() => {
+    appNetworkLinker.resetForTests();
     sinon.restore();
   });
 

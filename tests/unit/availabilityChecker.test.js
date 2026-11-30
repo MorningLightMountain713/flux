@@ -5,6 +5,7 @@ if (!process.env.NODE_CONFIG_DIR) {
   process.env.NODE_CONFIG_DIR = `${process.cwd()}/tests/unit/globalconfig`;
 }
 
+const http = require('node:http');
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire');
@@ -471,7 +472,11 @@ describe('availabilityChecker tests', () => {
           this.emit('listening');
           return this;
         });
-        sinon.stub(fluxHttpTestServer.FluxHttpTestServer.prototype, 'close').callsFake((callback) => callback && callback());
+        // http.Server's own close stops the connection tracking a 'listening' arms.
+        sinon.stub(fluxHttpTestServer.FluxHttpTestServer.prototype, 'close').callsFake(function close(callback) {
+          http.Server.prototype.close.call(this, () => {});
+          if (callback) callback();
+        });
         portTestStub = sinon.stub(axios, 'post').resolves({ data: { status: 'success', data: { message: 'Ports reachable' } } });
       });
 
@@ -848,7 +853,11 @@ describe('availabilityChecker tests', () => {
           this.emit('listening');
           return this;
         });
-        sinon.stub(fluxHttpTestServer.FluxHttpTestServer.prototype, 'close').callsFake((callback) => callback && callback());
+        // http.Server's own close stops the connection tracking a 'listening' arms.
+        sinon.stub(fluxHttpTestServer.FluxHttpTestServer.prototype, 'close').callsFake(function close(callback) {
+          http.Server.prototype.close.call(this, () => {});
+          if (callback) callback();
+        });
         portTestStub = sinon.stub(axios, 'post').callsFake(reading('ours', 'ours'));
       });
 
@@ -888,8 +897,9 @@ describe('availabilityChecker tests', () => {
             return reading('ours', 'ours')(url, body);
           });
           let heldAtClose;
-          fluxHttpTestServer.FluxHttpTestServer.prototype.close.callsFake((callback) => {
+          fluxHttpTestServer.FluxHttpTestServer.prototype.close.callsFake(function close(callback) {
             heldAtClose = portClaims.holderOf([PORT]);
+            http.Server.prototype.close.call(this, () => {});
             return callback && callback();
           });
 

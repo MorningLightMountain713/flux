@@ -46,6 +46,7 @@ describe('dbHelper tests', () => {
       const dbConnection = await dbHelper.connectMongoDb();
 
       expect(dbConnection.s.url).to.equal(mongoUrl);
+      await dbConnection.close();
     });
   });
 

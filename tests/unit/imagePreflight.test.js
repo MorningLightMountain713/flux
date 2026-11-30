@@ -408,8 +408,10 @@ describe('imagePreflight tests', () => {
 
     it('refuses a second concurrent job from the same address', async () => {
       const preflight = build();
+      // the jobs stay busy until the case ends
+      const work = Promise.withResolvers();
       verifyRepositoryStub.callsFake(async () => {
-        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        await work.promise;
         return measurement();
       });
 
@@ -420,12 +422,15 @@ describe('imagePreflight tests', () => {
       await expect(preflight.submitPreflight({
         components: [{ name: 'web', image: 'library/redis:7' }],
       }, CALLER)).to.be.rejectedWith(/already in progress/);
+      work.resolve();
     });
 
     it('refuses once the queue is full, with a busy kind the handler can map to 503', async () => {
       const preflight = build();
+      // the jobs stay busy until the case ends
+      const work = Promise.withResolvers();
       verifyRepositoryStub.callsFake(async () => {
-        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        await work.promise;
         return measurement();
       });
 
@@ -438,6 +443,7 @@ describe('imagePreflight tests', () => {
 
       expect(err.kind).to.equal('busy');
       expect(err.message).to.match(/as many preflights as it accepts/);
+      work.resolve();
     });
 
     it('reports progress while a job is still running', async () => {
@@ -507,8 +513,10 @@ describe('imagePreflight tests', () => {
       const preflight = build({
         fluxapps: { ...preflightConfig.fluxapps, preflightMaxQueuedJobs: 6 },
       });
+      // the jobs stay busy until the case ends
+      const work = Promise.withResolvers();
       verifyRepositoryStub.callsFake(async () => {
-        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        await work.promise;
         return measurement();
       });
 
@@ -529,6 +537,7 @@ describe('imagePreflight tests', () => {
         { components: [{ name: 'c', image: 'library/c:1' }] },
         { fluxId: 'F1', sourceIp: '203.0.113.5' },
       )).to.be.rejectedWith(/already in progress/);
+      work.resolve();
     });
   });
 

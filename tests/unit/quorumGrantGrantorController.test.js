@@ -28,6 +28,7 @@ const { selectCommittee } = require('../../ZelBack/src/services/utils/committeeS
 const delistedHolders = require('../../ZelBack/src/services/quorumGrant/delistedHolders');
 const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 const generationWorld = require('../../ZelBack/src/services/quorumGrant/generationWorld');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 
 // The controller's job is the gauntlet: identity, signature, committee
 // membership, holdership. The register behind it is stubbed — its rules have
@@ -2330,4 +2331,10 @@ describe('quorumGrant grantorController', () => {
     });
   });
 
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
+  });
 });

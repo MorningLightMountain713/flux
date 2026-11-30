@@ -21,6 +21,7 @@ const rateLimit = require('../../ZelBack/src/services/utils/rateLimit');
 // transport loads, as it is on a running node before any connection opens.
 require('../../ZelBack/src/services/fluxCommunication');
 const { NetworkHealthMonitor } = require('../../ZelBack/src/services/utils/NetworkHealthMonitor');
+const cacheManager = require('../../ZelBack/src/services/utils/cacheManager').default;
 
 // Loaded for its side effect: the transport declares the routing table as it loads, and the
 // ordered-route tests below read it. Declared here rather than relied on - without it this
@@ -4248,5 +4249,10 @@ describe('FluxPeerManager — a stopping process closes its held connections wit
     sinon.assert.neverCalledWith(duplicate.close, CLOSE_CODES.DUPLICATE_PEER); // the refusal timer is spent
     expect(await stop).to.equal(1);
     clock.restore();
+  });
+
+  // The cache entries this file's cases wrote expire on timers.
+  after(() => {
+    cacheManager.resetCaches();
   });
 });

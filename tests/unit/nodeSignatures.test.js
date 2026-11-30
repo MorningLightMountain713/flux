@@ -3,6 +3,7 @@
 const { expect } = require('chai');
 const nodeSignatures = require('../../ZelBack/src/services/utils/nodeSignatures');
 const fixtures = require('./data/bitcoinMessageFixtures.json');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 
 // A node signs text with its key, and is checked against the key's P2PKH
 // address. These are the cases of the rule released nodes run that are that:
@@ -68,5 +69,11 @@ describe('nodeSignatures', () => {
       expect(await nodeSignatures.verify(message, address, '1234567ASDFG')).to.equal(false);
       expect(await nodeSignatures.verify(message, address, undefined)).to.equal(false);
     });
+  });
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
   });
 });

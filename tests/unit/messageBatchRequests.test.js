@@ -44,11 +44,13 @@ describe('messageBatchRequests', () => {
     sinon.restore();
   });
 
-  it('opens a request as the v3 message to send, naming its hashes and its id', () => {
-    const { requestId, message: request } = batches.openRequest(PEER, ['a', 'b']);
+  it('opens a request as the v3 message to send, naming its hashes and its id', async () => {
+    const { requestId, message: request, done } = batches.openRequest(PEER, ['a', 'b']);
     expect(request).to.deep.equal({
       type: 'fluxapprequest', version: 3, hashes: ['a', 'b'], requestId,
     });
+    await batches.receiveFrame({ requestId, messages: [], done: true }, PEER);
+    await done;
   });
 
   it('stores what each frame carries and settles on the last frame, with what it stored and what is still unheld', async () => {

@@ -17,6 +17,7 @@ const appHistory = require('../../ZelBack/src/services/appDecisions/appHistory')
 const { stubRegistry } = require('./fixtures/appRecords');
 const bs58check = require('bs58check').default;
 const secp256k1 = require('secp256k1');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 
 // The published grant record on the app-state event plane: one row per app
 // role, newer-wins on GENERATION then EPOCH, expiring with a held term and
@@ -798,5 +799,11 @@ describe('quorumGrant masterlease', () => {
       expect(sent).to.equal(false);
       expect(fluxCommunicationMessagesSender.broadcastMessageToAll.called).to.equal(false);
     });
+  });
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
   });
 });

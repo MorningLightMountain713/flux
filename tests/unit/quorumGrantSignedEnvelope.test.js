@@ -1,6 +1,7 @@
 'use strict';
 
 const { expect } = require('chai');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 
 const {
   TYPES,
@@ -159,5 +160,11 @@ describe('quorumGrant signedEnvelope', () => {
       }));
       verified.forEach((holds, i) => expect(holds, TYPES[i]).to.equal(true));
     });
+  });
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
   });
 });

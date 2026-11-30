@@ -2545,6 +2545,7 @@ class FluxPeerManager extends EventEmitter {
     this.#pendingConnections.clear();
     this.#awaitingVerdict.clear();
     this.#pendingEphemerals.clear();
+    [...this.#ephemeralPeers.keys()].forEach((key) => this.removeEphemeral(key));
     this.#reconnectCounts.clear();
     this.#peerTopology.clear();
     this.#peerExchangeListeners.length = 0;

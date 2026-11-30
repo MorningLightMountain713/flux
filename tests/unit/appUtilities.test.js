@@ -8,6 +8,7 @@ const sinon = require('sinon');
 const appUtilities = require('../../ZelBack/src/services/utils/appUtilities');
 const dockerService = require('../../ZelBack/src/services/dockerService');
 const log = require('../../ZelBack/src/lib/log');
+const cacheManager = require('../../ZelBack/src/services/utils/cacheManager').default;
 
 describe('appUtilities tests', () => {
   afterEach(() => {
@@ -53,5 +54,10 @@ describe('appUtilities tests', () => {
       expect(appUtilities.getContainerStorage).to.be.a('function');
       expect(appUtilities.findCommonArchitectures).to.be.a('function');
     });
+  });
+
+  // The cache entries this file's cases wrote expire on timers.
+  after(() => {
+    cacheManager.resetCaches();
   });
 });

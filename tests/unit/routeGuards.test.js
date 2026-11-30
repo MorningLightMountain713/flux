@@ -10,12 +10,7 @@ const { expect } = require('chai');
 const express = require('express');
 const request = require('supertest');
 const apicache = require('apicache');
-
-// apicache.clear() with no target empties the store but leaves each entry's
-// expiry timer armed; clearing entry by entry stops both.
-function clearCache() {
-  apicache.getIndex().all.forEach((key) => apicache.clear(key));
-}
+const { clearApiCache } = require('./fixtures/apiCache');
 
 const {
   answerDaemonUnavailable,
@@ -33,7 +28,7 @@ describe('routeGuards', () => {
     // apicache's store and its expiry timers are module-global, so this suite
     // both starts clean and leaves nothing behind for whatever runs next
     beforeEach(() => {
-      clearCache();
+      clearApiCache();
       handlerCalls = 0;
       app = express();
       app.get(
@@ -48,7 +43,7 @@ describe('routeGuards', () => {
     });
 
     afterEach(() => {
-      clearCache();
+      clearApiCache();
       if (server) { server.close(); server = null; }
     });
 

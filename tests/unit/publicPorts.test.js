@@ -6,9 +6,13 @@ const path = require('node:path');
 
 const { expect } = require('chai');
 const sinon = require('sinon');
+const proxyquire = require('proxyquire');
 
 const portFile = require('../../ZelBack/src/services/utils/portFile');
-const publicPorts = require('../../ZelBack/src/services/utils/publicPorts');
+
+// An instance of its own: a change it publishes reaches this file's listeners, not
+// the ones every module loaded so far subscribed on the process's instance.
+const publicPorts = proxyquire('../../ZelBack/src/services/utils/publicPorts', {});
 
 // Resolves on the listener's nth call.
 const call = (listener, n) => new Promise((resolve) => { listener.onCall(n - 1).callsFake(resolve); });

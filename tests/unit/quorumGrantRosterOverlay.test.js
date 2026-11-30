@@ -8,6 +8,7 @@ const rosterOverlay = require('../../ZelBack/src/services/quorumGrant/rosterOver
 const signedEnvelope = require('../../ZelBack/src/services/quorumGrant/signedEnvelope');
 const { selectCommittee } = require('../../ZelBack/src/services/utils/committeeSelector');
 const { rankNodes } = require('../../ZelBack/src/services/utils/rendezvousRank');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 
 // The overlay against real cryptography: every acceptance in these chains is
 // signed with a real secp256k1 key whose public half sits in the membership,
@@ -421,5 +422,11 @@ describe('quorumGrant rosterOverlay', () => {
       const long = Array.from({ length: 33 }, (unused, i) => ({ ...entry, seq: i + 1 }));
       expect(rosterOverlay.chainWellFormed(long)).to.equal(false);
     });
+  });
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
   });
 });

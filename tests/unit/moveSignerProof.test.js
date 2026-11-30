@@ -344,4 +344,10 @@ describe('the proof a move\'s signer spoke for the address it left', () => {
       expect(await events.countDocuments({ ip: OLD })).to.equal(0);
     });
   });
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
+  });
 });

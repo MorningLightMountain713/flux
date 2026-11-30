@@ -106,6 +106,7 @@ describe('appNetworkLinker tests', () => {
   });
 
   afterEach(() => {
+    appNetworkLinker.resetForTests();
     sinon.restore();
   });
 

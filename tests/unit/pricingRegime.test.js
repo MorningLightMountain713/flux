@@ -471,4 +471,9 @@ describe('pricingRegime', () => {
       expect(options.timeout).to.be.a('number').and.be.greaterThan(0);
     });
   });
+
+  // The cache entries this file's cases wrote expire on timers.
+  after(() => {
+    cacheManager.resetCaches();
+  });
 });

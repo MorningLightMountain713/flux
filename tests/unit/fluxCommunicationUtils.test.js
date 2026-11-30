@@ -13,6 +13,7 @@ const fluxCommunicationMessagesSender = require('../../ZelBack/src/services/flux
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
 const fluxList = require('./data/listfluxnodes.json');
 const { CLOCK_SKEW_ALLOWANCE_MS } = require('../../ZelBack/src/services/utils/appConstants');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 
 describe('fluxCommunicationUtils tests', () => {
   describe('deterministicFluxList tests', () => {
@@ -890,5 +891,11 @@ describe('fluxCommunicationUtils tests', () => {
       expect(result).to.equal(VerifyResult.FROM_FUTURE);
       expect(reason).to.equal('it is dated ahead of this node\'s clock');
     });
+  });
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
   });
 });

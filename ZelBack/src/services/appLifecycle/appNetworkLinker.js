@@ -52,6 +52,12 @@ function retrySweep(key, sweep, attempt) {
   pendingRetries.set(key, timer);
 }
 
+/** Test seam: cancels every pending retry. */
+function resetForTests() {
+  pendingRetries.forEach((timer) => clearTimeout(timer));
+  pendingRetries.clear();
+}
+
 /**
  * The network-bearing link names an app declares, read off its resolved
  * view. An unreadable view contributes none.
@@ -368,4 +374,5 @@ module.exports = {
   ensureContainerNetworkMembership,
   reconnectLinkedApps,
   reconcileAllAppNetworkLinks,
+  resetForTests,
 };

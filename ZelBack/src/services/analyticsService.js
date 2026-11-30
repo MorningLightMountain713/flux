@@ -15,6 +15,7 @@ let consecutiveFailures = 0;
 let lastFailureTime = 0;
 let cachedNodeSocketAddress = null;
 let flushTimer = null;
+let nodeIpTimer = null;
 let analyticsUrlCached = '';
 let initialized = false;
 
@@ -280,11 +281,26 @@ function startFlushTimer() {
 
   // Cache node IP and refresh periodically
   refreshNodeIp();
-  setInterval(refreshNodeIp, NODE_IP_REFRESH_INTERVAL);
+  nodeIpTimer = setInterval(refreshNodeIp, NODE_IP_REFRESH_INTERVAL);
+}
+
+/**
+ * Stops the flush and the address refresh; buffered events are dropped. A later
+ * startFlushTimer starts both again.
+ */
+function stopFlushTimer() {
+  clearTimeout(flushTimer);
+  flushTimer = null;
+  clearInterval(nodeIpTimer);
+  nodeIpTimer = null;
+  eventBuffer = new Map();
+  bufferTotal = 0;
+  initialized = false;
 }
 
 module.exports = {
   analyticsMiddleware,
   trackTerminalSession,
   startFlushTimer,
+  stopFlushTimer,
 };

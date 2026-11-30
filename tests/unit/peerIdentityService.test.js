@@ -25,6 +25,7 @@ const { MAX_APP_NAME_LENGTH, MAX_COMPONENT_NAME_LENGTH, MAX_APP_COMPONENTS } = r
 const { DEVICE_ID_REQUEST_TIMEOUT_MS } = require('../../ZelBack/src/services/appMonitoring/syncthingMonitorConstants');
 const shipped = require('../../ZelBack/config/default');
 const { makePeerIdentityDouble } = require('./peerIdentityTestDouble');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 
 const { IdentityVerdict, IDENTITY_PURPOSE, AnswerPurpose } = peerIdentityService;
 
@@ -932,5 +933,11 @@ describe('peerIdentityService', () => {
       const double = makePeerIdentityDouble();
       expect((await double.verifyPeer(ADDR.b)).verdict).to.equal(IdentityVerdict.UNVERIFIABLE);
     });
+  });
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
   });
 });

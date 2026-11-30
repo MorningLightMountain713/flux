@@ -45,6 +45,7 @@ describe('analyticsService: terminal session identity', () => {
   });
 
   afterEach(() => {
+    analyticsService.stopFlushTimer();
     sinon.restore();
   });
 

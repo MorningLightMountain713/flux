@@ -141,10 +141,12 @@ describe('networkStateService tests', () => {
 
     await networkStateService.start({});
 
+    let timer;
     const settled = await Promise.race([
       networkStateService.waitStarted().then(() => 'resolved'),
-      new Promise((resolve) => { setTimeout(() => resolve('pending'), 1000); }),
+      new Promise((resolve) => { timer = setTimeout(() => resolve('pending'), 1000); }),
     ]);
+    clearTimeout(timer);
 
     expect(settled, 'waitStarted never resolved on the delta path').to.equal('resolved');
     expect(networkStateService.nodeCount()).to.equal(snapshot.length);

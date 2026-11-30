@@ -63,7 +63,8 @@ describe('tempMessageHold', () => {
     await hold.start(relay);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await hold.stop();
     capabilities.setForTests('appRegistryConsistent', false);
     sinon.restore();
   });

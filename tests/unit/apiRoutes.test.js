@@ -22,6 +22,7 @@ const enterpriseConfig = require('../../ZelBack/src/services/utils/enterpriseCon
 const capabilities = require('../../ZelBack/src/services/utils/capabilities');
 
 const packageJson = require('../../package.json');
+const { clearApiCache } = require('./fixtures/apiCache');
 
 const { expect } = chai;
 const { version } = packageJson;
@@ -89,6 +90,7 @@ describe('loading express', () => {
     // The old tier force-exited the process here; that would end the whole run
     // now. Mocha's --exit handles teardown.
     sinon.restore();
+    clearApiCache();
     fluxServerHttp.close(done);
   });
   before(async function setup() {

@@ -25,9 +25,10 @@ describe('asyncLock tests', () => {
     it('should set locked when acquired', async () => {
       const asyncLock = new AsyncLock();
 
-      await asyncLock.acquire();
+      const release = await asyncLock.acquire();
 
       expect(asyncLock.locked).to.be.true;
+      release();
     });
 
     it('should unlock when the release is called', async () => {
@@ -47,16 +48,18 @@ describe('asyncLock tests', () => {
       const release = await asyncLock.acquire();
 
       const second = (async () => {
-        await asyncLock.acquire();
+        const releaseSecond = await asyncLock.acquire();
         secondAcquired = true;
+        return releaseSecond;
       })();
 
       await new Promise((r) => { setTimeout(r, 0); });
       expect(secondAcquired).to.be.false;
 
       release();
-      await second;
+      const releaseSecond = await second;
       expect(secondAcquired).to.be.true;
+      releaseSecond();
     });
 
     it('should allow maxConcurrent holders at once and block the next', async () => {
@@ -79,6 +82,7 @@ describe('asyncLock tests', () => {
       releases[0]();
       await fourth;
       expect(acquired[3]).to.be.true;
+      releases.slice(1).forEach((release) => release());
     });
 
     it('should serve waiters first-in first-out', async () => {
@@ -111,12 +115,13 @@ describe('asyncLock tests', () => {
       const asyncLock = new AsyncLock(2);
 
       const releaseFirst = await asyncLock.acquire();
-      await asyncLock.acquire();
+      const releaseSecond = await asyncLock.acquire();
 
       let thirdAcquired = false;
       const third = (async () => {
-        await asyncLock.acquire();
+        const releaseThird = await asyncLock.acquire();
         thirdAcquired = true;
+        return releaseThird;
       })();
 
       releaseFirst();
@@ -127,14 +132,18 @@ describe('asyncLock tests', () => {
       // so a fourth caller has to wait for it.
       releaseFirst();
       let fourthAcquired = false;
-      (async () => {
-        await asyncLock.acquire();
+      const fourth = (async () => {
+        const releaseFourth = await asyncLock.acquire();
         fourthAcquired = true;
+        return releaseFourth;
       })();
 
       await new Promise((r) => { setTimeout(r, 0); });
       expect(fourthAcquired).to.be.false;
-      await third;
+      const releaseThird = await third;
+      releaseSecond();
+      releaseThird();
+      (await fourth)();
     });
 
     it('should attribute a leak to the holder that leaked it, not to whoever released next', async () => {
@@ -413,17 +422,20 @@ describe('asyncLock tests', () => {
 
       const first = await asyncLock.acquire();
       expect(asyncLock.waiterCount).to.equal(0);
-      await asyncLock.acquire();
+      const second = await asyncLock.acquire();
       expect(asyncLock.waiterCount).to.equal(0);
 
-      asyncLock.acquire();
+      const third = asyncLock.acquire();
       expect(asyncLock.waiterCount).to.equal(1);
-      asyncLock.acquire();
+      const fourth = asyncLock.acquire();
       expect(asyncLock.waiterCount).to.equal(2);
 
       first();
       await new Promise((r) => { setTimeout(r, 0); });
       expect(asyncLock.waiterCount).to.equal(1);
+      second();
+      (await third)();
+      (await fourth)();
     });
   });
 });

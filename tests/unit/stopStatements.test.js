@@ -6,6 +6,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const networkStateService = require('../../ZelBack/src/services/networkStateService');
 const { getFluxMessageSignature } = require('../../ZelBack/src/services/utils/fluxBroadcastHelper');
+const verifyPool = require('../../ZelBack/src/services/utils/verifyPool');
 const {
   verifyStop, isLie, lieCertificate, verifyLieCertificate,
 } = require('../../ZelBack/src/services/utils/stopStatements');
@@ -181,5 +182,11 @@ describe('stopStatements', () => {
       const b = { ...(await statement()), signature: a.signature };
       expect((await verifyLieCertificate(lieCertificate('s:0', a, b), LISTED)).reason).to.equal('bad_signature');
     });
+  });
+
+  // The idle release the pool arms after this file's verifications.
+  after(() => {
+    verifyPool.stop();
+    verifyPool.start();
   });
 });
