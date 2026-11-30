@@ -28,6 +28,10 @@ class SpawnerStopped extends Error {
 }
 
 const controller = new FluxController();
+// Held through each attempt's install: a stop waits for every hold to be let go.
+// An install runs as long as its pulls and starts take, so a hold has no limit.
+controller.addLock('install', { blocksAbort: true, maxConcurrent: Infinity, maxHoldMs: 0 });
+const installLock = controller.getLock('install');
 // The attempts not yet ended. An attempt is marked, never asked: its stop holds
 // whether or not the stop that marked it has finished.
 const attempts = new Set();
@@ -113,18 +117,10 @@ class Attempt {
    * @throws {SpawnerStopped} When this attempt is stopped.
    */
   holdForInstall() {
-    controller.lock.register();
-    if (this.#stopped) {
-      controller.lock.disable();
-      throw new SpawnerStopped();
-    }
+    if (this.#stopped) throw new SpawnerStopped();
+    const release = installLock.tryAcquire({ label: 'spawner install' });
     this.#installing = true;
-    let held = true;
-    return () => {
-      if (!held) return;
-      held = false;
-      controller.lock.disable();
-    };
+    return release;
   }
 
   end() {

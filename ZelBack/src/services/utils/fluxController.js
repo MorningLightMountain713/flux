@@ -257,14 +257,19 @@ class FluxController {
    * waits for, like the default lock. Use it for work that must finish before
    * the controller is idle, not for work others merely watch.
    *
+   * `maxConcurrent` is how many may hold it at once (1, a mutex, by default);
+   * `maxHoldMs` is its watchdog (AsyncLock), 0 for work whose lawful hold has no
+   * bound.
+   *
    * @param {string} name Name of the lock
-   * @param {{blocksAbort?: boolean}} options
+   * @param {{blocksAbort?: boolean, maxConcurrent?: number, maxHoldMs?: number}} options
    * @returns {boolean} If the lock was added
    */
   addLock(name, options = {}) {
     if (this.#locks.has(name)) return false;
 
-    this.#locks.set(name, new AsyncLock());
+    const { maxConcurrent = 1, maxHoldMs } = options;
+    this.#locks.set(name, new AsyncLock(maxConcurrent, maxHoldMs === undefined ? {} : { maxHoldMs }));
     if (options.blocksAbort) this.#abortBlockers.add(name);
 
     return true;
