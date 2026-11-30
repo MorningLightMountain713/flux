@@ -7,6 +7,7 @@ const proxyquire = require('proxyquire');
 const dbHelper = require('../../ZelBack/src/services/dbHelper');
 const { Privilege, authOf } = require('../../ZelBack/src/services/utils/privileges');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
+const messageStore = require('../../ZelBack/src/services/appMessaging/messageStore');
 const routeTable = require('../../ZelBack/src/routeTableV1');
 // eslint-disable-next-line no-unused-vars
 const messageHelper = require('../../ZelBack/src/services/messageHelper');
@@ -392,154 +393,6 @@ describe('registryManager tests', () => {
     });
   });
 
-  describe('storeAppInstallingMessage tests', () => {
-    const validMessage = {
-      type: 'fluxappinstalling',
-      version: 1,
-      broadcastedAt: Date.now(),
-      name: 'TestApp',
-      ip: '192.168.1.1:16127',
-    };
-
-    it('should store a valid app installing message', async () => {
-      const result = await registryManager.storeAppInstallingMessage(validMessage);
-
-      expect(result).to.be.true;
-    });
-
-    it('should reject invalid message without required fields', async () => {
-      const invalidMessage = {
-        type: 'fluxappinstalling',
-        version: 1,
-      };
-
-      try {
-        await registryManager.storeAppInstallingMessage(invalidMessage);
-        expect.fail('Should have thrown an error');
-      } catch (error) {
-        expect(error.message).to.include('Invalid Flux App Installing message');
-      }
-    });
-
-    it('should reject message with wrong type', async () => {
-      const wrongTypeMessage = {
-        ...validMessage,
-        type: 123,
-      };
-
-      try {
-        await registryManager.storeAppInstallingMessage(wrongTypeMessage);
-        expect.fail('Should have thrown an error');
-      } catch (error) {
-        expect(error.message).to.include('Invalid Flux App Installing message');
-      }
-    });
-
-    it('should reject message with unsupported version', async () => {
-      const wrongVersionMessage = {
-        ...validMessage,
-        version: 3,
-      };
-
-      try {
-        await registryManager.storeAppInstallingMessage(wrongVersionMessage);
-        expect.fail('Should have thrown an error');
-      } catch (error) {
-        expect(error.message).to.include('version 3 not supported');
-      }
-    });
-
-    it('should reject version 2 message without announcedAt', async () => {
-      const missingAnnouncedAt = {
-        ...validMessage,
-        version: 2,
-      };
-
-      try {
-        await registryManager.storeAppInstallingMessage(missingAnnouncedAt);
-        expect.fail('Should have thrown an error');
-      } catch (error) {
-        expect(error.message).to.include('announcedAt required for version 2');
-      }
-    });
-
-    it('should store a version 2 message with announcedAt on the row', async () => {
-      const announcedAt = Date.now() - 60 * 1000;
-      const v2Message = {
-        ...validMessage,
-        version: 2,
-        name: 'TestAppV2',
-        announcedAt,
-        broadcastedAt: Date.now(),
-      };
-
-      const result = await registryManager.storeAppInstallingMessage(v2Message);
-
-      expect(result).to.be.true;
-      const collection = config.database.appsglobal.collections.appsInstallingLocations;
-      const row = await database.collection(collection).findOne({ name: 'TestAppV2' });
-      expect(row.announcedAt).to.deep.equal(new Date(announcedAt));
-      expect(row.expireAt).to.deep.equal(new Date(v2Message.broadcastedAt + 15 * 60 * 1000));
-    });
-
-    it('should reject old messages past valid time', async () => {
-      const oldMessage = {
-        ...validMessage,
-        broadcastedAt: Date.now() - (20 * 60 * 1000), // past the 15-minute row lifetime
-      };
-
-      const result = await registryManager.storeAppInstallingMessage(oldMessage);
-
-      expect(result).to.be.false;
-    });
-
-    it('should not store duplicate message', async () => {
-      await registryManager.storeAppInstallingMessage(validMessage);
-      const result = await registryManager.storeAppInstallingMessage(validMessage);
-
-      expect(result).to.be.false;
-    });
-
-    it('keys one claim row per replica: co-located claims coexist under one (name, ip)', async () => {
-      const broadcastedAt = Date.now();
-      const base = {
-        type: 'fluxappinstalling',
-        version: 2,
-        name: 'ColocatedApp',
-        ip: '192.168.1.1:16127',
-        announcedAt: broadcastedAt,
-        broadcastedAt,
-      };
-
-      await registryManager.storeAppInstallingMessage({ ...base, replica: 's1' });
-      const result = await registryManager.storeAppInstallingMessage({ ...base, replica: 's2' });
-
-      expect(result).to.be.true;
-      const collection = config.database.appsglobal.collections.appsInstallingLocations;
-      const rows = await database.collection(collection).find({ name: 'ColocatedApp' }).toArray();
-      expect(rows).to.have.length(2);
-      expect(rows.map((r) => r.replica).sort()).to.deep.equal(['s1', 's2']);
-    });
-
-    it('rejects a non-string replica (local-writer strictness catches emission bugs)', async () => {
-      const badReplica = {
-        ...validMessage,
-        version: 2,
-        name: 'BadReplicaApp',
-        announcedAt: Date.now(),
-        broadcastedAt: Date.now(),
-        replica: 123,
-      };
-
-      try {
-        await registryManager.storeAppInstallingMessage(badReplica);
-        expect.fail('Should have thrown an error');
-      } catch (error) {
-        expect(error.message).to.include('replica must be a string');
-      }
-    });
-  });
-
   describe('removeAppInstallingMessage tests', () => {
     it('retracts exactly the named identity; siblings and the loose row survive', async () => {
       const broadcastedAt = Date.now();
@@ -551,8 +404,9 @@ describe('registryManager tests', () => {
         announcedAt: broadcastedAt,
         broadcastedAt,
       };
-      await registryManager.storeAppInstallingMessage({ ...base, replica: 's1' });
-      await registryManager.storeAppInstallingMessage({ ...base, replica: 's2' });
+      // claims are stored as a peer stores them
+      await messageStore.storeAppInstallingMessage({ ...base, replica: 's1' });
+      await messageStore.storeAppInstallingMessage({ ...base, replica: 's2' });
 
       await registryManager.removeAppInstallingMessage('RetractApp', '192.168.1.1:16127', 's1');
 
