@@ -80,10 +80,11 @@ async function wipeAppData(volumeDir) {
  * Archive the app's data in a volume.
  * @param {string} volumeDir
  * @param {string} archivePath
- * @param {{component: string, replica: (string|null)}} about - recorded in the manifest
+ * @param {{component: string, replica: (string|null), signal: (AbortSignal|undefined)}} about -
+ *   component and replica recorded in the manifest; signal ends the archive once aborted
  * @returns {Promise<{status: boolean, error?: string}>}
  */
-async function archiveAppData(volumeDir, archivePath, { component, replica }) {
+async function archiveAppData(volumeDir, archivePath, { component, replica, signal }) {
   const entries = await listAppDataEntries(volumeDir);
   const manifestPath = path.join(volumeDir, MANIFEST_MEMBER);
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });
@@ -94,7 +95,7 @@ async function archiveAppData(volumeDir, archivePath, { component, replica }) {
     format: ARCHIVE_FORMAT, component, replica: replica ?? null, entries, createdAt: new Date().toISOString(),
   }));
   try {
-    return await IOUtils.createTarGz(volumeDir, archivePath, [MANIFEST_MEMBER, ...entries]);
+    return await IOUtils.createTarGz(volumeDir, archivePath, [MANIFEST_MEMBER, ...entries], { signal });
   } finally {
     await fs.rm(manifestPath, { force: true });
   }
@@ -125,15 +126,17 @@ async function archiveFormat(archivePath) {
  * @param {string} volumeDir
  * @param {string} archivePath
  * @param {object} deployComp - the DeploymentComponent whose volume this is
+ * @param {object} [options]
+ * @param {AbortSignal} [options.signal] - ends the unpack once aborted
  * @returns {Promise<{status: boolean, error?: string}>}
  */
-async function restoreAppData(volumeDir, archivePath, deployComp) {
+async function restoreAppData(volumeDir, archivePath, deployComp, { signal } = {}) {
   if (await archiveFormat(archivePath) === ARCHIVE_FORMAT) {
     const wiped = await wipeAppData(volumeDir);
     if (wiped.error) {
       return { status: false, error: `could not clear ${volumeDir} before unpacking: ${wiped.stderr || wiped.error.message}` };
     }
-    const unpacked = await IOUtils.untarFile(volumeDir, archivePath);
+    const unpacked = await IOUtils.untarFile(volumeDir, archivePath, { signal });
     await fs.rm(path.join(volumeDir, MANIFEST_MEMBER), { force: true });
     return unpacked;
   }
@@ -147,7 +150,7 @@ async function restoreAppData(volumeDir, archivePath, deployComp) {
     return { status: false, error: `could not clear ${primaryDir} before unpacking` };
   }
   log.info(`restoring a format 1 archive into ${primaryDir}`);
-  return IOUtils.untarFile(primaryDir, archivePath);
+  return IOUtils.untarFile(primaryDir, archivePath, { signal });
 }
 
 /**

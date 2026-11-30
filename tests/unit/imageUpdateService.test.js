@@ -586,7 +586,7 @@ describe('imageUpdateService tests', () => {
 
   describe('triggerAppUpdate tests', () => {
     it('should call redeployApplication when no operation in progress', async () => {
-      appOperationsStub.redeployApplication.resolves();
+      appOperationsStub.redeployApplication.resolves(true);
       // After the redeploy the service re-reconciles the app's pinned images,
       // and the list it reconciles is the deployment's OWN — an empty one
       // silently leaves every pin pointing at the superseded digest.
@@ -607,7 +607,7 @@ describe('imageUpdateService tests', () => {
 
       expect(result).to.equal(true);
       sinon.assert.calledOnce(appOperationsStub.redeployApplication);
-      sinon.assert.calledWith(appOperationsStub.redeployApplication, 'TestApp', { createVolumes: false });
+      sinon.assert.calledWith(appOperationsStub.redeployApplication, 'TestApp', { createVolumes: false, wait: false });
 
       const reconciled = imageCacheServiceStub.reconcilePinnedImage.getCalls()
         .map((call) => call.args[0]);
@@ -618,18 +618,20 @@ describe('imageUpdateService tests', () => {
       sinon.assert.calledOnce(imageReaperStub.pruneUnusedImages);
     });
 
-    it('should return false when the app holds an operation lease', async () => {
-      operationRegistry.acquire('TestApp', 'install', 'test');
+    // The redeploy is sent without waiting: an app another operation holds is
+    // refused there and left for the next check.
+    it('should return false when the redeploy was not run', async () => {
+      appOperationsStub.redeployApplication.resolves(false);
 
       const result = await imageUpdateService.triggerAppUpdate('TestApp');
 
       expect(result).to.equal(false);
-      sinon.assert.notCalled(appOperationsStub.redeployApplication);
+      sinon.assert.notCalled(imageReaperStub.pruneUnusedImages);
     });
 
     it('should still redeploy when a DIFFERENT app holds a lease (per-app, no node-wide freeze)', async () => {
       operationRegistry.acquire('OtherApp', 'install', 'test');
-      appOperationsStub.redeployApplication.resolves();
+      appOperationsStub.redeployApplication.resolves(true);
 
       const result = await imageUpdateService.triggerAppUpdate('TestApp');
 

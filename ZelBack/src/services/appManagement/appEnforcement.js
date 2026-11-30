@@ -129,7 +129,7 @@ async function enforceWritableLayerLimit(appsStorageViolations) {
         } else {
           log.warn(`Application ${deployment.appName} is using ${totalSize} space which is more than allowed ${maxAllowedSize}. Redeploying...`);
           // eslint-disable-next-line no-await-in-loop
-          await appOperations.redeployApplication(deployment.appName, { createVolumes: false }).catch((error) => {
+          await appOperations.redeployApplication(deployment.appName, { createVolumes: false, wait: false }).catch((error) => {
             log.error(error);
           });
         }

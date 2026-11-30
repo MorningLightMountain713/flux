@@ -131,29 +131,69 @@ async function requestComponentDaemonStop(identity, appName, replica, deployComp
   return false;
 }
 
+/**
+ * Sends a redeploy of the app to its manager: it runs now when the app is free, or
+ * once the operation holding the app ends; a pending redeploy of the app takes the
+ * newest, and a removal stops it at its next step.
+ * @param {string} appName
+ * @param {string} operation 'redeploy' or 'rebuild', the word every message uses.
+ * @param {function(string|object): void} status Told while the redeploy waits, and when refused.
+ * @param {function(object): Promise<void>} redeploy The redeploy, given its operation.
+ * @param {object} [options]
+ * @param {boolean} [options.wait] False refuses it while the app is busy, for a
+ *   caller going through apps in turn, whose next round asks again.
+ * @returns {Promise<boolean>} Whether the redeploy ran.
+ */
+async function redeploying(appName, operation, status, redeploy, { wait = true } = {}) {
+  try {
+    await operationRegistry.submit(appName, 'redeploy', redeploy, {
+      wait,
+      owner: `appOperations ${operation}`,
+      onWait: ({ holder }) => {
+        status(`Waiting for the ${operationRegistry.OPERATION_NAMES[holder]} of ${appName} to finish before its ${operation}`);
+        fluxEventBus.publish('app:operationWaiting', { appName, operation: 'redeploy', for: holder });
+      },
+    });
+    return true;
+  } catch (error) {
+    if (!(error instanceof operationRegistry.OperationRefusedError)) throw error;
+    status(messageHelper.createWarningMessage(`${operation} of ${appName} not started: ${error.message}`));
+    return false;
+  }
+}
+
+/**
+ * Redeploy one component of an application, in every local identity, through the
+ * app's manager.
+ * @param {string} appName
+ * @param {string} componentName
+ * @param {object} [options]
+ * @param {boolean} [options.createVolumes=false] - true = recreate volumes, false = keep
+ * @param {Function|null} [options.onStatus] - progress callback
+ * @param {boolean} [options.wait] - as redeploying takes it
+ * @returns {Promise<boolean>} Whether the redeploy ran.
+ */
 async function redeployComponent(appName, componentName, options = {}) {
   await fluxosTrial.settled();
+  const operation = options.createVolumes ? 'rebuild' : 'redeploy';
+  const status = (msg) => {
+    log.info(msg);
+    if (options.onStatus) options.onStatus(msg);
+  };
+  return redeploying(appName, operation, status, (op) => redeployComponentHolding(appName, componentName, options, op), { wait: options.wait !== false });
+}
+
+async function redeployComponentHolding(appName, componentName, options, op) {
   const createVolumes = options.createVolumes || false;
   const onStatus = options.onStatus || null;
 
-  // One word per operation: the registry lease type, and the word every message
-  // uses. They were two vocabularies for one thing.
+  // One word per operation, the word every message uses.
   const operation = createVolumes ? 'rebuild' : 'redeploy';
 
   const status = (msg) => {
     log.info(msg);
     if (onStatus) onStatus(msg);
   };
-
-  if (operationRegistry.isHeld(appName)) {
-    status('Another operation is in progress');
-    return;
-  }
-
-  // A successful whole-app redeploy loops uninstall/installComponent (no
-  // app-level install/remove lease), so this app-scoped lease is the only
-  // registry record of an in-flight redeploy.
-  const redeployToken = operationRegistry.acquire(appName, operation, 'appOperations', `${operation} ${appName}`);
 
   try {
     const deployments = await deploymentProvider.getInstalledDeployments(appName);
@@ -187,6 +227,7 @@ async function redeployComponent(appName, componentName, options = {}) {
     }
 
     for (const deployComp of targets) {
+      operationRegistry.throwIfPreempted(op.signal);
       if (createVolumes) {
         log.warn(`REMOVAL REASON: ${operation} initiated - ${deployComp.identifier} (redeployComponent)`);
       }
@@ -245,9 +286,12 @@ async function redeployComponent(appName, componentName, options = {}) {
         hard: createVolumes,
       });
     }
-    operationRegistry.release(appName, redeployToken);
     appReconciler.enqueueApp(appName);
   } catch (error) {
+    if (error instanceof operationRegistry.OperationPreemptedError) {
+      status(messageHelper.createWarningMessage(`${operation} of ${appName} stopped: ${error.message}`));
+      return;
+    }
     log.error(error);
     // A redeploy failure must NOT destroy the app: the old version is already torn
     // down (or never existed), so hand recovery to the reconciler. It recreates the
@@ -261,41 +305,41 @@ async function redeployComponent(appName, componentName, options = {}) {
       `${operation} of ${appName} failed: ${error.message}. `
       + 'No forced uninstall - convergence is left to the reconciler.',
     ));
-    operationRegistry.release(appName, redeployToken);
     appReconciler.enqueueApp(appName);
   }
 }
 
 /**
- * Redeploy all components of an application.
+ * Redeploy all components of an application, through the app's manager.
  *
  * @param {string} appName
  * @param {object} [options]
  * @param {boolean} [options.createVolumes=false] - true = recreate volumes, false = keep
  * @param {Function|null} [options.onStatus] - progress callback
+ * @param {boolean} [options.wait] - as redeploying takes it
+ * @returns {Promise<boolean>} Whether the redeploy ran.
  */
 async function redeployApplication(appName, options = {}) {
   await fluxosTrial.settled();
+  const operation = options.createVolumes ? 'rebuild' : 'redeploy';
+  const status = (msg) => {
+    log.info(msg);
+    if (options.onStatus) options.onStatus(msg);
+  };
+  return redeploying(appName, operation, status, (op) => redeployApplicationHolding(appName, options, op), { wait: options.wait !== false });
+}
+
+async function redeployApplicationHolding(appName, options, op) {
   const createVolumes = options.createVolumes || false;
   const onStatus = options.onStatus || null;
 
-  // One word per operation: the registry lease type, and the word every message
-  // uses. They were two vocabularies for one thing.
+  // One word per operation, the word every message uses.
   const operation = createVolumes ? 'rebuild' : 'redeploy';
 
   const status = (msg) => {
     log.info(msg);
     if (onStatus) onStatus(msg);
   };
-
-  if (operationRegistry.isHeld(appName)) {
-    status('Another operation is in progress');
-    return;
-  }
-
-  // See redeployComponent: the success path loops uninstall/installComponent
-  // (no app-level install/remove lease), so this is the sole registry record.
-  const redeployToken = operationRegistry.acquire(appName, operation, 'appOperations', `${operation} ${appName}`);
 
   try {
     const deployments = await deploymentProvider.getInstalledDeployments(appName);
@@ -336,7 +380,6 @@ async function redeployApplication(appName, options = {}) {
     // A rebuilt app starts, and boot has yet to decide whether this one may.
     if (globalState.unconfirmedApps.has(appName)) {
       status(`${appName} is held until this node confirms it still holds it, ${operation} deferred`);
-      operationRegistry.release(appName, redeployToken);
       return;
     }
     // The spec decides whether this node keeps the app at all, asked before anything
@@ -345,14 +388,12 @@ async function redeployApplication(appName, options = {}) {
     const targeted = await hwRequirements.targetsNameThisNode(preTeardownSpec);
     if (targeted === null) {
       status(`Cannot establish whether ${appName} names this node, ${operation} deferred`);
-      operationRegistry.release(appName, redeployToken);
       return;
     }
     if (!targeted) {
       log.warn(`REMOVAL REASON: Candidate set does not name this node - ${appName} (${operation})`);
       status(`${appName} is not allowed on this node by its specification, handing it back`);
-      operationRegistry.release(appName, redeployToken);
-      await appUninstaller.uninstallApplication(appName, { broadcastRemoval: true, onStatus });
+      await appUninstaller.uninstallApplication(appName, { broadcastRemoval: true, onStatus, parent: op });
       return;
     }
     await relationshipResolver.checkAppDependencyRequirements(preTeardownSpec);
@@ -361,6 +402,7 @@ async function redeployApplication(appName, options = {}) {
     // co-located sibling keeps serving — the whole-app redeploy is a rolling
     // rebuild, never a simultaneous outage of every replica.
     for (const deployment of deployments) {
+      operationRegistry.throwIfPreempted(op.signal);
       const unitLabel = deployment.replica != null ? `Replica ${deployment.replica} of ${appName}` : `Application ${appName}`;
       // Route the identity's stop through flux-shutdownd first: the daemon is the
       // sole executor of declared graceful contracts (drain → preStop → window),
@@ -378,7 +420,6 @@ async function redeployApplication(appName, options = {}) {
       );
       if (stop.outcome === 'rejected_pipeline_active') {
         status(`${unitLabel} ${operation} deferred: a node-wide shutdown owns the stop`);
-        operationRegistry.release(appName, redeployToken);
         appReconciler.enqueueApp(appName);
         return;
       }
@@ -399,6 +440,7 @@ async function redeployApplication(appName, options = {}) {
       // ufw/UPnP rules in place across the teardown+reinstall (no firewall flap, no UPnP
       // re-map churn). skipPorts on both the teardown and the reinstall below.
       for (const [, deployComp] of deployment.componentEntries({ reverse: true })) {
+        operationRegistry.throwIfPreempted(op.signal);
         if (createVolumes) {
           log.warn(`REMOVAL REASON: ${operation} initiated - ${deployComp.identifier} (redeployApplication)`);
         }
@@ -472,9 +514,12 @@ async function redeployApplication(appName, options = {}) {
     }
 
     status(`Application ${appName} ${operation} complete`);
-    operationRegistry.release(appName, redeployToken);
     appReconciler.enqueueApp(appName);
   } catch (error) {
+    if (error instanceof operationRegistry.OperationPreemptedError) {
+      status(messageHelper.createWarningMessage(`${operation} of ${appName} stopped: ${error.message}`));
+      return;
+    }
     log.error(error);
     // See redeployComponent: never destroy on a redeploy failure — hand recovery to
     // the reconciler (the §14.5 gate decides down-vs-remove on the rebuild attempt),
@@ -483,7 +528,6 @@ async function redeployApplication(appName, options = {}) {
       `${operation} of ${appName} failed: ${error.message}. `
       + 'No forced uninstall - convergence is left to the reconciler.',
     ));
-    operationRegistry.release(appName, redeployToken);
     appReconciler.enqueueApp(appName);
   }
 }
@@ -500,13 +544,6 @@ async function redeployComponentAPI(req, res) {
     // Validate that appname does not contain underscore (it should be the app name, not component_app format)
     if (appname.includes('_')) {
       throw new Error('Invalid app name format. Please provide the app name and component name separately');
-    }
-
-    if (operationRegistry.isHeld(appname)) {
-      log.info(`Operation in progress for ${appname}, component redeploy skipped...`);
-      const skipResponse = messageHelper.createWarningMessage(`Operation in progress for ${appname}, component redeploy skipped...`);
-      res.json(skipResponse);
-      return;
     }
 
     // Authorization check - must be app owner or above
@@ -559,14 +596,6 @@ async function redeployApplicationAPI(req, res) {
 
     if (appname.includes('_')) {
       throw new Error('Component cannot be redeployed manually');
-    }
-
-    if (operationRegistry.isHeld(appname)) {
-      // A refusal is an answer. Returning without writing leaves the caller on
-      // an open connection until server.requestTimeout.
-      log.info(`Operation in progress for ${appname}, redeploy skipped...`);
-      res.json(messageHelper.createWarningMessage(`Operation in progress for ${appname}, redeploy skipped...`));
-      return;
     }
 
     const authorized = await verificationHelper.verifyPrivilege(Privilege.APP_OWNER_OR_FLUX_TEAM, authOf(req), { appName: appname });
@@ -935,7 +964,23 @@ async function resumeBackupSync(syncedComponents, report) {
   }
 }
 /**
- * Archive an app's volumes: stop it, read them, start it again.
+ * Waits `ms`, ending early when `signal` aborts, then throws if it has.
+ * @param {number} ms
+ * @param {AbortSignal|null} signal
+ * @returns {Promise<void>}
+ */
+async function pauseUnlessStopped(ms, signal) {
+  operationRegistry.throwIfPreempted(signal);
+  const stopped = signal
+    ? new Promise((resolve) => { signal.addEventListener('abort', resolve, { once: true }); })
+    : new Promise(() => {});
+  await Promise.race([serviceHelper.delay(ms), stopped]);
+  operationRegistry.throwIfPreempted(signal);
+}
+
+/**
+ * Archive an app's volumes: stop it, read them, start it again. A removal of the
+ * app stops it at its next step.
  *
  * @param {string} appname
  * @param {Array<object>} backup - the components to archive
@@ -949,19 +994,18 @@ async function runBackupTask(appname, backup, force, report) {
   // owes back what the try took.
   let taskToken = null;
   let pausedSynced = [];
+  // The app's lease's signal: a removal of the app stops the backup at its next step.
+  let signal = null;
   try {
     // backup is an app-scoped lease on the same key as install/remove/
     // reconcile, so it's mutually exclusive with them (no feature carve-out).
+    // A synchronous take that only one request for the app can win; the loser is
+    // refused and neither holds the lease nor restarts the app it never stopped.
     taskToken = operationRegistry.acquire(appname, 'backup', 'appOperations', `backup ${appname}`);
-    // The claim is the isHeld check above made atomic. That check runs BEFORE
-    // the awaited privilege call, so two requests for one app both passed it
-    // and archived the same volume at once; acquire is a synchronous
-    // test-and-set that only one of them can win, and its answer was being
-    // dropped. Refusing here also keeps the catch honest: with a null token
-    // the loser would neither hold the lease nor restart the app it stopped.
     if (!taskToken) {
-      throw new Error('An operation is already in progress for this app...');
+      throw new operationRegistry.OperationRefusedError(appname, operationRegistry.get(appname).type);
     }
+    signal = operationRegistry.signalOf(appname, taskToken);
     const backupDeployment = await deploymentProvider.getInstalledDeployment(appname);
     // Refused here, before anything is stopped or paused, so a refusal never
     // costs a healthy app an outage.
@@ -1043,11 +1087,13 @@ async function runBackupTask(appname, backup, force, report) {
       }
     }
 
+    operationRegistry.throwIfPreempted(signal);
     report('Stopping application...\n');
     await stopApplication(appname, report);
-    await serviceHelper.delay(5 * 1000);
+    await pauseUnlessStopped(5 * 1000, signal);
     // eslint-disable-next-line no-restricted-syntax
     for (const component of backup) {
+      operationRegistry.throwIfPreempted(signal);
       if (component.backup) {
         const label = component.component.toLowerCase();
         // eslint-disable-next-line no-await-in-loop
@@ -1081,17 +1127,18 @@ async function runBackupTask(appname, backup, force, report) {
           await requireRegularFile(tarGzPath);
           // eslint-disable-next-line no-await-in-loop
           const tarStatus = await appDataEntries.archiveAppData(volume.mount, tarGzPath, {
-            component: component.component, replica: volume.replica,
+            component: component.component, replica: volume.replica, signal,
           });
           if (tarStatus.status === false) {
             // eslint-disable-next-line no-await-in-loop
             await IOUtils.removeFile(tarGzPath);
+            operationRegistry.throwIfPreempted(signal);
             throw new Error(`Error: Failed to create backup archive for ${forWhich}, ${tarStatus.error}`);
           }
         }
       }
     }
-    await serviceHelper.delay(5 * 1000);
+    await pauseUnlessStopped(5 * 1000, signal);
     report('Starting application...\n');
     // Every component gets the stop hold back, the synced ones included: the
     // reconciler runs a component only where the election made this node the
@@ -1258,6 +1305,8 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
   // and beside it the folders this call held, for the same reason: the catch
   // owes back what the try took.
   let taskToken = null;
+  // The app's lease's signal: a removal of the app stops the restore at its next step.
+  let signal = null;
   const pausedSynced = [];
   // Whether this call took the app down: only a stop it took is its to give back.
   let stopped = false;
@@ -1269,11 +1318,12 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
     // restore is an app-scoped lease on the same key as backup/install/
     // remove/reconcile.
     taskToken = operationRegistry.acquire(appname, 'restore', 'appOperations', `restore ${appname}`);
-    // See appendBackupTask: the isHeld check above is not the claim, and a
-    // restore that loses the race would replace the volume under the winner.
+    // See runBackupTask: a restore that lost the race would replace the volume
+    // under the winner.
     if (!taskToken) {
-      throw new Error('An operation is already in progress for this app...');
+      throw new operationRegistry.OperationRefusedError(appname, operationRegistry.get(appname).type);
     }
+    signal = operationRegistry.signalOf(appname, taskToken);
     const restoreDeployment = await deploymentProvider.getInstalledDeployment(appname);
     // Refused here, before anything is stopped or paused, so a refusal never
     // costs a healthy app an outage.
@@ -1342,10 +1392,11 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         }
       }
     }
+    operationRegistry.throwIfPreempted(signal);
     report('Stopping application...\n');
     await stopApplication(appname, report);
     stopped = true;
-    await serviceHelper.delay(5 * 1000);
+    await pauseUnlessStopped(5 * 1000, signal);
 
     // The volumes each target replaces, each with the archive it reads.
     // eslint-disable-next-line no-restricted-syntax
@@ -1374,13 +1425,15 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         }
         // eslint-disable-next-line no-restricted-syntax
         for (const volume of target.volumes) {
+          operationRegistry.throwIfPreempted(signal);
           const remotePath = `${volume.mount}/backup/remote`;
           // eslint-disable-next-line no-await-in-loop
           await IOUtils.removeDirectory(remotePath, true);
           report(`Downloading ${target.url}...\n`);
           // eslint-disable-next-line no-await-in-loop
-          const downloadStatus = await IOUtils.downloadFileFromUrl(target.url, remotePath, target.name, true);
+          const downloadStatus = await IOUtils.downloadFileFromUrl(target.url, remotePath, target.name, true, { signal });
           if (downloadStatus !== true) {
+            operationRegistry.throwIfPreempted(signal);
             throw new Error(`Error: Failed to download ${target.url}...`);
           }
           // this copy is the task's own, so the task is what removes it
@@ -1406,6 +1459,7 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
     for (const target of targets) {
       // eslint-disable-next-line no-restricted-syntax
       for (const volume of target.volumes) {
+        operationRegistry.throwIfPreempted(signal);
         report(`Checking archive for ${volume.forWhich}...\n`);
         // eslint-disable-next-line no-await-in-loop
         const archive = await IOUtils.inspectTarGz(volume.archivePath);
@@ -1443,7 +1497,7 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         // neither copy.
         report(`Replacing ${volume.forWhich} component data from the backup archive...\n`);
         // eslint-disable-next-line no-await-in-loop
-        await serviceHelper.delay(2 * 1000);
+        await pauseUnlessStopped(2 * 1000, signal);
         // Read before the clear: a synced volume whose folder cannot be named
         // could not be kept from its peers if the unpack then failed.
         // eslint-disable-next-line no-await-in-loop
@@ -1453,8 +1507,9 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         }
         swapsInFlight.push({ identifier: volume.identifier, folderId: folder?.id ?? null, synced: target.synced });
         // eslint-disable-next-line no-await-in-loop
-        const tarStatus = await appDataEntries.restoreAppData(volume.mount, volume.archivePath, target.comp);
+        const tarStatus = await appDataEntries.restoreAppData(volume.mount, volume.archivePath, target.comp, { signal });
         if (tarStatus.status === false) {
+          operationRegistry.throwIfPreempted(signal);
           throw new Error(`Error: Failed to restore ${volume.forWhich} from its archive, ${tarStatus.error}`);
         }
         if (target.synced) {
@@ -1469,7 +1524,7 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
     }
     // Every unpack landed: the directories are whole copies again.
     swapsInFlight.length = 0;
-    await serviceHelper.delay(1 * 5 * 1000);
+    await pauseUnlessStopped(5 * 1000, signal);
     report('Starting application...\n');
     await startApplication(appname);
 
@@ -2248,7 +2303,10 @@ async function reconcileApp(installed, registrySpec) {
     // replica's removal belongs to the spec reconciler's named rung, and a
     // newly assigned one's install to the spawner.
     const newByReplica = new Map(newDeployments.map((deployment) => [deployment.replica ?? null, deployment]));
+    // A removal of the app stops the reconcile between identities.
+    const signal = operationRegistry.signalOf(installed.name, reconcileToken);
     for (const oldDeployment of oldDeployments) {
+      operationRegistry.throwIfPreempted(signal);
       const newDeployment = newByReplica.get(oldDeployment.replica ?? null);
       if (!newDeployment) continue;
       // eslint-disable-next-line no-await-in-loop

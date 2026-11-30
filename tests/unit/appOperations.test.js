@@ -347,19 +347,20 @@ describe('appOperations tests', () => {
       expect(chunks[chunks.length - 1].data.message).to.include('redeploy complete');
     });
 
-    // A refusal is an answer, and it arrives before the stream starts, so it is
-    // a body rather than a chunk. Returning without writing left the caller on
-    // an open connection until server.requestTimeout.
-    it('answers a refusal as a body, not as a chunk', async () => {
+    // A refusal is an answer: the caller is not left on an open connection.
+    it('answers a refusal in the stream and closes it', async () => {
       req.inputs.appname = 'myapp';
       req.inputs.component = 'frontend';
-      operationRegistry.acquire('myapp', 'install', 'test');
+      sinon.stub(verificationHelper, 'verifyPrivilege').resolves(true);
+      operationRegistry.submit('myapp', 'remove', () => new Promise(() => {}), { target: 'myapp' });
 
       await appOperations.redeployComponentAPI(req, res);
 
-      expect(res.json.calledOnce, 'the refusal is answered').to.be.true;
-      expect(res.json.firstCall.args[0].status).to.equal('warning');
-      expect(res.write.called, 'nothing was streamed').to.be.false;
+      const chunks = res.write.args.map(([chunk]) => JSON.parse(chunk));
+      expect(chunks.map((chunk) => chunk.status)).to.deep.equal(['warning']);
+      expect(chunks[0].data.message).to.include('removal');
+      expect(res.end.called, 'the connection is closed').to.be.true;
+      operationRegistry.clear();
     });
   });
 
@@ -368,12 +369,28 @@ describe('appOperations tests', () => {
       operationRegistry.clear();
     });
 
-    it('should return early if the app holds an operation lease', async () => {
+    it('is refused while another operation holds the app when its caller asks not to wait', async () => {
       operationRegistry.acquire('myapp', 'install', 'test');
       const messages = [];
-      await appOperations.redeployComponent('myapp', 'frontend', { onStatus: (msg) => messages.push(msg) });
+      await appOperations.redeployComponent('myapp', 'frontend', { wait: false, onStatus: (msg) => messages.push(msg) });
       expect(messages).to.have.lengthOf(1);
-      expect(messages[0]).to.include('Another operation is in progress');
+      expect(messages[0].data.message).to.include('not started').and.to.include('installation');
+    });
+
+    it('waits for the operation holding the app, then runs', async () => {
+      const token = operationRegistry.acquire('myapp', 'backup', 'test');
+      const getDeployments = sinon.stub(deploymentProvider, 'getInstalledDeployments').resolves([]);
+      sinon.stub(appReconciler, 'enqueueApp');
+      const messages = [];
+      const redeploy = appOperations.redeployComponent('myapp', 'frontend', { onStatus: (msg) => messages.push(msg) });
+      await new Promise(setImmediate);
+      expect(messages[0]).to.include('Waiting for the backup of myapp');
+      sinon.assert.notCalled(getDeployments);
+
+      operationRegistry.release('myapp', token);
+      await redeploy;
+      sinon.assert.calledOnce(getDeployments);
+      expect(operationRegistry.isHeld('myapp')).to.be.false;
     });
 
     // Development's c721c79f1 fixed this and the replay reverted the reporting
@@ -846,12 +863,12 @@ describe('appOperations tests', () => {
       operationRegistry.clear();
     });
 
-    it('should return early if the app holds an operation lease', async () => {
-      operationRegistry.acquire('myapp', 'install', 'test');
+    it('is refused while a removal of the app is in progress', async () => {
+      operationRegistry.submit('myapp', 'remove', () => new Promise(() => {}), { target: 'myapp' });
       const messages = [];
       await appOperations.redeployComponent('myapp', 'frontend', { createVolumes: true, onStatus: (msg) => messages.push(msg) });
       expect(messages).to.have.lengthOf(1);
-      expect(messages[0]).to.include('Another operation is in progress');
+      expect(messages[0].data.message).to.include('rebuild of myapp not started').and.to.include('removal');
     });
 
     it('holds a rebuild lease during the rebuild and releases it', async () => {
@@ -864,7 +881,7 @@ describe('appOperations tests', () => {
 
       await appOperations.redeployComponent('myapp', 'frontend', { createVolumes: true, onStatus: () => {} });
 
-      expect(leaseTypeDuring, 'a rebuild lease must be held while the rebuild runs').to.equal('rebuild');
+      expect(leaseTypeDuring, 'a rebuild holds the app as a redeploy while it runs').to.equal('redeploy');
       expect(operationRegistry.isHeld('myapp'), 'the rebuild lease must release when the operation settles').to.be.false;
     });
 

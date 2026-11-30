@@ -18,7 +18,6 @@ const serviceHelper = require('./serviceHelper');
 const deploymentProvider = require('./appRuntime/deploymentProvider');
 const imageCacheService = require('./appLifecycle/imageCacheService');
 const imageReaper = require('./appLifecycle/imageReaper');
-const operationRegistry = require('./utils/operationRegistry');
 const fluxEventBus = require('./utils/fluxEventBus');
 
 const CHECK_INTERVAL = config.get('fluxapps.imageUpdateCheckIntervalMs') || 6 * 60 * 60 * 1000;
@@ -279,15 +278,11 @@ async function checkAppForUpdates(deployment) {
  */
 async function triggerAppUpdate(appName) {
   try {
-    if (operationRegistry.isHeld(appName)) {
-      log.warn(`Skipping redeploy for ${appName}: an operation is already in progress for it`);
-      return false;
-    }
-
     log.info(`Triggering redeploy for ${appName}`);
     fluxEventBus.publish('imageUpdate:redeployTriggered', { appName });
 
-    await appOperations.redeployApplication(appName, { createVolumes: false });
+    // An app another operation holds is left for the next check.
+    if (!await appOperations.redeployApplication(appName, { createVolumes: false, wait: false })) return false;
 
     fluxEventBus.publish('imageUpdate:redeployComplete', { appName });
 

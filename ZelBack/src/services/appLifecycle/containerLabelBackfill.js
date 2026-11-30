@@ -187,9 +187,11 @@ async function backfillContainerLabels() {
       }
       try {
         log.info(`containerLabelBackfill - restamping ${componentName} of ${appName}`);
+        // An app another operation holds is left for the next boot.
         // eslint-disable-next-line no-await-in-loop
-        await appOperations.redeployComponent(appName, componentName, { createVolumes: false });
-        results.restamped.push(`${componentName}_${appName}`);
+        if (await appOperations.redeployComponent(appName, componentName, { createVolumes: false, wait: false })) {
+          results.restamped.push(`${componentName}_${appName}`);
+        }
       } catch (error) {
         log.error(`containerLabelBackfill - restamp of ${componentName} of ${appName} failed: ${error.message}`);
       }

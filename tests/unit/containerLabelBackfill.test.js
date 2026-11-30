@@ -33,7 +33,7 @@ describe('containerLabelBackfill tests', () => {
       },
       installed: { byIdentity: sinon.stub().resolves(null) },
       deploymentProvider: { getInstalledDeployments: sinon.stub().resolves([]) },
-      appOperations: { redeployComponent: sinon.stub().resolves() },
+      appOperations: { redeployComponent: sinon.stub().resolves(true) },
       specLibs: {
         getSpecBackend: async () => ({
           LABEL_KEYS,
@@ -208,7 +208,7 @@ describe('containerLabelBackfill tests', () => {
       // createVolumes: true REFORMATS the volume, and there is nothing wrong with
       // the data here - only the container's labels
       sinon.assert.calledOnceWithExactly(
-        stubs.appOperations.redeployComponent, 'App', 'www', { createVolumes: false },
+        stubs.appOperations.redeployComponent, 'App', 'www', { createVolumes: false, wait: false },
       );
       expect(result.restamped).to.deep.equal(['www_App']);
     });
