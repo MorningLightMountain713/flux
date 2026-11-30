@@ -2,6 +2,7 @@
 
 /* eslint-disable no-underscore-dangle */
 const sinon = require('sinon');
+const { specHash } = require('./fixtures/specHash');
 const objectHash = require('object-hash');
 const messageVerifier = require('../../ZelBack/src/services/appMessaging/messageVerifier');
 const WebSocket = require('ws');
@@ -90,6 +91,17 @@ function waitFor(predicate, timeout = 3000, interval = 10) {
   });
 }
 
+// A running announcement exactly as version 2 carries it.
+const wellFormedRunning = () => ({
+  type: 'fluxapprunning',
+  version: 2,
+  ip: '1.2.3.4:16127',
+  broadcastedAt: Date.now(),
+  osUptime: 1000,
+  staticIp: false,
+  apps: [{ name: 'a', hash: specHash('a'), runningSince: '2026-11-01T00:00:00.000Z' }],
+});
+
 describe('fluxCommunication tests', () => {
   before((done) => {
     localWsServer = new WebSocket.Server({ port: 0 }, () => {
@@ -103,6 +115,11 @@ describe('fluxCommunication tests', () => {
     // Force-close any lingering client connections (tests override ws.close with a no-op)
     localWsServer.clients.forEach((client) => client.terminate());
     localWsServer.close(done);
+  });
+
+  after(() => {
+    peerManager.reset();
+    cacheManager.resetCaches();
   });
 
   describe('addOutgoingPeer tests', () => {
@@ -553,7 +570,7 @@ describe('fluxCommunication tests', () => {
       sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: true });
       const fromIp = '127.0.0.5';
       const port = '16127';
-      const type = 'fluxappregister';
+      const type = 'fluxapprunning';
       const name = 'myApp';
       const version = 1;
       const timestamp = Date.now();
@@ -634,52 +651,28 @@ describe('fluxCommunication tests', () => {
     });
     const apprunningPublished = (publish) => publish.getCalls().filter((call) => call.args[0] === 'network:apprunning');
 
-    it('publishes nothing for a message that wrote, refused, cleared and relayed nothing', async () => {
-      sinon.stub(messageStore, 'storeAppRunningMessage').resolves({
-        stored: false, rebroadcast: false, written: [], refused: [], cleared: false,
-      });
-      sinon.stub(messageStore, 'storeAppStateEvent');
+    it('publishes and relays nothing for an announcement that is not news', async () => {
+      sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: false });
+      sinon.stub(messageStore, 'releaseInstallingClaims').resolves({ released: 0 });
       const publish = sinon.stub(fluxEventBus, 'publish');
 
       await fluxCommunication.handleAppRunningMessage(runningMessage(), '127.0.0.5', '16127');
 
       expect(apprunningPublished(publish)).to.have.lengthOf(0);
+      sinon.assert.notCalled(announceSpy);
     });
 
-    it('publishes the names it refused, though it wrote and relayed nothing', async () => {
-      sinon.stub(messageStore, 'storeAppRunningMessage').resolves({
-        stored: false, rebroadcast: false, written: [], refused: ['unhashed'], cleared: false,
-      });
-      sinon.stub(messageStore, 'storeAppStateEvent');
+    it('publishes the apps an announcement that is news names, and relays it', async () => {
+      sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: true });
+      sinon.stub(messageStore, 'releaseInstallingClaims').resolves({ released: 0 });
       const publish = sinon.stub(fluxEventBus, 'publish');
+      const message = runningMessage();
 
-      await fluxCommunication.handleAppRunningMessage(runningMessage(), '127.0.0.5', '16127');
+      await fluxCommunication.handleAppRunningMessage(message, '127.0.0.5', '16127');
 
       const [call] = apprunningPublished(publish);
-      expect(call.args[1]).to.deep.equal({
-        ip: '203.0.113.31:16127', apps: [], refused: ['unhashed'], cleared: false, relayed: false,
-      });
-    });
-
-    // A refused message is logged where it arrived, and goes no further.
-    it('logs a message its store refuses, and does not relay it', async () => {
-      const broadcastHashSpy = sinon.stub(peerManager, 'broadcastHash');
-      sinon.stub(messageStore, 'storeAppRunningMessage').resolves(new Error('Invalid Flux App Running message for storing'));
-      sinon.stub(messageStore, 'storeAppStateEvent');
-      const warn = sinon.stub(log, 'warn');
-      const fromIp = '127.0.0.5';
-      const port = '16127';
-      const message = {
-        data: {
-          type: 'fluxapprunning', version: 2, apps: 'not an array', broadcastedAt: Date.now(), ip: '203.0.113.30:16127',
-        },
-        timestamp: Date.now(),
-      };
-
-      await fluxCommunication.handleAppRunningMessage(message, fromIp, port);
-
-      sinon.assert.notCalled(broadcastHashSpy);
-      sinon.assert.calledWithMatch(warn, /handleAppRunningMessage - not stored, from 127\.0\.0\.5:16127 for 203\.0\.113\.30:16127: Invalid Flux App Running message for storing/);
+      expect(call.args[1]).to.deep.equal({ ip: '203.0.113.31:16127', apps: message.data.apps });
+      sinon.assert.calledOnceWithExactly(announceSpy, objectHash(message.data), '127.0.0.5:16127', undefined);
     });
   });
 
@@ -1530,14 +1523,16 @@ describe('fluxCommunication tests', () => {
 
       // Wait for the close event to be processed
       await new Promise((resolve) => {
+        let giveUp = null;
         const checkInterval = setInterval(() => {
           if (peerManager.outboundCount === 0) {
             clearInterval(checkInterval);
+            clearTimeout(giveUp);
             resolve();
           }
         }, 100);
         // Timeout after 3 seconds
-        setTimeout(() => {
+        giveUp = setTimeout(() => {
           clearInterval(checkInterval);
           resolve();
         }, 3000);
@@ -1738,9 +1733,7 @@ describe('fluxCommunication tests', () => {
           pubKey: '1234asd',
           signature: 'blabla',
           version: 1,
-          data: {
-            type: `${command}`, version: 2, ip: '127.0.0.2:16127', apps: [], broadcastedAt: Date.now(),
-          },
+          data: { ...wellFormedRunning(), type: `${command}`, ip: '127.0.0.2:16127' },
         });
         const waitForWsConnected = (wss) => new Promise((resolve, reject) => {
           wss.on('connection', (ws) => {
@@ -2171,7 +2164,7 @@ describe('fluxCommunication tests', () => {
         const event = {
           type: 'apprunning',
           envelope: { version: 1, timestamp: Date.now(), pubKey: '04key', signature: 'sig' },
-          data: { type: 'fluxapprunning', version: 2, ip: '1.2.3.4:16127', broadcastedAt: Date.now(), apps: [{ name: 'a' }] },
+          data: wellFormedRunning(),
         };
 
         await fluxCommunication.handleAppRunningSyncResponse({ data: { type: 'fluxapprunningsync', messages: [event], done: true } }, PEER_SOCKET);
@@ -2196,7 +2189,7 @@ describe('fluxCommunication tests', () => {
         const running = () => ({
           type: 'apprunning',
           envelope: { version: 1, timestamp: Date.now(), pubKey: '04key', signature: 'sig' },
-          data: { type: 'fluxapprunning', version: 2, ip: '1.2.3.4:16127', broadcastedAt: Date.now(), apps: [{ name: 'a' }] },
+          data: wellFormedRunning(),
         });
 
         beforeEach(() => {
@@ -2244,9 +2237,9 @@ describe('fluxCommunication tests', () => {
       const envelope = () => ({ version: 1, timestamp: Date.now(), pubKey: '04key', signature: 'sig' });
       const broadcast = () => ({ ...envelope(), data: { ip: '1.2.3.4:16127', name: 'a', broadcastedAt: Date.now() } });
       const running = () => ({
-        type: 'apprunning', envelope: envelope(), data: { type: 'fluxapprunning', version: 2, ip: '1.2.3.4:16127', broadcastedAt: Date.now(), apps: [{ name: 'a' }] },
+        type: 'apprunning', envelope: envelope(), data: wellFormedRunning(),
       });
-      const removed = () => ({ type: 'appremoved', envelope: envelope(), data: { type: 'fluxappremoved', ip: '1.2.3.4:16127', appName: 'a', broadcastedAt: Date.now() } });
+      const removed = () => ({ type: 'appremoved', envelope: envelope(), data: { type: 'fluxappremoved', version: 1, ip: '1.2.3.4:16127', appName: 'a', broadcastedAt: Date.now() } });
       const respond = (handler, type, messages, done) => fluxCommunication[handler]({ data: { type, messages, done } }, PEER_SOCKET);
 
       beforeEach(() => {
@@ -3459,9 +3452,11 @@ describe('the dispatcher hands each type to the handler the route table declares
     it(`hands ${type} the announcer its signature check resolved`, async () => {
       const store = sinon.stub(messageStore, 'storeAppStateEvent').resolves({ isNewer: false });
       sinon.stub(messageStore, 'releaseInstallingClaims').resolves({ released: 0 });
-      await peerManager.messageDispatcher(signed({
-        type, name: `app-${type}`, ip: '50.50.50.50:16127', version: 2, apps: [], broadcastedAt: Date.now(),
-      }), makeSocket());
+      await peerManager.messageDispatcher(signed(type === 'fluxapprunning'
+        ? { ...wellFormedRunning(), ip: '50.50.50.50:16127' }
+        : {
+          type, name: `app-${type}`, ip: '50.50.50.50:16127', version: 2, apps: [], broadcastedAt: Date.now(),
+        }), makeSocket());
       await settle();
       await settle();
       sinon.assert.calledOnce(store);
@@ -3633,9 +3628,14 @@ describe('a relayed broadcast is handed to the peer that asks for it', () => {
     timestamp: Date.now(),
     pubKey: `pubkey-${type}`,
     signature: `signature-${type}`,
-    data: {
-      type, version: 1, ip: '47.47.47.47:16127', name: `app-${type}`, broadcastedAt: Date.now(),
-    },
+    // a removal is exactly its format: it names its app as appName
+    data: type === 'fluxappremoved'
+      ? {
+        type, version: 1, appName: `app-${type}`, ip: '47.47.47.47:16127', broadcastedAt: Date.now(),
+      }
+      : {
+        type, version: 1, ip: '47.47.47.47:16127', name: `app-${type}`, broadcastedAt: Date.now(),
+      },
   });
 
   const handlers = [
@@ -3677,6 +3677,9 @@ describe('a relayed broadcast is handed to the peer that asks for it', () => {
   });
 
   afterEach(() => sinon.restore());
+
+  // an announced message is held in the announcement store until it expires
+  after(() => cacheManager.resetCaches());
 
   handlers.forEach(([type, stubStore, handle]) => {
     it(`answers a request for the ${type} broadcast it announced`, async () => {
