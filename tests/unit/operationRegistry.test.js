@@ -18,7 +18,7 @@ describe('operationRegistry tests', () => {
     expect(token).to.be.a('string');
     expect(operationRegistry.acquire('app1', 'restore', 'test')).to.equal(null);
     expect(operationRegistry.acquire('app1', 'backup', 'test')).to.equal(null);
-    expect(operationRegistry.get('app1')).to.deep.equal({ type: 'backup', owner: 'test' });
+    expect(operationRegistry.get('app1')).to.deep.include({ key: 'app1', type: 'backup', owner: 'test' });
     expect(operationRegistry.acquire('app2', 'restore', 'test')).to.be.a('string');
   });
 
@@ -74,6 +74,96 @@ describe('operationRegistry tests', () => {
       .to.throw(operationRegistry.OperationPreemptedError, 'app1: stopped for its removal');
     expect(operationRegistry.preempt('free', 'removal')).to.equal(false);
   });
+  it('describes a lease by its key, type, owner, reason and how long it has been held', () => {
+    const clock = sinon.useFakeTimers({ now: 1000, toFake: ['Date'] });
+    try {
+      operationRegistry.acquire('app1', 'backup', 'appOperations', 'backup app1');
+      clock.tick(250);
+
+      expect(operationRegistry.get('app1')).to.deep.equal({
+        key: 'app1', type: 'backup', owner: 'appOperations', reason: 'backup app1', heldForMs: 250,
+      });
+      expect(operationRegistry.get('free')).to.equal(null);
+      expect(operationRegistry.list().map((lease) => lease.key)).to.deep.equal(['app1']);
+    } finally {
+      clock.restore();
+    }
+  });
+
+  // A marker taken and released in different functions has no token to hand on.
+  it('releases unconditionally when no token is given', () => {
+    operationRegistry.acquire('web_app1', 'stopping', 'test');
+
+    expect(operationRegistry.release('web_app1')).to.equal(true);
+    expect(operationRegistry.isHeld('web_app1')).to.equal(false);
+    expect(operationRegistry.release('web_app1'), 'nothing left to release').to.equal(false);
+  });
+
+  it('counts every lease held, component markers included, and by type', () => {
+    expect(operationRegistry.anyHeld()).to.equal(false);
+    operationRegistry.acquire('web_app1', 'actuating', 'test');
+
+    expect(operationRegistry.anyHeld()).to.equal(true);
+    expect(operationRegistry.anyHeldOfType('install', 'actuating')).to.equal(true);
+    expect(operationRegistry.anyHeldOfType('install', 'remove')).to.equal(false);
+  });
+
+  it('reads a container\'s death as expected only under a stop or a teardown', () => {
+    expect(operationRegistry.isStopAligned('stopping')).to.equal(true);
+    expect(operationRegistry.isStopAligned('removing')).to.equal(true);
+    expect(operationRegistry.isStopAligned('actuating')).to.equal(false);
+  });
+
+  // The shutdown waits for the container starts in flight, then stops once.
+  describe('whenNoneHeldOfType', () => {
+    it('resolves at once when no lease of the types is held', async () => {
+      operationRegistry.acquire('app1', 'backup', 'test');
+
+      await operationRegistry.whenNoneHeldOfType('actuating');
+    });
+
+    it('resolves at the release that leaves none, waiting for one taken meanwhile', async () => {
+      const first = operationRegistry.acquire('web_app1', 'actuating', 'test');
+      let resolved = false;
+      const quiet = operationRegistry.whenNoneHeldOfType('actuating').then(() => { resolved = true; });
+      const second = operationRegistry.acquire('db_app1', 'actuating', 'test');
+
+      operationRegistry.release('web_app1', first);
+      await new Promise(setImmediate);
+      expect(resolved, 'a start taken meanwhile is waited for too').to.equal(false);
+
+      operationRegistry.release('db_app1', second);
+      await quiet;
+      expect(resolved).to.equal(true);
+    });
+  });
+
+  // A reservation or a deferral keyed on the app is told before the app's next
+  // operation takes it.
+  it('tells a release listener the app before the next operation starts', async () => {
+    const seen = [];
+    operationRegistry.onReleased((key) => seen.push(['released', key]));
+    const token = operationRegistry.acquire('app1', 'backup', 'test');
+    const waiting = operationRegistry.submit('app1', 'redeploy', async () => { seen.push(['redeploy runs']); });
+
+    operationRegistry.release('app1', token);
+    await waiting;
+
+    expect(seen).to.deep.equal([['released', 'app1'], ['redeploy runs']]);
+  });
+
+  it('says whether a removal of the app is pending or running', async () => {
+    let finish;
+    const removal = operationRegistry.submit('app1', 'remove', () => new Promise((resolve) => { finish = resolve; }));
+    await new Promise(setImmediate);
+
+    expect(operationRegistry.isRemoving('app1')).to.equal(true);
+    expect(operationRegistry.isRemoving('app2')).to.equal(false);
+    finish('removed');
+    await removal;
+    expect(operationRegistry.isRemoving('app1')).to.equal(false);
+  });
+
   describe('submit', () => {
     const { submit, OperationRefusedError, OperationPreemptedError } = operationRegistry;
 
