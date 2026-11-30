@@ -1409,14 +1409,25 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         for (const volume of target.volumes) {
           operationRegistry.throwIfPreempted(signal);
           const remotePath = `${volume.mount}/backup/remote`;
+          const plainRemote = () => requirePlainDirectories(volume.mount, ['backup', 'backup/remote']);
+          // eslint-disable-next-line no-await-in-loop
+          await plainRemote();
           // eslint-disable-next-line no-await-in-loop
           await IOUtils.removeDirectory(remotePath, true);
           report(`Downloading ${target.url}...\n`);
+          let refusal = null;
           // eslint-disable-next-line no-await-in-loop
-          const downloadStatus = await IOUtils.downloadFileFromUrl(target.url, remotePath, target.name, true, { signal });
+          const downloadStatus = await IOUtils.downloadFileFromUrl(target.url, remotePath, target.name, true, {
+            signal,
+            // the owner's server answers when it likes, and the volume is theirs to change until it does
+            beforeOpen: () => plainRemote().catch((error) => {
+              refusal = error;
+              throw error;
+            }),
+          });
           if (downloadStatus !== true) {
             operationRegistry.throwIfPreempted(signal);
-            throw new Error(`Error: Failed to download ${target.url}...`);
+            throw refusal || new Error(`Error: Failed to download ${target.url}...`);
           }
           // this copy is the task's own, so the task is what removes it
           volume.downloaded = true;
@@ -1443,6 +1454,12 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
       for (const volume of target.volumes) {
         operationRegistry.throwIfPreempted(signal);
         report(`Checking archive for ${volume.forWhich}...\n`);
+        // The archive is read, and the data replaced, with the node's privileges:
+        // only an archive that is what it appears to be, under plain directories.
+        // eslint-disable-next-line no-await-in-loop
+        await requirePlainDirectories(volume.mount, ['backup', `backup/${type}`]);
+        // eslint-disable-next-line no-await-in-loop
+        await requireRegularFile(volume.archivePath);
         // eslint-disable-next-line no-await-in-loop
         const archive = await IOUtils.inspectTarGz(volume.archivePath);
         if (!archive.status) {
@@ -1487,6 +1504,11 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
         if (target.synced && !folder) {
           throw new Error(`Refused: no syncthing folder is recorded for ${volume.identifier}`);
         }
+        // checked again before anything is replaced: the volume is the owner's to change meanwhile
+        // eslint-disable-next-line no-await-in-loop
+        await requirePlainDirectories(volume.mount, ['backup', `backup/${type}`]);
+        // eslint-disable-next-line no-await-in-loop
+        await requireRegularFile(volume.archivePath);
         // From here the directory is neither copy. A clear that reports failure may
         // still have removed most of it, so the mark goes on first, and it is durable:
         // a crash or restart part way must not start the component on what is left,

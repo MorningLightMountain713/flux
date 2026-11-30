@@ -2916,6 +2916,43 @@ describe('appOperations tests', () => {
       expect(drive.calledWith(['web_myapp'], 'released'), 'the untouched app is started again').to.be.true;
     });
 
+    // lstat as the volume answers it: `links` are symbolic links, everything else absent
+    const volumeWithLinks = (links) => sinon.stub(fsPromises, 'lstat').callsFake(async (entry) => {
+      if (links.includes(entry)) return { isFile: () => false, isDirectory: () => false, isSymbolicLink: () => true };
+      throw Object.assign(new Error(`ENOENT: ${entry}`), { code: 'ENOENT' });
+    });
+
+    it('refuses an archive that is a link, before reading or clearing anything', async () => {
+      const { restoreAppData, drive } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
+      volumeWithLinks(['/vol/web/backup/local/backup_web.tar.gz']);
+
+      const failure = await runRestore('myapp', [{ component: 'web', restore: true }], 'local');
+
+      expect(failure?.message).to.match(/backup archive is not a regular file/);
+      sinon.assert.notCalled(IOUtils.inspectTarGz);
+      sinon.assert.notCalled(restoreAppData);
+      expect(drive.calledWith(['web_myapp'], 'released'), 'the untouched app is started again').to.be.true;
+    });
+
+    it('refuses a download whose folder became a link while the server answered, and says why', async () => {
+      const { restoreAppData } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
+      sinon.stub(IOUtils, 'removeDirectory').resolves(true);
+      const lstat = volumeWithLinks([]);
+      // the server answers once the owner has swapped backup/remote for a link
+      sinon.stub(IOUtils, 'downloadFileFromUrl').callsFake(async (url, dir, name, rename, { beforeOpen }) => {
+        lstat.callsFake(async (entry) => {
+          if (entry === '/vol/web/backup/remote') return { isFile: () => false, isDirectory: () => false, isSymbolicLink: () => true };
+          throw Object.assign(new Error(`ENOENT: ${entry}`), { code: 'ENOENT' });
+        });
+        return beforeOpen().then(() => true, () => false);
+      });
+
+      const failure = await runRestore('myapp', [{ component: 'web', restore: true, url: 'https://example.test/a.tar.gz' }], 'remote');
+
+      expect(failure?.message).to.match(/backup\/remote in the volume is not a plain directory/);
+      sinon.assert.notCalled(restoreAppData);
+    });
+
     it('keeps a local archive, and removes only the copy it downloaded', async () => {
       const { removeFile } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
       const kept = await runRestore('myapp', [{ component: 'web', restore: true }], 'local');
