@@ -3004,12 +3004,13 @@ describe('volumeExecutor tests', () => {
 
       const trickle = new Readable({ read() {} });
       const sendingSlowly = setInterval(() => trickle.push('.'), 40);
-      setTimeout(() => { clearInterval(sendingSlowly); trickle.push(null); }, 500);
+      const ending = setTimeout(() => { clearInterval(sendingSlowly); trickle.push(null); }, 500);
 
       const vol = await openSession();
       await expect(upload(vol, trickle)).to.be.rejectedWith('under the 1000 bit/s');
 
       clearInterval(sendingSlowly);
+      clearTimeout(ending);
       expect(containerStub.stop.called, 'a caller under the floor was left running').to.equal(true);
     });
 
