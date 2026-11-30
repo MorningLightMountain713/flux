@@ -747,7 +747,7 @@ async function runPass(deps) {
     let result;
     try {
       // eslint-disable-next-line no-await-in-loop
-      result = await appUninstaller.uninstallApplication(appName, { broadcastRemoval: true });
+      result = await appUninstaller.uninstallApplication(appName, { broadcastRemoval: true, wait: true });
     } catch (error) {
       if (attempted) leavingCopy.giveBack(attempted);
       throw error;

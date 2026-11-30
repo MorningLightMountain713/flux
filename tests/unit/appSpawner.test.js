@@ -20,6 +20,7 @@ const { resetGlobalState } = require('./fixtures/globalState');
 const hwRequirementsActual = require('../../ZelBack/src/services/appRequirements/hwRequirements');
 const { asConfig } = require('./fixtures/config');
 const { appSyncEvents } = require('../../ZelBack/src/services/utils/appSyncEvents');
+const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 
 // The spec library is real here, not stubbed — see tests/unit/fixtures/fluxSpec.js
 // for why. Every candidate the spawner screens, targets, decrypts and installs is a
@@ -1354,7 +1355,7 @@ describe('appSpawner tests', () => {
         .map((call) => call.args[0]).filter((message) => message.withdrawn === true);
 
       afterEach(() => {
-        globalStateStub.installingApps.clear();
+        operationRegistry.clear();
       });
 
       it('withdraws each one whose install never began, once, before the first pass', async () => {
@@ -1369,7 +1370,7 @@ describe('appSpawner tests', () => {
           { name: 'elsewhere', ip: '10.9.9.9:16127', replica: null },
           { name: 'live', ip: MY_ADDR, replica: null },
         ]);
-        globalStateStub.installingApps.set('live', new AbortController());
+        operationRegistry.acquire('live', 'install', 'test');
         pausingAfter(3);
 
         appSpawner.initialize();

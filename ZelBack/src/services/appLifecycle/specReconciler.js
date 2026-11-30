@@ -177,14 +177,14 @@ async function convergeApp(installed, registrySpec, ctx) {
   if (!registrySpec) {
     log.warn(`REMOVAL REASON: not in the app registry - ${installed.name} (specReconciler)`);
     await appUninstaller.uninstallApplication(installed.name, {
-      forceKill: false, skipGuard: true, broadcastRemoval: true, background: true,
+      forceKill: false, broadcastRemoval: true, background: true,
     });
     return 'removed';
   }
   if (!await isInstalledApp(installed, registrySpec)) {
     log.warn(`REMOVAL REASON: the app registry lists another app under this name - ${installed.name} (specReconciler)`);
     await appUninstaller.uninstallApplication(installed.name, {
-      forceKill: false, skipGuard: true, broadcastRemoval: true, background: true,
+      forceKill: false, broadcastRemoval: true, background: true,
     });
     return 'removed';
   }
@@ -303,7 +303,7 @@ async function convergeApp(installed, registrySpec, ctx) {
         if (installed.hash && globalState.trySpawningGlobalAppCache) globalState.trySpawningGlobalAppCache.delete(installed.hash);
         let result;
         try {
-          result = await appUninstaller.uninstallApplication(installed.name, { broadcastRemoval: true });
+          result = await appUninstaller.uninstallApplication(installed.name, { broadcastRemoval: true, wait: true });
         } catch (error) {
           if (attempted) leavingCopy.giveBack(attempted);
           throw error;
@@ -333,7 +333,7 @@ async function convergeApp(installed, registrySpec, ctx) {
   // is definitive.
   if (registrySpec.requiresArcane() && !globalState.isArcane()) {
     log.warn(`REMOVAL REASON: App requires arcaneOS - ${installed.name}`);
-    await appUninstaller.uninstallApplication(installed.name, { forceKill: true, skipGuard: true, broadcastRemoval: true });
+    await appUninstaller.uninstallApplication(installed.name, { forceKill: true, broadcastRemoval: true });
     return 'removed';
   }
 

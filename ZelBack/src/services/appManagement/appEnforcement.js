@@ -45,7 +45,7 @@ async function monitorSharedDBApps() {
               log.info(`monitorSharedDBApps: ${deployment.appName} operatorStatus is UNINSTALL, going to uninstall the app`);
               log.warn(`REMOVAL REASON: Operator uninstall request - ${deployment.appName} operator status set to UNINSTALL (sharedDB monitoring)`);
               // eslint-disable-next-line no-await-in-loop
-              await appUninstaller.uninstallApplication(deployment.appName, { forceKill: true, skipGuard: true, broadcastRemoval: true });
+              await appUninstaller.uninstallApplication(deployment.appName, { forceKill: true, broadcastRemoval: true });
             } else {
               log.info(`monitorSharedDBApps: ${deployment.appName} operatorStatus is ${operatorStatus.data.status}`);
             }
@@ -122,7 +122,7 @@ async function enforceWritableLayerLimit(appsStorageViolations) {
           log.warn(`Application ${deployment.appName} is using ${totalSize} space which is more than allowed ${maxAllowedSize}. Removing...`);
           log.warn(`REMOVAL REASON: Storage violation - ${deployment.appName} using ${totalSize} bytes (max: ${maxAllowedSize}) - ${occurancies} violations (storage monitoring)`);
           // eslint-disable-next-line no-await-in-loop
-          await appUninstaller.uninstallApplication(deployment.appName, { forceKill: true, skipGuard: true, broadcastRemoval: true }).catch((error) => {
+          await appUninstaller.uninstallApplication(deployment.appName, { forceKill: true, broadcastRemoval: true }).catch((error) => {
             log.error(error);
           });
           forgetViolations(appsStorageViolations, deployment.appName);

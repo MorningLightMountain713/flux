@@ -93,8 +93,6 @@ describe('appUninstaller tests', () => {
     keepRemovalStub = sinon.stub().resolves();
     recordUnannouncedStub = sinon.stub().resolves();
     globalStateStub = {
-      abortInstall: sinon.stub(),
-      installAborted: sinon.stub().returns(false),
       runningAppsCache: new Set(),
       trySpawningGlobalAppCache: new Map(),
       // The real marks, which peerNotification reads, and a cycle lock of the shape it holds.
@@ -574,11 +572,11 @@ describe('appUninstaller tests', () => {
     });
 
     it('returns SKIPPED when a forced removal can find the app nowhere', async () => {
-      const result = await appUninstaller.uninstallApplication('nonexistent', { skipGuard: true, forceKill: true });
+      const result = await appUninstaller.uninstallApplication('nonexistent', { forceKill: true });
       expect(result.status).to.equal(appUninstaller.UninstallStatus.SKIPPED);
     });
 
-    it('reports not found via onStatus and returns SKIPPED when the app is missing and skipGuard is false', async () => {
+    it('reports not found via onStatus and returns SKIPPED when the app is missing', async () => {
       const messages = [];
       const result = await appUninstaller.uninstallApplication('nonexistent', { onStatus: (msg) => messages.push(msg) });
       expect(messages.some((m) => m.includes('Flux App not found'))).to.be.true;
@@ -590,46 +588,62 @@ describe('appUninstaller tests', () => {
     it('attempts nothing until the FluxOS trial has ended', async () => {
       let endTrial;
       fluxosTrialStub.settled.returns(new Promise((resolve) => { endTrial = resolve; }));
-      operationRegistry.acquire('anyapp', 'install', 'test');
+      const token = operationRegistry.acquire('anyapp', 'install', 'test');
       try {
         let settled = false;
         const removal = appUninstaller.uninstallApplication('anyapp', {}).then((result) => { settled = true; return result; });
         await new Promise(setImmediate);
         expect(settled, 'the removal answered during the trial').to.equal(false);
+        expect(operationRegistry.signalOf('anyapp', token).aborted, 'the install was stopped during the trial').to.equal(false);
 
         endTrial();
-        expect((await removal).status).to.equal(appUninstaller.UninstallStatus.DEFERRED);
+        expect((await removal).status).to.equal(appUninstaller.UninstallStatus.PENDING);
       } finally {
         operationRegistry.clear();
       }
     });
 
-    it('returns DEFERRED without attempting removal when the app holds an operation lease', async () => {
-      operationRegistry.acquire('anyapp', 'install', 'test');
+    // A removal stops the operation holding the app and runs once it has; a caller
+    // that does not wait is answered at once.
+    it('stops the operation holding the app, answers PENDING, and removes once it ends', async () => {
+      const token = operationRegistry.acquire('anyapp', 'install', 'test');
       try {
         const result = await appUninstaller.uninstallApplication('anyapp', {});
-        expect(result.status).to.equal(appUninstaller.UninstallStatus.DEFERRED);
+        expect(result.status).to.equal(appUninstaller.UninstallStatus.PENDING);
+        expect(operationRegistry.signalOf('anyapp', token).aborted, 'the install was asked to stop').to.equal(true);
+        sinon.assert.neverCalledWith(installedStub.instancesOf, 'anyapp');
+
+        operationRegistry.release('anyapp', token);
+        await new Promise((resolve) => { setImmediate(() => setImmediate(resolve)); });
+        sinon.assert.calledWith(installedStub.instancesOf, 'anyapp');
       } finally {
         operationRegistry.clear();
       }
     });
 
-    it('skipGuard never bypasses an ACTIVE remove lease (no double teardown)', async () => {
-      operationRegistry.acquire('anyapp', 'remove', 'other-teardown');
+    it('a caller that waits gets the outcome of the removal once the operation holding the app ends', async () => {
+      const token = operationRegistry.acquire('anyapp', 'redeploy', 'test');
       try {
-        const result = await appUninstaller.uninstallApplication('anyapp', { forceKill: true, skipGuard: true });
-        expect(result.status).to.equal(appUninstaller.UninstallStatus.DEFERRED);
+        const removal = appUninstaller.uninstallApplication('anyapp', { wait: true });
+        await new Promise(setImmediate);
+        operationRegistry.release('anyapp', token);
+        expect((await removal).status).to.equal(appUninstaller.UninstallStatus.SKIPPED);
       } finally {
         operationRegistry.clear();
       }
     });
 
-    it('skipGuard still barges past a NON-remove lease (install cleanup / force past a redeploy)', async () => {
-      operationRegistry.acquire('anyapp', 'install', 'the-install');
+    // Two teardowns of one app would destroy the same records twice.
+    it('a removal of an app already being removed gets that removal\'s outcome and starts no teardown', async () => {
+      let finish;
+      const running = operationRegistry.submit('anyapp', 'remove', () => new Promise((resolve) => { finish = resolve; }), { target: 'anyapp' });
       try {
-        const result = await appUninstaller.uninstallApplication('anyapp', { forceKill: true, skipGuard: true });
-        // it proceeds past the install lease (does not defer); the app is simply not found here
-        expect(result.status).to.not.equal(appUninstaller.UninstallStatus.DEFERRED);
+        const second = appUninstaller.uninstallApplication('anyapp', { forceKill: true });
+        await new Promise(setImmediate);
+        finish({ status: appUninstaller.UninstallStatus.REMOVED, reason: null });
+        expect(await second).to.deep.equal({ status: appUninstaller.UninstallStatus.REMOVED, reason: null });
+        await running;
+        sinon.assert.neverCalledWith(installedStub.instancesOf, 'anyapp');
       } finally {
         operationRegistry.clear();
       }
@@ -653,11 +667,15 @@ describe('appUninstaller tests', () => {
       sinon.assert.calledWith(installedStub.markOwed, 'owedreplica', 's1');
     });
 
-    it('operatorForce defers when a remove lease is held but nothing is draining to escalate', async () => {
-      operationRegistry.acquire('anyapp', 'remove', 'the-teardown'); // no escalation registered
+    it('operatorForce on a removal in progress with nothing draining joins it', async () => {
+      let finish;
+      operationRegistry.submit('anyapp', 'remove', () => new Promise((resolve) => { finish = resolve; }), { target: 'anyapp' });
       try {
-        const result = await appUninstaller.uninstallApplication('anyapp', { forceKill: true, skipGuard: true, operatorForce: true });
-        expect(result.status).to.equal(appUninstaller.UninstallStatus.DEFERRED);
+        const forced = appUninstaller.uninstallApplication('anyapp', { forceKill: true, operatorForce: true });
+        await new Promise(setImmediate);
+        sinon.assert.notCalled(fluxShutdowndClientStub.forceAppStop);
+        finish({ status: appUninstaller.UninstallStatus.REMOVED, reason: null });
+        expect((await forced).status).to.equal(appUninstaller.UninstallStatus.REMOVED);
       } finally {
         operationRegistry.clear();
       }
@@ -690,17 +708,20 @@ describe('appUninstaller tests', () => {
       realDepartingApps.clear();
     });
 
-    // The mark belongs to the removal that took it. A duplicate refused at the lease
-    // took none, so it cannot hand back the claim a live removal is withdrawing.
-    it('a refused duplicate leaves the running removal\'s mark in place', async () => {
+    // The mark belongs to the removal that took it. A duplicate joins the running
+    // removal and takes none, so it cannot hand back the claim that removal is withdrawing.
+    it('a joined duplicate leaves the running removal\'s mark in place', async () => {
       realDepartingApps.enter('leaving');
-      const token = operationRegistry.acquire('leaving', 'remove', 'test', 'a removal in flight');
+      let finish;
+      operationRegistry.submit('leaving', 'remove', () => new Promise((resolve) => { finish = resolve; }), { target: 'leaving' });
       try {
-        const result = await appUninstaller.uninstallApplication('leaving', { broadcastRemoval: true });
-        expect(result.status).to.equal(appUninstaller.UninstallStatus.DEFERRED);
-        expect(realDepartingApps.has('leaving'), 'a refused duplicate released a live removal\'s mark').to.equal(true);
+        const duplicate = appUninstaller.uninstallApplication('leaving', { broadcastRemoval: true });
+        await tick();
+        expect(realDepartingApps.has('leaving'), 'a joined duplicate released a live removal\'s mark').to.equal(true);
+        finish({ status: appUninstaller.UninstallStatus.REMOVED, reason: null });
+        await duplicate;
+        expect(realDepartingApps.has('leaving'), 'the duplicate released a mark it never took').to.equal(true);
       } finally {
-        operationRegistry.release('leaving', token);
         realDepartingApps.leave('leaving');
       }
     });
@@ -1054,14 +1075,17 @@ describe('appUninstaller tests', () => {
       const draining = appUninstaller.runTeardown(target({ ...doc(), identity: 'bident' })).catch(() => {});
       await settle();
 
-      // The in-flight teardown holds its remove lease; an operator force-remove of the
-      // same app escalates it rather than starting a second teardown.
-      operationRegistry.acquire('myapp', 'remove', 'the-teardown');
-      const result = await appUninstaller.uninstallApplication('myapp', { forceKill: true, skipGuard: true, operatorForce: true });
-      operationRegistry.clear();
-
+      // The in-flight teardown's removal holds the app; an operator force-remove of the
+      // same app escalates it and joins it rather than starting a second teardown.
+      let finish;
+      operationRegistry.submit('myapp', 'remove', () => new Promise((resolve) => { finish = resolve; }), { target: 'myapp' });
+      const forced = appUninstaller.uninstallApplication('myapp', { forceKill: true, operatorForce: true });
+      await settle();
       sinon.assert.calledOnceWithExactly(fluxShutdowndClientStub.forceAppStop, 'bident', null);
-      expect(result.status).to.equal(appUninstaller.UninstallStatus.REMOVED);
+
+      finish({ status: appUninstaller.UninstallStatus.REMOVED, reason: null });
+      expect((await forced).status).to.equal(appUninstaller.UninstallStatus.REMOVED);
+      operationRegistry.clear();
 
       releaseStop({ outcome: 'forced' });
       await draining;
@@ -1165,20 +1189,25 @@ describe('appUninstaller tests', () => {
       expect(keys.indexOf('workload')).to.be.lessThan(keys.indexOf('collector'));
     });
 
-    it('defers the follower teardown when a requiring workload is mid-operation (DEFERRED)', async () => {
-      configStub.fluxapps.manageCollectorLifecycle = true;
-      hosting(spec);
-      relationshipResolverStub.findCascadeWorkloadsRequiring.withArgs('collector').resolves([spec('workload')]);
-      // the requiring workload holds a redeploy lease, so its removal DEFERS
-      operationRegistry.acquire('workload', 'redeploy', 'the-redeploy');
-      try {
-        const result = await appUninstaller.uninstallApplication('collector', { forceKill: false, background: true });
-        expect(result.status, 'the follower teardown must defer while its consumer is mid-operation').to.equal(appUninstaller.UninstallStatus.DEFERRED);
+    // A consumer mid-operation stops for its removal like any app, and the follower
+    // waits for it: a consumer never outlives its dependency, drained or killed.
+    [false, true].forEach((forceKill) => {
+      it(`a ${forceKill ? 'forced' : 'graceful'} cascade stops a consumer's operation and removes the consumer before the follower`, async () => {
+        configStub.fluxapps.manageCollectorLifecycle = true;
+        hosting(spec);
+        relationshipResolverStub.findCascadeWorkloadsRequiring.withArgs('collector').resolves([spec('workload')]);
+        const token = operationRegistry.acquire('workload', 'redeploy', 'the-redeploy');
+        const removal = appUninstaller.uninstallApplication('collector', { forceKill, background: true });
+        await tick();
+        expect(operationRegistry.signalOf('workload', token).aborted, 'the consumer\'s redeploy was asked to stop').to.equal(true);
+        expect(installedStub.markOwed.getCalls().map((c) => c.args[0]), 'the follower waits for its consumer').to.not.include('collector');
+
+        operationRegistry.release('workload', token);
+        expect((await removal).status).to.equal(appUninstaller.UninstallStatus.REMOVED);
         const keys = installedStub.markOwed.getCalls().map((c) => c.args[0]);
-        expect(keys.indexOf('collector'), 'the follower must NOT have started tearing down').to.equal(-1);
-      } finally {
-        operationRegistry.clear();
-      }
+        expect(keys.indexOf('workload'), 'consumer marked owed').to.be.at.least(0);
+        expect(keys.indexOf('workload')).to.be.lessThan(keys.indexOf('collector'));
+      });
     });
 
     it('a removal that names no replica marks every instance owed - pinned included', async () => {
@@ -1216,25 +1245,6 @@ describe('appUninstaller tests', () => {
       const keys = installedStub.markOwed.getCalls().map((c) => c.args[0]);
       expect(keys.indexOf('workload'), 'consumer-first ordering holds under force').to.be.at.least(0);
       expect(keys.indexOf('workload')).to.be.lessThan(keys.indexOf('collector'));
-    });
-
-    // Force means the dependency is coming down regardless: a consumer
-    // mid-operation is escalated past, never allowed to block the teardown -
-    // the defer rule belongs to graceful removals only.
-    it('a forced cascade does not defer on a mid-operation consumer', async () => {
-      configStub.fluxapps.manageCollectorLifecycle = true;
-      hosting(spec);
-      relationshipResolverStub.findCascadeWorkloadsRequiring.withArgs('collector').resolves([spec('workload')]);
-      operationRegistry.acquire('workload', 'redeploy', 'the-redeploy');
-      try {
-        const result = await appUninstaller.uninstallApplication('collector', { forceKill: true, background: true });
-
-        expect(result.status, 'the dependency comes down under force').to.not.equal(appUninstaller.UninstallStatus.DEFERRED);
-        const keys = installedStub.markOwed.getCalls().map((c) => c.args[0]);
-        expect(keys.indexOf('collector'), 'the dependency teardown proceeded').to.be.at.least(0);
-      } finally {
-        operationRegistry.clear();
-      }
     });
 
     // The installer's failed-install cleanups remove an app the network still
@@ -1286,7 +1296,7 @@ describe('appUninstaller tests', () => {
       hosting(spec);
       relationshipResolverStub.isPureFollowerApp.resolves(true);
 
-      await appUninstaller.uninstallApplication('collector', { forceKill: true, skipGuard: true, background: true });
+      await appUninstaller.uninstallApplication('collector', { forceKill: true, background: true });
       await tick();
 
       expect(relationshipResolverStub.findUnrequiredInstalledDependencies.called).to.equal(false);

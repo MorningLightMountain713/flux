@@ -8,7 +8,7 @@ describe('hostStallUnload', () => {
   const DEADLINE = 300_000;
   const STOP_WINDOW = 60_000;
   const UninstallStatus = Object.freeze({
-    REMOVED: 'removed', SKIPPED: 'skipped', DEFERRED: 'deferred', FAILED: 'failed',
+    REMOVED: 'removed', SKIPPED: 'skipped', PENDING: 'pending', FAILED: 'failed',
   });
   const never = () => new Promise(() => {});
   const installed = (...names) => sinon.stub().resolves(names);
@@ -280,7 +280,7 @@ describe('hostStallUnload', () => {
 
     await unloader.unload();
 
-    sinon.assert.calledOnceWithExactly(uninstallApplication, 'one', { forceKill: true, skipGuard: true, broadcastRemoval: true });
+    sinon.assert.calledOnceWithExactly(uninstallApplication, 'one', { forceKill: true, broadcastRemoval: true });
     sinon.assert.calledWithExactly(bus.publish, 'hostStall:appUnloaded', {
       app: 'one', removal: 'removed', killed: false, runnable: [],
     });

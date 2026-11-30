@@ -21,7 +21,7 @@ describe('nodeSelfDefense', () => {
   let unload;
   let deadlineAnswer;
   const UninstallStatus = Object.freeze({
-    REMOVED: 'removed', SKIPPED: 'skipped', DEFERRED: 'deferred', FAILED: 'failed',
+    REMOVED: 'removed', SKIPPED: 'skipped', PENDING: 'pending', FAILED: 'failed',
   });
 
   beforeEach(() => {
@@ -91,7 +91,7 @@ describe('nodeSelfDefense', () => {
     const result = await listeners.confirmation();
 
     expect(removedNames()).to.deep.equal(['A', 'B', 'C']);
-    expect(uninstallApplication.firstCall.args[1]).to.deep.equal({ forceKill: true, skipGuard: true, broadcastRemoval: true });
+    expect(uninstallApplication.firstCall.args[1]).to.deep.equal({ forceKill: true, broadcastRemoval: true });
     expect(result).to.deep.equal({ removed: 3, remaining: [] });
     expect(hostedNames.callCount).to.equal(3);
   });
@@ -102,7 +102,7 @@ describe('nodeSelfDefense', () => {
 
   it('a pass that removes nothing ends the sweep and names what stayed and why', async () => {
     hostedNames.resolves(apps('A', 'B'));
-    uninstallApplication.withArgs('A').resolves({ status: UninstallStatus.DEFERRED, reason: 'An operation is already in progress for A' });
+    uninstallApplication.withArgs('A').resolves({ status: UninstallStatus.PENDING, reason: 'A backup of A is stopping for its removal' });
     uninstallApplication.withArgs('B').resolves({ status: UninstallStatus.FAILED, reason: 'teardown errored' });
 
     const result = await listeners.confirmation();
@@ -111,11 +111,11 @@ describe('nodeSelfDefense', () => {
     expect(hostedNames.callCount).to.equal(1);
     expect(result.removed).to.equal(0);
     expect(result.remaining).to.deep.equal([
-      { name: 'A', status: 'deferred', reason: 'An operation is already in progress for A' },
+      { name: 'A', status: 'pending', reason: 'A backup of A is stopping for its removal' },
       { name: 'B', status: 'failed', reason: 'teardown errored' },
     ]);
     const said = logStub.error.args.map(([line]) => line).join('\n');
-    expect(said).to.include('A=deferred');
+    expect(said).to.include('A=pending');
     expect(said).to.include('B=failed');
   });
 

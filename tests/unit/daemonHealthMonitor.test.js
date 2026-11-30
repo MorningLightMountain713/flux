@@ -72,7 +72,7 @@ describe('daemonHealthMonitor tests', () => {
     await settle();
     expect(appUninstallerStub.uninstallApplication.callCount).to.equal(2);
     sinon.assert.calledWith(appUninstallerStub.uninstallApplication, 'app1', {
-      forceKill: true, skipGuard: true, broadcastRemoval: true, background: true,
+      forceKill: true, broadcastRemoval: true, background: true,
     });
   });
 

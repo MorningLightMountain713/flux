@@ -1025,10 +1025,9 @@ async function recreateMissing(identifier, app, op) {
     }
     log.warn(`REMOVAL REASON: Container recreation failure (never ran here) - ${mainAppName} (appReconciler)`);
     const removal = await appUninstaller.uninstallApplication(mainAppName, { broadcastRemoval: true });
-    if (removal.status === appUninstaller.UninstallStatus.DEFERRED
-      || removal.status === appUninstaller.UninstallStatus.FAILED) {
-      // Removal didn't land (busy or errored); the app is still in a bad state, so retry
-      // the reconcile rather than assume it's gone.
+    if (removal.status === appUninstaller.UninstallStatus.FAILED) {
+      // The removal errored; the app is still in a bad state, so retry the reconcile
+      // rather than assume it's gone. A PENDING removal stays sent and runs on its own.
       log.warn(`appReconciler - removal of ${mainAppName} ${removal.status} (${removal.reason}); scheduling retry`);
       scheduleRetry(identifier, MANAGED_RETRY_MS);
     }

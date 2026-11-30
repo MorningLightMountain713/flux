@@ -15,9 +15,8 @@ let started = false;
 /**
  * Removes all installed applications due to daemon failure.
  *
- * Each removal is the uninstaller's emergency removal (skipGuard): it cancels an
- * install of that app in flight, goes past any other operation on it, and never
- * starts a second teardown of an app already being removed.
+ * Each removal is sent to its app's manager: it stops whatever operation holds the
+ * app, and joins a removal of the app already in progress.
  *
  * @param {string} reason - Reason for removal (for logging)
  * @returns {Promise<boolean>} whether the installed apps could be read
@@ -46,7 +45,7 @@ async function removeAllApps(reason) {
         // we probably won't have peers - but broadcast anyway
         // eslint-disable-next-line no-await-in-loop
         await appUninstaller.uninstallApplication(app.name, {
-          forceKill: true, skipGuard: true, broadcastRemoval: true, background: true,
+          forceKill: true, broadcastRemoval: true, background: true,
         });
       } catch (error) {
         log.error(`Failed to remove ${app.name}: ${error.message}`);

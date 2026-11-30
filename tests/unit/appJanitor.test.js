@@ -214,7 +214,7 @@ describe('appJanitor tests', () => {
       sinon.assert.calledWithMatch(
         appUninstallerStub.uninstallApplication,
         'located',
-        sinon.match({ forceKill: false, skipGuard: true, broadcastRemoval: true, background: true }),
+        sinon.match({ forceKill: false, broadcastRemoval: true, background: true }),
       );
       sinon.assert.calledWithMatch(
         appUninstallerStub.uninstallApplication,
@@ -236,7 +236,7 @@ describe('appJanitor tests', () => {
       sinon.assert.calledOnceWithMatch(
         appUninstallerStub.uninstallApplication,
         'unread',
-        sinon.match({ forceKill: false, skipGuard: true, broadcastRemoval: true, background: true }),
+        sinon.match({ forceKill: false, broadcastRemoval: true, background: true }),
       );
     });
 

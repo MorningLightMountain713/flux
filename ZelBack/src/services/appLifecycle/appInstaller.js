@@ -96,50 +96,94 @@ async function storeAndBroadcastInstallError(appName, hash, error) {
  *   whose claim the node is keeping.
  *   portClaim: a slot ({ claim }) this install puts its claim on its host ports in, for
  *   the caller to release once the install has ended, its containers' start included.
+ *   wait: false refuses the install, as DEFERRED, while another operation holds the
+ *   app, for a caller whose next round asks again; by default it waits in the app's
+ *   manager.
  * @returns {Promise<{status: string, reason: string|null}>} status is an InstallStatus
  *   value: INSTALLED (success), SKIPPED (already installed), DEFERRED (transient - blocklist
- *   unreachable or node busy, retry later), REJECTED (blocked image - won't change on retry),
- *   FAILED (install started then errored; local cleanup already done).
+ *   unreachable, the app busy, or stopped for its removal; retry later), REJECTED (blocked
+ *   image - won't change on retry), FAILED (install started then errored; local cleanup
+ *   already done).
  */
 async function attemptInstallApplication(registered, options = {}) {
+  const onStatus = options.onStatus || null;
+  const sendRemovalMessage = options.sendRemovalMessage || false;
+  const appName = registered.name;
+  // What the provisioning settles, for the convergence after it: the identity it
+  // provisioned and its deployment.
+  const state = { replica: 'replica' in options ? options.replica : undefined, deployment: null };
+  let provisioned;
+  try {
+    provisioned = await operationRegistry.submit(appName, 'install', (op) => provisionInstance(registered, options, op, state), {
+      owner: 'appInstaller', wait: options.wait !== false,
+    });
+  } catch (error) {
+    if (!(error instanceof operationRegistry.OperationRefusedError)) throw error;
+    log.warn(`attemptInstallApplication - ${error.message}`);
+    if (onStatus) onStatus(messageHelper.createWarningMessage(error.message));
+    return { status: InstallStatus.DEFERRED, reason: error.message };
+  }
+  if (provisioned) return provisioned;
+  const { replica, deployment } = state;
+  // Hand off to the reconciler and await convergence: it starts/holds each
+  // component and resolves a settled verdict (the app released when the
+  // provisioning ended, so the reconcile won't defer). Load-bearing — the reconciler is
+  // the sole starter, so this is what turns "provisioned" into "running". A
+  // component that exhausts the install-window start attempts fails the converge ->
+  // roll the whole install back (provisioned-but-not-running) so the fleet
+  // re-places it; a node issue ('provisional' backstop) never rolls back.
+  const componentIds = deployment.componentEntries().map(([, comp]) => comp.identifier);
+  const { converged, failed } = await appReconciler.awaitConvergence(componentIds);
+  if (!converged) {
+    // A concurrent cancel during convergence condemns the components — the reconciler
+    // then refuses to start them, so they never converge — and owns their teardown.
+    // Classify that as a deferral, not a 7-day-poisoning rollback (and skip our own
+    // teardown, which would race the cancel's): the durable owed mark is the signal.
+    if (await owedRemovals.removalOwedFor(appName)) {
+      log.warn(`Convergence of ${appName} aborted by a concurrent cancel/removal; deferring`);
+      return { status: InstallStatus.DEFERRED, reason: `A concurrent cancel/removal owns ${appName}'s teardown` };
+    }
+    log.warn(`REMOVAL REASON: ${appName} provisioned but did not converge (${failed.join(', ')}); rolling back (appInstaller)`);
+    if (onStatus) onStatus(messageHelper.createErrorMessage(`App ${appName} failed to start; rolling back`));
+    // A failed install trial is an install failure the network must learn about,
+    // exactly like a provisioning failure - without this, every node re-discovers
+    // the broken app from scratch.
+    await storeAndBroadcastInstallError(appName, registered.hash,
+      new Error(`App ${appName} failed its install trial: ${failed.join(', ')} never completed a successful run`));
+    // cascade:false - a failed trial's cleanup, not the end of the app's
+    // presence: the spawner retries, so its consumers stay.
+    await appUninstaller.uninstallApplication(appName, {
+      forceKill: true, broadcastRemoval: sendRemovalMessage, onStatus, replica, cascade: false,
+    });
+    return { status: InstallStatus.FAILED, reason: `PROVISIONED-BUT-NOT-RUNNING: ${failed.join(', ')}` };
+  }
+  return { status: InstallStatus.INSTALLED, reason: null };
+}
+
+/**
+ * The install's provisioning, run by the app's manager while it holds the app: the
+ * checks, the records, and every component created. A removal stops it at its next
+ * step, and the removal tears down what it made.
+ * @param {object} registered Registered app spec.
+ * @param {object} options As attemptInstallApplication takes them.
+ * @param {{signal: AbortSignal}} op The operation holding the app.
+ * @param {{replica: (string|null|undefined), deployment: object|null}} state Filled
+ *   with the identity provisioned and its deployment.
+ * @returns {Promise<{status: string, reason: string|null}|null>} The install's
+ *   outcome when it ends here; null once every component is created, for the
+ *   convergence.
+ */
+async function provisionInstance(registered, options, op, state) {
   const onStatus = options.onStatus || null;
   const createVolumes = options.createVolumes !== false;
   const sendRemovalMessage = options.sendRemovalMessage || false;
   // The identity this install provisions: a replica name (named placement) or
-  // null (loose). Normalized to a definite value right after the lease, so
-  // every downstream build/uninstall passes a uniform { replica }.
-  let replica = 'replica' in options ? options.replica : undefined;
+  // null (loose), resolved first so every downstream build/uninstall passes a
+  // uniform { replica }.
+  let { replica } = state;
   const appName = registered.name;
-  // Hoisted out of the try so the post-finally converge-wait can read its components.
   let deployment;
-  // Hoisted so the finally releases ONLY a lease this call actually acquired — the
-  // token stays null on the deferred early-return (an own-checked no-op), so a
-  // deferred install can never clobber the holder's lease.
-  let installToken = null;
-  // Hoisted so the finally drops ONLY a controller this call registered: an early bail
-  // (already installed / teardown owed) returns before registration, and an unconditional
-  // delete-by-name would evict a different same-name install's controller.
-  let controllerRegistered = false;
   try {
-    // Per-app: defer only if THIS app is already mid-operation. Installs of
-    // different apps now run concurrently - the admission semaphore backstops
-    // resource accounting, ports are per-port, swap is serialized.
-    if (operationRegistry.isHeld(appName)) {
-      log.error(`An operation is already in progress for ${appName}. Installation not possible.`);
-      return { status: InstallStatus.DEFERRED, reason: `An operation is already in progress for ${appName}` };
-    }
-    // Acquire the per-app operation lease — the sole record that this app is
-    // mid-install. Released in the finally.
-    installToken = operationRegistry.acquire(appName, 'install', 'appInstaller', `install ${appName}`);
-
-    // Register this install's AbortController BEFORE the awaited pre-pull work (own-IP,
-    // DB reads, the teardown-owed gate) so a cancel arriving during that I/O finds the
-    // controller and can abort the upcoming image pull — closing the abort TOCTOU. A
-    // cancel/removal of this app calls globalState.abortInstall(appName); the signal is
-    // threaded into each component's pull and the controller is cleared in the finally.
-    globalState.installingApps.set(appName, new AbortController());
-    controllerRegistered = true;
-
     const localSocketAddr = await fluxNetworkHelper.getLocalSocketAddress();
     if (!localSocketAddr) {
       throw new Error('Unable to detect Flux IP address');
@@ -148,6 +192,7 @@ async function attemptInstallApplication(registered, options = {}) {
     if (replica === undefined) {
       replica = await deploymentProvider.resolveDeploymentIdentity(registered);
     }
+    state.replica = replica;
 
     log.info('Running initial checks for Flux App...');
     if (onStatus) onStatus({ status: 'Running initial checks for Flux App...' });
@@ -205,6 +250,7 @@ async function attemptInstallApplication(registered, options = {}) {
     // The keys and former names of the version installed, from the app's applied history.
     const { componentKeys, formerNames } = await componentKeyMap.namingForVersion(registered);
     deployment = await deploymentProvider.planDeployment(registered, { replica, registrationVersion, componentKeys });
+    state.deployment = deployment;
     // The host ports this install starts containers on are its own until it ends. A
     // port another install holds is that install's until its containers run.
     const hostPorts = deployment.allHostPorts();
@@ -286,6 +332,7 @@ async function attemptInstallApplication(registered, options = {}) {
       throw error;
     }
 
+    operationRegistry.throwIfPreempted(op.signal);
     log.info(`Initiating Flux App ${appName} installation...`);
     if (onStatus) onStatus({ status: `Initiating Flux App ${appName} installation...` });
 
@@ -337,6 +384,7 @@ async function attemptInstallApplication(registered, options = {}) {
       await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.INSTALL_BEFORE_CONTAINERS, appName);
       await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.INSTALL_BEFORE_PULL, appName);
       for (const [, component] of deployment.componentEntries()) {
+        operationRegistry.throwIfPreempted(op.signal);
         // eslint-disable-next-line no-await-in-loop
         await componentProvisioner.installComponent(component, {
           onStatus,
@@ -344,9 +392,8 @@ async function attemptInstallApplication(registered, options = {}) {
           burstEligible,
           uuid: registered.uuid,
           requiresEncryption,
-          // Abort the in-flight image pull if a concurrent cancel/removal of this app
-          // fires (globalState.abortInstall).
-          abortSignal: globalState.installingApps.get(appName)?.signal || null,
+          // A removal of this app ends the in-flight image pull.
+          abortSignal: op.signal,
         });
         // Attach the freshly created container to every linked app's network.
         // eslint-disable-next-line no-await-in-loop
@@ -378,18 +425,17 @@ async function attemptInstallApplication(registered, options = {}) {
         }
       }
     } catch (error) {
-      // A concurrent cancel/expiry of THIS app aborts the in-flight install (its image
-      // pull, or a mid-install condemned/teardown-owed backstop) and rethrows here —
-      // before the outer catch classifies the unwind as DEFERRED. Do NOT broadcast a
-      // network-wide fluxappinstallingerror for an app we are deliberately tearing down:
-      // peers count it as a real install failure for that hash. Suppress the store +
-      // broadcast on the same cancel signals the outer catch defers on — installAborted
-      // latches the instant the cancel fires (so it is observable here), with the
-      // owed mark as a fail-closed fallback. A linked dependency vanishing
+      // A removal of THIS app stops the in-flight install (its image pull, or a
+      // mid-install condemned/teardown-owed backstop) and rethrows here — before the
+      // outer catch classifies the unwind as DEFERRED. Do NOT broadcast a network-wide
+      // fluxappinstallingerror for an app we are deliberately tearing down: peers count
+      // it as a real install failure for that hash. Suppress the store + broadcast on
+      // the same signals the outer catch defers on — the operation's signal, aborted
+      // when the removal arrives, with the owed mark as a fail-closed fallback. A linked dependency vanishing
       // mid-install (NETWORK_DEPENDENCY_NOT_READY) is likewise transient, not a real
       // failure, so it is suppressed too. A genuine failure (no cancel) still
       // broadcasts. Always rethrow so the outer catch runs its classification.
-      const cancelInFlight = globalState.installAborted(appName)
+      const cancelInFlight = op.signal.aborted
         || await owedRemovals.removalOwedFor(appName);
       // A transient-class registry failure (unreachable/rate-limited/5xx, tagged at
       // the pull/verify source) is a node condition too: peers must not count it as
@@ -426,15 +472,12 @@ async function attemptInstallApplication(registered, options = {}) {
     // failed install by status:"error" chunks, not by parsing prose.
     if (onStatus) onStatus(messageHelper.createErrorMessage(error.message || error, error.name, error.code));
 
-    // Was this throw a concurrent cancel/expiry of THIS app (it aborted the in-flight
-    // pull, or a mid-install backstop fired) rather than a genuine install failure?
-    // Returning FAILED would make the spawner 7-day-poison the hash (never cleared),
-    // stranding a pinned enterprise app. Defer instead — and do NOT run our own
-    // teardown: the in-flight cancel already owns it, so a second uninstall would race
-    // it. installAborted latches the instant the cancel fires (so a fast detached
-    // teardown cannot out-race it clear), with the owed mark as a fail-closed
-    // fallback.
-    const cancelInFlight = globalState.installAborted(appName)
+    // Was this throw a removal of THIS app (it stopped the in-flight pull, or a
+    // mid-install backstop fired) rather than a genuine install failure? Returning
+    // FAILED would make the spawner 7-day-poison the hash (never cleared), stranding a
+    // pinned enterprise app. Defer instead — and do NOT run our own teardown: the
+    // removal runs next and owns it. The owed mark is the fail-closed fallback.
+    const cancelInFlight = op.signal.aborted
       || await owedRemovals.removalOwedFor(appName);
     if (cancelInFlight) {
       log.warn(`Install of ${appName} deferred: a concurrent cancel/removal owns its teardown`);
@@ -444,7 +487,9 @@ async function attemptInstallApplication(registered, options = {}) {
     if (onStatus) onStatus(messageHelper.createErrorMessage(`Error occured. Initiating Flux App ${appName} removal`));
     // cascade:false - this cleanup does not end the app's presence here (the
     // spawner retries the install), so its consumers must not be torn down.
-    await appUninstaller.uninstallApplication(appName, { forceKill: true, skipGuard: true, broadcastRemoval: sendRemovalMessage, onStatus, replica, cascade: false });
+    await appUninstaller.uninstallApplication(appName, {
+      forceKill: true, broadcastRemoval: sendRemovalMessage, onStatus, replica, cascade: false, parent: op,
+    });
     log.info(`Cleanup completed for ${appName} after installation failure`);
 
     // A linked dependency's network vanished mid-install (attach-time
@@ -483,48 +528,12 @@ async function attemptInstallApplication(registered, options = {}) {
 
     return { status: InstallStatus.FAILED, reason: error.message || (typeof error === 'string' ? error : JSON.stringify(error)) };
   } finally {
-    operationRegistry.release(appName, installToken);
-    // Drop ONLY a controller this call registered: an early bail before registration
-    // must not evict a different same-name install's controller, which would leave a
-    // concurrent cancel unable to abort that install's pull.
-    if (controllerRegistered) globalState.installingApps.delete(appName);
     // Safety net for every pre-insert failure/early-return path: a reserved-but-
     // not-installed app must never leak its pending resources. Idempotent with the
     // explicit release after the records are put.
     admissionControl.release(appName);
   }
-  // Hand off to the reconciler and await convergence: it starts/holds each
-  // component and resolves a settled verdict (the install lease released in the
-  // finally above, so the reconcile won't defer). Load-bearing — the reconciler is
-  // the sole starter, so this is what turns "provisioned" into "running". A
-  // component that exhausts the install-window start attempts fails the converge ->
-  // roll the whole install back (provisioned-but-not-running) so the fleet
-  // re-places it; a node issue ('provisional' backstop) never rolls back.
-  const componentIds = deployment.componentEntries().map(([, comp]) => comp.identifier);
-  const { converged, failed } = await appReconciler.awaitConvergence(componentIds);
-  if (!converged) {
-    // A concurrent cancel during convergence condemns the components — the reconciler
-    // then refuses to start them, so they never converge — and owns their teardown.
-    // Classify that as a deferral, not a 7-day-poisoning rollback (and skip our own
-    // teardown, which would race the cancel's). The install's controller is already
-    // cleared by the finally above, so the durable owed mark is the signal.
-    if (await owedRemovals.removalOwedFor(appName)) {
-      log.warn(`Convergence of ${appName} aborted by a concurrent cancel/removal; deferring`);
-      return { status: InstallStatus.DEFERRED, reason: `A concurrent cancel/removal owns ${appName}'s teardown` };
-    }
-    log.warn(`REMOVAL REASON: ${appName} provisioned but did not converge (${failed.join(', ')}); rolling back (appInstaller)`);
-    if (onStatus) onStatus(messageHelper.createErrorMessage(`App ${appName} failed to start; rolling back`));
-    // A failed install trial is an install failure the network must learn about,
-    // exactly like a provisioning failure - without this, every node re-discovers
-    // the broken app from scratch.
-    await storeAndBroadcastInstallError(appName, registered.hash,
-      new Error(`App ${appName} failed its install trial: ${failed.join(', ')} never completed a successful run`));
-    // cascade:false - a failed trial's cleanup, not the end of the app's
-    // presence: the spawner retries, so its consumers stay.
-    await appUninstaller.uninstallApplication(appName, { forceKill: true, skipGuard: true, broadcastRemoval: sendRemovalMessage, onStatus, replica, cascade: false });
-    return { status: InstallStatus.FAILED, reason: `PROVISIONED-BUT-NOT-RUNNING: ${failed.join(', ')}` };
-  }
-  return { status: InstallStatus.INSTALLED, reason: null };
+  return null;
 }
 
 /**

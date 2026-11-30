@@ -298,7 +298,7 @@ async function appsStayingThroughIpMove(previousSocket, currentSocket) {
   let complete = true;
   // Gone, or never there: either way not installed here now.
   const removed = async (appName) => {
-    const outcome = await appUninstaller.uninstallApplication(appName, { forceKill: true, skipGuard: true, broadcastRemoval: true })
+    const outcome = await appUninstaller.uninstallApplication(appName, { forceKill: true, broadcastRemoval: true })
       .catch((error) => { log.error(error); return null; });
     return outcome?.status === appUninstaller.UninstallStatus.REMOVED || outcome?.status === appUninstaller.UninstallStatus.SKIPPED;
   };

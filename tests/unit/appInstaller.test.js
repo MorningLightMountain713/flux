@@ -327,25 +327,39 @@ describe('appInstaller tests', () => {
     it('attempts nothing until the FluxOS trial has ended', async () => {
       let endTrial;
       fluxosTrialStub.settled.returns(new Promise((resolve) => { endTrial = resolve; }));
-      operationRegistry.acquire('testapp', 'remove', 'test');
+      operationRegistry.submit('testapp', 'remove', () => new Promise(() => {}), { target: 'testapp' });
 
       let settled = false;
       const install = appInstaller.installApplication(testappRegistered).then((result) => { settled = true; return result; });
       await new Promise(setImmediate);
       expect(settled, 'the install answered during the trial').to.equal(false);
-      sinon.assert.notCalled(logStub.error);
+      sinon.assert.notCalled(logStub.warn);
 
       endTrial();
       expect((await install).status).to.equal(appInstaller.InstallStatus.DEFERRED);
     });
 
-    it('defers when the app already holds an operation lease', async () => {
-      operationRegistry.acquire('testapp', 'remove', 'test');
+    // An install arriving while a removal of its app is pending or running is refused.
+    it('defers while a removal of the app is in progress', async () => {
+      operationRegistry.submit('testapp', 'remove', () => new Promise(() => {}), { target: 'testapp' });
 
       const result = await appInstaller.installApplication(testappRegistered);
 
-      expect(logStub.error.called).to.be.true;
+      expect(logStub.warn.called).to.be.true;
       expect(result.status).to.equal(appInstaller.InstallStatus.DEFERRED);
+      expect(result.reason).to.include('removal');
+    });
+
+    // A caller going through apps in turn asks not to wait, and asks again next round.
+    it('defers, without waiting, while another operation holds the app when the caller asks not to wait', async () => {
+      const token = operationRegistry.acquire('testapp', 'backup', 'test');
+
+      const result = await appInstaller.installApplication(testappRegistered, { wait: false });
+
+      expect(result.status).to.equal(appInstaller.InstallStatus.DEFERRED);
+      expect(result.reason).to.include('backup');
+      expect(operationRegistry.get('testapp').type, 'the backup still holds the app').to.equal('backup');
+      operationRegistry.release('testapp', token);
     });
   });
 
@@ -353,7 +367,8 @@ describe('appInstaller tests', () => {
     function loadFresh(opts = {}) {
       const {
         converge = { converged: true, failed: [] },
-        installAborted = false,
+        // a removal of the app arrives while its component is being created
+        stoppedForRemoval = false,
         // teardownOwed: a boolean, or an array consumed per call (interlock first, then the
         // catch / converge-rollback) so a test can pass the entry gate yet trip a later check.
         teardownOwed = false,
@@ -377,11 +392,11 @@ describe('appInstaller tests', () => {
       const uninstallApplication = sinon.stub().resolves();
       const broadcastMessageToAll = sinon.stub().resolves();
       const storeAppInstallingErrorMessage = sinon.stub().resolves();
-      const installComponent = installComponentError
-        ? sinon.stub().rejects(installComponentError)
-        : sinon.stub().resolves();
+      const installComponent = sinon.stub().callsFake(async () => {
+        if (stoppedForRemoval) operationRegistry.preempt(newappRegistered.name, 'removal');
+        if (installComponentError) throw installComponentError;
+      });
       const provisionContentSlots = sinon.stub().resolves();
-      const abortInstall = sinon.stub();
       const teardownOwedFor = sinon.stub();
       if (Array.isArray(teardownOwed)) {
         teardownOwed.forEach((v, i) => teardownOwedFor.onCall(i).resolves(v));
@@ -433,7 +448,7 @@ describe('appInstaller tests', () => {
         './owedRemovals': { removalOwedFor: teardownOwedFor },
         './componentProvisioner': { installComponent },
         '../utils/globalState': {
-          installingApps: new Map(), installAborted: sinon.stub().returns(installAborted), abortInstall, runningAppsCache: new Set(), isArcane: sinon.stub().returns(false),
+          runningAppsCache: new Set(), isArcane: sinon.stub().returns(false),
         },
         '../utils/capabilities': { isUp: (name) => name === 'policyCurrent' && policyReady },
         // appNetworkLinker.reconnectLinkedApps runs on the success path (the call kept during
@@ -484,7 +499,6 @@ describe('appInstaller tests', () => {
         storeAppInstallingErrorMessage,
         installComponent,
         provisionContentSlots,
-        abortInstall,
         teardownOwedFor,
         buildDeployment,
         planDeployment,
@@ -896,18 +910,18 @@ describe('appInstaller tests', () => {
         expect(installComponent.called, 'never provisioned anything').to.be.false;
       });
 
-      it('classifies a cancel-aborted install as DEFERRED — no teardown, no network-wide error broadcast', async () => {
+      it('classifies an install stopped for its removal as DEFERRED — no teardown, no network-wide error broadcast', async () => {
         const {
           installer, uninstallApplication, broadcastMessageToAll, storeAppInstallingErrorMessage,
         } = loadFresh({
-          installAborted: true, // the cancel latched the abort signal mid-install
+          stoppedForRemoval: true,
           installComponentError: new Error('pull aborted'),
         });
 
         const result = await installer.installApplication(newappRegistered, {});
 
         expect(result.status, 'a cancel-unwind defers, never fails').to.equal(appInstaller.InstallStatus.DEFERRED);
-        expect(uninstallApplication.called, 'does NOT run its own teardown (the cancel owns it)').to.be.false;
+        expect(uninstallApplication.called, 'does NOT run its own teardown (the removal owns it)').to.be.false;
         expect(broadcastMessageToAll.called, 'no fluxappinstallingerror broadcast for a deliberately torn-down app').to.be.false;
         expect(storeAppInstallingErrorMessage.called, 'no install-error stored either').to.be.false;
       });
@@ -950,7 +964,6 @@ describe('appInstaller tests', () => {
         const {
           installer, uninstallApplication, broadcastMessageToAll,
         } = loadFresh({
-          installAborted: false,
           teardownOwed: false,
           installComponentError: new Error('image pull 500'),
         });
@@ -959,6 +972,8 @@ describe('appInstaller tests', () => {
 
         expect(result.status, 'a real failure fails').to.equal(appInstaller.InstallStatus.FAILED);
         expect(uninstallApplication.calledWith('newapp'), 'a real failure rolls back').to.be.true;
+        // the rollback is a step of the install, under the install's hold of the app
+        expect(uninstallApplication.firstCall.args[1].parent).to.include({ key: 'newapp', type: 'install' });
         expect(broadcastMessageToAll.called, 'a real failure broadcasts the install error').to.be.true;
       });
 
@@ -1055,7 +1070,6 @@ describe('appInstaller tests', () => {
         const {
           installer, uninstallApplication, broadcastMessageToAll, storeAppInstallingErrorMessage,
         } = loadFresh({
-          installAborted: false,
           teardownOwed: false,
           connectComponentToLinkedApps: sinon.stub().rejects(notReady),
         });

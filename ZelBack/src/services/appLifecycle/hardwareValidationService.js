@@ -229,7 +229,7 @@ async function removeNonCompliantApps(appsToRemove) {
       log.warn(`REMOVAL REASON: Hardware downgrade - ${appInfo.name} (${appInfo.reason})`);
       log.info(`hardwareValidationService - Removing ${appInfo.name}`);
 
-      await appUninstaller.uninstallApplication(appInfo.name, { forceKill: true, skipGuard: true, broadcastRemoval: true });
+      await appUninstaller.uninstallApplication(appInfo.name, { forceKill: true, broadcastRemoval: true });
 
       results.removed.push(appInfo.name);
       log.info(`hardwareValidationService - Successfully removed ${appInfo.name}`);

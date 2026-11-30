@@ -117,7 +117,7 @@ async function unload() {
     await unloadForHostStall(
       () => appRecords.hostedInstances().names(),
       async (name) => (await appUninstaller.uninstallApplication(name, {
-        forceKill: true, skipGuard: true, broadcastRemoval: true,
+        forceKill: true, broadcastRemoval: true,
       })).status,
     );
   } catch (error) {

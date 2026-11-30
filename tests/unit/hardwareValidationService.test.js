@@ -505,7 +505,7 @@ describe('hardwareValidationService tests', () => {
       expect(appUninstallerStub.uninstallApplication.calledOnce).to.equal(true);
       const call = appUninstallerStub.uninstallApplication.getCall(0);
       expect(call.args[0]).to.equal('app1');
-      expect(call.args[1]).to.deep.equal({ forceKill: true, skipGuard: true, broadcastRemoval: true });
+      expect(call.args[1]).to.deep.equal({ forceKill: true, broadcastRemoval: true });
     });
   });
 });

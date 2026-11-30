@@ -107,7 +107,7 @@ async function dockerOrphanSweep() {
     log.warn(`REMOVAL REASON: Orphan app cleanup - ${appName} running in Docker but not in installed apps database (appJanitor)`);
     // eslint-disable-next-line no-await-in-loop
     await appUninstaller.uninstallApplication(appName, {
-      forceKill: false, skipGuard: true, broadcastRemoval: shouldBroadcast, background: true,
+      forceKill: false, broadcastRemoval: shouldBroadcast, background: true,
     }).catch((error) => log.error(error));
     removed.push(appName);
   }

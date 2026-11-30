@@ -348,8 +348,8 @@ function blockedReasonFor(entries, subject) {
  * What a removal answered, as the sweep reads it: whether the application is settled,
  * and when it is not, why it is still owed.
  *
- * DEFERRED says nothing about the application - the node was doing something else -
- * and FAILED says it may still be here. Neither is a removal, and reading either as
+ * PENDING says nothing about the application yet - its removal waits for another
+ * operation to stop - and FAILED says it may still be here. Neither is a removal, and reading either as
  * one leaves a blocked application running with nothing coming back for it.
  * @param {{status: string}} outcome From appUninstaller.uninstallApplication
  * @returns {string|null} null when settled, otherwise the reason it is owed
@@ -357,7 +357,7 @@ function blockedReasonFor(entries, subject) {
 function owedAfterRemoval(outcome) {
   const status = outcome && outcome.status;
   if (status === 'removed' || status === 'skipped') return null;
-  return status === 'deferred' ? 'busy' : 'failed';
+  return status === 'pending' ? 'busy' : 'failed';
 }
 
 /**

@@ -240,7 +240,15 @@ describe('appUninstaller tombstoning teardown', () => {
       },
       appInspector: { stopAppMonitoring: sinon.stub() },
       operationRegistry: {
-        isHeld: sinon.stub().returns(false), get: sinon.stub().returns(null), acquire: sinon.stub().returns('tok'), release: sinon.stub(),
+        isHeld: sinon.stub().returns(false),
+        get: sinon.stub().returns(null),
+        acquire: sinon.stub().returns('tok'),
+        release: sinon.stub(),
+        OPERATION_NAMES: { remove: 'removal' },
+        // The app's manager with the app free: runs the operation now, holding it.
+        submit: sinon.stub().callsFake((key, type, fn) => Promise.resolve().then(() => fn({
+          key, type, token: 'tok', signal: new AbortController().signal,
+        }))),
       },
       globalState: {
         // The real marks peerNotification reads, and a cycle lock of the shape it holds.
@@ -253,7 +261,6 @@ describe('appUninstaller tombstoning teardown', () => {
         // Seeded with the pinned app's real content hash so the prelude's
         // spawn-throttle clear has something to clear.
         trySpawningGlobalAppCache: new Map([[globalPinnedSpec.hash, Date.now()]]),
-        abortInstall: sinon.stub().returns(false),
       },
       fluxEventBus: { publish: sinon.stub(), checkpoint: sinon.stub().resolves(), Checkpoint },
       reconcilerQueue: { enqueueComponent: sinon.stub() },
@@ -474,8 +481,6 @@ describe('appUninstaller tombstoning teardown', () => {
       expect(stubs.installedApps.markOwed.calledBefore(stubs.appsRuntimeState.setCondemned)).to.be.true;
       // foreground (background:false default) actually runs the destructive teardown
       expect(stubs.dockerService.appDockerRemove.called).to.be.true;
-      // the prelude aborts any in-flight install of the same app (cancel-vs-install)
-      expect(stubs.globalState.abortInstall.calledWith('app'), 'in-flight install aborted').to.be.true;
 
       // The mark names the removal: why, how, whether announced, and the stop
       // budget the daemon is given, the real shutdown planner's answer over the
@@ -565,21 +570,21 @@ describe('appUninstaller tombstoning teardown', () => {
       if (resolveBroadcast) resolveBroadcast();
     });
 
-    it('background removal holds the remove lease until the deferred teardown finishes', async () => {
-      // await the real-token release itself rather than counting scheduler ticks —
-      // the detached chain's internal step count is not this test's contract
-      // resolve on the app-level release specifically — runTeardown also releases
-      // per-component 'removing' leases carrying the same stubbed token
-      const released = new Promise((resolve) => {
-        stubs.operationRegistry.release.callsFake((name, token) => { if (name === 'app' && token === 'tok') resolve(); });
+    it('background removal answers at once and holds the app until the deferred teardown finishes', async () => {
+      let removedWhenEnded = null;
+      let operation;
+      stubs.operationRegistry.submit.callsFake((key, type, fn) => {
+        operation = Promise.resolve()
+          .then(() => fn({ key, type, token: 'tok', signal: new AbortController().signal }))
+          .then((outcome) => { removedWhenEnded = stubs.dockerService.appDockerRemove.called; return outcome; });
+        return operation;
       });
       const res = await appUninstaller.uninstallApplication('app', { broadcastRemoval: true, background: true });
-      expect(res.status).to.equal(appUninstaller.UninstallStatus.REMOVED); // returns fast, before the teardown destroys anything
-      await released;
-      expect(stubs.dockerService.appDockerRemove.called, 'the deferred worker ran').to.be.true;
-      // the detached chain (NOT the finally's null no-op) released the real lease token,
-      // so the lease was held through the destructive teardown — deferring a same-name install
-      expect(stubs.operationRegistry.release.calledWith('app', 'tok'), 'lease released by the chain').to.be.true;
+      expect(res.status).to.equal(appUninstaller.UninstallStatus.REMOVED);
+      expect(removedWhenEnded, 'the operation holding the app ended before the caller was answered').to.equal(null);
+      await operation;
+      // so a same-name install waits through the destructive teardown
+      expect(removedWhenEnded, 'the operation ended only once the teardown had removed the container').to.equal(true);
     });
   });
 

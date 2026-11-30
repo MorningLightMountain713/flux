@@ -59,7 +59,7 @@ const crontabLoad = util.promisify(systemcrontab.load);
 const UninstallStatus = Object.freeze({
   REMOVED: 'removed', // app/component torn down
   SKIPPED: 'skipped', // nothing to remove - not installed / already gone
-  DEFERRED: 'deferred', // another op in progress - removal not attempted, retry later
+  PENDING: 'pending', // sent to the app's manager; runs once the operation holding the app stops
   FAILED: 'failed', // teardown started then errored
 });
 
@@ -650,27 +650,20 @@ function escalateTeardown(name) {
 }
 
 /**
- * onRemove cascade: before an app is removed, gracefully uninstall every
- * installed app whose declared edges say it must not outlive this one (a
- * cascade-edge chain to it — plus, transitionally, every workload of a
- * pure-follower target, the v8 model; relationshipResolver holds both
- * rules). No-op when nothing cascades. Each removal is foreground (its
- * teardown is awaited), so a consumer finishes its graceful drain while the
- * dependency it may still be flushing to is up.
+ * onRemove cascade: before an app is removed, uninstall every installed app whose
+ * declared edges say it must not outlive this one (a cascade-edge chain to it —
+ * plus, transitionally, every workload of a pure-follower target, the v8 model;
+ * relationshipResolver holds both rules). No-op when nothing cascades. Each
+ * removal is awaited, so a consumer finishes its graceful drain while the
+ * dependency it may still be flushing to is up; a consumer mid-operation stops
+ * for its removal, as any app does.
  *
  * @param {string} appName - bare app name being removed
- * @returns {Promise<boolean>} true when the dependency's teardown may proceed; false
- *   when a requiring workload DEFERRED (it is mid-operation and will resume as a live
- *   consumer), so the dependency's teardown must be deferred rather than leave that
- *   consumer half-torn. A FAILED workload does not block: its teardown is already
- *   committed (record owed, retried by boot recovery), so the dependency may go.
+ * @returns {Promise<void>}
  */
 async function removeRequiringWorkloadsFirst(appName, { forceKill = false, operatorForce = false } = {}) {
-  if (!appName) {
-    return true;
-  }
+  if (!appName) return;
   const workloads = await relationshipResolver.findCascadeWorkloadsRequiring(appName);
-  let allRemoved = true;
   // eslint-disable-next-line no-restricted-syntax
   for (const workload of workloads) {
     log.info(`Reverse dependency cascade: uninstalling workload ${workload.name} before its dependency ${appName}`);
@@ -678,24 +671,10 @@ async function removeRequiringWorkloadsFirst(appName, { forceKill = false, opera
     // consumer's drain; forced kills them - consumer-first either way, so the
     // ordering invariant holds. broadcastRemoval tells the network.
     // eslint-disable-next-line no-await-in-loop, no-use-before-define
-    const result = await uninstallApplication(workload.name, { forceKill, operatorForce, broadcastRemoval: true });
-    // A workload mid-operation (redeploy/backup/install) DEFERS - it will resume as a
-    // live consumer, so its dependency must not be torn down under it (that leaves the
-    // workload's post-teardown re-verify throwing with its own containers already gone).
-    // Blocking is the GRACEFUL rule: under force the dependency is coming down
-    // regardless, so a deferring consumer is noted and stepped past. A FAILED
-    // workload has already committed its teardown (record owed) and won't
-    // resume, so it does not block the dependency.
-    if (result && result.status === UninstallStatus.DEFERRED) {
-      if (forceKill) {
-        log.warn(`Reverse dependency cascade: workload ${workload.name} is mid-operation; proceeding under force`);
-      } else {
-        log.warn(`Reverse dependency cascade: workload ${workload.name} is mid-operation (deferred); deferring teardown of ${appName}`);
-        allRemoved = false;
-      }
-    }
+    await uninstallApplication(workload.name, {
+      forceKill, operatorForce, broadcastRemoval: true, wait: true,
+    });
   }
-  return allRemoved;
 }
 
 /**
@@ -758,7 +737,7 @@ async function removeUnrequiredDependencies() {
         attempted.add(target.name.toLowerCase());
         log.info(`Dependency cleanup: removing ${target.name} - no installed app requires it any more`);
         // forceKill=false honours the graceful drain; broadcastRemoval tells the
-        // network this node dropped it. A DEFERRED/FAILED removal is retried on
+        // network this node dropped it. A PENDING/FAILED removal is retried on
         // the next trigger (the name stays in attempted for this run only).
         // eslint-disable-next-line no-await-in-loop, no-use-before-define
         await uninstallApplication(target.name, { forceKill: false, broadcastRemoval: true });
@@ -787,19 +766,84 @@ async function waitForAnnouncementInFlight() {
 
 /**
  * Remove a whole application from the local node (a single component is removed via
- * uninstallComponent — this never takes a component identifier).
- * @param {string} appName - the app name.
+ * uninstallComponent — this never takes a component identifier). The removal is sent
+ * to the app's manager: it stops the app's running operation at its next step and
+ * runs next; a removal of the same identity already pending or running answers this
+ * one with its outcome. An operator's force-remove of an app whose teardown is
+ * draining escalates that drain to a force stop.
+ *
+ * A call that does not wait does not stand behind another operation: while one other
+ * than a removal holds the app, it answers PENDING and the removal stays sent.
  * Waits for the end of a FluxOS trial first.
- * @param {object} [options] - forceKill, skipGuard, broadcastRemoval, background, onStatus.
+ * @param {string} appName - the app name.
+ * @param {object} [options] - forceKill, broadcastRemoval, background, onStatus, reason,
+ *   operatorForce, cascade, replica.
+ * @param {boolean} [options.wait] - whether to wait for the outcome behind another
+ *   operation; by default when the caller follows progress (onStatus).
+ * @param {object} [options.parent] - the operation this removal is a step of.
  * @returns {Promise<{status: string, reason: string|null}>} status is an UninstallStatus
- *   value: REMOVED (torn down), SKIPPED (not installed - nothing to remove), DEFERRED
- *   (another op in progress, retry later), FAILED (teardown started then errored).
+ *   value: REMOVED (torn down; for a background removal, condemned with the teardown
+ *   running), SKIPPED (not installed - nothing to remove), PENDING (sent, behind the
+ *   operation holding the app), FAILED (teardown started then errored).
  */
 async function uninstallApplication(appName, options = {}) {
   await fluxosTrial.settled();
   const {
+    onStatus = null, operatorForce = false, background = false, parent = null,
+  } = options;
+  const wait = options.wait ?? Boolean(onStatus);
+  const replica = 'replica' in options ? options.replica : undefined;
+  const status = (msg) => {
+    log.info(msg);
+    if (onStatus) onStatus(msg);
+  };
+  if (!appName) {
+    status('Error: No App specified');
+    return { status: UninstallStatus.FAILED, reason: 'No App specified' };
+  }
+
+  // Log removal trigger with stack trace to identify caller
+  const { stack } = new Error();
+  const callerLine = stack.split('\n')[2]?.trim();
+  log.warn(`APP REMOVAL TRIGGERED: ${appName} | forceKill=${Boolean(options.forceKill)} | broadcastRemoval=${Boolean(options.broadcastRemoval)} | caller: ${callerLine}`);
+
+  const holder = parent ? null : operationRegistry.get(appName)?.type;
+  if (holder === 'remove' && operatorForce && escalateTeardown(appName)) {
+    status(`Operator force-remove: escalating the in-flight teardown of ${appName} to a force stop`);
+  }
+
+  let answerPrelude = null;
+  const prelude = new Promise((resolve) => { answerPrelude = resolve; });
+  const removal = operationRegistry.submit(appName, 'remove', (op) => removeHolding(appName, options, op, answerPrelude), {
+    owner: callerLine,
+    target: replica === undefined ? appName : `${appName}#${replica ?? ''}`,
+    parent,
+    onWait: ({ holder: running }) => {
+      status(running === 'remove'
+        ? `Waiting for the removal of ${appName} in progress`
+        : `Stopping the ${operationRegistry.OPERATION_NAMES[running]} of ${appName} for its removal`);
+      if (running !== 'remove') fluxEventBus.publish('app:operationPreempted', { appName, operation: running, by: 'removal' });
+    },
+  });
+  if (!wait && holder && holder !== 'remove') {
+    status(`The removal of ${appName} runs once the ${operationRegistry.OPERATION_NAMES[holder]} of ${appName} stops`);
+    return { status: UninstallStatus.PENDING, reason: `A ${operationRegistry.OPERATION_NAMES[holder]} of ${appName} is stopping for its removal` };
+  }
+  return background ? Promise.race([prelude, removal]) : removal;
+}
+
+/**
+ * The removal, run by the app's manager while it holds the app.
+ * @param {string} appName
+ * @param {object} options - as uninstallApplication takes them.
+ * @param {{signal: AbortSignal}} op - the operation holding the app.
+ * @param {function(object): void} onPrelude - told the outcome of a background removal
+ *   once its teardown is running; the app stays held until the teardown ends.
+ * @returns {Promise<{status: string, reason: string|null}>}
+ */
+async function removeHolding(appName, options, op, onPrelude) {
+  const {
     forceKill = false,
-    skipGuard = false,
     broadcastRemoval = false,
     background = false,
     onStatus = null,
@@ -822,10 +866,6 @@ async function uninstallApplication(appName, options = {}) {
     if (onStatus) onStatus(msg);
   };
 
-  // Hoisted so the finally releases ONLY a lease this call actually acquired — the
-  // token stays null on the deferred early-return (an own-checked no-op), and two
-  // same-app skipGuard removes that share one slot can never clobber a later lease.
-  let removeToken = null;
   // Hoisted: the instances this call marked owed + whether the deferred teardown
   // has started — so the catch can drive a committed-but-interrupted teardown
   // in-process without re-driving one that already began.
@@ -835,46 +875,6 @@ async function uninstallApplication(appName, options = {}) {
   // only its own mark.
   let departing = null;
   try {
-    // Log removal trigger with stack trace to identify caller
-    const { stack } = new Error();
-    const callerLine = stack.split('\n')[2]?.trim();
-    log.warn(`APP REMOVAL TRIGGERED: ${appName} | forceKill=${forceKill} | skipGuard=${skipGuard} | broadcastRemoval=${broadcastRemoval} | caller: ${callerLine}`);
-
-    // Per-app: defer if THIS app is already mid-operation. skipGuard is the emergency
-    // bypass that lets a removal barge past a NON-remove lease (an install cleaning up
-    // after itself, an operator force past a redeploy) - but it must NEVER let a second
-    // teardown start while a 'remove' lease is already active: two concurrent teardowns
-    // double-destroy and race each other's crash-recovery record. Removals of different
-    // apps run concurrently - each removes only its own containers/volumes/network.
-    const heldLease = operationRegistry.get(appName);
-    if (heldLease) {
-      // An operator's explicit force-remove of an app already tearing down does not
-      // start a second teardown - it preempts the in-flight graceful drain, escalating
-      // it to a force stop. If nothing is draining (the teardown is past the drain, or
-      // already forceful), it simply defers.
-      if (heldLease.type === 'remove' && operatorForce) {
-        const escalated = escalateTeardown(appName);
-        status(escalated
-          ? `Operator force-remove: escalating the in-flight teardown of ${appName} to a force stop`
-          : `A teardown of ${appName} is already in progress`);
-        return escalated
-          ? { status: UninstallStatus.REMOVED, reason: `Escalated the in-flight teardown of ${appName} to force` }
-          : { status: UninstallStatus.DEFERRED, reason: `A teardown of ${appName} is already in progress` };
-      }
-      if (heldLease.type === 'remove' || !skipGuard) {
-        status(`An operation is already in progress for ${appName}. Removal not possible.`);
-        return { status: UninstallStatus.DEFERRED, reason: `An operation is already in progress for ${appName}` };
-      }
-    }
-
-    // Acquire the per-app operation lease — the sole record that this app is
-    // mid-removal. Released in the finally.
-    removeToken = operationRegistry.acquire(appName, 'remove', 'appUninstaller', `remove ${appName}`);
-
-    if (!appName) {
-      throw new Error('No App specified');
-    }
-
     // The node stops claiming what it is handing back here, at the decision, and not
     // when the row happens to go: an announcement reading the table in between would
     // claim it again. Only the identity this removal names.
@@ -900,21 +900,14 @@ async function uninstallApplication(appName, options = {}) {
     // chains; transitionally also every workload of a pure-follower target —
     // the v8 model). The cascade fires on every whole-app removal whatever
     // its urgency - the removal's MANNER propagates instead: a graceful
-    // removal drains its consumers and defers on one mid-operation; a forced
-    // removal kills them, consumer-first, and defers for nothing. A
+    // removal drains its consumers; a forced removal kills them,
+    // consumer-first. A
     // replica-scoped removal leaves the app present, so there is nothing to
     // cascade. Runs before this app's teardown record exists, so each nested
     // removal is an ordinary standalone removal. Gated off in production: the
     // flux console owns the collector lifecycle.
     if (config.get('fluxapps.manageCollectorLifecycle') && cascade && replica === undefined) {
-      const workloadsRemoved = await removeRequiringWorkloadsFirst(appName, { forceKill, operatorForce });
-      if (!workloadsRemoved) {
-        // A consumer that still requires this follower could not be removed yet
-        // (it is mid-operation). Defer this teardown - it runs before the prelude,
-        // so nothing is torn down - and retry on the next trigger.
-        status(`Removal of ${appName} deferred: a workload still requiring it could not be removed yet`);
-        return { status: UninstallStatus.DEFERRED, reason: `A workload requiring ${appName} could not be removed yet` };
-      }
+      await removeRequiringWorkloadsFirst(appName, { forceKill, operatorForce });
     }
 
     // What the teardown removes is what each instance's resources name. The stop
@@ -960,13 +953,6 @@ async function uninstallApplication(appName, options = {}) {
         await appsRuntimeState.setCondemned(c.identifier, true, { force: forceKill });
       }
     }
-    // A concurrent install of this same app may be mid-flight (its image pull). Abort it
-    // now that the owed marks + condemned stamps are durable: the install's pull rejects,
-    // its catch sees installAborted/removalOwedFor and classifies the unwind as a
-    // deferral (not a 7-day-poisoning failure), and its own rollback converges
-    // idempotently with this teardown. No-op when no install is in flight.
-    globalState.abortInstall(appName);
-
     // On an operator (foreground non-force) removal of an app still pinned to this node, clear
     // its spawn-throttle so the spawner reinstalls promptly instead of waiting out the ~12h
     // throttle (see clearSpawnThrottleForPinnedReinstall for the gating rationale).
@@ -1011,16 +997,12 @@ async function uninstallApplication(appName, options = {}) {
     // Drive the deferred destructive teardown. A background removal (cancel/expiry) fires
     // it and returns now; a foreground removal (redeploy/rollback/REST) awaits it.
     teardownStarted = true;
+    // A background removal answers its caller now; the app stays held through the
+    // teardown, so a same-name install waits out the destructive rm -rf.
+    let teardown = null;
     if (background) {
-      // Hand the per-app 'remove' lease to the detached teardown so a same-name install is
-      // deferred (isHeld) through the destructive rm -rf — the serialization the old
-      // synchronous remove gave. Null the token so the finally no-ops; the detached chain
-      // releases when the teardown finishes.
-      const heldToken = removeToken;
-      removeToken = null;
-      runTeardowns(targets)
-        .catch((e) => log.error(`Deferred teardown of ${appName} failed: ${e.message}`))
-        .finally(() => operationRegistry.release(appName, heldToken));
+      teardown = runTeardowns(targets)
+        .catch((e) => log.error(`Deferred teardown of ${appName} failed: ${e.message}`));
       status(`Removal queued: Flux App ${appName} condemned; teardown deferred`);
     } else {
       await runTeardowns(targets, { onStatus });
@@ -1038,7 +1020,12 @@ async function uninstallApplication(appName, options = {}) {
         removeUnrequiredDependencies().catch((error) => log.error(`Dependency cleanup trigger failed: ${error.message}`));
       });
     }
-    return { status: UninstallStatus.REMOVED, reason: null };
+    const removed = { status: UninstallStatus.REMOVED, reason: null };
+    if (teardown) {
+      onPrelude(removed);
+      await teardown;
+    }
+    return removed;
   } catch (error) {
     log.error(`Error removing app ${appName}: ${error.message}`);
     status(`Error: ${error.message}`);
@@ -1049,7 +1036,6 @@ async function uninstallApplication(appName, options = {}) {
     }
     return { status: UninstallStatus.FAILED, reason: error.message };
   } finally {
-    operationRegistry.release(appName, removeToken);
     if (departing) globalState.departingApps.leave(departing.appName, departing.replica);
   }
 }
@@ -1556,9 +1542,8 @@ async function removeAppLocallyApi(req, res) {
 
     await uninstallApplication(appname, {
       forceKill: force,
-      skipGuard: force,
-      // The operator explicitly asked to force: this is the one caller allowed to
-      // preempt an in-flight graceful drain (escalate it) rather than defer.
+      // The operator explicitly asked to force: this is the one caller that
+      // escalates an in-flight graceful drain.
       operatorForce: force,
       broadcastRemoval: true,
       onStatus: (msg) => messageHelper.writeStatus(res, msg),

@@ -234,7 +234,7 @@ describe('appEnforcement tests', () => {
 
       await overBudget(inspector, violations);
 
-      sinon.assert.calledOnceWithExactly(uninstallStub, 'big', { forceKill: true, skipGuard: true, broadcastRemoval: true });
+      sinon.assert.calledOnceWithExactly(uninstallStub, 'big', { forceKill: true, broadcastRemoval: true });
       expect(violations, 'a reinstalled app starts with none').to.deep.equal([]);
     });
 

@@ -214,7 +214,7 @@ describe('appStartupManager tests', () => {
       { Names: ['/fluxAppB'], State: 'exited' },
       { Names: ['/fluxAppC'], State: 'exited' },
     ];
-    const REMOVE = { forceKill: true, skipGuard: true, broadcastRemoval: false };
+    const REMOVE = { forceKill: true, broadcastRemoval: false };
 
     beforeEach(() => {
       installedStub.names.resolves(['AppA', 'AppB', 'AppC']);
@@ -518,7 +518,7 @@ describe('appStartupManager tests', () => {
   }
 
   describe('manageAppsOnBoot - the boot reconcile decides by the rows when it holds the network\'s view, by the jurors\' clock when it does not', () => {
-    const BY_ROWS = { forceKill: true, skipGuard: true, broadcastRemoval: false };
+    const BY_ROWS = { forceKill: true, broadcastRemoval: false };
     const BY_CLOCK = { forceKill: true, broadcastRemoval: true };
     let clock;
     let bootStart;
@@ -795,7 +795,7 @@ describe('appStartupManager tests', () => {
   });
 
   describe('enforceNodePlacement - the one question a returning node asks (R5)', () => {
-    const REMOVE = { forceKill: true, skipGuard: true, broadcastRemoval: false };
+    const REMOVE = { forceKill: true, broadcastRemoval: false };
 
     beforeEach(() => {
       fluxNetworkHelperStub.getLocalSocketAddress.resolves('10.0.0.1:16127');

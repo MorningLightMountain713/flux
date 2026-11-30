@@ -225,7 +225,7 @@ async function removeUnplacedApps(installedApps) {
   for (const appName of installedApps) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      await appUninstaller.uninstallApplication(appName, { forceKill: true, skipGuard: true, broadcastRemoval: false });
+      await appUninstaller.uninstallApplication(appName, { forceKill: true, broadcastRemoval: false });
       removed.push(appName);
     } catch (error) {
       log.error(`appStartupManager - failed to remove ${appName}: ${error.message}`);

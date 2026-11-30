@@ -198,7 +198,7 @@ async function withdrawEarlierClaims() {
   const held = new Set((await appRecords.hostedInstances().keys()).map(appRecords.instanceKey));
   const earlier = (await registryManager.appInstallingLocation())
     .filter((row) => row.ip === ip
-      && !globalState.installingApps.has(row.name)
+      && operationRegistry.get(row.name)?.type !== 'install'
       && !held.has(appRecords.instanceKey(row)));
   // eslint-disable-next-line no-restricted-syntax
   for (const row of earlier) {
@@ -1692,8 +1692,9 @@ async function trySpawningGlobalApplication() {
     let installError = null;
     try {
       // This node did not hold the app, so a teardown after a failed install takes back
-      // the claim an announcement made while it ran.
-      installResult = await appInstaller.installAssignedReplicas(registered, { sendRemovalMessage: true });
+      // the claim an announcement made while it ran. The spawner asks again next round,
+      // so an app another operation holds is not waited for.
+      installResult = await appInstaller.installAssignedReplicas(registered, { sendRemovalMessage: true, wait: false });
     } catch (error) {
       log.error(error);
       installError = error.message ?? String(error);
