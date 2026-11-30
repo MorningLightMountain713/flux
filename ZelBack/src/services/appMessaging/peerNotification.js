@@ -361,14 +361,17 @@ async function checkAndNotifyPeersOfRunningApps() {
         ...(mesh.anchor ? { meshAnchor: mesh.anchor } : {}),
       };
       // The announcement is one fact, recorded here as a peer records it and then
-      // sent. A node that cannot sign as itself sends nothing a peer would accept,
-      // so it records nothing either: its own view of where it runs stays the
-      // network's view.
-      const signed = await ownMessages.announce(appRunningMessage);
-      if (!signed) {
+      // sent: a peer that links while it is being sent is answered from this record
+      // by the state sync its link starts. A node that cannot sign as itself sends
+      // nothing a peer would accept, so it records nothing either: its own view of
+      // where it runs stays the network's view.
+      const own = await ownMessages.record(appRunningMessage);
+      if (!own) {
         log.warn('checkAndNotifyPeersOfRunningApps - this node cannot sign as itself; its running apps are not announced');
         return;
       }
+      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.APPS_BEFORE_ANNOUNCEMENT_SENT);
+      await own.send();
       fluxEventBus.publish('app:running', { apps, ip: appRunningMessage.ip });
       log.info(`App Running Message broadcasted: ${apps.length} apps`);
       moveUnannounced = false;

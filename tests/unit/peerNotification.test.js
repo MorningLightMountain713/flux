@@ -77,8 +77,10 @@ describe('peerNotification tests', () => {
     '../geolocationService': {
       isStaticIP: sinon.stub().returns(true),
     },
-    // signs, records here as a peer records it, then sends
-    './ownMessages': { announce: announceStub },
+    // Signs and records here as a peer records it; announceStub sees each send.
+    './ownMessages': {
+      record: async (data) => ({ message: { data }, send: () => announceStub(data) }),
+    },
     '../appMonitoring/appReconciler': {
       enqueueAll: enqueueAllStub,
       bootDrainingIds: sinon.stub().returns(['www_wedged']),
@@ -113,6 +115,8 @@ describe('peerNotification tests', () => {
     },
     '../utils/fluxEventBus': {
       publish: sinon.stub(),
+      checkpoint: sinon.stub().resolves(),
+      Checkpoint: { APPS_BEFORE_ANNOUNCEMENT_SENT: 'apps:beforeAnnouncementSent' },
     },
     '../../lib/log': logStub,
   });
