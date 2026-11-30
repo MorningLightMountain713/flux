@@ -53,6 +53,7 @@ describe('dockerTerminalHandler tests', () => {
     const listeners = {};
     return {
       handshake: { headers: {}, address: '10.0.0.7' },
+      request: { socket: { remoteAddress: '10.0.0.7' } },
       connected: true,
       emit: sinon.stub(),
       on(event, fn) {
