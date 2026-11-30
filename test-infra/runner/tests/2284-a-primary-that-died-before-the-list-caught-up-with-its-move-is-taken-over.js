@@ -33,7 +33,7 @@ const SIGTERM_EXPIRY_S = 120;
 const DETECTION_MS = 6 * 60 * 1000;
 const ADDRESS_MOVE_PEERS = Object.freeze({ wsPingIntervalMs: 120000, wsMaxMissedPongs: 3 });
 if (peerDeathMs(ADDRESS_MOVE_PEERS) <= DETECTION_MS) {
-  throw new Error('2281: peer liveness must outlast the detection budget, or the move is noticed after its dead connections have closed');
+  throw new Error('2284: peer liveness must outlast the detection budget, or the move is noticed after its dead connections have closed');
 }
 // The jurors dial on a two-minute sweep and judge on the second failure in a row;
 // then the standby's syncthing holds a dead connection until its own receive
