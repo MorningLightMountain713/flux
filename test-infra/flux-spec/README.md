@@ -37,7 +37,7 @@ bash test-infra/flux-spec/vendor.sh
 docker build -f test-infra/Dockerfile.fluxos -t flux-e2e-fluxos-01 .
 ```
 
-The clone is over ssh (private repo) — run with your agent forwarded. The
+The clone is over ssh. The
 image rebuild is not optional: the image bakes its own copy, and skipping it
 leaves the containers on the old spec while the host runner looks correct.
 
@@ -63,5 +63,5 @@ boot suites proves nothing about it.
 ## Overrides
 
 - `FLUX_SPEC_REPO` — clone URL (default
-  `git@github.com:MorningLightMountain713/flux-spec.git`)
+  `git@github.com:RunOnFlux/flux-spec.git`)
 - `FLUX_SPEC_SRC` — checkout location

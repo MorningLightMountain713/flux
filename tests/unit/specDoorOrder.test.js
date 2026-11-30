@@ -131,7 +131,7 @@ describe('spec door order — a submitted document is bounded at either door', (
 
   describe('the wire door, which registration reaches first', () => {
     it('refuses an oversized document', async () => {
-      expect(await outcome(() => deserializeSpec(oversizedV8(), { chain: nodeChain() }))).to.equal('SPEC_TOO_LARGE');
+      expect(await outcome(() => deserializeSpec(oversizedV8(), { chain: nodeChain() }))).to.equal('DOCUMENT_TOO_LARGE');
     });
 
     it('refuses an over-deep document', async () => {
@@ -142,7 +142,7 @@ describe('spec door order — a submitted document is bounded at either door', (
   describe('the submission door, which the playground reaches directly', () => {
     it('refuses an oversized document', async () => {
       expect(await outcome(() => validateSubmissionSpec(oversizedV8())), 'the playground calls '
-        + 'this door on a raw request body with nothing in front of it').to.equal('SPEC_TOO_LARGE');
+        + 'this door on a raw request body with nothing in front of it').to.equal('DOCUMENT_TOO_LARGE');
     });
 
     it('refuses an over-deep document', async () => {

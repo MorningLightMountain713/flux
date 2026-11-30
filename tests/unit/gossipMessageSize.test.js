@@ -162,10 +162,10 @@ describe('gossip message size tests', () => {
   it('the submission rules refuse a spec over their size cap, and a spec at it travels under the per-message limit', async () => {
     const refused = await refusal(largestV7());
     const [{ code, meta }] = refused.errors;
-    expect(code).to.equal('SPEC_TOO_LARGE');
+    expect(code).to.equal('DOCUMENT_TOO_LARGE');
     const envelope = frameBytes({}) - Buffer.byteLength('{}');
     expect(envelope + meta.maxBytes).to.be.below(config.fluxapps.gossipMessageMaxBytes);
-    expect((await refusal(largestV8Decrypted())).errors[0].code, 'a decrypted v8 spec').to.equal('SPEC_TOO_LARGE');
+    expect((await refusal(largestV8Decrypted())).errors[0].code, 'a decrypted v8 spec').to.equal('DOCUMENT_TOO_LARGE');
   });
 
   it('a decrypted v8 spec at the size cap encrypts to an enterprise string within the enterprise limit', async () => {

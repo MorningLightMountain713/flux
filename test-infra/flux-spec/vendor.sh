@@ -15,7 +15,7 @@
 #
 #   bash test-infra/flux-spec/vendor.sh [--force]
 #
-# The clone is over ssh (private repo) — run with your agent forwarded. It
+# The clone is over ssh. It
 # lives OUTSIDE the repo tree because the image build context tars the whole
 # checkout and there is no .dockerignore; the vendor itself is exported with
 # `git archive`, so no .git and no node_modules ever enter the context. The
@@ -28,7 +28,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/../.." && pwd)"
-repo="${FLUX_SPEC_REPO:-git@github.com:MorningLightMountain713/flux-spec.git}"
+repo="${FLUX_SPEC_REPO:-git@github.com:RunOnFlux/flux-spec.git}"
 pin="$(tr -d '[:space:]' < "$here/pin")"
 src="${FLUX_SPEC_SRC:-$HOME/.cache/flux-e2e/flux-spec}"
 vendor="$here/dist"
@@ -44,6 +44,8 @@ if [ ! -d "$src/.git" ]; then
   mkdir -p "$(dirname "$src")"
   git clone "$repo" "$src"
 fi
+# A clone made from an earlier repo fetches from the one configured now.
+git -C "$src" remote set-url origin "$repo"
 git -C "$src" fetch origin
 
 # Resolve the pin BEFORE touching what is already vendored. A pin that has not
