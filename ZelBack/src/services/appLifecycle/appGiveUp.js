@@ -597,6 +597,10 @@ async function repairIfStrandedOnRefusal(appName, safety, locations, localSocket
   return stranded?.code === strandedIndex.StrandedCode.REFETCHED;
 }
 
+// What one app's hand-back did: an action ends the pass, as the pass acts once.
+const ACTED = Object.freeze({ acted: true, gaveUp: null });
+const NOT_ACTED = Object.freeze({ acted: false });
+
 /**
  * One pass: consider each installed app for hand-back, and act on at most one.
  *
@@ -667,9 +671,6 @@ async function runPass(deps) {
   const liveness = peerFolderLiveness.createPeerFolderLiveness();
   let considered = 0;
   for (const appName of leaving) {
-    // A hand-back is taken now or not at all: an app another operation holds is
-    // asked again next pass.
-    if (operationRegistry.isHeld(appName)) continue;
     // eslint-disable-next-line no-await-in-loop
     const locations = await registryManager.appLocation(appName);
     // eslint-disable-next-line no-await-in-loop
@@ -716,102 +717,113 @@ async function runPass(deps) {
       continue;
     }
 
-    // The SAFETY half, asked separately and independently: both must agree.
-    // eslint-disable-next-line no-await-in-loop
-    const { safety, attempted } = await removalSafety(appName, decision.reason, {
-      isElectedPrimary, isComponentRunningLocally: runningLocally,
-    });
+    // The hand-back is an operation on the app: from its first safety check to its
+    // removal nothing else runs on the app, so the copy it proved is the copy it
+    // removes, at the turn it decided on. Taken now or refused; a busy app is
+    // asked again next pass.
+    // eslint-disable-next-line no-loop-func
+    const handBack = async (op) => {
+      // The SAFETY half, asked separately and independently: both must agree.
+      const { safety, attempted } = await removalSafety(appName, decision.reason, {
+        isElectedPrimary, isComponentRunningLocally: runningLocally,
+      });
 
-    if (!safety.safe) {
-      // Not a refusal to leave - an instruction to stop writing first. The
-      // components are told to stand down and the app is asked again next pass,
-      // by which time the election has given the role to a peer and the safety
-      // check means something stronger.
-      if (safety.code === 'STAND_DOWN_REQUIRED' && safety.standDown?.length) {
-        for (const identifier of safety.standDown) {
-          // Excluded from the election from here on, or the election hands the
-          // role straight back. A stand-down renewed here starts its wait for an
-          // owned turn again. Unmarked unless the component is confirmed stopped:
-          // one this node still runs is one it must stay electable for, and the
-          // next pass tries again.
-          standingDown.set(identifier, { appName, turn: currentTurn });
-          try {
-            // The CONTROLLER, not docker: a container stopped behind the
-            // controller's back is restarted by the next reconcile pass, which is
-            // the standby coming up against the election's intent. Its stop may be
-            // a graceful drain that ends after the pass, so the copy is watched
-            // until it is down.
-            // eslint-disable-next-line no-await-in-loop
-            await appReconciler.setControllerDesiredAndWait(identifier, 'stopped', 'standing down to hand the app back');
-            // eslint-disable-next-line no-await-in-loop
-            const actual = await leavingCopy.untilStopped(identifier);
-            if (!actual.reachable || actual.indeterminate || actual.running) {
+      if (!safety.safe) {
+        // Not a refusal to leave - an instruction to stop writing first. The
+        // components are told to stand down and the app is asked again next pass,
+        // by which time the election has given the role to a peer and the safety
+        // check means something stronger.
+        if (safety.code === 'STAND_DOWN_REQUIRED' && safety.standDown?.length) {
+          for (const identifier of safety.standDown) {
+            // Excluded from the election from here on, or the election hands the
+            // role straight back. A stand-down renewed here starts its wait for an
+            // owned turn again. Unmarked unless the component is confirmed stopped:
+            // one this node still runs is one it must stay electable for, and the
+            // next pass tries again.
+            standingDown.set(identifier, { appName, turn: currentTurn });
+            try {
+              // The CONTROLLER, not docker: a container stopped behind the
+              // controller's back is restarted by the next reconcile pass, which is
+              // the standby coming up against the election's intent. Its stop may be
+              // a graceful drain that ends after the pass, so the copy is watched
+              // until it is down.
+              await appReconciler.setControllerDesiredAndWait(identifier, 'stopped', 'standing down to hand the app back');
+              const actual = await leavingCopy.untilStopped(identifier);
+              if (!actual.reachable || actual.indeterminate || actual.running) {
+                standingDown.delete(identifier);
+                log.error(`giveUp - ${appName}: could not stand down ${identifier}: it is not confirmed stopped`);
+              }
+            } catch (error) {
               standingDown.delete(identifier);
-              log.error(`giveUp - ${appName}: could not stand down ${identifier}: it is not confirmed stopped`);
+              log.error(`giveUp - ${appName}: could not stand down ${identifier}: ${error.message}`);
             }
-          } catch (error) {
-            standingDown.delete(identifier);
-            log.error(`giveUp - ${appName}: could not stand down ${identifier}: ${error.message}`);
           }
+          fluxEventBus.publish('giveUp:standDown', {
+            appName, identifiers: safety.standDown, reason: decision.reason,
+          });
+          noteRefusal(appName, `standing down ${safety.standDown.join(', ')} before handing it back`);
+        } else {
+          noteRefusal(appName, `not handed back yet: ${safety.reason}`);
         }
-        fluxEventBus.publish('giveUp:standDown', {
-          appName, identifiers: safety.standDown, reason: decision.reason,
-        });
-        noteRefusal(appName, `standing down ${safety.standDown.join(', ')} before handing it back`);
-      } else {
-        noteRefusal(appName, `not handed back yet: ${safety.reason}`);
+        // An attempt stopped copies for this app: it is the one action of the pass.
+        if (attempted) {
+          leavingCopy.giveBack(attempted);
+          return ACTED;
+        }
+        // A folder restart is the one action of this pass.
+        if (await repairIfStrandedOnRefusal(appName, safety, locations, localSocketAddr, liveness)) return ACTED;
+        return NOT_ACTED;
       }
-      // An attempt stopped copies for this app: it is the one action of the pass.
-      if (attempted) {
-        leavingCopy.giveBack(attempted);
-        return { considered, gaveUp: null };
+
+      clearRefusals(appName);
+
+      // The next holder to own a turn decides no sooner than two passes after the
+      // one this decided on. A removal tells the network before it tears anything
+      // down, and one started within a pass of its decision leaves a whole pass for
+      // that to reach every holder first. Later, it is left to a later turn.
+      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.GIVEUP_BEFORE_REMOVAL, appName);
+      const count = await daemonServiceUtils.executeCall('getBlockCount', [], { useCache: false });
+      const tip = count?.status === 'success' ? count.data : null;
+      if (tip === null || tip >= dueHeight + period) {
+        log.warn(`giveUp - ${appName} not handed back: the chain is at ${tip ?? 'an unknown height'} and this pass decided on ${dueHeight}; a later turn asks again`);
+        fluxEventBus.publish('giveUp:decisionStale', { appName, dueHeight, tip });
+        if (attempted) leavingCopy.giveBack(attempted);
+        return ACTED;
       }
-      // A folder restart is the one action of this pass.
-      // eslint-disable-next-line no-await-in-loop
-      if (await repairIfStrandedOnRefusal(appName, safety, locations, localSocketAddr, liveness)) return { considered, gaveUp: null };
-      continue;
-    }
 
-    clearRefusals(appName);
-
-    // The next holder to own a turn decides no sooner than two passes after the
-    // one this decided on. A removal tells the network before it tears anything
-    // down, and one started within a pass of its decision leaves a whole pass for
-    // that to reach every holder first. Later, it is left to a later turn.
-    // eslint-disable-next-line no-await-in-loop
-    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.GIVEUP_BEFORE_REMOVAL, appName);
-    // eslint-disable-next-line no-await-in-loop
-    const count = await daemonServiceUtils.executeCall('getBlockCount', [], { useCache: false });
-    const tip = count?.status === 'success' ? count.data : null;
-    if (tip === null || tip >= dueHeight + period) {
-      log.warn(`giveUp - ${appName} not handed back: the chain is at ${tip ?? 'an unknown height'} and this pass decided on ${dueHeight}; a later turn asks again`);
-      fluxEventBus.publish('giveUp:decisionStale', { appName, dueHeight, tip });
-      if (attempted) leavingCopy.giveBack(attempted);
-      return { considered, gaveUp: null };
-    }
-
-    log.warn(`REMOVAL REASON: ${decision.reason} - ${appName} (${decision.detail}; ${safety.reason})`);
-    let result;
+      log.warn(`REMOVAL REASON: ${decision.reason} - ${appName} (${decision.detail}; ${safety.reason})`);
+      let result;
+      try {
+        result = await appUninstaller.uninstallApplication(appName, { broadcastRemoval: true, wait: true, parent: op });
+      } catch (error) {
+        if (attempted) leavingCopy.giveBack(attempted);
+        throw error;
+      }
+      if (result.status !== appUninstaller.UninstallStatus.REMOVED) {
+        log.warn(`giveUp - ${appName} was not removed (${result.status}): ${result.reason ?? 'no reason given'}`);
+        if (attempted) {
+          leavingCopy.giveBack(attempted);
+          return ACTED;
+        }
+        return NOT_ACTED;
+      }
+      if (attempted) leavingCopy.removed(attempted);
+      // Paces the NEXT departure, and only an EVACUATION departure: the pacing is
+      // the residential drain's, and a surplus trim is not part of it.
+      if (decision.reason === GiveUpReason.EVACUATION) residentialNodeDosService.noteEvacuated(appName);
+      return { acted: true, gaveUp: appName };
+    };
+    let handed;
     try {
       // eslint-disable-next-line no-await-in-loop
-      result = await appUninstaller.uninstallApplication(appName, { broadcastRemoval: true, wait: true });
+      handed = await operationRegistry.submit(appName, 'giveup', handBack, { owner: 'appGiveUp' });
     } catch (error) {
-      if (attempted) leavingCopy.giveBack(attempted);
-      throw error;
-    }
-    if (result.status !== appUninstaller.UninstallStatus.REMOVED) {
-      log.warn(`giveUp - ${appName} was not removed (${result.status}): ${result.reason ?? 'no reason given'}`);
-      if (attempted) {
-        leavingCopy.giveBack(attempted);
-        return { considered, gaveUp: null };
-      }
+      if (!(error instanceof operationRegistry.OperationRefusedError)) throw error;
+      log.info(`giveUp - ${appName} not handed back this pass: ${error.message}`);
+      // eslint-disable-next-line no-continue
       continue;
     }
-    if (attempted) leavingCopy.removed(attempted);
-    // Paces the NEXT departure, and only an EVACUATION departure: the pacing is
-    // the residential drain's, and a surplus trim is not part of it.
-    if (decision.reason === GiveUpReason.EVACUATION) residentialNodeDosService.noteEvacuated(appName);
-    return { considered, gaveUp: appName };
+    if (handed.acted) return { considered, gaveUp: handed.gaveUp };
   }
 
   return { considered, gaveUp: null };

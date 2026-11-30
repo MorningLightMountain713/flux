@@ -268,6 +268,27 @@ describe('appGiveUp - handing an app back', () => {
     sinon.assert.neverCalledWith(uninstall, 'appone');
   });
 
+  // The copy the hand-back proves is the copy it removes: from its safety check to
+  // its removal nothing else runs on the app.
+  it('holds the app as its hand-back from the safety check to the removal, which runs as its step', async () => {
+    const heldAt = {};
+    safety.callsFake(async (appName) => {
+      heldAt.safety = operationRegistry.get(appName)?.type;
+      return safe;
+    });
+    uninstall.callsFake(async (appName, options) => {
+      heldAt.removal = operationRegistry.get(appName)?.type;
+      heldAt.step = Boolean(options.parent?.token);
+      return { status: appUninstaller.UninstallStatus.REMOVED, reason: null };
+    });
+
+    const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+    expect(result.gaveUp).to.equal('appone');
+    expect(heldAt).to.deep.equal({ safety: 'giveup', removal: 'giveup', step: true });
+    expect(operationRegistry.isHeld('appone'), 'released once the hand-back ends').to.equal(false);
+  });
+
   // An update this node has not taken because it cannot hold it, or because it is
   // not the kind of node it asks for: handed back in turn, as a misplaced app is.
   describe('a registered specification this node has not taken', () => {
