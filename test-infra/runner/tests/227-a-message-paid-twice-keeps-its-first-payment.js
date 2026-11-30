@@ -20,7 +20,7 @@ import { nodeKey } from '../framework/keys.js';
 import { buildAppSpec, registerApp } from '../framework/app-helper.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { waitFor, waitForDaemonReady } from '../framework/wait.js';
-import { mineBlock, stopTicker } from '../framework/daemon-control.js';
+import { getState, mineBlock, stopTicker } from '../framework/daemon-control.js';
 import { fleetAtTip, liveIndices as liveIndicesOf, relayedToFleet } from '../framework/fleet-chain.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
