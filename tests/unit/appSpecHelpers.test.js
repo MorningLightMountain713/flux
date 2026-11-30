@@ -636,7 +636,7 @@ describe('appSpecHelpers tests', () => {
     };
 
     it('charges a dollar payer the network price +5%, rounded up to .49/.99', async () => {
-      const result = await appSpecHelpers.getAppFiatAndFluxPrice(markupSpec);
+      const result = await appSpecHelpers.getAppFiatAndFluxPrice(markupSpec.serialize());
       expect(result.fiatMarkupBp).to.equal(500);
       expect(result.fluxDiscount).to.equal(5); // 500 / 100, display percent
       expect(result.flux).to.equal(3.06);
@@ -645,14 +645,14 @@ describe('appSpecHelpers tests', () => {
 
     it('applies the markup before rounding, so a larger one can cross into the next step', async () => {
       modifier({ fiatMarkupBp: 1500 });
-      const result = await appSpecHelpers.getAppFiatAndFluxPrice(markupSpec);
+      const result = await appSpecHelpers.getAppFiatAndFluxPrice(markupSpec.serialize());
       expect(result.flux).to.equal(3.06);
       expect(result.usd).to.equal(3.99); // 3.519
     });
 
     it('rounds the network price itself when fiatMarkupBp is absent', async () => {
       modifier({});
-      const result = await appSpecHelpers.getAppFiatAndFluxPrice(markupSpec);
+      const result = await appSpecHelpers.getAppFiatAndFluxPrice(markupSpec.serialize());
       expect(result.fiatMarkupBp).to.equal(0);
       expect(result.fluxDiscount).to.equal(0);
       expect(result.flux).to.equal(3.06);
@@ -662,7 +662,7 @@ describe('appSpecHelpers tests', () => {
     it('prices dollars at the oracle rate and leaves FLUX alone', async () => {
       priceOracleState.getRateMessageHistory.restore();
       sinon.stub(priceOracleState, 'getRateMessageHistory').returns({ resolveAt: () => ({ fluxUsdPriceE4: 5000 }) });
-      const result = await appSpecHelpers.getAppFiatAndFluxPrice(markupSpec);
+      const result = await appSpecHelpers.getAppFiatAndFluxPrice(markupSpec.serialize());
       // At $0.50/FLUX the same dollars cost twice the FLUX, each figure rounded to the cent on its own.
       expect(result.flux).to.equal(6.13);
       expect(result.usd).to.equal(3.49);
@@ -787,7 +787,7 @@ describe('appSpecHelpers tests', () => {
       const { helpers } = await buildHelpers({
         newSpec: await v9SpecWith(), prevSpec: await v9SpecWith(),
       });
-      const result = await helpers.getAppFiatAndFluxPrice(await v9SpecWith());
+      const result = await helpers.getAppFiatAndFluxPrice((await v9SpecWith()).serialize());
       expect(result.flux).to.equal(0);
       expect(result.usd).to.equal(0);
     });
@@ -806,7 +806,7 @@ describe('appSpecHelpers tests', () => {
       const open = sinon.stub(flux.SealedSpecV9.prototype, 'createProvider')
         .rejects(new Error('no secure backend'));
 
-      const result = await helpers.getAppFiatAndFluxPrice(await v9SpecWith({ network: { mesh: true } }));
+      const result = await helpers.getAppFiatAndFluxPrice((await v9SpecWith({ network: { mesh: true } })).serialize());
 
       expect(result.flux).to.be.greaterThan(0);
       expect(open.called, 'the quote tried to open the sealed registration').to.equal(false);
@@ -820,7 +820,7 @@ describe('appSpecHelpers tests', () => {
         newSpec: await v9SpecWith({ network: { mesh: true } }),
         prevSpec: await v9SpecWith(),
       });
-      const result = await helpers.getAppFiatAndFluxPrice(await v9SpecWith({ network: { mesh: true } }));
+      const result = await helpers.getAppFiatAndFluxPrice((await v9SpecWith({ network: { mesh: true } })).serialize());
       expect(result.flux).to.be.greaterThan(0);
     });
 
@@ -841,7 +841,7 @@ describe('appSpecHelpers tests', () => {
         messages: updatesAt(5, 60 * 60 * 1000),
       });
       try {
-        const result = await helpers.getAppFiatAndFluxPrice(await v9SpecWith());
+        const result = await helpers.getAppFiatAndFluxPrice((await v9SpecWith()).serialize());
         expect.fail(`Should have refused, got ${JSON.stringify(result)}`);
       } catch (error) {
         expect(error.name, 'a UI must branch on this without matching English').to.equal('UpdateRefused');
@@ -858,7 +858,7 @@ describe('appSpecHelpers tests', () => {
       const prevSpec = await v9SpecWith();
       const { helpers, existing } = await buildHelpers({ newSpec, prevSpec });
 
-      const quote = await helpers.getAppFiatAndFluxPrice(newSpec);
+      const quote = await helpers.getAppFiatAndFluxPrice(newSpec.serialize());
 
       const consensusSats = await pricingRegime.updateFee(newSpec, prevSpec, {
         at: QUOTED_AT,
@@ -877,7 +877,7 @@ describe('appSpecHelpers tests', () => {
       const prevSpec = await v9SpecWith();
       const { helpers, existing } = await buildHelpers({ newSpec, prevSpec });
 
-      const quote = await helpers.getAppFiatAndFluxPrice(newSpec);
+      const quote = await helpers.getAppFiatAndFluxPrice(newSpec.serialize());
 
       const consensusSats = await pricingRegime.updateFee(newSpec, prevSpec, {
         at: QUOTED_AT,
@@ -900,7 +900,7 @@ describe('appSpecHelpers tests', () => {
         resolveRegisteredSpec: sinon.stub().resolves(await v9SpecWith()),
       });
 
-      await helpers.getAppFiatAndFluxPrice(await v9SpecWith());
+      await helpers.getAppFiatAndFluxPrice((await v9SpecWith()).serialize());
 
       const replacedAt = { time: existing.registeredAt - 30, height: existing.height };
       expect(asked).to.deep.include(QUOTED_AT);
@@ -914,7 +914,7 @@ describe('appSpecHelpers tests', () => {
       });
       appHistory.replacedBy.resolves(replacedFacts(existing, { signAfter: NOW_MS }));
 
-      const error = await helpers.getAppFiatAndFluxPrice(await v9SpecWith()).then(() => null, (e) => e);
+      const error = await helpers.getAppFiatAndFluxPrice((await v9SpecWith()).serialize()).then(() => null, (e) => e);
 
       expect(error, 'consensus would refuse it as stamped-early').to.be.an('error');
       expect(error.name).to.equal('StampedEarly');
@@ -926,7 +926,7 @@ describe('appSpecHelpers tests', () => {
       });
       appHistory.replacedBy.resolves(replacedFacts(existing, { hash: 'b'.repeat(64) }));
 
-      const error = await helpers.getAppFiatAndFluxPrice(await v9SpecWith()).then(() => null, (e) => e);
+      const error = await helpers.getAppFiatAndFluxPrice((await v9SpecWith()).serialize()).then(() => null, (e) => e);
 
       expect(error).to.be.an('error');
       expect(error.message).to.match(/not the latest applied message/);
@@ -936,7 +936,7 @@ describe('appSpecHelpers tests', () => {
       const { helpers } = await buildHelpers({
         newSpec: await v9SpecWith(), prevSpec: await v9SpecWith(),
       });
-      await helpers.getAppFiatAndFluxPrice(await v9SpecWith());
+      await helpers.getAppFiatAndFluxPrice((await v9SpecWith()).serialize());
       expect(appHistory.appliedUpdateEvents.calledWith('regimetest')).to.equal(true);
     });
 
@@ -974,7 +974,7 @@ describe('appSpecHelpers tests', () => {
       // The subscription is unextended and nothing grew, so the legacy rule
       // waives the price outright. Reaching a real quote instead would mean the
       // rule never ran.
-      const result = await helpers.getAppFiatAndFluxPrice(legacyApp);
+      const result = await helpers.getAppFiatAndFluxPrice(legacyApp.serialize());
       expect(result).to.deep.equal({ usd: 0, flux: 0, fluxDiscount: 0 });
     });
 
@@ -1001,7 +1001,7 @@ describe('appSpecHelpers tests', () => {
       cacheManager.fluxRatesCache.set('fluxRates', 0.5);
 
       try {
-        const result = await helpers.getAppFiatAndFluxPrice(legacyApp);
+        const result = await helpers.getAppFiatAndFluxPrice(legacyApp.serialize());
 
         expect(result.usd).to.be.above(0);
         expect(result.flux).to.be.above(0);
@@ -1039,7 +1039,7 @@ describe('appSpecHelpers tests', () => {
           .updateFee(legacyApp, prev, daemonHeight, daemonHeight - 2)) / 1e8;
         expect(owed).to.be.above(cheap.minPrice);
 
-        const result = await helpers.getAppFiatAndFluxPrice(legacyApp);
+        const result = await helpers.getAppFiatAndFluxPrice(legacyApp.serialize());
 
         expect(result.flux).to.equal(owed);
       } finally {
