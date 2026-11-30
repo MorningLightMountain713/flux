@@ -130,9 +130,6 @@ const Checkpoint = Object.freeze({
   AVAILABILITY_LISTENING: 'availability:listening',
   // A hash sync has started and has not yet chosen which hashes to fetch.
   HASHSYNC_BEFORE_SELECT: 'hashSync:beforeSelect',
-  // A bulk hash sync has staged what its peers sent and has not yet verified
-  // any of it.
-  HASHSYNC_BEFORE_VERIFY: 'hashSync:beforeVerify',
   // A node serving its permanent message log by height is about to write the
   // next piece of it. Keyed by the number of pieces it has written.
   MESSAGE_LOG_BEFORE_PIECE: 'messageLog:beforePiece',

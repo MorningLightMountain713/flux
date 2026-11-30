@@ -18,14 +18,12 @@
  * is judged. The pass's decision about each installed app is read from its counter.
  *
  * A node with a name installed refuses another owner's registration of it at its door, relayed or
- * requested; one that has fallen more than 500 messages behind catches up in bulk, which stores
- * the message log as the network holds it. A bulk fetch takes from its peers only what they have
- * stored, and a hash the node has already asked for alone is left out of its fetches until its
- * retry. So the other app's holder has its hash sync held (hashSync:beforeSelect) while Bob
- * registers the expired name again and every other node stores the registration; it is then put
- * more than 500 behind - the payment records of the mainnet message slice, the messages held by
- * its peers - and released, and its next sync fetches them in bulk with Bob's registration among
- * them. Its removal of Alice's install is held at removalQueue:beforeRemoval, as a node with
+ * requested; a node behind catches up in batches from its peers, which stores the message log as
+ * the network holds it. A batch takes from its peers only what they have stored. So the other
+ * app's holder has its hash sync held (hashSync:beforeSelect) while Bob registers the expired name
+ * again and every other node stores the registration; it is then put behind - the payment records
+ * of the mainnet message slice, the messages held by its peers - and released, and its next sync
+ * fetches them in batches with Bob's registration among them. Its removal of Alice's install is held at removalQueue:beforeRemoval, as a node with
  * removals queued ahead of it would hold it. Its reinstall pass then finds Alice's install under a
  * name Bob registered afresh.
  */
@@ -244,10 +242,10 @@ describe('a name past its installed term is kept for a buyer and removed for a n
       'app:specStored', (d) => d.hash === registration, 300000, { afterId: marks[i] },
     )));
 
-    // More than 500 payments whose messages the holder lacks: its next hash sync is a bulk one.
+    // Payments whose messages the holder lacks: its next hash sync fetches them in batches.
     await dbClient(TAKEN_HOLDER + 1).seedAppHashes(slice.records.map((record) => ({ ...record, message: false, messageNotFound: false })));
     const mark = takenHolder.getLastEventId();
-    const bulk = takenHolder.waitForEvent('hashSync:bulkFetched', (d) => d.processed > 0, 1200000, { afterId: mark });
+    const bulk = takenHolder.waitForEvent('hashSync:batchFetched', (d) => d.stored > 0, 1200000, { afterId: mark });
     let removed = false;
     const removal = waitForAppRemoved(takenHolder, takenName, 1500000, { afterId: mark }).then(() => { removed = true; });
     await takenHolder.releaseCheckpoint(BEFORE_HASH_SELECT);
