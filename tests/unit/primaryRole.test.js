@@ -20,7 +20,7 @@ const FOLDER = 'fluxn8n_n8napp';
  * to one shared log.
  */
 function loadRole({
-  primary = false, changeType, folder = null, operatorStopped = false, superseded = false, drain = async () => {}, inSlot = async () => {}, afterRun = () => {},
+  primary = false, changeType, folder = null, operatorStopped = false, superseded = false, restoreUnfinished = false, drain = async () => {}, inSlot = async () => {}, afterRun = () => {},
 } = {}) {
   const calls = [];
   const note = (name) => (...args) => { calls.push([name, ...args]); };
@@ -38,6 +38,7 @@ function loadRole({
       if (unless()) return RunRequest.STOOD_DOWN;
       if (operatorStopped) return RunRequest.OPERATOR_STOPPED;
       if (superseded) return RunRequest.SUPERSEDED;
+      if (restoreUnfinished) return RunRequest.RESTORE_UNFINISHED;
       reconciler.committed = [id];
       afterRun();
       return RunRequest.WRITTEN;
@@ -63,6 +64,7 @@ function loadRole({
     }),
     patchFolder: sinon.spy(async (id, fields) => { note('patch')(id, fields); return { status: 'success' }; }),
     folderConfig: sinon.stub().resolves(folder),
+    restoreHolds: sinon.stub().resolves(restoreUnfinished),
     FOLDER_TYPE_SETTLE_MS: 60_000,
   };
   const bus = {
@@ -170,7 +172,20 @@ describe('primaryRole', () => {
 
       expect(t.calls.filter(([name]) => name === 'folder')).to.deep.equal([['folder', FOLDER, 'sendreceive'], ['folder', FOLDER, 'receiveonly']]);
       expect(t.roleEvents().at(-1)).to.deep.equal({
-        identifier: APP, from: 'promoting', to: 'standby', reason: 'its operator lock could not be read',
+        identifier: APP, from: 'promoting', to: 'standby', reason: 'its operator lock or restore record could not be read',
+      });
+    });
+
+    it('makes the folder receive again when an unfinished restore holds the component', async () => {
+      const t = loadRole({ restoreUnfinished: true });
+
+      expect(t.role.promote(APP, FOLDER)).to.equal(true);
+      await t.role.whenSettled(APP);
+
+      expect(t.calls.filter(([name]) => name === 'folder')).to.deep.equal([['folder', FOLDER, 'sendreceive'], ['folder', FOLDER, 'receiveonly']]);
+      expect(t.reconciler.committed).to.deep.equal([]);
+      expect(t.roleEvents().at(-1)).to.deep.equal({
+        identifier: APP, from: 'promoting', to: 'standby', reason: 'a restore of its data did not finish',
       });
     });
 
@@ -401,7 +416,7 @@ describe('primaryRole', () => {
     it('keeps the folder of the primary running here sending', async () => {
       const t = loadRole({ primary: true });
 
-      await t.role.holdAsPrimary(APP, FOLDER);
+      await t.role.holdAsPrimary(APP, FOLDER, { appName: 'n8napp' });
 
       expect(t.calls).to.deep.equal([['folder', FOLDER, 'sendreceive']]);
     });
@@ -438,7 +453,7 @@ describe('primaryRole', () => {
     it('records running for the primary running here', async () => {
       const t = loadRole({ primary: true });
 
-      await t.role.holdAsPrimary(APP, FOLDER);
+      await t.role.holdAsPrimary(APP, FOLDER, { appName: 'n8napp' });
 
       sinon.assert.calledOnceWithExactly(t.reconciler.adoptControllerDesired, APP, 'running', 'masterSlave primary');
       sinon.assert.calledWith(t.bus.count, 'masterSlave:decision', APP, 'adopted');
@@ -457,7 +472,7 @@ describe('primaryRole', () => {
       const t = loadRole({ primary: true });
       t.reconciler.adoptControllerDesired.resolves(false);
 
-      await t.role.holdAsPrimary(APP, FOLDER);
+      await t.role.holdAsPrimary(APP, FOLDER, { appName: 'n8napp' });
 
       sinon.assert.neverCalledWith(t.bus.count, 'masterSlave:decision', APP, 'adopted');
     });
@@ -466,10 +481,36 @@ describe('primaryRole', () => {
       const t = loadRole({ primary: true });
       t.reconciler.hasControllerOpinion.returns(true);
 
-      await t.role.holdAsPrimary(APP, FOLDER);
+      await t.role.holdAsPrimary(APP, FOLDER, { appName: 'n8napp' });
 
       sinon.assert.calledWith(t.reconciler.hasControllerOpinion, APP);
       sinon.assert.notCalled(t.reconciler.adoptControllerDesired);
+    });
+
+    // A node is the primary only while its recorded intent is running. One with
+    // another recorded - a failed restore's stop, an unsafe mount's - must not
+    // have its folder made to send, whatever its container is doing.
+    it('writes nothing for a component whose recorded intent is stopped', async () => {
+      const t = loadRole({ primary: false });
+      t.reconciler.hasControllerOpinion.returns(true);
+
+      await t.role.holdAsPrimary(APP, FOLDER, { appName: 'n8napp' });
+
+      expect(t.calls).to.deep.equal([]);
+    });
+
+    ['backup', 'restore'].forEach((operation) => {
+      it(`writes nothing while a ${operation} holds the app`, async () => {
+        const t = loadRole({ primary: true });
+        operationRegistry.acquire('n8napp', operation, 'test');
+        try {
+          await t.role.holdAsPrimary(APP, FOLDER, { appName: 'n8napp' });
+        } finally {
+          operationRegistry.clear();
+        }
+
+        expect(t.calls).to.deep.equal([]);
+      });
     });
 
     // The adoption records what the container shows, so a folder that cannot be
@@ -477,7 +518,7 @@ describe('primaryRole', () => {
     it('asks the adoption for the primary when its folder cannot be made to send', async () => {
       const t = loadRole({ primary: true, changeType: () => Promise.resolve(false) });
 
-      await t.role.holdAsPrimary(APP, FOLDER);
+      await t.role.holdAsPrimary(APP, FOLDER, { appName: 'n8napp' });
 
       expect(t.calls.filter(([name]) => name === 'folder'), 'the canary: the folder write was asked').to.deep.equal([['folder', FOLDER, 'sendreceive']]);
       sinon.assert.calledOnceWithExactly(t.reconciler.adoptControllerDesired, APP, 'running', 'masterSlave primary');
@@ -491,7 +532,7 @@ describe('primaryRole', () => {
         await new Promise((resolve) => { setImmediate(resolve); });
         expect(t.role.inTransition(APP), 'fixture: a promotion is in progress').to.equal('promoting');
 
-        await t.role[hold](APP, FOLDER);
+        await t.role[hold](APP, FOLDER, { appName: 'n8napp' });
 
         expect(t.calls.filter(([name]) => name === 'folder')).to.deep.equal([['folder', FOLDER, 'sendreceive']]);
         sinon.assert.notCalled(t.reconciler.adoptControllerDesired);
@@ -547,6 +588,16 @@ describe('primaryRole', () => {
       await t.role.holdAsStandby(APP, FOLDER);
 
       expect(t.calls).to.deep.equal([]);
+    });
+
+    it('stays paused, sending nothing, while an unfinished restore holds the component', async () => {
+      const t = loadRole({ folder: PAUSED_SENDING, restoreUnfinished: true });
+
+      await t.role.holdAsStandby(APP, FOLDER, { othersHold: async () => PeerComponent.NOT_RUNNING, appName: 'n8napp' });
+
+      expect(t.calls.filter((c) => c[0] === 'patch' || c[0] === 'folder' || c[0] === 'setRunningUnlessOperatorStopped')).to.deep.equal([]);
+      expect(returned(t)).to.deep.equal([]);
+      sinon.assert.calledWith(t.bus.count, 'primaryRole:returned', APP, 'restoreUnfinished');
     });
 
     it('stays paused when the caller does not name its app', async () => {

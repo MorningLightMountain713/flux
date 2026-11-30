@@ -218,7 +218,7 @@ describe('activeStandbyElection', () => {
       await activeStandbyElection.electionPass();
 
       sinon.assert.notCalled(primaryRole.standDown);
-      sinon.assert.calledOnceWithExactly(primaryRole.holdAsPrimary, identifier, deployment.getComponent('n8n').syncFolderId);
+      sinon.assert.calledOnceWithExactly(primaryRole.holdAsPrimary, identifier, deployment.getComponent('n8n').syncFolderId, { appName: 'n8napp' });
     });
 
     // The election's decisions are otherwise only observable as side effects on docker and

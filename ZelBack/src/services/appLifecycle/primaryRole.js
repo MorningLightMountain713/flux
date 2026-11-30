@@ -242,16 +242,18 @@ async function adopt(identifier, state, reason) {
  * the adoption is asked for all the same: it records what the container shows.
  * @param {string} identifier `<component>_<app>`
  * @param {string} appId Syncthing folder id
+ * @param {object} options
+ * @param {string} options.appName The app the component belongs to.
  * @returns {Promise<void>}
  */
-async function holdAsPrimary(identifier, appId) {
+async function holdAsPrimary(identifier, appId, { appName }) {
   if (changes.get(identifier)) return;
   // This node is the primary only while its recorded intent is running; with
   // another recorded (a failed restore's, an unsafe mount's), it is not, and its
   // folder must not send. A backup or restore holds the folder, which alone may
   // resume it.
   if (appReconciler.hasControllerOpinion(identifier) && !isPrimary(identifier)) return;
-  if (heldByOperation(identifier)) return;
+  if (heldByOperation(appName)) return;
   await syncthingFolderWrites.changeSyncthingFolderType(appId, 'sendreceive');
   await adopt(identifier, 'running', 'masterSlave primary');
 }

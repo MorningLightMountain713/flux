@@ -742,7 +742,7 @@ async function decideNamed({
   }
   for (const member of members.filter((each) => runningIdentifiers.includes(each.identifier))) {
     // eslint-disable-next-line no-await-in-loop
-    await primaryRole.holdAsPrimary(member.identifier, member.folderId);
+    await primaryRole.holdAsPrimary(member.identifier, member.folderId, { appName });
   }
   await startMissingMembers(appName, members, runningIdentifiers, { othersHold, namedPrimary: true });
 }
