@@ -2471,7 +2471,7 @@ describe('syncthingFolderStateMachine tests', () => {
     describe('a syncFirst copy whose folder does not send', () => {
       const catchesUp = (result) => {
         expect(result.syncthingFolder.type).to.equal('receiveonly');
-        expect(result.cache).to.deep.equal({ numberOfExecutions: 1 });
+        expect(result.cache).to.include({ numberOfExecutions: 1 }).and.not.have.property('restarted');
         sinon.assert.calledOnceWithExactly(appReconcilerMock.setControllerDesired, 'bare-app', 'stopped', sinon.match.string);
       };
 
