@@ -16,6 +16,7 @@ const benchmarkService = require('../../ZelBack/src/services/benchmarkService');
 const networkStateService = require('../../ZelBack/src/services/networkStateService');
 const fluxNetworkHelper = require('../../ZelBack/src/services/fluxNetworkHelper');
 const geolocationService = require('../../ZelBack/src/services/geolocationService');
+const spawnerControl = require('../../ZelBack/src/services/utils/spawnerControl');
 const fluxNetworkMonitor = require('../../ZelBack/src/services/fluxNetworkMonitor');
 const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 const fluxnodeAddressRecord = require('../../ZelBack/src/services/fluxnodeAddressRecord');
@@ -41,6 +42,9 @@ describe('fluxNetworkMonitor tests', () => {
   beforeEach(() => {
     fluxNetworkMonitor.resetForTests();
     sinon.stub(geolocationService, 'setNodeGeolocation').resolves();
+    // a move stops the spawner until the node is located at its new address
+    sinon.stub(geolocationService, 'getNodeGeolocation').resolves(null);
+    sinon.stub(spawnerControl, 'setMoveDue').resolves();
   });
 
   describe('checkMyFluxAvailability tests', () => {

@@ -14,6 +14,9 @@ const geolocationService = require('./geolocationService');
 const daemonStatus = require('./daemonService/daemonStatus');
 const nodeConfirmationService = require('./nodeConfirmationService');
 const fluxEventBus = require('./utils/fluxEventBus');
+const spawnerControl = require('./utils/spawnerControl');
+const publicPorts = require('./utils/publicPorts');
+const ufw = require('./utils/ufw');
 const { peerManager } = require('./utils/peerState');
 const daemonServiceFluxnodeRpcs = require('./daemonService/daemonServiceFluxnodeRpcs');
 const {
@@ -423,11 +426,46 @@ async function confirmOwnAddress(record) {
  * peers: it is asked first, so nothing below can delay it. The move is settled once
  * the chain lists the new address and every app has been handled. Runs only on the
  * own-address queue.
+ *
+ * The spawner is stopped while the move has apps or a geolocation to handle,
+ * between the move's passes as well as during them, and starts again once both
+ * are handled: a decision taken meanwhile would be taken at the place the node
+ * left.
  * @returns {Promise<void>}
  */
 async function reconcileOwnMove() {
   const record = await ownAddressRepository.read();
-  if (!record?.movedFrom || !record.movedAt || record.settledAt === record.movedAt) return;
+  if (!record?.movedFrom || !record.movedAt || record.settledAt === record.movedAt) {
+    await spawnerControl.setMoveDue(false);
+    return;
+  }
+  if (placementDue(record)) await spawnerControl.setMoveDue(true);
+  try {
+    await reconcileMoveSteps(record);
+  } finally {
+    // what the pass left: the spawner stays stopped until the move's apps and
+    // geolocation are handled, which a later pass finishes
+    await spawnerControl.setMoveDue(placementDue(await ownAddressRepository.read().catch(() => record)));
+  }
+}
+
+/**
+ * Whether a move still has apps or a geolocation to handle, which decide where
+ * the node may take new apps.
+ * @param {object|null} record This node's own address record.
+ * @returns {boolean}
+ */
+function placementDue(record) {
+  return Boolean(record?.movedFrom && record.movedAt && record.settledAt !== record.movedAt && record.ipChanged
+    && (record.appsHandledAt !== record.movedAt || record.geolocatedAt !== record.movedAt));
+}
+
+/**
+ * One pass over an unsettled move's steps.
+ * @param {object} record This node's own address record.
+ * @returns {Promise<void>}
+ */
+async function reconcileMoveSteps(record) {
   const {
     socketAddress: to, movedFrom: from, movedAt, ipChanged, announce,
   } = record;
@@ -462,14 +500,20 @@ async function reconcileOwnMove() {
     if (appsHandled) await ownAddressRepository.update({ appsHandledAt: movedAt });
     else log.warn(`own address - not every app was handled for the move to ${to}; the next pass handles the rest`);
   }
-  if (ipChanged && record.geolocatedAt !== movedAt) {
-    // Update geolocation service to track IP change and update static IP status
-    geolocationService.setNodeGeolocation();
-    await ownAddressRepository.update({ geolocatedAt: movedAt });
+  let geolocated = !ipChanged || record.geolocatedAt === movedAt;
+  if (!geolocated) {
+    await geolocationService.setNodeGeolocation();
+    // The lookup reports no failure of its own: the node is located once what it
+    // holds is for this address. Until then the spawner waits, and the next pass
+    // asks again.
+    const located = await geolocationService.getNodeGeolocation().catch(() => null);
+    geolocated = located?.ip === ip;
+    if (geolocated) await ownAddressRepository.update({ geolocatedAt: movedAt });
+    else log.warn(`own address - the geolocation of ${ip} is not known yet; the next pass asks again`);
   }
-  // Settled only once its apps are handled too: a settled move is not reconciled
-  // again.
-  if (confirmed && appsHandled) await ownAddressRepository.update({ settledAt: movedAt });
+  // Settled only once its apps are handled and it is located: a settled move is
+  // not reconciled again.
+  if (confirmed && appsHandled && geolocated) await ownAddressRepository.update({ settledAt: movedAt });
 }
 
 // Work on this node's own address, one piece at a time in the order it came.
@@ -658,6 +702,53 @@ function requestOwnMoveReconcile() {
   return serialiseOwnAddressWork(reconcileOwnMove);
 }
 
+/**
+ * The ports behind one API port: the UI's, the API's, HTTPS and syncthing's.
+ * @param {number} apiPort
+ * @returns {number[]}
+ */
+function portsOfApiPort(apiPort) {
+  return [apiPort - 1, apiPort, apiPort + 1, apiPort + 2];
+}
+
+/**
+ * What a change of the proxy's ports does to the firewall.
+ * @param {{apiPort: number, alsoServing: number[]}} ports
+ * @param {{apiPort: number, alsoServing: number[]}|null} previous
+ * @returns {{open: number[], close: number[]}}
+ */
+function firewallChanges({ apiPort, alsoServing }, previous) {
+  const served = [apiPort, ...alsoServing].flatMap(portsOfApiPort);
+  const before = previous ? [previous.apiPort, ...previous.alsoServing].flatMap(portsOfApiPort) : [];
+  return {
+    open: served.filter((port) => !before.includes(port)),
+    close: before.filter((port) => !served.includes(port)),
+  };
+}
+
+/**
+ * Follows the ports the proxy serves. Each one served is open in the firewall, a
+ * port kept through a move included, and a port no longer served is closed. A new
+ * API port drops the peers this node dialled, so they meet it at the new port, and
+ * takes the new address, which runs the own-address move.
+ * @param {{apiPort: number, alsoServing: number[]}} ports
+ * @param {{apiPort: number, alsoServing: number[]}|null} previous - the ports
+ *   before this change, null at the first
+ * @returns {Promise<void>}
+ */
+async function followPublicPorts({ apiPort, alsoServing }, previous) {
+  if (await ufw.isFirewallActive()) {
+    const { open, close } = firewallChanges({ apiPort, alsoServing }, previous);
+    await Promise.all(open.map((port) => fluxNetworkHelper.allowPort(port)));
+    await Promise.all(close.map((port) => fluxNetworkHelper.deleteAllowPortRule(port)));
+  }
+  if (apiPort === previous?.apiPort) return;
+  log.info(`own address - the proxy now serves the API on ${apiPort}`);
+  peerManager.dropOutboundConnections();
+  const known = fluxNetworkHelper.getKnownLocalSocketAddress();
+  if (known) fluxNetworkHelper.setLocalSocketAddress(`${extractIp(known)}:${apiPort}`);
+}
+
 // The listener watching this node's own address, while one is, and the node list
 // listener that finishes a move.
 let ownAddressListener = null;
@@ -665,7 +756,8 @@ let stopListUpdates = null;
 
 /**
  * Acts on every change of this node's own address from here on, and on the one it
- * already knows, and reconciles a move on each node list refresh. Watches once
+ * already knows, reconciles a move on each node list refresh, and follows the
+ * proxy's ports. Watches once
  * however often it is called: a boot that is run again does not add a second
  * watcher.
  * @returns {function(): void} Stops the watch.
@@ -675,11 +767,13 @@ function startOwnAddressWatch() {
     ownAddressListener = (address) => { handleOwnAddress(address); };
     fluxNetworkHelper.onLocalSocketAddressChange(ownAddressListener);
     stopListUpdates = networkStateService.onUpdated(requestOwnMoveReconcile);
+    publicPorts.onChange(followPublicPorts);
     const known = fluxNetworkHelper.getKnownLocalSocketAddress();
     if (known) handleOwnAddress(known);
   }
   return () => {
     if (ownAddressListener) fluxNetworkHelper.offLocalSocketAddressChange(ownAddressListener);
+    publicPorts.offChange(followPublicPorts);
     ownAddressListener = null;
     if (stopListUpdates) stopListUpdates();
     stopListUpdates = null;
@@ -1327,6 +1421,8 @@ module.exports = {
   setOnOwnAddressMoved,
   setOnFormerAddressReleased,
   startOwnAddressWatch,
+  firewallChanges,
+  followPublicPorts,
   checkMyFluxAvailability,
   onPeerConnected,
   checkDeterministicNodesCollisions,

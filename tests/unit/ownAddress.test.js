@@ -18,6 +18,9 @@ const ownAddressRepository = require('../../ZelBack/src/services/appDatabase/own
 const nodeConfirmationService = require('../../ZelBack/src/services/nodeConfirmationService');
 const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
+const spawnerControl = require('../../ZelBack/src/services/utils/spawnerControl');
+const ufw = require('../../ZelBack/src/services/utils/ufw');
+const { peerManager } = require('../../ZelBack/src/services/utils/peerState');
 const { stubHostedInstances, installedRecord } = require('./fixtures/appRecords');
 const { requireMongo } = require('./dbTestHelper');
 
@@ -53,6 +56,12 @@ describe('fluxNetworkHelper own address tests', () => {
     sinon.stub(registryManager, 'appLocation').resolves([]);
     sinon.stub(daemonServiceFluxnodeRpcs, 'getFluxNodeStatus').resolves({ status: 'error' });
     sinon.stub(geolocationService, 'setNodeGeolocation');
+    // the lookup finds the address the record holds unless a case says
+    sinon.stub(geolocationService, 'getNodeGeolocation').callsFake(async () => {
+      const own = await records.findOne({ _id: 'own' });
+      return own?.socketAddress ? { ip: own.socketAddress.split(':')[0] } : null;
+    });
+    sinon.stub(spawnerControl, 'setMoveDue').resolves();
     sinon.stub(serviceHelper, 'axiosGet').rejects(new Error('unreachable'));
     // the peers asked whether a Flux node is at an address: none finds one unless a case says
     serviceHelper.axiosGet.withArgs(sinon.match(/\/flux\/checkfluxavailability/)).resolves({ data: { status: 'error' } });
@@ -487,6 +496,40 @@ describe('fluxNetworkHelper own address tests', () => {
       expect((await fullRecord()).appsHandledAt).to.equal(movedAt);
     });
 
+    // A decision taken while a move has apps or a geolocation to handle would be
+    // taken at the place the node left.
+    describe('the spawner during a move', () => {
+      it('stays stopped until the node is located at its new address, and the move settles only then', async () => {
+        configure('198.51.100.91');
+        await adopt('198.51.100.91:16127');
+        daemonServiceFluxnodeRpcs.getFluxNodeStatus.resolves({ status: 'success', data: { ip: '198.51.100.92' } });
+        geolocationService.getNodeGeolocation.resolves({ ip: '198.51.100.91' });
+
+        await fluxNetworkMonitor.handleOwnAddress('198.51.100.92:16127');
+
+        sinon.assert.calledWith(spawnerControl.setMoveDue, true);
+        expect(spawnerControl.setMoveDue.lastCall.args, 'stopped between passes').to.deep.equal([true]);
+        expect((await fullRecord()).settledAt, 'settled while located at the old address').to.equal(null);
+
+        geolocationService.getNodeGeolocation.resolves({ ip: '198.51.100.92' });
+        await pass('198.51.100.92:16127');
+
+        const { movedAt, settledAt, geolocatedAt } = await fullRecord();
+        expect(geolocatedAt).to.equal(movedAt);
+        expect(settledAt).to.equal(movedAt);
+        expect(spawnerControl.setMoveDue.lastCall.args, 'started once the move is handled').to.deep.equal([false]);
+      });
+
+      it('is not stopped for a move of the port alone', async () => {
+        configure('198.51.100.93');
+        await adopt('198.51.100.93:16127');
+
+        await fluxNetworkMonitor.handleOwnAddress('198.51.100.93:16157');
+
+        sinon.assert.neverCalledWith(spawnerControl.setMoveDue, true);
+      });
+    });
+
     describe('the apps a move handles', () => {
       const STATIC = { name: 'needsfixedip', staticIp: true };
       const handledAt = async () => (await fullRecord()).appsHandledAt;
@@ -687,6 +730,57 @@ describe('fluxNetworkHelper own address tests', () => {
       sinon.assert.notCalled(restarted);
       expect((await fullRecord()).ipChangeHeights).to.deep.equal([]);
       sinon.assert.calledOnce(moved);
+    });
+  });
+
+  // The proxy publishes the ports it serves; the node follows them.
+  describe('the proxy\'s ports', () => {
+    it('opens what the proxy serves and closes what it no longer serves', () => {
+      expect(fluxNetworkMonitor.firewallChanges({ apiPort: 16_137, alsoServing: [16_127] }, { apiPort: 16_127, alsoServing: [] }))
+        .to.deep.equal({ open: [16_136, 16_137, 16_138, 16_139], close: [] });
+      expect(fluxNetworkMonitor.firewallChanges({ apiPort: 16_137, alsoServing: [] }, { apiPort: 16_137, alsoServing: [16_127] }))
+        .to.deep.equal({ open: [], close: [16_126, 16_127, 16_128, 16_129] });
+      expect(fluxNetworkMonitor.firewallChanges({ apiPort: 16_127, alsoServing: [] }, null))
+        .to.deep.equal({ open: [16_126, 16_127, 16_128, 16_129], close: [] });
+    });
+
+    describe('followPublicPorts', () => {
+      beforeEach(() => {
+        sinon.stub(ufw, 'isFirewallActive').resolves(true);
+        sinon.stub(fluxNetworkHelper, 'allowPort').resolves({ status: 'success' });
+        sinon.stub(fluxNetworkHelper, 'deleteAllowPortRule').resolves({ status: 'success' });
+        sinon.stub(peerManager, 'dropOutboundConnections');
+      });
+
+      it('takes a new API port as this node\'s address, dropping the peers it dialled', async () => {
+        fluxNetworkHelper.setLocalSocketAddress('198.51.100.95:16127');
+
+        await fluxNetworkMonitor.followPublicPorts({ apiPort: 16_137, alsoServing: [16_127] }, { apiPort: 16_127, alsoServing: [] });
+
+        expect(fluxNetworkHelper.getKnownLocalSocketAddress()).to.equal('198.51.100.95:16137');
+        sinon.assert.calledOnce(peerManager.dropOutboundConnections);
+        expect(fluxNetworkHelper.allowPort.getCalls().map((call) => call.args[0])).to.have.members([16_136, 16_137, 16_138, 16_139]);
+        sinon.assert.notCalled(fluxNetworkHelper.deleteAllowPortRule);
+      });
+
+      it('moves nothing when the API port is the same', async () => {
+        fluxNetworkHelper.setLocalSocketAddress('198.51.100.96:16137');
+
+        await fluxNetworkMonitor.followPublicPorts({ apiPort: 16_137, alsoServing: [] }, { apiPort: 16_137, alsoServing: [16_127] });
+
+        expect(fluxNetworkHelper.getKnownLocalSocketAddress()).to.equal('198.51.100.96:16137');
+        sinon.assert.notCalled(peerManager.dropOutboundConnections);
+        expect(fluxNetworkHelper.deleteAllowPortRule.getCalls().map((call) => call.args[0])).to.have.members([16_126, 16_127, 16_128, 16_129]);
+      });
+
+      it('touches no firewall that is not active', async () => {
+        ufw.isFirewallActive.resolves(false);
+
+        await fluxNetworkMonitor.followPublicPorts({ apiPort: 16_137, alsoServing: [] }, null);
+
+        sinon.assert.notCalled(fluxNetworkHelper.allowPort);
+        sinon.assert.notCalled(fluxNetworkHelper.deleteAllowPortRule);
+      });
     });
   });
 
