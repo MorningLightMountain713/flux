@@ -1,3 +1,4 @@
+// fleet: 3
 import {
   describe, it, before, afterEach,
 } from 'mocha';
@@ -10,7 +11,7 @@ import { hold, releaseAll } from '../framework/packet-hold.js';
 import { REGISTRY_ALIAS, REGISTRY_PORT } from '../framework/subnet-config.js';
 import { setNodeStatus, clearNodeStatus } from '../framework/daemon-control.js';
 import { waitForAppRemoved } from '../framework/wait.js';
-import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
+import { bootAndPeer, seedSpawnerApp, pinnedTo } from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -61,7 +62,7 @@ describe('an image pull that stalls fails, and a node out of service stops one',
     await pushTestApp(appName, 'v1', 'testapp', { padBytes });
     const from = subject().getLastEventId();
     await subject().holdCheckpoint(BEFORE_PULL, appName);
-    await seedSpawnerApp(env, await buildSeedableTestApp({ name: appName, instances: 1 }), [SUBJECT]);
+    await seedSpawnerApp(env, await buildSeedableTestApp({ name: appName, instances: 1, nodes: pinnedTo([SUBJECT]) }), [SUBJECT]);
     await subject().waitForEvent('checkpoint:held', (d) => d.name === BEFORE_PULL && d.key === appName, HELD_MS, { afterId: from });
   }
 
@@ -111,10 +112,16 @@ describe('an image pull that stalls fails, and a node out of service stops one',
     await heldBeforePull(appName);
     const mark = subject().getLastEventId();
     await downloading(appName, mark);
+    const silentFrom = Date.now();
     await hold(subject(), { from: registryIp, sport: REGISTRY_PORT, syn: false });
 
     await subject().waitForEvent('image:pullStalled', (d) => d.repoTag?.includes(appName), REMOVED_MS, { afterId: mark });
-    await waitForAppRemoved(subject(), appName, REMOVED_MS, { afterId: mark });
+    expect(Date.now() - silentFrom, 'the pull failed only after its stall window').to.be.at.least(PULL_STALL_MS);
+    // A stall is the registry not delivering, a condition of this node: the install
+    // is deferred, its cleanup done before it answers, and the spawner asks again
+    // later.
+    const outcome = await subject().waitForEvent('app:installOutcome', (d) => d.name === appName, REMOVED_MS, { afterId: mark });
+    expect(outcome.data.outcome, 'the install of a pull that stalled').to.equal('deferred');
     await leftNothing(appName);
   });
 
