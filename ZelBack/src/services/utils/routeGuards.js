@@ -162,7 +162,8 @@ function everyRequest() {
  * @returns {Function} express middleware
  */
 function limitConcurrent(maxConcurrent, busyMessage, { limited = everyRequest, perCaller = maxConcurrent } = {}) {
-  const places = new AsyncLock(maxConcurrent);
+  // A place is held as long as its response takes, so it has no hold limit.
+  const places = new AsyncLock(maxConcurrent, { maxHoldMs: 0 });
   const placesByCaller = new Map();
 
   // Named for what the route table shows: routeWiring.test.js finds the limit in
@@ -177,10 +178,10 @@ function limitConcurrent(maxConcurrent, busyMessage, { limited = everyRequest, p
     if (callerHolds >= perCaller) {
       return serviceUnavailable(res, `${busyMessage} for one caller`, BUSY_RETRY_AFTER_SECONDS);
     }
-    places.register();
+    const release = places.tryAcquire({ label: 'request' });
     placesByCaller.set(caller, callerHolds + 1);
     res.once('close', function releasePlace() {
-      places.disable();
+      release();
       const left = placesByCaller.get(caller) - 1;
       if (left > 0) placesByCaller.set(caller, left);
       else placesByCaller.delete(caller);
