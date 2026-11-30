@@ -12,6 +12,7 @@ describe('imageReaper tests', () => {
   let images;
   let containers;
   let removed;
+  let imageCacheRetention;
 
   const OWN = 'ghcr.io/runonflux/flux-volume-tools:v1.7.0';
   const OWN_ID = 'sha256:own-amd64';
@@ -27,12 +28,15 @@ describe('imageReaper tests', () => {
       dockerListContainers: sinon.stub().callsFake(async () => containers),
       appDockerImageRemove: sinon.stub().callsFake(async (reference) => { removed.push(reference); }),
     };
+    // no image cache pin holds an image unless a case says so
+    imageCacheRetention = { shouldRetainImage: sinon.stub().resolves(false) };
     imageReaper = proxyquire('../../ZelBack/src/services/appLifecycle/imageReaper', {
       config: asConfig({ fluxapps: { volumeOperations: { image: OWN, imageIds: { amd64: OWN_ID, arm64: 'sha256:own-arm64' }, indexId: 'sha256:own-index' } } }),
       '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
       '../dockerService': dockerService,
       '../utils/operationRegistry': operationRegistry,
       '../utils/fluxEventBus': { publish: sinon.stub() },
+      './imageCacheRetention': imageCacheRetention,
     });
   });
 
@@ -42,6 +46,19 @@ describe('imageReaper tests', () => {
   });
 
   describe('every image on the node', () => {
+    it('keeps an image a cache pin holds by any of its tags', async () => {
+      images = [
+        { Id: 'sha256:a', RepoTags: ['org/a:1', 'org/a:latest'] },
+        { Id: 'sha256:c', RepoTags: ['org/c:1'] },
+      ];
+      imageCacheRetention.shouldRetainImage.withArgs('org/a:latest').resolves(true);
+
+      const outcome = await imageReaper.pruneUnusedImages();
+
+      expect(removed).to.deep.equal(['org/c:1']);
+      expect(outcome).to.include({ removed: 1, kept: 1 });
+    });
+
     it('removes a tagged image nothing uses by each of its tags, and an untagged one by its id', async () => {
       images = [
         { Id: 'sha256:a', RepoTags: ['org/a:1', 'org/a:latest'] },
