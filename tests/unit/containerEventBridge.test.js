@@ -43,7 +43,7 @@ describe('containerEventBridge', () => {
       // a bare object would define.
       globalState: resetGlobalState(),
       capabilities: capabilityStub({ bootReconcileDecided: true }),
-      appsRuntimeState: { recordExit: sinon.stub().resolves() },
+      appsRuntimeState: { recordExit: sinon.stub().resolves(), recordStopRequested: sinon.stub().resolves() },
       appReconciler: {
         enqueueComponent: sinon.stub(),
         enqueueAll: sinon.stub().resolves(),
@@ -175,6 +175,41 @@ describe('containerEventBridge', () => {
   // rm -f under us) whose vanish the reconciler must discover NOW — the die often
   // races the rm window ("exists but stopped") and without destroy the vanish waits
   // for a paced retry or the hourly sweep.
+  // What tells a run that was stopped from one that died: both can exit 137.
+  describe('stop', () => {
+    const stopEvent = (name, extra = {}) => ({
+      Action: 'stop', time: 1_760_000_000, timeNano: '1760000000123456789', Actor: { Attributes: { name } }, ...extra,
+    });
+
+    it('records the request on the component, at Docker\'s time', async () => {
+      await containerEventBridge.handleContainerEvent(stopEvent('fluxwww_app'));
+
+      sinon.assert.calledOnceWithExactly(stubs.appsRuntimeState.recordStopRequested, 'www_app', 1_760_000_000_123);
+      sinon.assert.notCalled(stubs.appReconciler.enqueueComponent);
+    });
+
+    it('records it at the second Docker gives when it gives no nanoseconds', async () => {
+      await containerEventBridge.handleContainerEvent(stopEvent('fluxwww_app', { timeNano: undefined }));
+
+      sinon.assert.calledOnceWithExactly(stubs.appsRuntimeState.recordStopRequested, 'www_app', 1_760_000_000_000);
+    });
+
+    it('records a stop a deliberate teardown asked for', async () => {
+      operationRegistry.acquire('fluxwww_app', 'removing', 'test');
+
+      await containerEventBridge.handleContainerEvent(stopEvent('fluxwww_app'));
+
+      sinon.assert.calledOnce(stubs.appsRuntimeState.recordStopRequested);
+    });
+
+    it('records nothing for a container that is not a flux one, or an event with no time', async () => {
+      await containerEventBridge.handleContainerEvent(stopEvent('some_other_container'));
+      await containerEventBridge.handleContainerEvent(stopEvent('fluxwww_app', { time: undefined, timeNano: undefined }));
+
+      sinon.assert.notCalled(stubs.appsRuntimeState.recordStopRequested);
+    });
+  });
+
   describe('destroy', () => {
     const destroyEvent = (name) => ({ Action: 'destroy', Actor: { Attributes: { name } } });
 
@@ -315,7 +350,7 @@ describe('containerEventBridge', () => {
 
       const { filters } = stubs.subscriptionOptions;
       expect(filters.type).to.have.members(['container', 'network']);
-      expect(filters.event).to.have.members(['die', 'destroy', 'start', 'health_status', 'disconnect']);
+      expect(filters.event).to.have.members(['die', 'stop', 'destroy', 'start', 'health_status', 'disconnect']);
       containerEventBridge.stop();
     });
 

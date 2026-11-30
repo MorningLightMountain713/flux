@@ -25,6 +25,11 @@ const appReconciler = require('./appReconciler');
 //                    this the die often races the rm window (container still listed,
 //                    "exists but stopped") and the vanish is only found by a paced
 //                    retry or the hourly sweep.
+//   stop          -> something asked Docker to stop a flux container: recorded on the
+//                    component at Docker's time, which is how the reconciler tells a
+//                    run that was stopped from one that died (both can exit 137).
+//                    Recorded whoever asked, a deliberate teardown included; a stop
+//                    missed while the stream was down is judged as a death.
 //   start         -> a container came up: can satisfy a dependsOn 'started' -> wake dependents.
 //   health_status -> reconcile the container AND its dependents; the reconciler reads the
 //                    authoritative .State.Health.Status from docker inspect and decides
@@ -117,6 +122,18 @@ function handleContainerDestroy(event, labelKeys) {
   appReconciler.enqueueComponent(identifier);
 }
 
+// Docker's own time for the request, so the reconciler compares it with the
+// container's StartedAt on one clock.
+async function handleContainerStop(event, labelKeys) {
+  const container = eventContainer(event);
+  if (!dockerService.isManagedContainer(container, labelKeys)) return;
+  const identifier = identifierFor(container, labelKeys);
+  if (!identifier) return;
+  const atMs = event.timeNano ? Math.floor(Number(event.timeNano) / 1e6) : Number(event.time) * 1000;
+  if (!Number.isFinite(atMs) || atMs <= 0) return;
+  await appsRuntimeState.recordStopRequested(identifier, atMs);
+}
+
 function handleContainerStart(event, labelKeys) {
   const container = eventContainer(event);
   if (!dockerService.isManagedContainer(container, labelKeys)) return;
@@ -185,6 +202,7 @@ async function handleContainerEvent(event) {
     return undefined;
   }
   if (action === 'die') return handleContainerDie(event, LABEL_KEYS);
+  if (action === 'stop') return handleContainerStop(event, LABEL_KEYS);
   if (action === 'destroy') return handleContainerDestroy(event, LABEL_KEYS);
   if (action === 'start') return handleContainerStart(event, LABEL_KEYS);
   if (action.startsWith('health_status')) return handleContainerHealth(event, LABEL_KEYS);
@@ -210,7 +228,7 @@ async function start({ onConnected = null, onDisconnected = null } = {}) {
   if (!subscription) {
     subscription = dockerEventStream.createDockerEventStream({
       label: 'containerEventBridge',
-      filters: { type: ['container', 'network'], event: ['die', 'destroy', 'start', 'health_status', 'disconnect'] },
+      filters: { type: ['container', 'network'], event: ['die', 'stop', 'destroy', 'start', 'health_status', 'disconnect'] },
       onEvent: handleContainerEvent,
       onReconnect,
       onConnected,
@@ -231,6 +249,7 @@ module.exports = {
   handleContainerEvent,
   handleContainerDie,
   handleContainerDestroy,
+  handleContainerStop,
   handleContainerStart,
   handleContainerHealth,
   handleNetworkDisconnect,

@@ -282,6 +282,9 @@ describe('appReconciler tests', () => {
         recordRestart: sinon.stub().resolves(),
         setStoppedByReconciler: sinon.stub().resolves(),
         recordExit: sinon.stub().resolves(),
+        // no stop asked of the container by default: an exit is judged as a death
+        stopRequestedSince: sinon.stub().resolves(false),
+        clearRestartLadder: sinon.stub().resolves(),
         getState: sinon.stub().resolves(null),
         setEverStarted: sinon.stub().resolves(),
         setSuccessfullyStarted: sinon.stub().resolves(),
@@ -1283,6 +1286,40 @@ describe('appReconciler tests', () => {
     // SIGTERM, which is the evidence a crash leaves. The resume must not read it:
     // an operation hold given back three times in a row otherwise climbs the
     // ladder to a rung that holds the app down for minutes.
+    // A stop that outlasts its timeout ends in SIGKILL: exit 137, the same as a kill
+    // nobody asked for. Docker's stop event is what tells them apart.
+    describe('a run something asked Docker to stop', () => {
+      const startedAt = '2026-06-12T08:00:00.000Z';
+      const stoppedRun = (extra = {}) => ({
+        State: {
+          Running: false, Status: 'exited', ExitCode: 137, StartedAt: startedAt, ...extra,
+        },
+      });
+
+      it('is not a death: its start clears the ladder before the wait is read', async () => {
+        stubs.dockerService.dockerContainerInspect.resolves(stoppedRun());
+        stubs.appsRuntimeState.stopRequestedSince.resolves(true);
+        await appReconciler.reconcile('www_app');
+        sinon.assert.calledWithExactly(stubs.appsRuntimeState.stopRequestedSince, 'www_app', Date.parse(startedAt));
+        sinon.assert.calledOnceWithExactly(stubs.appsRuntimeState.clearRestartLadder, 'www_app');
+        sinon.assert.callOrder(stubs.appsRuntimeState.clearRestartLadder, stubs.appsRuntimeState.restartWaitMs);
+        expect(stubs.dockerService.appDockerStart.calledOnce, 'started').to.be.true;
+      });
+
+      it('is a death when no stop was asked for', async () => {
+        stubs.dockerService.dockerContainerInspect.resolves(stoppedRun());
+        await appReconciler.reconcile('www_app');
+        sinon.assert.notCalled(stubs.appsRuntimeState.clearRestartLadder);
+      });
+
+      it('is a death when the kernel killed it for memory, whoever asked for a stop', async () => {
+        stubs.dockerService.dockerContainerInspect.resolves(stoppedRun({ OOMKilled: true }));
+        stubs.appsRuntimeState.stopRequestedSince.resolves(true);
+        await appReconciler.reconcile('www_app');
+        sinon.assert.notCalled(stubs.appsRuntimeState.clearRestartLadder);
+      });
+    });
+
     describe('a stop the reconciler made', () => {
       const exited143 = () => stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 143 } });
       const running = () => stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });

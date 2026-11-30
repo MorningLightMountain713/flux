@@ -1979,10 +1979,6 @@ async function reconcile(identifier) {
   const resumed = !!(priorRuntimeState && priorRuntimeState.stoppedByReconciler);
   // exitCode null is a container that has never run - an initial start, not a death.
   let proven = !!(priorRuntimeState && priorRuntimeState.hasSuccessfullyStarted);
-  // A run that ended because something asked Docker to stop it did not die, whatever
-  // its exit code (a stop that outlasts its timeout ends in SIGKILL, 137). The start
-  // after it is a deliberate start and, as an owner's start does, begins with a clear
-  // ladder. An OOM kill is a death whoever asked for a stop.
   // Docker's record of the run that ended proves the component ran here when it
   // lasted the proof window, whether or not a pass saw it running.
   if (!proven && actual.startedAt && actual.finishedAt && actual.finishedAt - actual.startedAt >= FIRST_RUN_PROOF_MS) {
@@ -1990,6 +1986,10 @@ async function reconcile(identifier) {
     proven = true;
     fluxEventBus.publish('reconciler:actuated', { identifier, action: 'firstRunProven' });
   }
+  // A run that ended because something asked Docker to stop it did not die, whatever
+  // its exit code (a stop that outlasts its timeout ends in SIGKILL, 137). The start
+  // after it is a deliberate start and, as an owner's start does, begins with a clear
+  // ladder. An OOM kill is a death whoever asked for a stop.
   const stopRequested = !actual.oomKilled && await appsRuntimeState.stopRequestedSince(identifier, actual.startedAt);
   if (stopRequested) await appsRuntimeState.clearRestartLadder(identifier);
   const crashed = !resumed && !stopRequested && (!!actual.oomKilled || (actual.exitCode !== null && actual.exitCode !== 0));
