@@ -22,7 +22,7 @@
 
 const log = require('../../lib/log');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
-const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
+const ownMessages = require('./ownMessages');
 const appRecords = require('../appDatabase/appRecords');
 
 // Released handleNodeSigtermMessage accepts a copy up to this old.
@@ -48,7 +48,7 @@ async function announceShutdown() {
       log.warn('releasedFleetSigterm - no local address, fluxnodesigterm not sent');
       return false;
     }
-    await fluxCommunicationMessagesSender.broadcastMessageToAll({
+    await ownMessages.announce({
       type: 'fluxnodesigterm',
       version: 1,
       ip,

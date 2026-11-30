@@ -45,7 +45,7 @@ describe('peerNotification tests', () => {
   let resolveRegisteredStub;
   let listInstalledAppsStub;
   let listInstalledIdentitiesStub;
-  let broadcastAllStub;
+  let announceStub;
   let drainingAppsMap;
   let meshFieldsStub;
   let announceKeptStub;
@@ -74,25 +74,11 @@ describe('peerNotification tests', () => {
       onOwnMoveUnderwayChange: sinon.stub(),
     },
     '../networkStateService': { onUpdated: sinon.stub() },
-    '../utils/nodeSigner': {
-      nodeSigner: sinon.stub().resolves({
-        pubKey: '0474eb4690689bb408139249eda7f361b7881c4254ccbe303d3b4d58c2b48897d0f070b44944941998551f9ea0e1befd96f13adf171c07c885e62d0c2af56d3dab',
-        sign: () => 'signature',
-      }),
-    },
     '../geolocationService': {
       isStaticIP: sinon.stub().returns(true),
     },
-    '../fluxCommunicationMessagesSender': {
-      broadcastMessageToOutgoing: sinon.stub().resolves(),
-      broadcastMessageToIncoming: sinon.stub().resolves(),
-      broadcastMessageToAll: broadcastAllStub,
-    },
-    './messageStore': {
-      releaseInstallingClaims: sinon.stub().resolves({ released: 0 }),
-      storeAppStateEvent: sinon.stub().resolves(),
-      APP_STATE_EVENT_TYPES: { APPRUNNING: 'apprunning' },
-    },
+    // signs, records here as a peer records it, then sends
+    './ownMessages': { announce: announceStub },
     '../appMonitoring/appReconciler': {
       enqueueAll: enqueueAllStub,
       bootDrainingIds: sinon.stub().returns(['www_wedged']),
@@ -178,7 +164,9 @@ describe('peerNotification tests', () => {
     ]);
     // the installed set is the identity authority - docker is not consulted
     listInstalledIdentitiesStub = sinon.stub().resolves([]);
-    broadcastAllStub = sinon.stub().resolves();
+    announceStub = sinon.stub().callsFake(async (data) => ({
+      version: 1, timestamp: Date.now(), pubKey: '04own', signature: 'sig', data,
+    }));
     drainingAppsMap = new Map();
     meshFieldsStub = sinon.stub().resolves({ anchor: null, perApp: new Map() });
     announceKeptStub = sinon.stub().resolves();
@@ -195,7 +183,7 @@ describe('peerNotification tests', () => {
     // tells the network runs from that decision to its own message, and an announcement
     // naming the app inside that window claims a placement the node is giving up.
     describe('an app a broadcast removal is handing back', () => {
-      const announced = () => broadcastAllStub.firstCall.args[0].apps.map((app) => [app.name, app.replica ?? null]);
+      const announced = () => announceStub.firstCall.args[0].apps.map((app) => [app.name, app.replica ?? null]);
 
       afterEach(() => {
         departingApps.leave('app2');
@@ -267,7 +255,7 @@ describe('peerNotification tests', () => {
       } finally {
         clock.restore();
       }
-      expect(broadcastAllStub.called, 'a wedged pass withheld the announcement').to.equal(true);
+      expect(announceStub.called, 'a wedged pass withheld the announcement').to.equal(true);
       expect(logStub.warn.calledWithMatch(/still in flight: www_wedged/)).to.equal(true);
     });
 
@@ -280,7 +268,7 @@ describe('peerNotification tests', () => {
         departingApps.leave('app1');
       }
 
-      expect(broadcastAllStub.called, 'sent an announcement').to.equal(false);
+      expect(announceStub.called, 'sent an announcement').to.equal(false);
     });
 
     // THE ANNOUNCEMENT IS A CLAIM, NOT A HEALTH REPORT, and a whole snapshot: an app it
@@ -294,7 +282,7 @@ describe('peerNotification tests', () => {
 
       await peerNotification.checkAndNotifyPeersOfRunningApps();
 
-      const { apps } = broadcastAllStub.firstCall.args[0];
+      const { apps } = announceStub.firstCall.args[0];
       expect(apps.map((app) => app.name).sort(), 'released a seat it still holds').to.deep.equal(['app1', 'encapp']);
       expect(apps.find((app) => app.name === 'encapp').hash).to.equal(ENC_HASH);
       const [meshRows] = meshFieldsStub.firstCall.args;
@@ -314,27 +302,23 @@ describe('peerNotification tests', () => {
 
       await peerNotification.checkAndNotifyPeersOfRunningApps();
 
-      const [message] = broadcastAllStub.firstCall.args;
+      const [message] = announceStub.firstCall.args;
       expect(message.broadcastedAt, 'stamped at the send, so the message claims to be newer than it is').to.equal(1000);
     });
 
     it('while the announcements are held a cycle sends nothing and stores nothing, and the next cycle after the release announces', async () => {
-      const store = moduleStubs();
-      const storeEvent = store['./messageStore'].storeAppStateEvent;
-      peerNotification = proxyquire('../../ZelBack/src/services/appMessaging/peerNotification', store);
+      peerNotification = proxyquire('../../ZelBack/src/services/appMessaging/peerNotification', moduleStubs());
 
       peerNotification.holdAnnouncements('every peer is gone');
       peerNotification.holdAnnouncements('every peer is gone'); // said once
       await peerNotification.checkAndNotifyPeersOfRunningApps();
-      sinon.assert.notCalled(broadcastAllStub);
-      sinon.assert.notCalled(storeEvent);
+      sinon.assert.notCalled(announceStub);
       expect(logStub.info.getCalls().filter((c) => String(c.args[0]).includes('announcements held')).length).to.equal(1);
 
       peerNotification.releaseAnnouncements();
       peerNotification.releaseAnnouncements(); // said once
       await peerNotification.checkAndNotifyPeersOfRunningApps();
-      sinon.assert.calledOnce(broadcastAllStub);
-      sinon.assert.calledOnce(storeEvent);
+      sinon.assert.calledOnce(announceStub);
       expect(logStub.info.getCalls().filter((c) => String(c.args[0]).includes('announcements released')).length).to.equal(1);
     });
 
@@ -363,7 +347,7 @@ describe('peerNotification tests', () => {
       expect(views.get('app1').network.mesh).to.equal(true);
       expect(views.get('app1').instances).to.equal(3);
 
-      const broadcast = broadcastAllStub.firstCall.args[0];
+      const broadcast = announceStub.firstCall.args[0];
       expect(broadcast.meshAnchor).to.deep.equal(anchor);
       expect(broadcast.apps[0]).to.include({
         name: 'app1', meshCa: 'CA-PEM', meshVoucher: 'v-b64', meshPort: 16_230,
@@ -378,7 +362,7 @@ describe('peerNotification tests', () => {
       const { views } = meshHandover();
       expect(views.get('app1').network.mesh).to.equal(false);
 
-      const broadcast = broadcastAllStub.firstCall.args[0];
+      const broadcast = announceStub.firstCall.args[0];
       expect(broadcast).to.not.have.property('meshAnchor');
       expect(broadcast.apps[0]).to.not.have.property('meshCa');
     });
@@ -411,8 +395,8 @@ describe('peerNotification tests', () => {
       expect(view.componentNames()).to.deep.equal(['web']);
       meshHandover();
       // resolved app is broadcast by name+hash (presence, not the encrypted wrapper)
-      expect(broadcastAllStub.calledOnce).to.be.true;
-      const broadcast = broadcastAllStub.firstCall.args[0];
+      expect(announceStub.calledOnce).to.be.true;
+      const broadcast = announceStub.firstCall.args[0];
       expect(broadcast.apps).to.deep.include({
         name: 'encapp', hash: ENC_HASH, runningSince: broadcast.apps[0].runningSince, state: 'active',
       });
@@ -424,7 +408,7 @@ describe('peerNotification tests', () => {
       await peerNotification.checkAndNotifyPeersOfRunningApps();
 
       sinon.assert.calledOnceWithExactly(announcedSinceStub, 'app1', null, '192.168.1.1:16127');
-      expect(broadcastAllStub.firstCall.args[0].apps[0].runningSince).to.equal('2025-01-01T00:00:00.000Z');
+      expect(announceStub.firstCall.args[0].apps[0].runningSince).to.equal('2025-01-01T00:00:00.000Z');
     });
 
     it('announces each replica from when this node took that replica', async () => {
@@ -433,7 +417,7 @@ describe('peerNotification tests', () => {
 
       await peerNotification.checkAndNotifyPeersOfRunningApps();
 
-      const { apps } = broadcastAllStub.firstCall.args[0];
+      const { apps } = announceStub.firstCall.args[0];
       expect(apps.map((a) => [a.replica, a.runningSince])).to.deep.equal([
         ['r0', '2025-01-01T00:00:00.000Z'],
         ['r1', '2025-02-02T00:00:00.000Z'],
@@ -447,7 +431,7 @@ describe('peerNotification tests', () => {
       // consequence, that an installed app is announced regardless.
       await peerNotification.checkAndNotifyPeersOfRunningApps();
 
-      const message = broadcastAllStub.firstCall.args[0];
+      const message = announceStub.firstCall.args[0];
       expect(message.apps.map((a) => a.name)).to.deep.equal(['app1']);
       expect(message.apps[0].state).to.equal('active');
       // The name and hash on the wire are the ROW's, read off the real
@@ -460,7 +444,7 @@ describe('peerNotification tests', () => {
 
       await peerNotification.checkAndNotifyPeersOfRunningApps();
 
-      const message = broadcastAllStub.firstCall.args[0];
+      const message = announceStub.firstCall.args[0];
       expect(message.apps[0].name).to.equal('app1');
       expect(message.apps[0].state).to.equal('draining');
     });
@@ -471,7 +455,7 @@ describe('peerNotification tests', () => {
       await peerNotification.checkAndNotifyPeersOfRunningApps();
 
       expect(listInstalledIdentitiesStub.calledOnceWith('app1')).to.be.true;
-      const message = broadcastAllStub.firstCall.args[0];
+      const message = announceStub.firstCall.args[0];
       expect(message.apps.map((a) => a.replica)).to.deep.equal(['r0', 'r1']);
     });
 
@@ -480,7 +464,7 @@ describe('peerNotification tests', () => {
 
       await peerNotification.checkAndNotifyPeersOfRunningApps();
 
-      const message = broadcastAllStub.firstCall.args[0];
+      const message = announceStub.firstCall.args[0];
       expect(message.apps).to.have.length(1);
       expect(message.apps[0]).to.not.have.property('replica');
     });
@@ -500,7 +484,7 @@ describe('peerNotification tests', () => {
 
       await dockerless.checkAndNotifyPeersOfRunningApps();
 
-      const message = broadcastAllStub.firstCall.args[0];
+      const message = announceStub.firstCall.args[0];
       expect(message.apps.map((a) => a.replica)).to.deep.equal(['r0', 'r1']);
     });
   });
@@ -520,7 +504,7 @@ describe('peerNotification tests', () => {
       await peerNotification.checkAndNotifyPeersOfRunningApps();
 
       sinon.assert.calledOnceWithExactly(announceKeptStub, '192.168.1.1:16127');
-      sinon.assert.callOrder(announceKeptStub, broadcastAllStub);
+      sinon.assert.callOrder(announceKeptStub, announceStub);
     });
 
     it('sends them once its peers have had time to list it where it moved, not before', async () => {
@@ -532,18 +516,17 @@ describe('peerNotification tests', () => {
       peerNotification = proxyquire('../../ZelBack/src/services/appMessaging/peerNotification', stubs);
       peerNotification.initialize();
       peerNotification.startBroadcasting();
-      // the first cycle's last await is the record of its own announcement
-      await until(() => stubs['./messageStore'].storeAppStateEvent.calledOnce, 'the first cycle to announce');
+      await until(() => announceStub.calledOnce, 'the first cycle to announce');
       await new Promise((resolve) => { setImmediate(resolve); });
       announceKeptStub.resetHistory();
-      broadcastAllStub.resetHistory();
+      announceStub.resetHistory();
 
       ownMoveChanged(true);
       capabilities.setForTests('nodeMessageCapable', false);
       capabilities.setForTests('nodeMessageCapable', true);
       // a cycle inside the wait announces what this node runs, and sends no kept removal
       await peerNotification.checkAndNotifyPeersOfRunningApps();
-      sinon.assert.calledOnce(broadcastAllStub);
+      sinon.assert.calledOnce(announceStub);
       sinon.assert.notCalled(announceKeptStub);
 
       // that cycle's announcement ends the wait; the next move starts another

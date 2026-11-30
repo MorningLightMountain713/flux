@@ -14,8 +14,6 @@ const componentProvisioner = require('./componentProvisioner');
 const { NodeCondition, isNodeCondition } = require('./nodeConditions');
 const contentSlotService = require('./contentSlotService');
 const appReconciler = require('../appMonitoring/appReconciler');
-const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
-const { storeAppInstallingErrorMessage } = require('../appMessaging/messageStore');
 const hwRequirements = require('../appRequirements/hwRequirements');
 const { checkPlacement, capacityShortfall } = hwRequirements;
 const { isImageBlocked } = require('../appSecurity/imageManager');
@@ -29,6 +27,7 @@ const appHistory = require('../appDecisions/appHistory');
 const componentKeyMap = require('./componentKeyMap');
 const admissionControl = require('../utils/admissionControl');
 const spawnerControl = require('../utils/spawnerControl');
+const ownMessages = require('../appMessaging/ownMessages');
 const cpuBurstHelper = require('../utils/cpuBurstHelper');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
 const telemetrySinkCache = require('../telemetrySinkCache');
@@ -78,8 +77,7 @@ async function storeAndBroadcastInstallError(appName, hash, error) {
       ip,
       broadcastedAt: Date.now(),
     };
-    await storeAppInstallingErrorMessage(message);
-    await fluxCommunicationMessagesSender.broadcastMessageToAll(message);
+    await ownMessages.announce(message);
   } catch (err) {
     log.error(`storeAndBroadcastInstallError - ${appName}: ${err.message}`);
   }

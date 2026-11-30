@@ -6,8 +6,7 @@ const networkStateService = require('../networkStateService');
 const capabilities = require('../utils/capabilities');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const geolocationService = require('../geolocationService');
-const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
-const messageStore = require('./messageStore');
+const ownMessages = require('./ownMessages');
 const meshBroadcast = require('../appMesh/meshBroadcast');
 const log = require('../../lib/log');
 const globalState = require('../utils/globalState');
@@ -18,7 +17,6 @@ const appReconciler = require('../appMonitoring/appReconciler');
 const { resolveRegisteredSpec } = require('../utils/specCutover');
 
 const fluxEventBus = require('../utils/fluxEventBus');
-const { nodeSigner } = require('../utils/nodeSigner');
 const { ANNOUNCE_INTERVAL_MS } = require('../utils/appConstants');
 
 
@@ -362,19 +360,15 @@ async function checkAndNotifyPeersOfRunningApps() {
         // only when at least one entry carries mesh fields.
         ...(mesh.anchor ? { meshAnchor: mesh.anchor } : {}),
       };
-      // The announcement is one fact, recorded once - on the event log that peers
-      // sync from - and sent once. A node that cannot sign as itself sends nothing
-      // a peer would accept, so it records nothing either: its own view of where
-      // it runs stays the network's view. Asked before the first write, for that
-      // reason.
-      const signer = await nodeSigner();
-      if (!signer) {
+      // The announcement is one fact, recorded here as a peer records it and then
+      // sent. A node that cannot sign as itself sends nothing a peer would accept,
+      // so it records nothing either: its own view of where it runs stays the
+      // network's view.
+      const signed = await ownMessages.announce(appRunningMessage);
+      if (!signed) {
         log.warn('checkAndNotifyPeersOfRunningApps - this node cannot sign as itself; its running apps are not announced');
         return;
       }
-      await messageStore.releaseInstallingClaims(appRunningMessage);
-      const signed = await fluxCommunicationMessagesSender.broadcastMessageToAll(appRunningMessage);
-      await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPRUNNING, { signedBroadcast: signed });
       fluxEventBus.publish('app:running', { apps, ip: appRunningMessage.ip });
       log.info(`App Running Message broadcasted: ${apps.length} apps`);
       moveUnannounced = false;

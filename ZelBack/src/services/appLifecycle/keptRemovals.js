@@ -13,12 +13,10 @@ const config = require('config');
 const dbHelper = require('../dbHelper');
 const log = require('../../lib/log');
 const nodeConfirmationService = require('../nodeConfirmationService');
-const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
 const appRecords = require('../appDatabase/appRecords');
 const registryManager = require('../appDatabase/registryManager');
-const messageStore = require('../appMessaging/messageStore');
-const { serialiseAndSignFluxBroadcast } = require('../utils/fluxBroadcastHelper');
+const ownMessages = require('../appMessaging/ownMessages');
 const appRemovedMessage = require('../utils/appRemovedMessage');
 
 // the removals asked to be sent and not yet in a turn, in the order asked
@@ -38,21 +36,6 @@ function removalMessage(appName, replica, ip) {
     type: 'fluxappremoved', version: 1, appName, ip, broadcastedAt: Date.now(),
     ...(replica != null ? { replica } : {}),
   };
-}
-
-/**
- * Records this node's own signed fluxappremoved as a peer records one it is
- * sent: from then on this node counts itself as not running the app.
- * @param {{version: number, timestamp: number, pubKey: string, signature: string, data: object}} signed
- * @returns {Promise<void>}
- */
-async function recordRemoval(signed) {
-  const {
-    version, timestamp, pubKey, signature, data,
-  } = signed;
-  await messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.APPREMOVED, {
-    message: data, envelope: { version, timestamp, pubKey, signature },
-  });
 }
 
 /**
@@ -77,7 +60,8 @@ function turnMessages(removals, ip) {
 
 /**
  * Sends what is asked for, in turns: the removals asked for while one turn is sent
- * go out together in the next. Each message is recorded here once sent.
+ * go out together in the next. Each message is recorded here as a peer records it,
+ * then sent (ownMessages).
  * @returns {Promise<void>}
  */
 async function sendAsked() {
@@ -92,9 +76,7 @@ async function sendAsked() {
         for (const message of turnMessages(removals, ip)) {
           log.info(`Broadcasting appremoved message for ${message.apps ? message.apps.join(', ') : message.appName} to the network`);
           // eslint-disable-next-line no-await-in-loop
-          const signed = await fluxCommunicationMessagesSender.broadcastMessageToAll(message);
-          // eslint-disable-next-line no-await-in-loop
-          if (signed) await recordRemoval(signed);
+          await ownMessages.announce(message);
         }
       }
       turn.forEach(({ resolve }) => resolve());
@@ -123,9 +105,9 @@ function sendRemoval(appName, replica, ip) {
 }
 
 /**
- * Records here, signed from `ip`, a removal this node cannot announce now, so it
- * counts itself as not running the app while the removal waits to be sent.
- * Never throws.
+ * Records here, signed from `ip`, a removal this node cannot announce now, as a peer
+ * records it, so it counts itself as not running the app while the removal waits to
+ * be sent. Never throws.
  * @param {string} appName
  * @param {string|null} replica The replica removed; null for the loose instance.
  * @param {string} ip This node's socket address now.
@@ -133,8 +115,7 @@ function sendRemoval(appName, replica, ip) {
  */
 async function recordUnannouncedRemoval(appName, replica, ip) {
   try {
-    const serialised = await serialiseAndSignFluxBroadcast(removalMessage(appName, replica, ip));
-    if (serialised) await recordRemoval(JSON.parse(serialised));
+    await ownMessages.record(removalMessage(appName, replica, ip));
   } catch (error) {
     log.error(`${appName} removed, and its removal could not be recorded here: ${error.message}`);
   }

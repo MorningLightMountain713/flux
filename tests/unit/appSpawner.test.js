@@ -64,6 +64,8 @@ describe('appSpawner tests', () => {
   let ensureProvidersRegisteredStub;
   let spawnerControlStub;
   let attemptStub;
+  // every message the spawner sends about this node, as it records it here
+  let ownRecordStub;
   let hwRequirementsStub;
   let messageStoreStub;
   let portManagerStub;
@@ -221,6 +223,8 @@ describe('appSpawner tests', () => {
     delayStub.rejects(new Error('break recursion'));
     daemonSyncStub = sinon.stub().returns({ height: opts.daemonHeight || 2_555_563, synced: true });
     ensureProvidersRegisteredStub = sinon.stub().resolves();
+    ownRecordStub = sinon.stub();
+    const broadcastAll = opts.broadcastAllStub || sinon.stub().resolves();
     registryManagerStub = {
       appLocation: sinon.stub().resolves([]),
       appInstallingLocation: sinon.stub().resolves([]),
@@ -382,10 +386,17 @@ describe('appSpawner tests', () => {
         isDataCenter: sinon.stub().returns(false),
         getPlacementLocation: sinon.stub().resolves({ continent: 'NA', country: 'US', region: 'US-NY' }),
       },
-      '../fluxCommunicationMessagesSender': {
-        broadcastMessageToOutgoing: sinon.stub().resolves(),
-        broadcastMessageToIncoming: sinon.stub().resolves(),
-        broadcastMessageToAll: opts.broadcastAllStub || sinon.stub().resolves(),
+      // Records each message here (ownRecordStub), then sends it (broadcastAllStub).
+      '../appMessaging/ownMessages': {
+        record: async (data) => {
+          ownRecordStub(data);
+          return { message: { data }, send: (options = {}) => broadcastAll(data, options) };
+        },
+        announce: async (data, options = {}) => {
+          ownRecordStub(data);
+          await broadcastAll(data, options);
+          return { data };
+        },
       },
       '../utils/appConstants': {
         globalAppsInformation: 'appsInformation',
@@ -644,7 +655,7 @@ describe('appSpawner tests', () => {
       buildModule({ candidates: [candidate], errorCount: 5 });
       await appSpawner.trySpawningGlobalApplication().catch(() => {});
       expect(logStub.warn.args.some((a) => a[0]?.includes?.('network-wide install failures; skipping'))).to.be.true;
-      expect(registryManagerStub.storeAppInstallingMessage.called, 'never proceeds to announce/install').to.be.false;
+      expect(ownRecordStub.called, 'never proceeds to announce/install').to.be.false;
     });
 
     it('pauses at the spawner checkpoint, keyed by the chosen app, before judging its instance count', async () => {
@@ -702,7 +713,7 @@ describe('appSpawner tests', () => {
       ]);
       await appSpawner.trySpawningGlobalApplication().catch(() => {});
       expect(logStub.info.args.some((a) => a[0]?.includes?.('already spawned or being installed on 3 instances'))).to.be.true;
-      expect(registryManagerStub.storeAppInstallingMessage.called, 'never announces a claim').to.be.false;
+      expect(ownRecordStub.called, 'never announces a claim').to.be.false;
     });
   });
 
@@ -1282,7 +1293,7 @@ describe('appSpawner tests', () => {
       });
       await appSpawner.trySpawningGlobalApplication().catch(() => {});
       // the record was stored before install; a DEFERRED (not an install) must retract it
-      sinon.assert.called(registryManagerStub.storeAppInstallingMessage);
+      sinon.assert.called(ownRecordStub);
       sinon.assert.called(registryManagerStub.removeAppInstallingMessage);
     });
 
@@ -1293,7 +1304,7 @@ describe('appSpawner tests', () => {
         installStub: sinon.stub().resolves({ status: InstallStatus.INSTALLED, reason: null }),
       });
       await appSpawner.trySpawningGlobalApplication().catch(() => {});
-      sinon.assert.called(registryManagerStub.storeAppInstallingMessage);
+      sinon.assert.called(ownRecordStub);
       sinon.assert.notCalled(registryManagerStub.removeAppInstallingMessage);
     });
 
@@ -1361,7 +1372,7 @@ describe('appSpawner tests', () => {
     }
 
     describe('the installing claims this node held before it started', () => {
-      const withdrawals = () => messageStoreStub.storeAppInstallingMessage.getCalls()
+      const withdrawals = () => ownRecordStub.getCalls()
         .map((call) => call.args[0]).filter((message) => message.withdrawn === true);
 
       afterEach(() => {
@@ -1388,7 +1399,7 @@ describe('appSpawner tests', () => {
           .to.deep.equal([['gone', MY_ADDR, null], ['seat', MY_ADDR, 's1']]);
         sinon.assert.calledWithMatch(broadcastAllStub, { type: 'fluxappinstalling', name: 'gone', withdrawn: true });
         sinon.assert.calledOnce(registryManagerStub.appInstallingLocation);
-        expect(messageStoreStub.storeAppInstallingMessage.calledBefore(aliveStub), 'withdrawn before the first pass').to.be.true;
+        expect(ownRecordStub.calledBefore(aliveStub), 'withdrawn before the first pass').to.be.true;
       });
 
       it('asks again each pass until peers accept this node\'s messages', async () => {
@@ -1793,7 +1804,7 @@ describe('appSpawner tests', () => {
 
       await appSpawner.trySpawningGlobalApplication().catch(() => {});
 
-      const stored = registryManagerStub.storeAppInstallingMessage.firstCall.args[0];
+      const stored = ownRecordStub.firstCall.args[0];
       expect(stored.version).to.equal(2);
       expect(stored.announcedAt).to.be.a('number');
       // The claim used to be stamped announcedAt + 1, so that a peer receiving the
@@ -1841,7 +1852,8 @@ describe('appSpawner tests', () => {
       claims.forEach((c) => expect(c.args[1]).to.deep.equal({ requireCapability: 'appInstallingClaims' }));
       // One attempt, one announce time: both seats enter elections at the same rank.
       expect(new Set(claims.map((c) => c.args[0].announcedAt)).size).to.equal(1);
-      const storedReplicas = registryManagerStub.storeAppInstallingMessage.getCalls().map((c) => c.args[0].replica);
+      const storedReplicas = ownRecordStub.getCalls().map((c) => c.args[0])
+        .filter((message) => message.version === 2 && !message.withdrawn).map((message) => message.replica);
       expect(storedReplicas.sort()).to.deep.equal(['s1', 's2']);
     });
 

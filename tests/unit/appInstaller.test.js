@@ -140,13 +140,7 @@ describe('appInstaller tests', () => {
         uninstallApplication: sinon.stub().resolves(),
       },
       './owedRemovals': { removalOwedFor: sinon.stub().resolves(false) },
-      '../fluxCommunicationMessagesSender': {
-        broadcastMessageToOutgoing: sinon.stub().resolves(),
-        broadcastMessageToIncoming: sinon.stub().resolves(),
-      },
-      '../appMessaging/messageStore': {
-        storeAppInstallingErrorMessage: sinon.stub().resolves(),
-      },
+      '../appMessaging/ownMessages': { announce: sinon.stub().resolves({}) },
       '../appSecurity/imageManager': {
         isImageBlocked: sinon.stub().resolves(false),
         verifyRepository: sinon.stub().resolves({
@@ -461,8 +455,14 @@ describe('appInstaller tests', () => {
         './relationshipResolver': {
           checkAppDependencyRequirements,
         },
-        '../fluxCommunicationMessagesSender': { broadcastMessageToOutgoing: sinon.stub().resolves(), broadcastMessageToIncoming: sinon.stub().resolves(), broadcastMessageToAll },
-        '../appMessaging/messageStore': { storeAppInstallingErrorMessage, storeAppRunningMessage: sinon.stub().resolves() },
+        // Records the error here (storeAppInstallingErrorMessage), then sends it (broadcastMessageToAll).
+        '../appMessaging/ownMessages': {
+          announce: async (data, options) => {
+            await storeAppInstallingErrorMessage(data);
+            await broadcastMessageToAll(data, options);
+            return { data };
+          },
+        },
         '../appSecurity/imageManager': { isImageBlocked, verifyRepository: sinon.stub().resolves({ verified: true, supportedArchitectures: ['amd64'] }) },
         '../pgpService': { decryptMessage: sinon.stub().resolves('user:token') },
         '../../lib/log': logStub,

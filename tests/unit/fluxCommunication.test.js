@@ -2655,6 +2655,14 @@ describe('fluxCommunication tests', () => {
     let storeEvent;
     let storeMove;
 
+    // The node signs its own move as it signs any message about itself.
+    const signsAs = (timestamp) => sinon.stub(fluxCommunicationMessagesSender, 'signBroadcast').callsFake(async (data) => {
+      const message = {
+        version: 1, timestamp, pubKey: '04own', signature: 'sig', data,
+      };
+      return { serialised: JSON.stringify(message), message };
+    });
+
     beforeEach(() => {
       storeEvent = sinon.stub(messageStore, 'storeAppStateEvent').resolves();
       storeMove = sinon.stub(messageStore, 'storeIPChangedMessage').resolves(true);
@@ -2664,9 +2672,7 @@ describe('fluxCommunication tests', () => {
     });
 
     it('stores its own move as the signed ipchanged event its peers store, and carries its rows to the new address', async () => {
-      sinon.stub(fluxCommunicationMessagesSender, 'serialiseAndSignFluxBroadcast').callsFake(async (data) => JSON.stringify({
-        version: 1, timestamp: 1_791_698_455_000, pubKey: '04own', signature: 'sig', data,
-      }));
+      signsAs(1_791_698_455_000);
 
       await fluxCommunication.recordOwnAddressMove(OLD, NEW, 1_791_698_450_000);
 
@@ -2680,6 +2686,8 @@ describe('fluxCommunication tests', () => {
         version: 1, timestamp: 1_791_698_455_000, pubKey: '04own', signature: 'sig',
       });
       sinon.assert.calledOnceWithExactly(storeMove, message);
+      // so a peer announcing it back is not asked for it
+      expect(cacheManager.announcementSeen.has(objectHash(message)), 'its own move is marked seen').to.equal(true);
     });
 
     describe('handleOwnAddressMove', () => {
@@ -2687,6 +2695,7 @@ describe('fluxCommunication tests', () => {
       let drop;
 
       beforeEach(() => {
+        signsAs(AT);
         sinon.stub(fluxCommunicationMessagesSender, 'serialiseAndSignFluxBroadcast').callsFake(async (data) => JSON.stringify({
           version: 1, timestamp: AT, pubKey: '04own', signature: 'sig', data,
         }));
@@ -2723,7 +2732,7 @@ describe('fluxCommunication tests', () => {
     });
 
     it('records nothing when this node cannot sign as itself', async () => {
-      sinon.stub(fluxCommunicationMessagesSender, 'serialiseAndSignFluxBroadcast').resolves(null);
+      sinon.stub(fluxCommunicationMessagesSender, 'signBroadcast').resolves(null);
 
       await fluxCommunication.recordOwnAddressMove(OLD, NEW, Date.now());
 

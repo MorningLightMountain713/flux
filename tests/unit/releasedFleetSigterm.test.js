@@ -14,7 +14,7 @@ describe('releasedFleetSigterm tests', () => {
 
   beforeEach(() => {
     hosted = sinon.stub().resolves([{ record: { name: 'app1' } }]);
-    senderStub = { broadcastMessageToAll: sinon.stub().resolves({}) };
+    senderStub = { announce: sinon.stub().resolves({}) };
     networkStub = { getLocalSocketAddress: sinon.stub().resolves('1.2.3.4:16127') };
     logStub = {
       info: sinon.stub(), warn: sinon.stub(), error: sinon.stub(), debug: sinon.stub(),
@@ -22,7 +22,7 @@ describe('releasedFleetSigterm tests', () => {
     sigterm = proxyquire('../../ZelBack/src/services/appMessaging/releasedFleetSigterm', {
       '../../lib/log': logStub,
       '../fluxNetworkHelper': networkStub,
-      '../fluxCommunicationMessagesSender': senderStub,
+      './ownMessages': senderStub,
       '../appDatabase/appRecords': { hostedInstances: () => ({ apps: hosted }) },
     });
   });
@@ -35,8 +35,8 @@ describe('releasedFleetSigterm tests', () => {
     const before = Date.now();
     expect(await sigterm.announceShutdown()).to.equal(true);
 
-    sinon.assert.calledOnce(senderStub.broadcastMessageToAll);
-    const [message, options] = senderStub.broadcastMessageToAll.firstCall.args;
+    sinon.assert.calledOnce(senderStub.announce);
+    const [message, options] = senderStub.announce.firstCall.args;
     expect(options, 'to every peer, none excluded').to.equal(undefined);
     expect(message).to.include({ type: 'fluxnodesigterm', version: 1, ip: '1.2.3.4:16127' });
     expect(message.broadcastedAt).to.be.within(before, Date.now());
@@ -45,13 +45,13 @@ describe('releasedFleetSigterm tests', () => {
   it('sends nothing from a node that holds no apps', async () => {
     hosted.resolves([]);
     expect(await sigterm.announceShutdown()).to.equal(false);
-    sinon.assert.notCalled(senderStub.broadcastMessageToAll);
+    sinon.assert.notCalled(senderStub.announce);
   });
 
   it('sends nothing without a local address', async () => {
     networkStub.getLocalSocketAddress.resolves(null);
     expect(await sigterm.announceShutdown()).to.equal(false);
-    sinon.assert.notCalled(senderStub.broadcastMessageToAll);
+    sinon.assert.notCalled(senderStub.announce);
   });
 
   it('never throws: the stop goes on', async () => {

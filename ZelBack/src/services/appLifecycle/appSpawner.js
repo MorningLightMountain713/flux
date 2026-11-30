@@ -7,7 +7,6 @@ const generalService = require('../generalService');
 const nodeConfirmationService = require('../nodeConfirmationService');
 const benchmarkService = require('../benchmarkService');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
-const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
 const nodeDosState = require('../nodeDosState');
 const geolocationService = require('../geolocationService');
 const daemonStatus = require('../daemonService/daemonStatus');
@@ -64,7 +63,6 @@ function publishCandidacyChanges(stages) {
   }
 }
 const resourceQueryService = require('../appQuery/resourceQueryService');
-const messageStore = require('../appMessaging/messageStore');
 const registryManager = require('../appDatabase/registryManager');
 const appsRepository = require('../appDatabase/appsRepository');
 const appRecords = require('../appDatabase/appRecords');
@@ -81,6 +79,7 @@ const globalState = require('../utils/globalState');
 const capabilities = require('../utils/capabilities');
 const operationRegistry = require('../utils/operationRegistry');
 const spawnerControl = require('../utils/spawnerControl');
+const ownMessages = require('../appMessaging/ownMessages');
 
 const enterpriseNetwork = require('../utils/enterpriseNetwork');
 const { FluxCacheManager } = require('../utils/cacheManager');
@@ -244,8 +243,7 @@ function startInstallingRenewal(name, ip, announcedAt, replicas) {
         announcedAt,
         broadcastedAt: Date.now(),
       };
-      registryManager.storeAppInstallingMessage(renewal)
-        .then(() => fluxCommunicationMessagesSender.broadcastMessageToAll(renewal, { requireCapability: 'appInstallingClaims' }))
+      ownMessages.announce(renewal, { requireCapability: 'appInstallingClaims' })
         .catch((e) => log.error(`installing renewal for ${name} failed: ${e.message}`));
     }
   }, INSTALLING_RENEWAL_MS);
@@ -267,7 +265,7 @@ function startInstallingRenewal(name, ip, announcedAt, replicas) {
  * lingering-reservation this commit exists to end. `withdrawn` is development's
  * spelling and is what is already on the wire; the store accepts both.
  *
- * Stored locally first, so this node's own row goes with the broadcast.
+ * Recorded here as a peer records it, then sent, so this node's own row goes with it.
  * @param {string} name - app name
  * @param {string} ip - this node's socket address
  * @param {string|null} [replica] - release exactly this identity's seat; null
@@ -286,8 +284,7 @@ async function broadcastInstallingCleared(name, ip, replica = null) {
     withdrawn: true,
     broadcastedAt: Date.now(),
   };
-  await messageStore.storeAppInstallingMessage(message);
-  await fluxCommunicationMessagesSender.broadcastMessageToAll(message);
+  await ownMessages.announce(message);
 }
 
 
@@ -1418,8 +1415,7 @@ async function trySpawningGlobalApplication() {
           broadcastedAt: Date.now(),
           withdrawn: true,
         };
-        await messageStore.storeAppInstallingMessage(withdrawal);
-        await fluxCommunicationMessagesSender.broadcastMessageToAll(withdrawal);
+        await ownMessages.announce(withdrawal);
       } catch (error) {
         // best effort - the installing TTL remains the backstop
         log.warn(`trySpawningGlobalApplication - could not retract installing claim for ${appToRun}: ${error.message}`);
@@ -1473,10 +1469,14 @@ async function trySpawningGlobalApplication() {
       announcedAt,
       broadcastedAt,
     }));
+    // Each claim recorded here as a peer records it, and sent when the announce goes.
+    let ownClaims = [];
     const storeOwnClaims = async () => {
+      ownClaims = [];
       for (const claim of installingClaims) {
         // eslint-disable-next-line no-await-in-loop
-        await registryManager.storeAppInstallingMessage(claim);
+        const own = await ownMessages.record(claim);
+        if (own) ownClaims.push(own);
       }
     };
     const broadcastAnnounce = async () => {
@@ -1490,13 +1490,11 @@ async function trySpawningGlobalApplication() {
       // the right one; the two sets are disjoint now, which is what the offset was
       // standing in for.
       if (looseIdentity) {
-        await fluxCommunicationMessagesSender.broadcastMessageToAll(
-          newAppInstallingMessage, { excludeCapability: 'appInstallingClaims' },
-        );
+        await ownMessages.announce(newAppInstallingMessage, { excludeCapability: 'appInstallingClaims' });
       }
-      for (const claim of installingClaims) {
+      for (const own of ownClaims) {
         // eslint-disable-next-line no-await-in-loop
-        await fluxCommunicationMessagesSender.broadcastMessageToAll(claim, { requireCapability: 'appInstallingClaims' });
+        await own.send({ requireCapability: 'appInstallingClaims' });
       }
     };
 

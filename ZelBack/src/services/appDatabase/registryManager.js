@@ -22,7 +22,6 @@ const {
   globalAppsInstallingBroadcasts,
   globalAppsInstallingErrorsLocations,
   scannedHeightCollection,
-  INSTALLING_EXPIRY_MS,
 } = require('../utils/appConstants');
 const { Privilege, authOf } = require('../utils/privileges');
 const { appNameRegex } = require('../utils/appIdentity');
@@ -646,86 +645,8 @@ async function getAppInstallingErrorsLocation(req, res) {
 }
 
 /**
- * Store an app installing message in the database
- * @param {object} message - App installing message
- * @returns {Promise<boolean>} True if stored successfully, false if message is old/duplicate
- */
-async function storeAppInstallingMessage(message) {
-  /* message object
-  * @param type string
-  * @param version number
-  * @param broadcastedAt number
-  * @param name string
-  * @param ip string
-  */
-  if (!message || typeof message !== 'object' || typeof message.type !== 'string' || typeof message.version !== 'number'
-    || typeof message.broadcastedAt !== 'number' || typeof message.ip !== 'string' || typeof message.name !== 'string') {
-    throw new Error('Invalid Flux App Installing message for storing');
-  }
-
-  if (message.version !== 1 && message.version !== 2) {
-    throw new Error(`Invalid Flux App Installing message for storing version ${message.version} not supported`);
-  }
-
-  if (message.version === 2 && typeof message.announcedAt !== 'number') {
-    throw new Error('Invalid Flux App Installing message for storing announcedAt required for version 2');
-  }
-
-  // Local-writer strictness (this is the node's OWN claim): a malformed replica tag
-  // is an emission bug, not something to tolerantly normalize away like peer input.
-  if (message.replica !== undefined && typeof message.replica !== 'string') {
-    throw new Error('Invalid Flux App Installing message for storing replica must be a string when present');
-  }
-
-  // Same row lifetime peers grant the broadcast copy: the node must not forget its
-  // own claim before the fleet does.
-  const validTill = message.broadcastedAt + INSTALLING_EXPIRY_MS;
-  if (validTill < Date.now()) {
-    log.warn(`Rejecting old/not valid fluxappinstalling message, message:${JSON.stringify(message)}`);
-    // reject old message
-    return false;
-  }
-
-  const db = dbHelper.databaseConnection();
-  const database = db.db(config.get('database.appsglobal.database'));
-
-  const newAppInstallingMessage = {
-    name: message.name,
-    ip: message.ip,
-    // One claim row per identity: a replica name for named placement, null for
-    // loose - null also matches legacy rows stored without the field.
-    replica: message.replica ?? null,
-    broadcastedAt: new Date(message.broadcastedAt),
-    expireAt: new Date(validTill),
-  };
-  if (message.version === 2) {
-    newAppInstallingMessage.announcedAt = new Date(message.announcedAt);
-  }
-
-  // indexes over name, hash, ip. Then name + ip and name + ip + broadcastedAt.
-  const queryFind = { name: newAppInstallingMessage.name, ip: newAppInstallingMessage.ip, replica: newAppInstallingMessage.replica };
-  const projection = { _id: 0 };
-  // we already have the exact same data
-  const result = await dbHelper.findOneInDatabase(database, globalAppsInstallingLocations, queryFind, projection);
-  if (result && result.broadcastedAt && result.broadcastedAt >= newAppInstallingMessage.broadcastedAt) {
-    // found a message that was already stored/probably from duplicated message processsed
-    return false;
-  }
-
-  const queryUpdate = queryFind;
-  const update = { $set: newAppInstallingMessage };
-  const options = {
-    upsert: true,
-  };
-  await dbHelper.updateOneInDatabase(database, globalAppsInstallingLocations, queryUpdate, update, options);
-
-  // all stored, rebroadcast
-  return true;
-}
-
-/**
  * Retract this node's own fluxappinstalling record for one identity of an app
- * (delete by the same name+ip+replica key storeAppInstallingMessage upserts on).
+ * (delete by the same name+ip+replica key messageStore.storeAppInstallingMessage upserts on).
  * Used when a spawn attempt that stored the record does not go on to install
  * (deferred, failed, or an early bail): a lingering record would make the next
  * spawn cycle read its own stale "installing" state and self-lock the app.
@@ -1423,7 +1344,6 @@ module.exports = {
   appInstallingLocation,
   installingCountsByApp,
   appInstallingErrorsLocation,
-  storeAppInstallingMessage,
   removeAppInstallingMessage,
   prepareInstallingClaimsCollections,
   registrationInformation,

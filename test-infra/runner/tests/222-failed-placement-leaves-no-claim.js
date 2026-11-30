@@ -95,6 +95,9 @@ describe('a failed placement tells the network it gave the app up', function () 
 
     const observer = env.clients[0];
     const observerFrom = observer.getLastEventId();
+    // A node never hears its own removal back, so the removal is read on a peer.
+    const peer = env.clients[1];
+    const peerFrom = peer.getLastEventId();
 
     await seedSpawnerApp(env, app);
 
@@ -110,11 +113,11 @@ describe('a failed placement tells the network it gave the app up', function () 
 
     // THE SUBJECT. A node that tears down in silence sends nothing, and peers
     // hold whatever it claimed until the row expires on its own.
-    const removed = await observer.waitForEvent(
+    const removed = await peer.waitForEvent(
       'network:appremoved',
       (data) => data.name === appName,
       180000,
-      { afterId: observerFrom },
+      { afterId: peerFrom },
     );
     expect(removed, 'the failed placement told nobody it had given the app up').to.exist;
 
