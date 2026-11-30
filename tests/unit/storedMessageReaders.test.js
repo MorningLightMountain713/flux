@@ -24,6 +24,7 @@ const ALLOWED = {
   'services/appMessaging/unpaidAdmission.js': 'counts an unpaid sender\'s pooled messages',
   'services/appDatabase/registryManager.js': 'serves the hash index and checks a name against the payments',
   'services/appMessaging/messageVerifier.js': '/apps/permanentmessages serves stored messages as they are',
+  'services/appMessaging/permanentMessageLog.js': '/apps/permanentmessagesbyheight serves the confirmed messages of a range of heights',
   'services/appQuery/appQueryService.js': 'the per-owner message count counts every stored message',
   'services/appDatabase/appsRepository.js': 'a message by hash; ingress attestations by app; v7 secrets ever published',
   'services/fluxCommunicationMessagesSender.js': 'serves the pool to a syncing peer',

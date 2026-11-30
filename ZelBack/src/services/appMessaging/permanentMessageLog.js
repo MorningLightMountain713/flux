@@ -2,7 +2,8 @@
 
 const config = require('config');
 const { StringDecoder } = require('string_decoder');
-const dbHelper = require('../dbHelper');
+const appRecords = require('../appDatabase/appRecords');
+const daemonStatus = require('../daemonService/daemonStatus');
 const messageHelper = require('../messageHelper');
 const fluxEventBus = require('../utils/fluxEventBus');
 const { callerAddress } = require('../utils/apiSocket');
@@ -10,22 +11,19 @@ const log = require('../../lib/log');
 
 /**
  * The permanent message log of a range of block heights, as GET /apps/permanentmessagesbyheight
- * serves it: one stored message per line as JSON, in block height order, then one closing line.
+ * serves it: one confirmed message per line as JSON, in its permanent form, in the order the chain
+ * paid them, then one closing line.
  * The closing line is a success envelope carrying the number of messages before it, or an error
  * envelope when the log could not be read to the end. A message line never carries `status` and
  * the closing line always does, so a body without a success closing line whose count matches the
  * lines before it is incomplete, however its connection ended.
- *
- * Messages paid in one block come in no particular order.
  */
 const MESSAGE_LOG_CONTENT_TYPE = 'application/x-ndjson';
 
-// The server reads the log this many messages at a time and writes it in pieces of about this
-// size, so a log costs one batch and one piece of memory however long it is.
-const CURSOR_BATCH_MESSAGES = 100;
+// The server reads the log this many blocks at a time and writes it in pieces of about this
+// size, so a log costs the messages of one window and one piece of memory however long it is.
+const HEIGHT_WINDOW_BLOCKS = 10_000;
 const WRITE_PIECE_BYTES = 64 * 1024;
-
-const globalAppsMessages = config.get('database.appsglobal.collections.appsMessages');
 
 // A reader that takes nothing of the log for this long has its connection closed.
 const READER_IDLE_MS = config.get('fluxapps.messageReaderIdleMs');
@@ -55,15 +53,19 @@ function heightRange(query) {
 }
 
 /**
- * The stored permanent messages paid within a block height range, inclusive, in height order.
+ * The confirmed messages paid within a block height range, inclusive, in the order the chain
+ * paid them, each in its permanent form.
  * @param {{fromHeight: number, toHeight: number}} range
- * @returns {import('mongodb').FindCursor}
+ * @returns {AsyncGenerator<object>}
  */
-function messagesByHeight({ fromHeight, toHeight }) {
-  const db = dbHelper.databaseConnection();
-  return db.db(config.get('database.appsglobal.database')).collection(globalAppsMessages)
-    .find({ height: { $gte: fromHeight, $lte: toHeight } }, { projection: { _id: 0 }, batchSize: CURSOR_BATCH_MESSAGES })
-    .sort({ height: 1 });
+async function* messagesByHeight({ fromHeight, toHeight }) {
+  const messages = appRecords.messages();
+  for (let from = fromHeight; from <= toHeight; from += HEIGHT_WINDOW_BLOCKS) {
+    // eslint-disable-next-line no-await-in-loop
+    const records = await messages.confirmedByHeight({ fromHeight: from, toHeight: Math.min(toHeight, from + HEIGHT_WINDOW_BLOCKS - 1) });
+    // eslint-disable-next-line no-restricted-syntax
+    for (const record of records) yield record.permanentForm();
+  }
 }
 
 /**
@@ -103,8 +105,8 @@ function writableWaiter(res) {
 }
 
 /**
- * Writes the log of a cursor's messages into a response and ends it. Stops, without ending the
- * response, once its connection has closed. When the cursor fails, every message it yielded has
+ * Writes the log of a stream of messages into a response and ends it. Stops, without ending the
+ * response, once its connection has closed. When the stream fails, every message it yielded has
  * been written before the error is thrown.
  * @param {import('http').ServerResponse} res
  * @param {AsyncIterable<object>} messages
@@ -153,6 +155,10 @@ async function getPermanentMessagesByHeightAPI(req, res) {
   let range;
   try {
     range = heightRange(req.query);
+    // Nothing is paid above the chain's tip, so the log reads no further.
+    const tip = daemonStatus.getCurrentDaemonHeader();
+    if (!(tip > 0)) throw new Error('This node does not know the chain\'s height yet');
+    range = { ...range, toHeight: Math.min(range.toHeight, tip) };
   } catch (error) {
     res.json(messageHelper.createErrorMessage(error.message, error.name, error.code));
     return;
@@ -162,10 +168,9 @@ async function getPermanentMessagesByHeightAPI(req, res) {
   res.once('close', function markClosed() {
     closed = true;
   });
-  const cursor = messagesByHeight(range);
   res.setHeader('Content-Type', MESSAGE_LOG_CONTENT_TYPE);
   try {
-    await writeMessageLog(res, cursor, () => closed);
+    await writeMessageLog(res, messagesByHeight(range), () => closed);
   } catch (error) {
     log.error(`getPermanentMessagesByHeightAPI - ${range.fromHeight}-${range.toHeight}: ${error.message}`);
     const errorResponse = messageHelper.createErrorMessage(error.message, error.name, error.code);
@@ -175,8 +180,6 @@ async function getPermanentMessagesByHeightAPI(req, res) {
     } else if (!closed) {
       res.end(`${JSON.stringify(errorResponse)}\n`);
     }
-  } finally {
-    await cursor.close();
   }
 }
 

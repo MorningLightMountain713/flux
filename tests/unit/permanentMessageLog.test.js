@@ -17,6 +17,8 @@ const permanentMessageLog = require('../../ZelBack/src/services/appMessaging/per
 const { FluxServer } = require('../../ZelBack/src/lib/fluxServer');
 const { requireMongo } = require('./dbTestHelper');
 const { asConfig } = require('./fixtures/config');
+const appRecords = require('../../ZelBack/src/services/appDatabase/appRecords');
+const appDomain = require('./fixtures/appDomain');
 
 const { readMessageLog, writeMessageLog, MESSAGE_LOG_CONTENT_TYPE } = permanentMessageLog;
 
@@ -218,49 +220,63 @@ describe('permanentMessageLog tests', () => {
       }
     });
 
-    /** The route served from a database that yields `messages`, then throws `failure`. */
-    async function serveFrom(messages, failure) {
-      const cursor = {
-        closed: false,
-        async* [Symbol.asyncIterator]() {
-          // eslint-disable-next-line no-restricted-syntax
-          for (const item of messages) yield item;
-          if (failure) throw failure;
-        },
-        async close() {
-          this.closed = true;
-        },
-      };
-      const find = sinon.stub().returns({ sort: sinon.stub().returns(cursor) });
+    /** A confirmed message as the records answer it. */
+    const confirmed = (entry) => ({ permanentForm: () => entry });
+
+    /**
+     * The route served over confirmed messages that answer `messages` by height, failing with
+     * `failure` once those have been read, on a node whose chain is at `tip`.
+     */
+    async function serveFrom(messages, failure, { tip = 3_000_000 } = {}) {
+      let served = 0;
+      const confirmedByHeight = sinon.stub().callsFake(async ({ fromHeight, toHeight }) => {
+        if (failure && served === messages.length && served > 0) throw failure;
+        if (failure && messages.length === 0) throw failure;
+        const window = messages.filter((m) => m.height >= fromHeight && m.height <= toHeight);
+        served += window.length;
+        return window.map(confirmed);
+      });
       const log = proxyquire('../../ZelBack/src/services/appMessaging/permanentMessageLog', {
-        '../dbHelper': { databaseConnection: () => ({ db: () => ({ collection: () => ({ find }) }) }) },
+        '../appDatabase/appRecords': { messages: () => ({ confirmedByHeight }) },
+        '../daemonService/daemonStatus': { getCurrentDaemonHeader: () => tip },
         '../../lib/log': { error: sinon.stub() },
       });
-      const served = await serve(log.getPermanentMessagesByHeightAPI);
-      ({ server } = served);
-      return { url: served.url, find, cursor };
+      const app = await serve(log.getPermanentMessagesByHeightAPI);
+      ({ server } = app);
+      return { url: app.url, confirmedByHeight };
     }
 
     it('serves a log compressed, as one message per line and a closing count', async () => {
       const messages = Array(2000).fill(null).map((_, i) => message(i));
-      const { url, find, cursor } = await serveFrom(messages);
+      const { url, confirmedByHeight } = await serveFrom(messages);
 
       const { res, body } = await get(`${url}?fromHeight=1000&toHeight=2999`);
 
       expect(res.headers['content-type']).to.equal(MESSAGE_LOG_CONTENT_TYPE);
       expect(res.headers['content-encoding']).to.equal('gzip');
       expect(await collect(readMessageLog(body))).to.deep.equal(messages);
-      expect(find.firstCall.args[0]).to.deep.equal({ height: { $gte: 1000, $lte: 2999 } });
-      expect(cursor.closed).to.equal(true);
+      sinon.assert.calledOnceWithExactly(confirmedByHeight, { fromHeight: 1000, toHeight: 2999 });
     });
 
-    it('reads the database a hundred messages at a time', async () => {
-      const { url, find } = await serveFrom([message(0)]);
+    it('reads the range ten thousand blocks at a time, no higher than the chain\'s tip', async () => {
+      const { url, confirmedByHeight } = await serveFrom([message(0)], null, { tip: 21_000 });
 
-      const { body } = await get(`${url}?fromHeight=1000&toHeight=1000`);
+      const { body } = await get(`${url}?fromHeight=1000&toHeight=99999`);
       await collect(readMessageLog(body));
 
-      expect(find.firstCall.args[1]).to.deep.equal({ projection: { _id: 0 }, batchSize: 100 });
+      expect(confirmedByHeight.getCalls().map((call) => call.args[0])).to.deep.equal([
+        { fromHeight: 1000, toHeight: 10_999 }, { fromHeight: 11_000, toHeight: 20_999 }, { fromHeight: 21_000, toHeight: 21_000 },
+      ]);
+    });
+
+    it('answers an error before reading anything while it does not know the chain\'s height', async () => {
+      const { url, confirmedByHeight } = await serveFrom([message(0)], null, { tip: 0 });
+
+      const { body } = await get(`${url}?fromHeight=1000&toHeight=2000`);
+      const [text] = await collect(body);
+
+      expect(JSON.parse(text.toString()).data.message).to.equal('This node does not know the chain\'s height yet');
+      sinon.assert.notCalled(confirmedByHeight);
     });
 
     it('listens once for the response to take more, however many pieces wait for it', async () => {
@@ -292,22 +308,18 @@ describe('permanentMessageLog tests', () => {
       const messages = Array(400).fill(null).map((_, i) => ({ ...message(i), padding: 'x'.repeat(300) }));
       let finish;
       const finished = new Promise((resolve) => { finish = resolve; });
-      const cursor = {
-        async* [Symbol.asyncIterator]() {
-          // eslint-disable-next-line no-restricted-syntax
-          for (const item of messages) yield item;
-          await finished;
-        },
-        async close() {},
-      };
-      const find = sinon.stub().returns({ sort: sinon.stub().returns(cursor) });
+      // the first window answers at once, the next only once the case lets it
+      const confirmedByHeight = sinon.stub();
+      confirmedByHeight.onFirstCall().resolves(messages.map((entry) => ({ permanentForm: () => entry })));
+      confirmedByHeight.onSecondCall().callsFake(async () => { await finished; return []; });
       const log = proxyquire('../../ZelBack/src/services/appMessaging/permanentMessageLog', {
-        '../dbHelper': { databaseConnection: () => ({ db: () => ({ collection: () => ({ find }) }) }) },
+        '../appDatabase/appRecords': { messages: () => ({ confirmedByHeight }) },
+        '../daemonService/daemonStatus': { getCurrentDaemonHeader: () => 3_000_000 },
       });
       const served = await serve(log.getPermanentMessagesByHeightAPI);
       ({ server } = served);
 
-      const { body } = await get(`${served.url}?fromHeight=1000&toHeight=1399`);
+      const { body } = await get(`${served.url}?fromHeight=1000&toHeight=11399`);
       const arrived = [];
       const reading = (async function readAll() {
         // eslint-disable-next-line no-restricted-syntax
@@ -327,9 +339,9 @@ describe('permanentMessageLog tests', () => {
 
     it('ends a log it could not read to the end with an error line, after the messages it sent', async () => {
       const messages = Array(2000).fill(null).map((_, i) => message(i));
-      const { url, cursor } = await serveFrom(messages, new Error('cursor killed'));
+      const { url } = await serveFrom(messages, new Error('cursor killed'));
 
-      const { body } = await get(`${url}?fromHeight=1000&toHeight=2999`);
+      const { body } = await get(`${url}?fromHeight=1000&toHeight=12999`);
       const read = [];
       let error;
       try {
@@ -341,7 +353,6 @@ describe('permanentMessageLog tests', () => {
 
       expect(read).to.deep.equal(messages);
       expect(error.message).to.equal('peer could not read its message log: cursor killed');
-      expect(cursor.closed).to.equal(true);
     });
 
     it('answers an error envelope when the log fails before its first line', async () => {
@@ -365,43 +376,60 @@ describe('permanentMessageLog tests', () => {
       ['a range that runs backwards', '?fromHeight=6&toHeight=5', 'fromHeight must not be above toHeight'],
     ].forEach(([name, query, reason]) => {
       it(`refuses ${name} without reading the database`, async () => {
-        const { url, find } = await serveFrom([]);
+        const { url, confirmedByHeight } = await serveFrom([]);
 
         const { body } = await get(`${url}${query}`);
         const [text] = await collect(body);
 
         expect(JSON.parse(text.toString())).to.deep.equal({ status: 'error', data: { name: 'Error', message: reason } });
-        expect(find.called).to.equal(false);
+        expect(confirmedByHeight.called).to.equal(false);
       });
     });
 
     describe('against the database', () => {
-      const { appsMessages } = config.database.appsglobal.collections;
-      let collection;
+      const OWNER = '1EHNa6Q4Jz2uvNExL497mE43ikXhwF6kZm';
+      let appMessages;
+
+      // A confirmed v8 message paid at a height, as the chain and the store record it.
+      async function storeConfirmed(i, height) {
+        const hash = `log-hash-${i}`;
+        await appRecords.messages().recordPayment({
+          hash, txid: `tx-${hash}`, height, txIndex: 0, value: 100,
+        });
+        const spec = await appDomain.v8Spec({ name: `LogApp${i}`, owner: OWNER });
+        await appRecords.messages().storeContents({
+          hash, type: 'fluxappregister', version: 1, timestamp: 1_700_000_000_000 + i, signature: OWNER, appSpecifications: spec.serialize(),
+        }, { receivedAt: new Date() });
+      }
 
       before(async function () {
         await requireMongo.call(this);
-        collection = dbHelper.databaseConnection().db(config.database.appsglobal.database).collection(appsMessages);
+        appMessages = dbHelper.databaseConnection().db(config.database.appsglobal.database)
+          .collection(config.database.appsglobal.collections.appMessages);
       });
 
       beforeEach(async () => {
-        await collection.deleteMany({ hash: /^log-hash-/ });
+        await appMessages.deleteMany({ hash: /^log-hash-/ });
       });
 
       after(async () => {
-        await collection?.deleteMany({ hash: /^log-hash-/ });
+        await appMessages?.deleteMany({ hash: /^log-hash-/ });
       });
 
-      it('serves the messages paid within the range, inclusive, in height order, without their ids', async () => {
-        await collection.insertMany([message(1, 1003), message(2, 999), message(3, 1000), message(4, 1005), message(5, 1006)]);
-        const served = await serve(permanentMessageLog.getPermanentMessagesByHeightAPI);
+      it('serves the confirmed messages paid within the range, inclusive, in height order, in their permanent form', async () => {
+        await Promise.all([[1, 1003], [2, 999], [3, 1000], [4, 1005], [5, 1006]].map(([i, height]) => storeConfirmed(i, height)));
+        const log = proxyquire('../../ZelBack/src/services/appMessaging/permanentMessageLog', {
+          '../daemonService/daemonStatus': { getCurrentDaemonHeader: () => 3_000_000 },
+        });
+        const served = await serve(log.getPermanentMessagesByHeightAPI);
         ({ server } = served);
 
         const { body } = await get(`${served.url}?fromHeight=1000&toHeight=1005`);
         const read = await collect(readMessageLog(body));
 
-        expect(read.map((entry) => entry.height)).to.deep.equal([1000, 1003, 1005]);
-        expect(read[0]).to.deep.equal(message(3, 1000));
+        expect(read.map((entry) => [entry.hash, entry.height])).to.deep.equal([['log-hash-3', 1000], ['log-hash-1', 1003], ['log-hash-4', 1005]]);
+        const [stored] = await appRecords.messages().confirmedByHashes(['log-hash-3']);
+        expect(read[0]).to.deep.equal(stored.permanentForm());
       });
     });
   });
@@ -420,19 +448,27 @@ describe('permanentMessageLog tests', () => {
     });
 
     /**
-     * Serves a log read from `messages` with the given reader limit, and resolves `closed` with
-     * how long after the request each response closed.
+     * Serves a log read from `messages`, `perWindow` of them for each window of heights the
+     * node reads, with the given reader limit, and resolves `closed` with how long after the
+     * request each response closed.
      */
-    async function serveLog(messages, readerIdleMs) {
+    async function serveLog(messages, readerIdleMs, { perWindow = 500 } = {}) {
       const log = { info: sinon.stub(), error: sinon.stub() };
-      const cursor = {
-        [Symbol.asyncIterator]: messages,
-        async close() {},
+      const source = messages();
+      const confirmedByHeight = async () => {
+        const window = [];
+        while (window.length < perWindow) {
+          // eslint-disable-next-line no-await-in-loop
+          const { value, done } = await source.next();
+          if (done) break;
+          window.push({ permanentForm: () => value });
+        }
+        return window;
       };
-      const find = sinon.stub().returns({ sort: sinon.stub().returns(cursor) });
       const logModule = proxyquire('../../ZelBack/src/services/appMessaging/permanentMessageLog', {
         config: asConfig({ ...config, fluxapps: { ...config.fluxapps, messageReaderIdleMs: readerIdleMs } }),
-        '../dbHelper': { databaseConnection: () => ({ db: () => ({ collection: () => ({ find }) }) }) },
+        '../appDatabase/appRecords': { messages: () => ({ confirmedByHeight }) },
+        '../daemonService/daemonStatus': { getCurrentDaemonHeader: () => 3_000_000 },
         '../../lib/log': log,
       });
       let closed;
@@ -443,7 +479,7 @@ describe('permanentMessageLog tests', () => {
         return logModule.getPermanentMessagesByHeightAPI(req, res);
       });
       ({ server } = served);
-      return { url: `${served.url}?fromHeight=1000&toHeight=99999`, log, responseClosed };
+      return { url: `${served.url}?fromHeight=1000&toHeight=3000000`, log, responseClosed };
     }
 
     async function* paddedLog() {
@@ -490,7 +526,7 @@ describe('permanentMessageLog tests', () => {
           yield { ...message(i), padding: BIG };
         }
       }
-      const { url, log } = await serveLog(slowLog, 200);
+      const { url, log } = await serveLog(slowLog, 200, { perWindow: 1 });
 
       const res = await new Promise((resolve, reject) => { http.get(url, resolve).on('error', reject); });
       const read = await collect(readMessageLog(res));
