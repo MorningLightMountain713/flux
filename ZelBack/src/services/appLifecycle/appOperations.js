@@ -50,7 +50,7 @@ const appUninstaller = require('./appUninstaller');
 const componentProvisioner = require('./componentProvisioner');
 const owedRemovals = require('./owedRemovals');
 const appHistory = require('../appDecisions/appHistory');
-const componentKeyMap = require('./componentKeyMap');
+const updatePlan = require('./updatePlan');
 const shutdownPlan = require('./shutdownPlan');
 const fluxShutdowndClient = require('../utils/fluxShutdowndClient');
 const appNetworkLinker = require('./appNetworkLinker');
@@ -2248,19 +2248,30 @@ async function reconcileComponents(appName, oldDeployment, newDeployment, regist
   }
 }
 
+/**
+ * Why this node is not a place the registered specification may run, or null
+ * when it is: a static IP it does not hold, a data centre where the published
+ * table classes it residential, or a geolocation it is not proven inside.
+ * @param {object} registrySpec - hydrated registry row
+ * @returns {Promise<string|null>}
+ */
+async function placementShortfall(registrySpec) {
+  try {
+    hwRequirements.checkStaticIp(registrySpec);
+  } catch (error) {
+    return error.message;
+  }
+  const dataCenter = await hwRequirements.dataCenterShortfall(registrySpec);
+  if (dataCenter) return dataCenter;
+  const geo = await hwRequirements.appGeolocationVerdict(registrySpec);
+  return geo.verdict === hwRequirements.GeoVerdict.PASS ? null : geo.reason;
+}
+
 async function reconcileApp(installed, registrySpec) {
   await fluxosTrial.settled();
-  const oldDeployments = await deploymentProvider.getInstalledDeployments(installed.name);
-  // The registry spec carries no identity - an update KEEPS the identity the
-  // app was installed with, or the diff's new side spells <component>_<appName>
-  // and matches nothing (no component ever redeploys, and the row's identifier
-  // list is rewritten wrong).
-  const naming = await componentKeyMap.namingForUpdate(installed, registrySpec);
-  const newDeployments = await deploymentProvider.planDeployments(registrySpec, {
-    identity: installed.identity ?? null,
-    registrationVersion: await appHistory.registrationVersionOf(installed.name, installed.uuid) ?? undefined,
-    componentKeys: naming.componentKeys,
-  });
+  const {
+    oldDeployments, newDeployments, naming, replacing, kept,
+  } = await updatePlan.plannedReplacement(installed, registrySpec);
   if (oldDeployments.length === 0 || newDeployments.length === 0) return;
 
   // reconcile is an app-scoped lease on the same key as install/remove/backup/
@@ -2271,17 +2282,13 @@ async function reconcileApp(installed, registrySpec) {
     return;
   }
 
-  // Decided before anything is touched, and as one step with the claim on the
-  // room: a node that cannot hold the app at its new specification gives the app
-  // up and tells the network, which places it on a node that can; one that can
-  // keeps that room until the reconcile ends.
-  const newReplicas = new Set(newDeployments.map((deployment) => deployment.replica ?? null));
-  const replacing = newDeployments.filter((deployment) => oldDeployments
-    .some((old) => (old.replica ?? null) === (deployment.replica ?? null)));
-  const kept = oldDeployments.filter((old) => !newReplicas.has(old.replica ?? null));
+  // Decided before anything is touched, the room as one step with the claim on
+  // it: an update this node cannot take leaves the app running as it is, and the
+  // give-up pass hands it back in its turn; one it can take keeps that room
+  // until the reconcile ends.
   let shortfall;
   try {
-    shortfall = await admissionControl.withLock(async () => {
+    shortfall = await placementShortfall(registrySpec) ?? await admissionControl.withLock(async () => {
       const short = await hwRequirements.replacementShortfall(installed.name, replacing);
       if (!short) admissionControl.reserve(installed.name, [...replacing, ...kept]);
       return short;
@@ -2292,11 +2299,8 @@ async function reconcileApp(installed, registrySpec) {
   }
   if (shortfall) {
     operationRegistry.release(installed.name, reconcileToken);
-    log.warn(`REMOVAL REASON: this node cannot hold ${installed.name} at its new specification - ${shortfall}`);
-    await appUninstaller.uninstallApplication(installed.name, { broadcastRemoval: true });
-    fluxEventBus.publish('app:reconciled', {
-      name: installed.name, hash: registrySpec.hash, outcome: 'removed', reason: shortfall,
-    });
+    log.warn(`Application ${installed.name} was not updated to ${registrySpec.hash}: ${shortfall}. It keeps running as it is.`);
+    fluxEventBus.publish('app:updateDeclined', { name: installed.name, hash: registrySpec.hash, reason: shortfall });
     return;
   }
 

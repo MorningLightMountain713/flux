@@ -8,6 +8,7 @@ const fluxNetworkHelper = require('../fluxNetworkHelper');
 const { collateralOutpoint } = require('../utils/nodePinning');
 const enterpriseNetwork = require('../utils/enterpriseNetwork');
 const admissionControl = require('../utils/admissionControl');
+const networkClassifier = require('../utils/networkClassifier');
 const log = require('../../lib/log');
 const nodeSpecs = require('./nodeSpecs');
 const resourceQueryService = require('../appQuery/resourceQueryService');
@@ -54,6 +55,40 @@ function checkDataCenter(spec) {
     }
   }
   return true;
+}
+
+/**
+ * Why this node cannot hold an app that asks for a data centre, or null when it
+ * can or the published table cannot tell: the table classes the node as
+ * residential. The one rule an update's requirements and the give-up pass both
+ * read, so a node declines an update only where the give-up pass hands the app
+ * back. A conflicting verdict, or none, is not a shortfall.
+ * @param {object} spec a registered or decrypted spec
+ * @returns {Promise<string|null>}
+ */
+async function dataCenterShortfall(spec) {
+  if (!spec.placement.dataCenter) return null;
+  const network = await geolocationService.getNetworkClassification();
+  if (network?.classification === networkClassifier.CLASSIFICATION.RESIDENTIAL) {
+    return 'it requires a data center node and this node is residential';
+  }
+  return null;
+}
+
+/**
+ * Why this node is not the kind of node an app's specification asks for, or null
+ * when it is or cannot tell: a static IP where the node sees it is behind NAT, or
+ * a data centre where the published table classes the node as residential
+ * (dataCenterShortfall). An unknown or conflicting answer is not a shortfall.
+ * @param {object} spec a registered or decrypted spec
+ * @returns {Promise<string|null>}
+ */
+async function nodeKindShortfall(spec) {
+  if (spec.placement.staticIp
+    && geolocationService.getStaticIpState() === geolocationService.STATIC_IP_STATE.DYNAMIC) {
+    return 'it requires a static IP address and this node is behind NAT';
+  }
+  return dataCenterShortfall(spec);
 }
 
 /**
@@ -329,6 +364,9 @@ async function replacementShortfall(appName, deployments) {
 module.exports = {
   systemArchitecture,
   checkPlacement,
+  checkStaticIp,
+  dataCenterShortfall,
+  nodeKindShortfall,
   appGeolocationVerdict,
   GeoVerdict,
   GeoSource,

@@ -1710,6 +1710,10 @@ describe('appOperations tests', () => {
       // free session capacity must never be what causes one.
       sinon.stub(hwRequirements, 'checkNodeResourcesReclaiming').resolves();
       sinon.stub(hwRequirements, 'replacementShortfall').resolves(null);
+      // This node is a place the registered specification may run.
+      sinon.stub(hwRequirements, 'checkStaticIp').returns(true);
+      sinon.stub(hwRequirements, 'dataCenterShortfall').resolves(null);
+      sinon.stub(hwRequirements, 'appGeolocationVerdict').resolves({ verdict: hwRequirements.GeoVerdict.PASS, source: null, reason: null });
       sinon.stub(appUninstaller, 'reclaimUnusedImages').resolves();
       uninstallComponentStub = sinon.stub(appUninstaller, 'uninstallComponent').resolves();
       denyPortsStub = sinon.stub(appUninstaller, 'denyPorts').resolves();
@@ -2218,15 +2222,38 @@ describe('appOperations tests', () => {
         return { newDeployment, uninstallApplication, publish };
       }
 
-      it('gives the app up and tells the network, touching nothing first, when it cannot hold the new specification', async () => {
-        const { newDeployment, uninstallApplication, publish } = await adoptUpdate('Insufficient space on Flux Node to spawn an application');
+      // The give-up pass hands it back in its turn; until then it runs as it is.
+      it('leaves the app as it is, touching nothing, when it cannot hold the new specification', async () => {
+        const { newDeployment, uninstallApplication } = await adoptUpdate('Insufficient space on Flux Node to spawn an application');
 
         sinon.assert.calledOnceWithExactly(hwRequirements.replacementShortfall, 'myapp', [newDeployment]);
-        sinon.assert.calledOnceWithExactly(uninstallApplication, 'myapp', { broadcastRemoval: true });
+        sinon.assert.notCalled(uninstallApplication);
         sinon.assert.notCalled(uninstallComponentStub);
         sinon.assert.notCalled(stubHostedInstances().updateRecord);
-        sinon.assert.calledWithExactly(publish, 'app:reconciled', {
-          name: 'myapp', hash: registrySpec.hash, outcome: 'removed', reason: 'Insufficient space on Flux Node to spawn an application',
+        expect(operationRegistry.isHeld('myapp'), 'the app is released').to.equal(false);
+      });
+
+      [
+        ['asks for a static IP this node does not hold', () => hwRequirements.checkStaticIp.throws(new Error('Application myapp requires static IP address to run. Aborting.'))],
+        ['asks for a data centre where the table classes this node residential', () => hwRequirements.dataCenterShortfall.resolves('it requires a data center node and this node is residential')],
+        ['places the app where this node is not proven to be', () => hwRequirements.appGeolocationVerdict.resolves({ verdict: hwRequirements.GeoVerdict.UNKNOWN, source: null, reason: 'Geolocation not set' })],
+      ].forEach(([what, arrange]) => {
+        it(`leaves the app as it is, claiming no room, when the new specification ${what}`, async () => {
+          setup();
+          arrange();
+          const oldDeployment = await makeDeployment({ hostPorts: [80], storage: 5 }, { identity: IDENTITY });
+          const newDeployment = await makeDeployment({ hostPorts: [80], storage: 10 }, { identity: IDENTITY });
+          deploymentProvider.getInstalledDeployments.resolves([oldDeployment]);
+          deploymentProvider.planDeployments.resolves([newDeployment]);
+          sinon.stub(componentKeyMap, 'namingForUpdate').resolves(namingOf(newDeployment));
+          const uninstallApplication = sinon.stub(appUninstaller, 'uninstallApplication').resolves();
+
+          await appOperations.reconcileApp({ name: 'myapp', uuid: 'u-myapp', identity: IDENTITY }, registrySpec);
+
+          sinon.assert.notCalled(hwRequirements.replacementShortfall);
+          sinon.assert.notCalled(uninstallApplication);
+          sinon.assert.notCalled(uninstallComponentStub);
+          expect(operationRegistry.isHeld('myapp'), 'the app is released').to.equal(false);
         });
       });
 

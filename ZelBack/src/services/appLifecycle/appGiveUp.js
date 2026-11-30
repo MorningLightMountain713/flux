@@ -41,16 +41,22 @@ const nodeDownService = require('../nodeDownService');
 const syncthingIgnorePolicy = require('../appSystem/syncthingIgnorePolicy');
 const leavingCopy = require('./leavingCopy');
 const deploymentProvider = require('../appRuntime/deploymentProvider');
+const updatePlan = require('./updatePlan');
 const { compareInstanceSeniority } = require('../utils/instanceOrdering');
 const { socketAddressesMatch } = require('../utils/socketAddressUtils');
 const peerComponent = require('../appMonitoring/peerComponent');
 const peerFolderLiveness = require('../appMonitoring/peerFolderLiveness');
 const strandedIndex = require('../appMonitoring/strandedIndex');
 
-// Two reasons, one answer. SURPLUS: the app runs on more nodes than it needs and
+// One answer, one reason. SURPLUS: the app runs on more nodes than it needs and
 // this node holds the junior instance. EVACUATION: the node is shedding what it
-// holds because it is no longer fit to serve, and this app's turn has come.
-// NONE: neither applies.
+// holds because it is no longer fit to serve. MISPLACED: the published location
+// table places this node outside the app's geolocation. OUTGROWN: the app's
+// registered specification asks for more cpu, ram or disk than this node can give
+// it, counted without the app's own share. UNSUITED: the registered specification
+// asks for a kind of node this one is not - a static IP or a data centre. Each
+// but SURPLUS hands the app back in its turn; until then an OUTGROWN or UNSUITED
+// app runs here at the specification it has. NONE: none applies.
 //
 // Both are decided HERE, in one place, and both then go through the same safety
 // gate. The count-based trim that used to live in specReconciler is this
@@ -58,7 +64,7 @@ const strandedIndex = require('../appMonitoring/strandedIndex');
 // redundant copy from the last one holding the data, and that trim asked
 // nothing else.
 const GiveUpReason = Object.freeze({
-  SURPLUS: 'SURPLUS', EVACUATION: 'EVACUATION', MISPLACED: 'MISPLACED', NONE: 'NONE',
+  SURPLUS: 'SURPLUS', EVACUATION: 'EVACUATION', MISPLACED: 'MISPLACED', OUTGROWN: 'OUTGROWN', UNSUITED: 'UNSUITED', NONE: 'NONE',
 });
 
 // App name -> when this node FIRST refused to hand it back, unbroken.
@@ -142,50 +148,94 @@ function releaseStandDowns(heldNames, stillLeaving) {
 }
 
 /**
- * Where the app's global specification places this node. Misplaced only on a
- * FAIL that rests on the location table; a FAIL on the node's own report and an
- * unproven region move nothing. Unread when the specification or the verdict
- * cannot be had: that says nothing has changed.
+ * Where the app's global specification places this node, and whether this node
+ * can take it. Misplaced only on a FAIL that rests on the location table; a FAIL
+ * on the node's own report and an unproven region move nothing. Outgrown and
+ * unsuited only for a registered specification this node has not taken: one whose
+ * cpu, ram or disk does not fit counted without the app's own share, or one that
+ * asks for a kind of node this one is not. Unread when the specification or the
+ * geolocation verdict cannot be had: that says nothing has changed. A node that
+ * cannot read what it has, holds or is has outgrown nothing and suits.
  *
  * @param {string} appName
- * @returns {Promise<{misplaced: object|null, unread: boolean}>}
+ * @returns {Promise<{misplaced: object|null, outgrown: string|null, unsuited: string|null, unread: boolean}>}
  */
 async function placementOf(appName) {
+  const none = {
+    misplaced: null, outgrown: null, unsuited: null, unread: true,
+  };
   try {
     const registered = await appRecords.registry().byName(appName);
-    if (!registered) return { misplaced: null, unread: true };
+    if (!registered) return none;
     const geo = await hwRequirements.appGeolocationVerdict(registered.spec);
     const onTable = geo.verdict === hwRequirements.GeoVerdict.FAIL && geo.source === hwRequirements.GeoSource.TABLE;
-    return { misplaced: onTable ? geo : null, unread: geo.verdict === hwRequirements.GeoVerdict.UNKNOWN };
+    return {
+      misplaced: onTable ? geo : null,
+      ...await unfitFor(appName, registered),
+      unread: geo.verdict === hwRequirements.GeoVerdict.UNKNOWN,
+    };
   } catch (error) {
     log.warn(`giveUp - the placement of ${appName} could not be read: ${error.message}`);
-    return { misplaced: null, unread: true };
+    return none;
   }
 }
 
 /**
- * Whether a misplaced holder's turn has come. Misplaced holders leave one per
+ * Why this node cannot take an app's registered specification it has not taken.
+ * @param {string} appName
+ * @param {object} registered - hydrated registry row
+ * @returns {Promise<{outgrown: string|null, unsuited: string|null}>}
+ */
+async function unfitFor(appName, registered) {
+  const installed = await appRecords.hostedInstances().byName(appName);
+  if (!installed || installed.hash === registered.hash) return { outgrown: null, unsuited: null };
+  const outgrown = await updatePlan.plannedReplacement(installed, registered)
+    .then(({ replacing }) => (replacing.length ? hwRequirements.replacementShortfall(appName, replacing) : null))
+    .catch((error) => {
+      log.warn(`giveUp - whether ${appName} fits at its registered specification could not be read: ${error.message}`);
+      return null;
+    });
+  const unsuited = await hwRequirements.nodeKindShortfall(registered).catch((error) => {
+    log.warn(`giveUp - whether this node is the kind of node ${appName} asks for could not be read: ${error.message}`);
+    return null;
+  });
+  return { outgrown, unsuited };
+}
+
+/**
+ * Whether a holder handing an app back has its turn. Such holders leave one per
  * refill, never all at once: a departure takes the app below its instance
- * count, and every other misplaced holder waits until a correctly placed node
- * has taken the gap. With nowhere correctly placed to go, the gap stays open and
- * the rest stay where they are: an app running outside its geolocation keeps its
- * data and keeps serving, which is better than an app that has neither.
+ * count, and every other holder leaving it waits until a node that can hold it
+ * has taken the gap. With nowhere to go, the gap stays open and the rest stay
+ * where they are: an app running where it no longer belongs keeps its data and
+ * keeps serving, which is better than an app that has neither.
  *
  * @param {{name: string, instances: number}} app
- * @param {object} misplaced the table's FAIL
+ * @param {string} why what this node gives the app back for
  * @param {{holders: Array<{key: string, expireAt: Date}>, ownKey: string|null,
  *   pass: {timeMs: number, previousTimeMs: number}}} turn as evacuationVerdict's
  * @returns {{giveUp: boolean, code: string|null, detail: string}}
  */
-function misplacedVerdict(app, misplaced, { holders, ownKey, pass }) {
+function handBackVerdict(app, why, { holders, ownKey, pass }) {
   const minInstances = app.instances || config.get('fluxapps.minimumInstances');
   const verdict = handbackTurns.mayHandBack(holders, ownKey, minInstances, pass, residentialNodeDosService.TURN_MS);
-  if (verdict.ok) {
-    return {
-      giveUp: true, code: verdict.code, detail: `the location table places this node outside the app's geolocation (${misplaced.reason})`,
-    };
-  }
+  if (verdict.ok) return { giveUp: true, code: verdict.code, detail: why };
   return { giveUp: false, code: verdict.code, detail: verdict.reason };
+}
+
+/**
+ * Why this node hands an app back, or null when it does not: evacuating, then
+ * misplaced, outgrown and unsuited, in that order.
+ * @param {boolean} evacuating
+ * @param {object} placement placementOf's answer
+ * @returns {{reason: string, why: string}|null}
+ */
+function handBackReason(evacuating, { misplaced, outgrown, unsuited }) {
+  if (evacuating) return { reason: GiveUpReason.EVACUATION, why: null };
+  if (misplaced) return { reason: GiveUpReason.MISPLACED, why: `the location table places this node outside the app's geolocation (${misplaced.reason})` };
+  if (outgrown) return { reason: GiveUpReason.OUTGROWN, why: `this node cannot hold the app at its registered specification (${outgrown})` };
+  if (unsuited) return { reason: GiveUpReason.UNSUITED, why: `this node cannot run the app at its registered specification (${unsuited})` };
+  return null;
 }
 
 /**
@@ -589,9 +639,9 @@ async function runPass(deps) {
   }
   // A placement that could not be read says nothing has changed: only an answer
   // ends a leave, and an owned turn ends it for good.
-  releaseStandDowns(new Set(names), (appName) => evacuating
-    || placements.get(appName).misplaced !== null || placements.get(appName).unread);
-  const leaving = names.filter((appName) => evacuating || placements.get(appName).misplaced !== null);
+  releaseStandDowns(new Set(names), (appName) => handBackReason(evacuating, placements.get(appName)) !== null
+    || placements.get(appName).unread);
+  const leaving = names.filter((appName) => handBackReason(evacuating, placements.get(appName)) !== null);
   // Every app this node is not leaving is judged too, so a reader can tell the
   // pass that declined from the pass that never ran.
   names.filter((appName) => !leaving.includes(appName)).forEach((appName) => {
@@ -641,10 +691,10 @@ async function runPass(deps) {
     releaseOwnedTurnStandDowns(appName, holderKeys, ownKey, currentTurn);
 
     const app = { name: appName, instances: installed.spec.instances };
-    const { misplaced } = placements.get(appName);
-    const decision = evacuating
-      ? { reason: GiveUpReason.EVACUATION, ...evacuationVerdict(app, { holders, ownKey, pass }) }
-      : { reason: GiveUpReason.MISPLACED, ...misplacedVerdict(app, misplaced, { holders, ownKey, pass }) };
+    const { reason, why } = handBackReason(evacuating, placements.get(appName));
+    const decision = reason === GiveUpReason.EVACUATION
+      ? { reason, ...evacuationVerdict(app, { holders, ownKey, pass }) }
+      : { reason, ...handBackVerdict(app, why, { holders, ownKey, pass }) };
     considered += 1;
     // Emitted once per app per pass, whichever way it went, so a reader can tell
     // "the pass declined" from "the pass never ran" - which the logs cannot,

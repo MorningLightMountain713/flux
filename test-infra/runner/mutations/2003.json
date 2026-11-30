@@ -1,7 +1,7 @@
 [
   {
     "name": "replacement-counts-the-app-twice",
-    "breaks": "a node judges whether it can hold an app's new specification without the app being replaced: counted beside its old specification, an app that fits alone is given up",
+    "breaks": "a node judges whether it can hold an app's new specification without the app being replaced: counted beside its old specification, an update that fits alone is declined",
     "edits": [
       {
         "file": "ZelBack/src/services/appRequirements/hwRequirements.js",

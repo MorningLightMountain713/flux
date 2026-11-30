@@ -139,6 +139,9 @@ function buildHw(opts = {}) {
     lockedExtrahdd = 0,
     isStaticIP = true,
     isDataCenter = true,
+    // What this node can say of its address, and the published table's class.
+    staticIpState = 'STATIC',
+    networkClassification = null,
     // The shape geolocationService.getPlacementLocation actually returns, and
     // the vocabulary a real Placement matches against: geonames continent code
     // plus ISO 3166-1 alpha-2 country. null = the node cannot place itself.
@@ -168,6 +171,9 @@ function buildHw(opts = {}) {
     '../geolocationService': {
       isStaticIP: sinon.stub().returns(isStaticIP),
       isDataCenter: sinon.stub().returns(isDataCenter),
+      STATIC_IP_STATE: Object.freeze({ STATIC: 'STATIC', DYNAMIC: 'DYNAMIC', UNKNOWN: 'UNKNOWN' }),
+      getStaticIpState: sinon.stub().returns(staticIpState),
+      getNetworkClassification: sinon.stub().resolves(networkClassification),
       getPlacementLocation: sinon.stub().resolves(nodeLocation),
       placementLocation: sinon.stub().resolves(nodeLocation ? { location: nodeLocation, source: nodeSource } : null),
     },
@@ -829,6 +835,52 @@ describe('hwRequirements', () => {
     });
   });
 
+  // The kind of node a specification asks for: an update is declined, and the app
+  // handed back, only on a definite answer.
+  describe('nodeKindShortfall', () => {
+    const residential = { classification: 'RESIDENTIAL', source: 'published-table' };
+
+    it('names a node behind NAT for an app that asks for a static IP', async () => {
+      const hw = buildHw({ staticIpState: 'DYNAMIC' });
+      const spec = await v9Spec({ placement: { staticIp: true } });
+
+      expect(await hw.nodeKindShortfall(spec)).to.equal('it requires a static IP address and this node is behind NAT');
+    });
+
+    it('names nothing while whether the address is static cannot be said', async () => {
+      const hw = buildHw({ staticIpState: 'UNKNOWN' });
+      const spec = await v9Spec({ placement: { staticIp: true } });
+
+      expect(await hw.nodeKindShortfall(spec)).to.equal(null);
+    });
+
+    it('names a node the table classes residential for an app that asks for a data centre', async () => {
+      const hw = buildHw({ networkClassification: residential });
+      const spec = await v9Spec({ placement: { dataCenter: true } });
+
+      expect(await hw.nodeKindShortfall(spec)).to.equal('it requires a data center node and this node is residential');
+      expect(await hw.dataCenterShortfall(spec)).to.equal('it requires a data center node and this node is residential');
+    });
+
+    [
+      ['no verdict', null],
+      ['a conflicted one', { classification: 'CONFLICTED', source: 'published-table' }],
+    ].forEach(([what, networkClassification]) => {
+      it(`names nothing for a data centre app on ${what}`, async () => {
+        const hw = buildHw({ networkClassification });
+        const spec = await v9Spec({ placement: { dataCenter: true } });
+
+        expect(await hw.nodeKindShortfall(spec)).to.equal(null);
+      });
+    });
+
+    it('names nothing for an app that asks for neither', async () => {
+      const hw = buildHw({ staticIpState: 'DYNAMIC', networkClassification: residential });
+
+      expect(await hw.nodeKindShortfall(await v9Spec())).to.equal(null);
+    });
+  });
+
   describe('exports', () => {
     it('exports the expected functions', () => {
       const hw = buildHw();
@@ -836,6 +888,9 @@ describe('hwRequirements', () => {
       expect(hw.checkNodeResources).to.be.a('function');
       expect(hw.checkNodeResourcesReclaiming).to.be.a('function');
       expect(hw.replacementShortfall).to.be.a('function');
+      expect(hw.checkStaticIp).to.be.a('function');
+      expect(hw.dataCenterShortfall).to.be.a('function');
+      expect(hw.nodeKindShortfall).to.be.a('function');
       expect(hw.checkCpuBurstHeadroom).to.be.a('function');
       expect(hw.systemArchitecture).to.be.a('function');
       expect(hw.nodeCapacity).to.be.a('function');

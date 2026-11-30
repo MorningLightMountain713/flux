@@ -29,6 +29,7 @@ const { loadSpecLibrary, v9Spec, V9_SUBMISSION } = require('./fixtures/fluxSpec'
 const { stubHostedInstances, stubRegistry, installedRecord } = require('./fixtures/appRecords');
 const hwRequirements = require('../../ZelBack/src/services/appRequirements/hwRequirements');
 const handbackTurns = require('../../ZelBack/src/services/utils/handbackTurns');
+const updatePlan = require('../../ZelBack/src/services/appLifecycle/updatePlan');
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
@@ -265,6 +266,90 @@ describe('appGiveUp - handing an app back', () => {
 
     expect(result.gaveUp).to.equal('apptwo');
     sinon.assert.neverCalledWith(uninstall, 'appone');
+  });
+
+  // An update this node has not taken because it cannot hold it, or because it is
+  // not the kind of node it asks for: handed back in turn, as a misplaced app is.
+  describe('a registered specification this node has not taken', () => {
+    let updatedAppOne;
+    let mayHandBack;
+    let planned;
+    let shortfall;
+    let nodeKind;
+
+    before(async () => {
+      updatedAppOne = await domain.registeredSpec({
+        event: await domain.confirmedEvent({ spec: await domain.v9Spec({ name: 'appone', instances: 5 }), hash: 'updatedHash' }),
+      });
+    });
+
+    beforeEach(() => {
+      residentialNodeDosService.isEvacuating.returns(false);
+      residentialNodeDosService.listInstalledApps.resolves(['appone']);
+      mayHandBack = sinon.stub(handbackTurns, 'mayHandBack').returns(ok);
+      stubRegistry().byName.resolves(updatedAppOne);
+      planned = sinon.stub(updatePlan, 'plannedReplacement').resolves({ replacing: ['the new deployment'] });
+      shortfall = sinon.stub(hwRequirements, 'replacementShortfall').resolves(null);
+      nodeKind = sinon.stub(hwRequirements, 'nodeKindShortfall').resolves(null);
+    });
+
+    it('hands an app it has outgrown back in its turn, counting the node without the app', async () => {
+      shortfall.resolves('Insufficient RAM on Flux Node to spawn an application');
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal('appone');
+      sinon.assert.calledOnceWithExactly(shortfall, 'appone', ['the new deployment']);
+      sinon.assert.calledOnceWithExactly(mayHandBack, HOLDERS, OWN_KEY, 5, PASS, residentialNodeDosService.TURN_MS);
+      sinon.assert.notCalled(mayEvacuate);
+      sinon.assert.notCalled(noteEvacuated);
+    });
+
+    it('hands an app back in its turn when this node is not the kind of node it asks for', async () => {
+      nodeKind.resolves('it requires a static IP address and this node is behind NAT');
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal('appone');
+      sinon.assert.calledOnceWithExactly(nodeKind, updatedAppOne);
+    });
+
+    it('keeps running it until its turn has come', async () => {
+      shortfall.resolves('Insufficient RAM on Flux Node to spawn an application');
+      mayHandBack.returns({ ok: false, code: 'BELOW_INSTANCE_COUNT', reason: 'app is below its instance count (4/5)' });
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal(null);
+      sinon.assert.notCalled(uninstall);
+    });
+
+    it('keeps an app whose registered specification it can take', async () => {
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal(null);
+      sinon.assert.calledOnce(planned);
+      sinon.assert.notCalled(mayHandBack);
+      sinon.assert.notCalled(uninstall);
+    });
+
+    it('asks nothing of a specification it has taken', async () => {
+      stubRegistry().byName.resolves(installedAppOne);
+
+      await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      sinon.assert.notCalled(planned);
+      sinon.assert.notCalled(nodeKind);
+    });
+
+    it('has outgrown nothing when what the node has or holds cannot be read', async () => {
+      shortfall.rejects(new Error('Unable to obtain locked system resources by Flux Apps. Aborting.'));
+
+      const result = await appGiveUp.checkAndGiveUpAnApp(deps());
+
+      expect(result.gaveUp).to.equal(null);
+      sinon.assert.notCalled(uninstall);
+    });
   });
 
   describe('what it reports', () => {
