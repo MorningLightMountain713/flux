@@ -486,4 +486,9 @@ describe('paymentRelayService tests', () => {
       sinon.assert.calledWith(res.status, 429);
     });
   });
+
+  // The cache entries this file's cases wrote expire on timers.
+  after(() => {
+    cacheManager.resetCaches();
+  });
 });
