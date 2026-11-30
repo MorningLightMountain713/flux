@@ -200,6 +200,41 @@ describe('activeStandbyElection', () => {
       sinon.assert.calledOnceWithExactly(primaryRole.standDown, identifier, mixed.getComponent('n8n').syncFolderId, { running: true });
     });
 
+    // What an app's decisions use is read where they are made: a container that
+    // stopped while FDM was asked is not running when the decision is taken.
+    it('reads what runs here once FDM has answered', async () => {
+      const identifier = 'n8n_n8napp';
+      const deployment = await gDeployment('n8napp', identifier);
+      deploymentProviderStub.resolves([deployment]);
+      appQueryService.listRunningContainers.resolves([await runningContainerOf(deployment.getComponent('n8n'))]);
+      sinon.stub(serviceHelper, 'axiosGet').callsFake(async () => {
+        appQueryService.listRunningContainers.resolves([]);
+        return { data: { status: 'success', data: { ips: ['192.168.1.5'] } } };
+      });
+      sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves('192.168.1.5:16137');
+
+      await activeStandbyElection.electionPass();
+
+      sinon.assert.notCalled(primaryRole.holdAsPrimary);
+    });
+
+    it('decides nothing for an app docker cannot answer for, and counts it', async () => {
+      const identifier = 'n8n_n8napp';
+      const deployment = await gDeployment('n8napp', identifier);
+      deploymentProviderStub.resolves([deployment]);
+      appQueryService.listRunningContainers.rejects(new Error('connect ENOENT /var/run/docker.sock'));
+      sinon.stub(serviceHelper, 'axiosGet').resolves({ data: { status: 'success', data: { ips: ['192.168.1.5'] } } });
+      sinon.stub(fluxNetworkHelper, 'getLocalSocketAddress').resolves('192.168.1.5:16137');
+      const count = sinon.stub(fluxEventBus, 'count');
+
+      await activeStandbyElection.electionPass();
+
+      sinon.assert.calledWithExactly(count, 'masterSlave:decision', identifier, 'runStateUnknown');
+      sinon.assert.notCalled(primaryRole.holdAsPrimary);
+      sinon.assert.notCalled(primaryRole.standDown);
+      sinon.assert.notCalled(primaryRole.promote);
+    });
+
     it('does not stop its own container when it is the primary on a non-default (UPnP) port', async () => {
       // FDM returns a bare IP (no port); this node's socket has a non-default UPnP port. The
       // IP-granular ipsMatch must still recognise this node as the primary, so it must NOT stop

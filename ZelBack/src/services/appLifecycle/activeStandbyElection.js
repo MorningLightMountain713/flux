@@ -812,12 +812,31 @@ function forgetRemoved(validIdentifiers) {
 }
 
 /**
- * Decides one installed app.
+ * The identifiers of the components running on this node now, or null when
+ * docker cannot answer. Counted against the app as runStateUnknown when null.
+ * @param {string} identifier The app's anchor component, for the count.
+ * @returns {Promise<string[]|null>}
+ */
+async function runningHereNow(identifier) {
+  try {
+    const runningContainers = await appQueryService.listRunningContainers();
+    const { LABEL_KEYS, readLabel } = await getSpecBackend();
+    return runningContainers.map((container) => dockerService.containerIdentifier(
+      { labels: container.Labels, name: container.Names?.[0] }, { LABEL_KEYS, readLabel },
+    ));
+  } catch (error) {
+    log.warn(`activeStandby: docker cannot answer for ${identifier} (${error.message}), skipping it this cycle`);
+    fluxEventBus.count('masterSlave:decision', identifier, 'runStateUnknown');
+    return null;
+  }
+}
+
+/**
+ * Decides one installed app. What runs here is read where its decisions are
+ * made, once FDM or the grant has answered, never once for the whole pass.
  * @returns {Promise<void>}
  */
-async function decideApp(deployment, {
-  runningIdentifiers, liveness, axiosOptions,
-}) {
+async function decideApp(deployment, { liveness, axiosOptions }) {
   const { appName } = deployment;
   if (operationRegistry.isHeld(appName)) {
     log.info(`activeStandby: operation in progress for ${appName}, skipping`);
@@ -870,6 +889,8 @@ async function decideApp(deployment, {
       log.info(`activeStandby: ${members.map((member) => member.identifier).join(', ')} is operator-stopped - excluded from primary election until it is started`);
       fluxEventBus.publish('activeStandby:decided', { identifier, action: 'operatorStopExcluded' });
     }
+    const runningIdentifiers = await runningHereNow(identifier);
+    if (!runningIdentifiers) return;
     await yieldToGrantee({ appName, members, runningIdentifiers });
     return;
   }
@@ -914,6 +935,8 @@ async function decideApp(deployment, {
   // Taken once FDM's answer is in, so a move recorded while it was asked counts
   // for both: this node is where it adopted, whatever benchmark still reports.
   localSocketAddr = fluxNetworkHelper.ownAddressFor(localSocketAddr);
+  const runningIdentifiers = await runningHereNow(identifier);
+  if (!runningIdentifiers) return;
   if (ip && typeof ip !== 'string') {
     log.error(`activeStandby: Invalid IP type for app:${appName}, got: ${typeof ip}`);
     return;
@@ -985,11 +1008,6 @@ async function electionPass() {
     }
 
     const deployments = await deploymentProvider.listInstalledDeployments();
-    const runningContainers = await appQueryService.listRunningContainers();
-    const { LABEL_KEYS, readLabel } = await getSpecBackend();
-    const runningIdentifiers = runningContainers.map((container) => dockerService.containerIdentifier(
-      { labels: container.Labels, name: container.Names?.[0] }, { LABEL_KEYS, readLabel },
-    ));
     // One peer view for this pass, never carried into the next.
     const liveness = peerFolderLiveness.createPeerFolderLiveness();
     const axiosOptions = { timeout: 10_000, httpsAgent: new https.Agent({ rejectUnauthorized: false }) };
@@ -1001,7 +1019,7 @@ async function electionPass() {
 
     for (const deployment of deployments) {
       // eslint-disable-next-line no-await-in-loop
-      await decideApp(deployment, { runningIdentifiers, liveness, axiosOptions });
+      await decideApp(deployment, { liveness, axiosOptions });
     }
   } catch (error) {
     log.error(`activeStandby: ${error}`);
