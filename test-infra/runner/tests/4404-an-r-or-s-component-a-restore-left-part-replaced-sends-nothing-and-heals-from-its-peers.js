@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * An r: or s: component whose restore stopped part way through sends nothing of what
  * the restore left and heals from the peers that hold the data: while held its folder

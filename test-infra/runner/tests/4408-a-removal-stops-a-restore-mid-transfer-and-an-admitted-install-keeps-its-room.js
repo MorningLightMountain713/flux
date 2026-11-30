@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A removal stops a restore wherever its work is, and an install admitted to the node keeps its
  * room before it has a row:

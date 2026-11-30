@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * An app that names another in its description (networkWith:[...]) is joined to that app's
  * private network only when both have one owner: when the named app redeploys and its network's

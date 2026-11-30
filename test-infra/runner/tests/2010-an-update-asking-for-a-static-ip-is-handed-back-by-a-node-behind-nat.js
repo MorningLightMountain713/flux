@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: heavy
 /*
  * A node behind NAT hands back an app whose update asks for a static IP, in its

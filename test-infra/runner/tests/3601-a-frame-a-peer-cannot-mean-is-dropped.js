@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * A frame from a peer that the node cannot handle is dropped, and the node runs on: the same
  * FluxOS process, answering as before. A frame that is not a message at all is an invalid message,

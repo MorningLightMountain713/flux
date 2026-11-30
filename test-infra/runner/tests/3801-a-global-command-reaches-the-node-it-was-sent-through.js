@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * An owner's command to every instance of an app reaches every instance,
  * including the node it was sent through, when that node cannot reach its own

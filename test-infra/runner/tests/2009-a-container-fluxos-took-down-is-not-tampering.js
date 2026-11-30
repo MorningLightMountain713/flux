@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: medium
 /*
  * A container FluxOS took down is not called tampering when its absence outlasts the

@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A component whose restore stopped part way through is released only by data that
  * replaces what the restore left - a new volume from a hard redeploy or a hard

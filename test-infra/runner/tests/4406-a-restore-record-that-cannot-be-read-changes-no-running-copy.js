@@ -1,3 +1,4 @@
+// fleet: 4
 /*
  * A running copy whose restore record cannot be read is left as it is: its folder
  * keeps sending, the app's own writes stay and reach the other holders, its

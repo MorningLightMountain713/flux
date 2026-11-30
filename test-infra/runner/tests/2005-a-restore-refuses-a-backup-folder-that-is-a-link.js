@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A remote restore refuses an app volume whose backup folder, or the remote folder inside it, is a
  * link, before it removes or downloads anything: the volume's appdata stays as it was, and so does

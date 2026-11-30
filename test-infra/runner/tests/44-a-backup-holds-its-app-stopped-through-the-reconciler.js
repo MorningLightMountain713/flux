@@ -1,3 +1,4 @@
+// fleet: 10
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';

@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: medium
 /*
  * A node removes the images nothing wants, on its block-paced pass: a cold tagged

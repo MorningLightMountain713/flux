@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * An install of an app from another route ends a spawner attempt deciding on that
  * app: the attempt neither takes the app nor marks it failed.

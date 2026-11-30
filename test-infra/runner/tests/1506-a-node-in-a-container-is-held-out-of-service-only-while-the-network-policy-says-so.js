@@ -1,3 +1,4 @@
+// fleet: 3
 /*
  * A node whose FluxOS runs in a container reports it, and is held out of service
  * only while the signed network policy's `containerdos` document is true: it is

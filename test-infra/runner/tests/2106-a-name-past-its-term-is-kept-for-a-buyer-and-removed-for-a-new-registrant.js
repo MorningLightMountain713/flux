@@ -1,3 +1,4 @@
+// fleet: 5
 /*
  * A node still holding an app whose installed term has ended keeps it when the name reached
  * another owner by a sale, and removes it with its data, telling the network, when another owner

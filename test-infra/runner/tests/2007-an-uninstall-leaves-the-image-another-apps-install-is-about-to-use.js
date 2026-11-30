@@ -1,3 +1,4 @@
+// fleet: 3
 // weight: heavy
 /*
  * An uninstall leaves an image another app's install is about to use.
