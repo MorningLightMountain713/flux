@@ -12,9 +12,11 @@ const timers = require('timers');
 // setTimeout and setInterval, global or from 'timers': every timer our code and
 // its libraries start, and the ones a fake clock replaces. Node's own timers
 // (AbortSignal.timeout, the HTTP date cache, socket timeouts) are not started
-// through them and are not counted. After each file's own after hooks, a timer
-// it left pending is cancelled and the file named; the run fails at the end with
-// every such file and where each timer was started.
+// through them and are not counted. Once every after hook of a file has run - at
+// the next file's start, and at the end of the run for the last - a timer it left
+// pending is cancelled and the file named; the run fails at the end with every
+// such file and where each timer was started. A hook added while the file runs,
+// such as the close of a connection its suite opened, has run by then.
 
 const realSetTimeout = timers.setTimeout;
 const realSetInterval = timers.setInterval;
@@ -82,17 +84,18 @@ function cancelWhatTheFileLeft(file) {
 
 exports.mochaHooks = {
   beforeAll() {
-    // The count runs as the last after hook of each file's last top-level suite.
     const firstSuiteOfFile = new Map();
-    const lastSuiteOfFile = new Map();
     this.test.parent.suites.forEach((suite) => {
       if (!firstSuiteOfFile.has(suite.file)) firstSuiteOfFile.set(suite.file, suite);
-      lastSuiteOfFile.set(suite.file, suite);
     });
-    firstSuiteOfFile.forEach((suite, file) => suite.beforeAll(() => { currentFile = path.relative(process.cwd(), file); }));
-    lastSuiteOfFile.forEach((suite, file) => suite.afterAll(() => cancelWhatTheFileLeft(path.relative(process.cwd(), file))));
+    firstSuiteOfFile.forEach((suite, file) => suite.beforeAll(() => {
+      if (currentFile) cancelWhatTheFileLeft(currentFile);
+      currentFile = path.relative(process.cwd(), file);
+    }));
   },
   afterAll() {
+    if (currentFile) cancelWhatTheFileLeft(currentFile);
+    currentFile = null;
     if (leftPending.length) {
       throw new Error(`these files left timers pending (stop them in the file's after hooks):\n${leftPending.join('\n')}`);
     }
