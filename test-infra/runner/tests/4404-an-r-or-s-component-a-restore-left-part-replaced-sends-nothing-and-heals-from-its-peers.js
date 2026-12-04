@@ -132,7 +132,7 @@ describe('an r: or s: component a restore left part replaced sends nothing and h
     env = await createTestEnv({
       hookCtx: this,
       nodes: 4,
-      syncthing: 'binary',
+      syncthing: 'real',
       tickerAutostart: false,
       configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1 } },
     });
