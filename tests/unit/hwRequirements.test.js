@@ -579,10 +579,12 @@ describe('hwRequirements', () => {
       await hw.checkNodeResources(deployment);
     });
 
-    it('throws when node has zero SSD', async () => {
+    // fluxbenchd reports 0 when it cannot read the disks: that is no reading, not
+    // a full node, so an update is not handed back as one the node outgrew.
+    it('throws naming the storage it could not read when the node reports none', async () => {
       const hw = buildHw({ ssd: 0 });
       const deployment = await deploymentOfSize({ storageGb: 10 });
-      await rejectsWith(hw.checkNodeResources(deployment), 'Insufficient space');
+      await rejectsWith(hw.checkNodeResources(deployment), 'Unable to obtain the storage of this Flux Node from its benchmarks');
     });
 
     it('throws when insufficient disk space', async () => {

@@ -236,6 +236,10 @@ async function nodeCapacity(options = {}) {
   const specs = await nodeSpecs.getNodeSpecs();
 
   const totalSpaceOnNode = specs.ssdStorage;
+  // fluxbenchd reports 0 when it cannot read the disks: no reading, not a full node
+  if (totalSpaceOnNode === 0) {
+    throw new Error('Unable to obtain the storage of this Flux Node from its benchmarks. Aborting.');
+  }
   const useableSpaceOnNode = totalSpaceOnNode * 0.95
     - config.get('lockedSystemResources.hdd') - config.get('lockedSystemResources.extrahdd');
   const useableCpu = (specs.cpuCores * 10) - config.get('lockedSystemResources.cpu');
