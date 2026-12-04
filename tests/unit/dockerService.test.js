@@ -1039,6 +1039,12 @@ describe('dockerService tests', () => {
       expect(err.code).to.equal('ENOCONTAINER');
     });
 
+    it('tags a container docker answers 404 for, gone since the lookup, ENOCONTAINER', async () => {
+      dockerStub.rejects(Object.assign(new Error('(HTTP code 404) no such container - No such container: website'), { statusCode: 404 }));
+      const err = await dockerService.appDockerStart(appName).catch((e) => e);
+      expect(err.code).to.equal('ENOCONTAINER');
+    });
+
     it('does not tag an unrelated start failure (a genuine crash must still walk the ladder)', async () => {
       dockerStub.rejects(new Error('oci runtime error: exec format error'));
       const err = await dockerService.appDockerStart(appName).catch((e) => e);
@@ -2417,11 +2423,41 @@ describe('dockerService tests', () => {
     });
   });
 
+  describe('getFluxDockerNetworkSubnets', () => {
+    afterEach(() => sinon.restore());
+
+    it('skips a network without an address range instead of throwing', async () => {
+      sinon.stub(Dockerode.prototype, 'listNetworks').resolves([
+        { Name: 'fluxDockerNetwork_a', IPAM: { Config: [{ Subnet: '172.23.1.0/24' }] } },
+        { Name: 'fluxDockerNetwork_b', IPAM: { Config: [] } },
+        { Name: 'fluxDockerNetwork_c', IPAM: null },
+        { Name: 'fluxDockerNetwork_d' },
+      ]);
+      expect(await dockerService.getFluxDockerNetworkSubnets()).to.deep.equal(['172.23.1.0/24']);
+    });
+  });
+
   describe('dockerPullStream (abortable pull + error propagation)', () => {
     // The module's docker.modem is an instance of docker-modem's Modem; reach its prototype
     // through a Dockerode instance so the stubs cover the module's docker without a direct
     // (extraneous) docker-modem dependency.
     const modemProto = Object.getPrototypeOf(new Dockerode().modem);
+
+    it('starts no pull whose caller\'s signal has already aborted', () => {
+      const pullStub = sinon.stub(Dockerode.prototype, 'pull');
+      const cb = sinon.stub();
+      const controller = new AbortController();
+      const reason = new Error('stopped for its removal');
+      controller.abort(reason);
+      try {
+        dockerService.dockerPullStream({ repoTag: 'nginx:latest', abortSignal: controller.signal }, null, cb);
+
+        sinon.assert.calledOnceWithExactly(cb, reason, undefined);
+        sinon.assert.notCalled(pullStub);
+      } finally {
+        pullStub.restore();
+      }
+    });
 
     it('propagates a followProgress error to the callback (a failed pull is NOT reported as success)', (done) => {
       const pullStub = sinon.stub(Dockerode.prototype, 'pull').callsFake((repoTag, opts, cb) => cb(null, 'STREAM'));
