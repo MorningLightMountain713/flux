@@ -1,6 +1,6 @@
 import { MongoClient } from 'mongodb';
 import {
-  AppMessages, AppRegistry, HOSTED_DERIVED_FIELDS, InstanceResourceStore, PAYMENT_WINDOW_MS, POOL_FIELDS, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter, toMongoUpdate,
+  AppMessages, AppRegistry, InstanceResourceStore, PAYMENT_WINDOW_MS, POOL_FIELDS, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter, toMongoUpdate,
 } from '@runonflux/flux-spec-backend';
 import { Chain } from '@runonflux/flux-spec';
 import { getSubnetConfig } from './subnet-config.js';
@@ -1218,13 +1218,9 @@ export function dbClient(nodeNum) {
       await globalDb.collection('appstateevents').insertMany(events, { ordered: true });
     },
 
-    // An installed row as written by a release whose store derived nothing: the
-    // fields this build's store derives on write are left for the node to derive.
     async seedLocalApp(spec) {
       const localDb = await db('appsLocal');
-      const row = { ...spec };
-      HOSTED_DERIVED_FIELDS.forEach((field) => { delete row[field]; });
-      await localDb.collection('zelappsinformation').insertOne(row);
+      await localDb.collection('zelappsinformation').insertOne(spec);
     },
 
     // The app as this node has it installed.
