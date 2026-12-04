@@ -268,13 +268,11 @@ async function reconcile({ unpositioned = 0 } = {}) {
 }
 
 /**
- * The scan moved to a block, holding the chain-state lock: every listed app
- * whose term ends at it leaves the list.
+ * Every listed app whose term has ended at a block leaves the list. Run holding
+ * the chain-state lock.
  * @param {{height: number, time: number}} block
  */
-async function blockScanned(block) {
-  scannedBlock = block;
-  if (!capabilities.isUp(CAPABILITY)) return;
+async function removeEnded(block) {
   const clock = { currentHeight: block.height, tipBlockTime: block.time };
   const ended = [...listed.values()].filter((row) => endedAt(row, clock));
   for (const row of ended) {
@@ -282,6 +280,26 @@ async function blockScanned(block) {
     // eslint-disable-next-line no-await-in-loop
     await removeRow(row);
   }
+}
+
+/**
+ * The scan moved to a block, holding the chain-state lock: while the list
+ * stands, every listed app whose term ends at it leaves the list.
+ * @param {{height: number, time: number}} block
+ */
+async function blockScanned(block) {
+  scannedBlock = block;
+  if (!capabilities.isUp(CAPABILITY)) return;
+  await removeEnded(block);
+}
+
+/**
+ * The list comes to stand: a block scanned since it was derived and before it
+ * stood was not checked as it came, so the list is checked at the last one.
+ */
+async function listStands() {
+  if (!scannedBlock) return;
+  await chainState.exclusive(() => removeEnded(scannedBlock));
 }
 
 /**
@@ -315,6 +333,9 @@ function start() {
   decider.onDecided(applyDecided);
   decider.onFullPass(reconcile);
   chainState.onBlockScanned(blockScanned);
+  capabilities.onUp(CAPABILITY, () => {
+    listStands().catch((error) => log.error(`appRegistry - checking the list for ended terms as it came to stand failed: ${error.message}`));
+  });
   chainState.onRewind(() => { scannedBlock = null; });
   capabilities.onDown('chainStateConsistent', () => handle.lower('chain state rewinding'));
 }

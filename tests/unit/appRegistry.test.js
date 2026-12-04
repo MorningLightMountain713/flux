@@ -190,6 +190,25 @@ describe('appRegistry', () => {
       sinon.assert.calledOnceWithExactly(mem.remove, 'deadapp');
     });
 
+    it('drops a row whose term ended at a block scanned before the list stood, once it stands', async () => {
+      registry.start();
+      messages.push(message('deadapp', await v9Spec({ name: 'deadapp' })));
+      decisionsStub.latestApplied.resolves(new Map([['deadapp', decision('deadapp', { name: 'deadapp', termStart: NOW - 30 * 86_400 + 60 })]]));
+      // derived with the scan caught up, the app messages not yet synced
+      capabilities.setForTests('explorerSynced', true);
+      await registry.reconcile();
+      expect(capabilities.isUp('appRegistryConsistent'), 'fixture: the list stands before its messages are synced').to.equal(false);
+      mem.remove.resetHistory();
+
+      await registry.blockScanned({ height: SCANNED_HEIGHT + 1, time: NOW + 61 });
+      sinon.assert.notCalled(mem.remove);
+
+      capabilities.setForTests('appMessagesSynced', true);
+      await new Promise((resolve) => { setImmediate(resolve); });
+
+      sinon.assert.calledOnceWithExactly(mem.remove, 'deadapp');
+    });
+
     it('drops nothing while the list is not consistent', async () => {
       await listed([{ name: 'deadapp', spec: await v9Spec({ name: 'deadapp' }), fields: { termStart: NOW - 30 * 86_400 + 60 } }]);
       capabilities.setForTests('chainStateConsistent', false);
