@@ -2964,7 +2964,8 @@ describe('volumeExecutor tests', () => {
       // they are exact where a block is rounded.
       configStub.fluxapps.volumeOperations.stallTimeoutMs = 120;
       // Scaled with the window, the same thousandfold as 120ms stands in for
-      // ten minutes: this sender manages ~200 bit/s, comfortably over.
+      // ten minutes. This sender manages ~3,200 bit/s, so a window the ticker
+      // reads late on a loaded box still holds far more than the floor.
       configStub.fluxapps.volumeOperations.minUploadBitsPerSecond = 64;
       // The volume never moves: too little has arrived to fill a block.
       fsStub.statfs = sinon.stub().resolves({ bsize: 4096, blocks: 100_000, bfree: 99_500 });
@@ -2973,7 +2974,7 @@ describe('volumeExecutor tests', () => {
       // Sends past the window for as many ticks as the assertion below needs, however
       // few a loaded box gives it in any given time.
       const sendingSlowly = setInterval(() => {
-        trickle.push('.');
+        trickle.push('.'.repeat(16));
         if (fsStub.statfs.callCount > 3) {
           clearInterval(sendingSlowly);
           trickle.push(null);
@@ -2981,9 +2982,11 @@ describe('volumeExecutor tests', () => {
       }, 40);
 
       const vol = await openSession();
-      await upload(vol, trickle);
-
-      clearInterval(sendingSlowly);
+      try {
+        await upload(vol, trickle);
+      } finally {
+        clearInterval(sendingSlowly);
+      }
       // Without ticks past the window, "not stopped" would say nothing.
       expect(fsStub.statfs.callCount, 'FIXTURE: the ticker never polled').to.be.above(3);
       expect(containerStub.stop.called, 'a caller that was still sending was stopped').to.equal(false);
