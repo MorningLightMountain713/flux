@@ -323,6 +323,8 @@ describe('resourceQueryService tests', () => {
 
       const without = await resourceQueryService.appsResources({ excludeApp: 'App1' });
       expect(without.data.appsCpusLocked, 'the app left out is left out whole').to.equal(0);
+      expect(without.data.appsRamLocked, 'its reservation is left out').to.equal(0);
+      expect(without.data.appsHddLocked, 'and its row').to.equal(0);
     });
 
     it('should calculate resources for version 3 tiered apps using base values', async () => {
