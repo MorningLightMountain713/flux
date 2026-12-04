@@ -15,7 +15,8 @@ products() {
   local dir
   for build in $(find test-infra -name build.sh -not -path '*/node_modules/*' | sort); do
     dir="${build%/build.sh}"
-    grep -E "^${dir}/[^/]+$" .gitignore | while read -r product; do echo "$dir $product"; done
+    # a build that ignores nothing of its own (a pinned daemon's dist) lists none
+    { grep -E "^${dir}/[^/]+$" .gitignore || true; } | while read -r product; do echo "$dir $product"; done
   done
 }
 
