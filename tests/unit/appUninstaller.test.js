@@ -88,7 +88,8 @@ describe('appUninstaller tests', () => {
       warn: sinon.stub(),
     };
 
-    broadcastAllStub = sinon.stub().resolves();
+    // sendRemoval's answer: whether the removal was sent
+    broadcastAllStub = sinon.stub().resolves(true);
     canSendMessagesStub = sinon.stub().returns(true);
     keepRemovalStub = sinon.stub().resolves();
     recordUnannouncedStub = sinon.stub().resolves();
@@ -782,6 +783,28 @@ describe('appUninstaller tests', () => {
 
       sinon.assert.calledOnceWithMatch(broadcast, { type: 'fluxappremoved', appName: 'leaving', ip: '7.7.7.7:16127' });
       sinon.assert.notCalled(keepRemovalStub);
+    });
+
+    it('keeps a removal this node could not sign', async () => {
+      broadcast.resolves(false);
+
+      await appUninstaller.uninstallApplication('leaving', { forceKill: true, broadcastRemoval: true, background: true });
+      await operationRegistry.whenNoneHeldOfType('remove');
+      await tick();
+
+      sinon.assert.calledOnceWithExactly(keepRemovalStub, 'leaving', null);
+    });
+
+    it('keeps a removal whose send failed', async () => {
+      broadcast.rejects(new Error('no peers'));
+
+      await appUninstaller.uninstallApplication('pinned', {
+        forceKill: true, broadcastRemoval: true, background: true, replica: 's1',
+      });
+      await operationRegistry.whenNoneHeldOfType('remove');
+      await tick();
+
+      sinon.assert.calledOnceWithExactly(keepRemovalStub, 'pinned', 's1');
     });
 
     it('keeps nothing for a removal that tells the network nothing', async () => {

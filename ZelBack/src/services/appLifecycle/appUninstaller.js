@@ -938,8 +938,13 @@ async function removeHolding(appName, options, op, onPrelude) {
         await keptRemovals.keepRemoval(appName, replica ?? null);
         if (ip) await keptRemovals.recordUnannouncedRemoval(appName, ip);
       } else {
+        // a removal not sent is kept and sent by the announcement cycle
         keptRemovals.sendRemoval(appName, ip)
-          .catch((e) => log.warn(`appremoved broadcast failed: ${e.message}`));
+          .then((sent) => (sent ? null : keptRemovals.keepRemoval(appName, replica ?? null)))
+          .catch((e) => {
+            log.warn(`appremoved broadcast failed: ${e.message}`);
+            return keptRemovals.keepRemoval(appName, replica ?? null);
+          });
         if (lastReplica) {
           const { runningAppsCache } = globalState;
           if (runningAppsCache.has(appName)) runningAppsCache.delete(appName);

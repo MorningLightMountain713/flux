@@ -28,7 +28,7 @@ describe('keptRemovals', () => {
     findStub = sinon.stub().resolves([]);
     updateOneStub = sinon.stub().resolves();
     removeStub = sinon.stub().resolves();
-    broadcastStub = sinon.stub().resolves();
+    broadcastStub = sinon.stub().callsFake(async (message) => ({ ...message, signature: 'sig' }));
     canSendMessagesStub = sinon.stub().returns(true);
     hostedKeysStub = sinon.stub().resolves([]);
     logStub = { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() };
@@ -111,6 +111,14 @@ describe('keptRemovals', () => {
       expect(broadcastStub.getCalls().map((call) => [call.args[0].version, call.args[0].appName])).to.deep.equal([
         [1, 'first'], [1, 'second'], [1, 'third'], [1, 'pinned'],
       ]);
+    });
+
+    it('says whether the removal was sent', async () => {
+      expect(await keptRemovals.sendRemoval('app', ADDRESS)).to.equal(true);
+
+      // this node cannot sign as itself: nothing recorded, nothing sent
+      broadcastStub.resolves(null);
+      expect(await keptRemovals.sendRemoval('app', ADDRESS)).to.equal(false);
     });
 
     it('tells every removal of a turn whose send failed', async () => {
@@ -259,6 +267,18 @@ describe('keptRemovals', () => {
       await keptRemovals.announceKeptRemovals(null);
 
       sinon.assert.notCalled(broadcastStub);
+      sinon.assert.notCalled(removeStub);
+    });
+
+    it('keeps every one this node cannot sign', async () => {
+      findStub.resolves([
+        { appName: 'first', replica: null, expireAt: future() },
+        { appName: 'second', replica: null, expireAt: future() },
+      ]);
+      broadcastStub.resolves(null);
+
+      await keptRemovals.announceKeptRemovals(ADDRESS);
+
       sinon.assert.notCalled(removeStub);
     });
 
