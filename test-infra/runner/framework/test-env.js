@@ -234,6 +234,8 @@ function createLogCollector() {
   return consumer;
 }
 
+const { fluxapps: PRODUCT_FLUXAPPS } = requireProduct('../../../ZelBack/config/default.js');
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // The baseline a suite's overrides merge onto - read once, so the ratio check
@@ -1665,7 +1667,12 @@ export async function createTestEnv({
   // UNDER the suite's own overrides so an explicit value still wins; the check runs
   // on what the merge actually produced.
   const { overrides: timingOverrides, wire: declaredWire } = deriveTiming(timing, { initialHeight });
-  const mergedOverrides = mergeConfigs(timingOverrides, configOverrides);
+  // A fleet that boots a node on a release announces to it as the network does: the
+  // shared config's v9-only running announcement is for fleets of this build alone.
+  const mixedFleetOverrides = releaseImageNodes(nodeImageTags).length
+    ? { fluxapps: { appRunningV3From: PRODUCT_FLUXAPPS.appRunningV3From } }
+    : {};
+  const mergedOverrides = mergeConfigs(mergeConfigs(mixedFleetOverrides, timingOverrides), configOverrides);
   validateTiming(timing, mergedOverrides, { initialHeight });
   // The boot-lock queue wait must not count against the suite's hook budget.
   // Mocha enforces a hook's timeout twice: the watchdog timer (which would fire
