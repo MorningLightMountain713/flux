@@ -121,15 +121,16 @@ describe('keptRemovals', () => {
       expect(await keptRemovals.sendRemoval('app', ADDRESS)).to.equal(false);
     });
 
-    it('tells every removal of a turn whose send failed', async () => {
-      broadcastStub.rejects(new Error('no peers'));
+    it('says a removal whose message failed was not sent, and still sends the others of its turn', async () => {
+      broadcastStub.withArgs(sinon.match({ appName: 'first' })).rejects(new Error('no peers'));
 
-      const outcomes = await Promise.allSettled([
+      const sent = await Promise.all([
         keptRemovals.sendRemoval('first', ADDRESS),
         keptRemovals.sendRemoval('second', ADDRESS),
       ]);
 
-      expect(outcomes.map((outcome) => outcome.status)).to.deep.equal(['rejected', 'rejected']);
+      expect(sent).to.deep.equal([false, true]);
+      expect(broadcastStub.getCalls().map((call) => call.args[0].appName)).to.deep.equal(['first', 'second']);
     });
   });
 
@@ -289,10 +290,26 @@ describe('keptRemovals', () => {
       ]);
       broadcastStub.rejects(new Error('no peers'));
 
-      const outcome = await keptRemovals.announceKeptRemovals(ADDRESS).then(() => null, (error) => error);
+      await keptRemovals.announceKeptRemovals(ADDRESS);
 
-      expect(outcome?.message).to.equal('no peers');
       sinon.assert.notCalled(removeStub);
+    });
+
+    it('sends the rest when one cannot be sent, and keeps only that one', async () => {
+      findStub.resolves([
+        { appName: 'first', replica: null, expireAt: future() },
+        { appName: 'second', replica: null, expireAt: future() },
+        { appName: 'third', replica: null, expireAt: future() },
+      ]);
+      broadcastStub.withArgs(sinon.match({ appName: 'second' })).rejects(new Error('no peers'));
+
+      await keptRemovals.announceKeptRemovals(ADDRESS);
+
+      expect(broadcastStub.getCalls().map((call) => call.args[0].appName)).to.deep.equal(['first', 'second', 'third']);
+      expect(removeStub.getCalls().map((call) => call.args[2])).to.deep.equal([
+        { appName: 'first', replica: null },
+        { appName: 'third', replica: null },
+      ]);
     });
   });
 });

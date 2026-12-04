@@ -59,7 +59,8 @@ function turnMessages(removals, ip) {
 /**
  * Sends what is asked for, in turns: the removals asked for while one turn is sent
  * go out together in the next. Each message is recorded here as a peer records it,
- * then sent (ownMessages); one this node cannot sign is neither.
+ * then sent (ownMessages); one this node cannot sign is neither, and one that fails
+ * leaves the others of its turn to go.
  * @returns {Promise<void>}
  */
 async function sendAsked() {
@@ -74,10 +75,15 @@ async function sendAsked() {
         // eslint-disable-next-line no-restricted-syntax
         for (const message of turnMessages(removals, ip)) {
           log.info(`Broadcasting appremoved message for ${message.apps ? message.apps.join(', ') : message.appName} to the network`);
-          // eslint-disable-next-line no-await-in-loop
-          const announced = await ownMessages.announce(message);
-          if (announced) (message.apps || [message.appName]).forEach((appName) => sent.add(`${ip}\u0000${appName}`));
-          else log.warn(`appremoved message for ${message.apps ? message.apps.join(', ') : message.appName} not sent: this node cannot sign as itself`);
+          const names = message.apps || [message.appName];
+          try {
+            // eslint-disable-next-line no-await-in-loop
+            const announced = await ownMessages.announce(message);
+            if (announced) names.forEach((appName) => sent.add(`${ip}\u0000${appName}`));
+            else log.warn(`appremoved message for ${names.join(', ')} not sent: this node cannot sign as itself`);
+          } catch (error) {
+            log.warn(`appremoved message for ${names.join(', ')} not sent: ${error.message}`);
+          }
         }
       }
       turn.forEach(({ appName, ip, resolve }) => resolve(sent.has(`${ip}\u0000${appName}`)));
@@ -93,8 +99,8 @@ async function sendAsked() {
  * @param {string} appName
  * @param {string} ip This node's socket address now.
  * @returns {Promise<boolean>} Once the turn naming it is done: whether its message
- *   was sent (false when this node cannot sign as itself). Rejects when recording or
- *   sending it fails.
+ *   was sent - false when this node cannot sign as itself, or recording or sending it
+ *   failed.
  */
 function sendRemoval(appName, ip) {
   const sent = new Promise((resolve, reject) => {
