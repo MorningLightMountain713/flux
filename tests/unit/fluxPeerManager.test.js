@@ -567,6 +567,19 @@ describe('FluxPeerSocket tests', () => {
       });
     }
 
+    for (const frame of ['null', '[]', '5', '"text"', 'not json']) {
+      it(`closes a peer that sends ${frame}, which is not a message`, async () => {
+        const ws = createMockWs();
+        sinon.stub(rateLimit, 'lruRateLimit').returns(true);
+        const peer = new FluxPeerSocket(ws, '10.0.0.1', '16127', manager);
+
+        ws.onmessage({ data: frame });
+        await new Promise(setImmediate);
+
+        sinon.assert.calledOnceWithExactly(ws.close, peer.closeCodes.invalidMsg, 'frame is not a message');
+      });
+    }
+
     it('should log and drop a frame whose handling throws', async () => {
       const ws = createMockWs();
       sinon.stub(rateLimit, 'lruRateLimit').returns(true);

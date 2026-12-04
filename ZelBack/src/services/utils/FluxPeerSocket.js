@@ -737,14 +737,17 @@ class FluxPeerSocket {
       }
     }
 
-    // A text frame is one JSON object; any other frame is dropped.
+    // A text frame is one JSON object; a peer that sends anything else is closed.
     let msgObj;
     try {
       msgObj = JSON.parse(rawData);
     } catch {
+      msgObj = null;
+    }
+    if (typeof msgObj !== 'object' || msgObj === null || Array.isArray(msgObj)) {
+      this.close(this.closeCodes.invalidMsg, 'frame is not a message');
       return;
     }
-    if (typeof msgObj !== 'object' || msgObj === null || Array.isArray(msgObj)) return;
     if (linkVerified) arrivedOverAuthenticatedLink.add(msgObj);
 
     // Handle peer-level protocol messages (not broadcast)
