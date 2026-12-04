@@ -547,6 +547,26 @@ describe('appInstaller tests', () => {
       expect(appReconcilerAwaitConvergence.calledOnce, 'install handed off + awaited reconciler convergence').to.be.true;
     });
 
+    // The broadcast is a whole announcement cycle: run while the install still held
+    // its ports or its app, a slow cycle would hold up another install's ports.
+    it('runs the post-install broadcast once the app is running and the install has let go of its ports and its app', async () => {
+      const {
+        installer, onInstallComplete, appReconcilerAwaitConvergence,
+      } = loadFresh({ converge: { converged: true, failed: [] } });
+      let seen = null;
+      onInstallComplete.callsFake(async () => {
+        seen = {
+          claimed: portClaims.claimedPorts(),
+          held: operationRegistry.isHeld(newappRegistered.name),
+          converged: appReconcilerAwaitConvergence.called,
+        };
+      });
+
+      await installer.installApplication(newappRegistered, {});
+
+      expect(seen).to.deep.equal({ claimed: [], held: false, converged: true });
+    });
+
     describe('CPU burst', () => {
       it('an enterprise owner\'s components are created burst-eligible while burst is switched on', async () => {
         const { installer, installComponent } = loadFresh({ enterpriseOwner: true, burstEnabled: true });

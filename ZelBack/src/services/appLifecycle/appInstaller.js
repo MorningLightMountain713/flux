@@ -467,16 +467,6 @@ async function provisionInstance(registered, options, op, state) {
 
     log.info(`Flux App ${appName} successfully installed and launched`);
     if (onStatus) onStatus({ status: `Flux App ${appName} successfully installed and launched` });
-
-    // Broadcast this node's running apps now that the app is durably in the DB:
-    // checkAndNotifyPeersOfRunningApps builds its
-    // snapshot from the installed-app records, so the just-installed app is
-    // included in its own announcement. It never throws (it catches internally),
-    // so running it here is safe.
-    if (onInstallComplete) {
-      await onInstallComplete();
-      fluxEventBus.publish('app:installed', { name: appName, hash: registered.hash });
-    }
   } catch (error) {
     log.error(error.message || error);
     // Standard error envelope: stream consumers (frontend, harness) detect a
@@ -571,6 +561,13 @@ async function installApplication(registered, options = {}) {
     portClaims.release(portClaim.claim);
   }
   announce(result.status);
+  // Once the app runs and the install has let go of its ports and its app, this
+  // node's running apps are announced: a whole announcement cycle, built from the
+  // installed-app records, so the app is in its own announcement. It never throws.
+  if (result.status === InstallStatus.INSTALLED && onInstallComplete) {
+    await onInstallComplete();
+    fluxEventBus.publish('app:installed', { name: registered.name, hash: registered.hash });
+  }
   return result;
 }
 
