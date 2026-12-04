@@ -92,6 +92,13 @@ describe('componentVolumeMove', () => {
       expect(stubs.instanceResources.setComponent.calledBefore(stubs.volumeService.ensureAppVolumeMounted), 'mounted before the block names the image').to.equal(true);
     });
 
+    it('unmounts the former directory where docker and the host see it', async () => {
+      await componentVolumeMove.moveComponentVolume('legacy', null, 'legacy', component(FORMER), component(NEXT));
+
+      const umount = stubs.serviceHelper.runCommand.getCalls().find((call) => call.args[0] === 'umount');
+      expect(umount.args[1].hostMountNamespace).to.equal(true);
+    });
+
     it('points the component\'s syncthing folder at the new directory', async () => {
       await componentVolumeMove.moveComponentVolume('legacy', null, 'legacy', component(FORMER, { syncthing: true }), component(NEXT, { syncthing: true }));
 

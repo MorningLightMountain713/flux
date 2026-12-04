@@ -33,8 +33,10 @@ async function exists(filePath) {
   return fs.access(filePath).then(() => true).catch(() => false);
 }
 
-async function run(command, params) {
-  const result = await serviceHelper.runCommand(command, { runAsRoot: true, params, logError: false });
+async function run(command, params, options = {}) {
+  const result = await serviceHelper.runCommand(command, {
+    runAsRoot: true, params, logError: false, ...options,
+  });
   if (result.error) throw new Error(`${command} ${params.join(' ')}: ${result.error.message}`);
   return result;
 }
@@ -84,7 +86,7 @@ async function moveVolume(formerComp, comp) {
   const dir = `${appsFolder}${comp.identifier}`;
 
   let image = await formerImage(formerComp.identifier, formerDir);
-  if (await volumeService.isPathMounted(formerDir)) await run('umount', [formerDir]);
+  if (await volumeService.isPathMounted(formerDir)) await run('umount', [formerDir], { hostMountNamespace: true });
 
   if (!image) {
     const placed = await volumeService.getVolumeFilePath(comp.identifier);
