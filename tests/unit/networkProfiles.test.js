@@ -10,6 +10,7 @@ const NETWORKS_INDEX = require.resolve('../../ZelBack/config/networks');
 const networks = require('../../ZelBack/config/networks');
 const mainnet = require('../../ZelBack/config/networks/mainnet');
 const labnet = require('./fixtures/otherNetwork');
+const { loadSpecLibrary } = require('./fixtures/fluxSpec');
 
 const { keyPaths } = networks;
 
@@ -169,6 +170,15 @@ describe('network profiles', () => {
       Object.entries(ruleHeights).forEach(([key, height]) => {
         expect(main.fluxapps[key], key).to.equal(height);
         expect(lab.fluxapps[key], key).to.equal(0);
+      });
+    });
+
+    // The explorer's cursor starts one below the height app payments count from on
+    // the node's chain, and is read back only from heights of 0 and above.
+    it('scans from a height the explorer cursor can hold on every network', async () => {
+      const { Chain, APP_PAYMENTS_FROM } = await loadSpecLibrary();
+      [Chain.MAIN, Chain.LABNET, Chain.HARNESS].forEach((chain) => {
+        expect(APP_PAYMENTS_FROM.heightOn(chain) - 1, chain.name).to.be.at.least(0);
       });
     });
 

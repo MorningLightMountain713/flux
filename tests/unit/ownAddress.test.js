@@ -521,6 +521,18 @@ describe('fluxNetworkHelper own address tests', () => {
         expect(spawnerControl.setMoveDue.lastCall.args, 'started once the move is handled').to.deep.equal([false]);
       });
 
+      it('does not take the move as located when the geolocation cannot be read', async () => {
+        configure('198.51.100.97');
+        await adopt('198.51.100.97:16127');
+        daemonServiceFluxnodeRpcs.getFluxNodeStatus.resolves({ status: 'success', data: { ip: '198.51.100.98' } });
+        geolocationService.getNodeGeolocation.rejects(new Error('no database connection'));
+
+        await fluxNetworkMonitor.handleOwnAddress('198.51.100.98:16127');
+
+        expect((await fullRecord()).geolocatedAt ?? null).to.equal(null);
+        expect(spawnerControl.setMoveDue.lastCall.args).to.deep.equal([true]);
+      });
+
       it('is not stopped for a move of the port alone', async () => {
         configure('198.51.100.93');
         await adopt('198.51.100.93:16127');
