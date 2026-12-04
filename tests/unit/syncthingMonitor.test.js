@@ -1840,6 +1840,52 @@ describe('syncthingMonitor tests', () => {
       });
     });
 
+    // A holder that stops being ready is no longer eligible, and says so once.
+    describe('a ready holder', () => {
+      const passLeaves = (restarted) => {
+        syncthingServiceMock.getDeviceId.resolves('DEVICE-ID');
+        fluxNetworkHelperMock.getLocalSocketAddress.resolves('10.0.0.1:16127');
+        deploymentProviderMock.listInstalledDeployments.resolves([syncDeployment]);
+        syncthingServiceMock.getConfigFolders.resolves([]);
+        syncthingMonitorHelpersMock.folderNeedsUpdate.returns(true);
+        mockState.receiveOnlySyncthingAppsCache.set(syncFolderId, { restarted: true, numberOfExecutions: 1 });
+        syncthingFolderStateMachineMock.manageFolderSyncState.callsFake(async ({ syncthingFolder }) => ({
+          syncthingFolder, cache: { restarted, numberOfExecutions: 2 },
+        }));
+      };
+
+      const published = async () => {
+        const events = [];
+        const publish = sinon.stub(fluxEventBus, 'publish').callsFake((event, data) => events.push([event, data]));
+        try {
+          monitorControl = syncthingMonitor.syncthingApps(mockState, mockGetGlobalStateFn);
+          await clock.tickAsync(100);
+        } finally {
+          publish.restore();
+        }
+        return events;
+      };
+
+      it('publishes that it is not ready on the pass that takes it out of ready', async () => {
+        passLeaves(false);
+
+        const events = await published();
+
+        expect(mockState.receiveOnlySyncthingAppsCache.get(syncFolderId)?.restarted, 'the pass never stored the entry').to.equal(false);
+        expect(events.filter(([event]) => event === 'syncthing:folderNotReady')).to.deep.equal([['syncthing:folderNotReady', { folder: syncFolderId }]]);
+        expect(events.some(([event]) => event === 'syncthing:folderReady')).to.equal(false);
+      });
+
+      it('does not publish that it is not ready while it stays ready', async () => {
+        passLeaves(true);
+
+        const events = await published();
+
+        sinon.assert.called(syncthingFolderStateMachineMock.manageFolderSyncState);
+        expect(events.some(([event]) => event === 'syncthing:folderNotReady')).to.equal(false);
+      });
+    });
+
     // The app's primary runs all of its activeStandby components together, so the
     // state machine is told each sibling by the name it is shared under and the
     // name it is held under.
