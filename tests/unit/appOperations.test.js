@@ -2993,6 +2993,20 @@ describe('appOperations tests', () => {
       sinon.assert.notCalled(restoreAppData);
     });
 
+    it('has the download judge the file it opened by the volume it must be in', async () => {
+      await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
+      sinon.stub(IOUtils, 'removeDirectory').resolves(true);
+      const download = sinon.stub(IOUtils, 'downloadFileFromUrl').resolves(true);
+      sinon.stub(IOUtils, 'getRemoteFileSize').resolves(1000);
+      sinon.stub(IOUtils, 'getFileSize').resolves(1000);
+
+      const failure = await runRestore('myapp', [{ component: 'web', restore: true, url: 'https://example.test/a.tar.gz' }], 'remote');
+
+      expect(failure, `the restore must complete: ${failure?.message}`).to.equal(null);
+      sinon.assert.calledOnce(download);
+      expect(download.firstCall.args[4].containedIn).to.equal('/vol/web');
+    });
+
     it('keeps a local archive, and removes only the copy it downloaded', async () => {
       const { removeFile } = await restoreStubs('myapp', await oneComponentDeployment('myapp', 'web'));
       const kept = await runRestore('myapp', [{ component: 'web', restore: true }], 'local');

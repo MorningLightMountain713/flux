@@ -1437,6 +1437,8 @@ async function runRestoreTask(appname, restore, type, zelidauth, report, { force
               refusal = error;
               throw error;
             }),
+            // a folder swapped for a link after beforeOpen is caught by where the opened file is
+            containedIn: volume.mount,
           });
           if (downloadStatus !== true) {
             operationRegistry.throwIfPreempted(signal);
