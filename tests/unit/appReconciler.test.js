@@ -2428,6 +2428,37 @@ describe('appReconciler tests', () => {
       expect(appReconciler.isOperationHeld('www_app'), 'the hold stays whatever the answer').to.be.true;
     });
 
+    it('records only what it took down, not a component that was already stopped', async () => {
+      stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 0 } });
+      await appReconciler.holdStopped(['www_app']);
+      expect(stubs.globalState.operationStoppedContainers.has('fluxwww_app'), 'a container already down was recorded as taken down').to.equal(false);
+
+      runsUntilStopped();
+      await appReconciler.holdStopped(['www_app']);
+      expect(stubs.globalState.operationStoppedContainers.has('fluxwww_app')).to.equal(true);
+    });
+
+    it('refuses, without waiting, a component whose pass another operation held aside', async () => {
+      stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: true, Status: 'running', ExitCode: 0 } });
+      const token = operationRegistry.acquire('fluxwww_app', 'actuating', 'test');
+      try {
+        const result = await appReconciler.holdStopped(['www_app']);
+        expect(result).to.deep.equal({ stopped: false, refused: [{ identifier: 'www_app', reason: 'busy' }] });
+      } finally {
+        operationRegistry.release('fluxwww_app', token);
+      }
+    });
+
+    it('refuses while the node is starting, when no pass can run', async () => {
+      stubs.capabilities.state.bootReconcileDecided = false;
+      try {
+        const result = await appReconciler.holdStopped(['www_app']);
+        expect(result).to.deep.equal({ stopped: false, refused: [{ identifier: 'www_app', reason: 'nodeStarting' }] });
+      } finally {
+        stubs.capabilities.state.bootReconcileDecided = true;
+      }
+    });
+
     it('keeps a held component stopped on a later reconcile', async () => {
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 0 } });
       await appReconciler.holdStopped(['www_app']);
