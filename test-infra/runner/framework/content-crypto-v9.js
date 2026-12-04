@@ -117,13 +117,14 @@ export async function signV9Event({
 
 // Build the signed `spec` field of a v9 register: HPKE-seal the sparse spec toward
 // the node's transport key (spec leg AAD), wrap with cleartext name/owner, compute
-// the contentHash, and owner-sign the event. Registration requires extend=true.
+// the contentHash, and owner-sign the event. A registration renews (extend=true);
+// an update renews only when its caller asks.
 // Pass `contentHash` to skip local canonicalization for a deliberately-INVALID
 // submission spec (canonicalizing one throws here, in the test process): the AAD
 // and signature stay self-consistent around the given hash, so the node opens the
 // envelope and its own validation is what rejects — the actual surface under test.
 export async function buildSignedRegistration({
-  submissionSpec, ownerKey, transportKey, timestamp = harnessNow(), type = 'fluxappregister', extend = true, contentHash: givenHash,
+  submissionSpec, ownerKey, transportKey, timestamp = harnessNow(), type = 'fluxappregister', extend = type === 'fluxappregister', contentHash: givenHash,
 }) {
   const contentHash = givenHash || contentHashOf(submissionSpec);
   const aad = buildTransportAad({ contentHash, timestamp, type });
@@ -140,9 +141,9 @@ export async function buildSignedRegistration({
 
 // Build the signed `spec` field of a cleartext v9 register or update: the spec
 // travels as it is, its contentHash is over the spec as a cleartext one, and the
-// owner signs the event as for a sealed one.
+// owner signs the event as for a sealed one; an update renews only when asked.
 export async function buildSignedCleartextSubmission({
-  submissionSpec, ownerKey, timestamp = harnessNow(), type = 'fluxappregister', extend = true,
+  submissionSpec, ownerKey, timestamp = harnessNow(), type = 'fluxappregister', extend = type === 'fluxappregister',
 }) {
   const contentHash = FluxAppSpecV9.fromSubmission(submissionSpec, { encrypted: false }).contentHash();
   const signature = await signV9Event({

@@ -252,7 +252,7 @@ export async function updateEncryptedV9App(nodeUrl, opts) {
 
   const transportKey = await fetchTransportKey(nodeUrl, name, owner);
   const { specField, contentHash } = await tk.buildSignedRegistration({
-    submissionSpec, ownerKey, transportKey, timestamp, type: 'fluxappupdate',
+    submissionSpec, ownerKey, transportKey, timestamp, type: 'fluxappupdate', ...(opts.extend === undefined ? {} : { extend: opts.extend }),
   });
 
   const auth = await authenticate(nodeUrl, ownerKey);
@@ -287,7 +287,7 @@ async function submitCleartextV9App(nodeUrl, opts, type) {
     ...(opts.specOverrides || {}),
   });
   const { specField, contentHash } = await tk.buildSignedCleartextSubmission({
-    submissionSpec, ownerKey, timestamp: opts.timestamp || harnessNow(), type,
+    submissionSpec, ownerKey, timestamp: opts.timestamp || harnessNow(), type, ...(opts.extend === undefined ? {} : { extend: opts.extend }),
   });
 
   const auth = await authenticate(nodeUrl, ownerKey);
@@ -361,7 +361,7 @@ export async function convertToV9(nodeUrl, opts) {
   const conversion = body.data;
   const submissionSpec = opts.edit ? opts.edit(structuredClone(conversion.spec)) : conversion.spec;
   const { specField, contentHash } = await tk.buildSignedCleartextSubmission({
-    submissionSpec, ownerKey, timestamp: opts.timestamp || harnessNow(), type: 'fluxappupdate',
+    submissionSpec, ownerKey, timestamp: opts.timestamp || harnessNow(), type: 'fluxappupdate', ...(opts.extend === undefined ? {} : { extend: opts.extend }),
   });
 
   const form = new FormData();
@@ -438,7 +438,7 @@ export async function updateContentApp(nodeUrl, opts) {
 
   const transportKey = await fetchTransportKey(nodeUrl, name, owner);
   const { specField, contentHash } = await tk.buildSignedRegistration({
-    submissionSpec, ownerKey, transportKey, timestamp, type: 'fluxappupdate',
+    submissionSpec, ownerKey, transportKey, timestamp, type: 'fluxappupdate', ...(opts.extend === undefined ? {} : { extend: opts.extend }),
   });
 
   const blobs = {};

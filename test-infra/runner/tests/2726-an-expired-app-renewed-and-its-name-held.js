@@ -197,7 +197,9 @@ describe('an expired app renewed, and its name held', function () {
 
   it('lists the app again with its identity and its content when its last owner renews it within 30 days', async function () {
     this.timeout(CONVERGE_MS * 2);
-    const renewal = await updateEncryptedV9App(url(registrar), { name: kept.name, ownerKey: owner, ...shape(kept, true) });
+    const renewal = await updateEncryptedV9App(url(registrar), {
+      name: kept.name, ownerKey: owner, ...shape(kept, true), extend: true,
+    });
     expect(renewal.status, `the renewal is accepted: ${JSON.stringify(renewal).slice(0, 300)}`).to.equal('success');
     await confirmOnChain(renewal.data, env.clients);
     await appliedEverywhere(renewal.data, 'every node applies the renewal');
@@ -223,7 +225,7 @@ describe('an expired app renewed, and its name held', function () {
     expect(await fluxDriveHolds(late.locator), `past 30 days FluxDrive no longer holds the expired app's file: ${JSON.stringify(past)}`).to.equal(false);
 
     const renewal = await updateContentApp(url(registrar), {
-      name: late.name, ...shape(late, true), ownerKey: owner, contentSlots: [{ ...SLOT, bytes: late.bytes }],
+      name: late.name, ...shape(late, true), ownerKey: owner, contentSlots: [{ ...SLOT, bytes: late.bytes }], extend: true,
     });
     expect(renewal.status, `the renewal carrying the file is accepted: ${JSON.stringify(renewal).slice(0, 300)}`).to.equal('success');
     await confirmOnChain(renewal.data, env.clients);

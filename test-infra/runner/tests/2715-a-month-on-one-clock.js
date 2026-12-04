@@ -132,7 +132,9 @@ describe('a month on one clock', function () {
 
   it('lists the app again when its last owner renews it, with the identity it held', async function () {
     this.timeout(CONVERGE_MS * 2);
-    const renewal = await updateEncryptedV9App(url(0), { name, ownerKey: owner, ...shape });
+    const renewal = await updateEncryptedV9App(url(0), {
+      name, ownerKey: owner, ...shape, extend: true,
+    });
     expect(renewal.status, `the renewal is accepted: ${JSON.stringify(renewal).slice(0, 300)}`).to.equal('success');
     await confirmOnChain(renewal.data, nodes().map((i) => env.clients[i]));
     // each node's word on the paid renewal, named in the failure when it refuses
