@@ -2,6 +2,7 @@
 
 const chai = require('chai');
 const sinon = require('sinon');
+const config = require('config');
 const EventEmitter = require('events');
 const WebSocket = require('ws');
 
@@ -550,6 +551,30 @@ describe('FluxPeerSocket tests', () => {
 
       expect(peer.stopStatement).to.deep.equal(statement);
       sinon.assert.notCalled(manager.messageDispatcher);
+    });
+
+    // A frame is whatever the peer sent: whatever it holds, it is dropped, not left to end the process
+    for (const frame of ['null', '[]', '5', '"text"', '{"type":"peerExchange","outbound":5}', '{"type":"peerUpdate","addOutbound":5,"rm":{"length":2}}']) {
+      it(`should not throw for the frame ${frame}`, async () => {
+        const ws = createMockWs();
+        sinon.stub(rateLimit, 'lruRateLimit').returns(true);
+        const peer = new FluxPeerSocket(ws, '10.0.0.1', '16127', manager);
+        peer.source = PEER_SOURCE.RANDOM;
+        peer.remoteCapabilities.add('peerExchange');
+
+        expect(() => ws.onmessage({ data: frame })).to.not.throw();
+        await new Promise(setImmediate);
+      });
+    }
+
+    it('should log and drop a frame whose handling throws', async () => {
+      const ws = createMockWs();
+      sinon.stub(rateLimit, 'lruRateLimit').returns(true);
+      manager.handlePeerExchange = sinon.stub().throws(new Error('boom'));
+      const peer = new FluxPeerSocket(ws, '10.0.0.1', '16127', manager);
+      peer.remoteCapabilities.add('peerExchange');
+
+      expect(() => ws.onmessage({ data: JSON.stringify({ type: 'peerExchange' }) })).to.not.throw();
     });
 
     it('should route sync responses to syncResponseDispatcher', async () => {
@@ -1705,6 +1730,21 @@ describe('FluxPeerManager tests', () => {
   });
 
   describe('broadcast', () => {
+    it('does not send to a peer that links while the sends are under way', async () => {
+      const out = createMockWs('10.0.0.1', '16127');
+      out.readyState = 1;
+      manager.add(out, '10.0.0.1', '16127', { source: PEER_SOURCE.RANDOM });
+
+      const sending = manager.broadcast('hello', { delayMs: 1 });
+      const late = createMockWs('10.0.0.2', '16127');
+      late.readyState = 1;
+      manager.add(late, '10.0.0.2', '16127', { source: PEER_SOURCE.INBOUND });
+      await sending;
+
+      sinon.assert.calledOnce(out.send);
+      sinon.assert.notCalled(late.send);
+    });
+
     it('should send data to all peers when no direction specified', async () => {
       const ws1 = createMockWs('10.0.0.1', '16127');
       const ws2 = createMockWs('10.0.0.2', '16127');
@@ -3377,6 +3417,26 @@ describe('FluxPeerManager tests', () => {
         expect(entry.inbound.has('50.0.0.2:16127')).to.be.true;
       });
 
+      // A frame is whatever the peer sent: a field that is not a list is read as no entries
+      for (const [name, args] of [
+        ['numbers', [5, 5, 5]],
+        ['objects', [{}, { length: 2 }, { length: 2 }]],
+        ['strings', ['a', 'b', 'c']],
+        ['nulls', [null, null, null]],
+      ]) {
+        it(`should not throw for ${name} where lists are expected`, () => {
+          const ws = createMockWs('44.0.0.1');
+          const peer = manager.add(ws, '44.0.0.1', '16127', { source: PEER_SOURCE.RANDOM });
+          manager.handlePeerExchange(peer, ['50.0.0.1:16127'], []);
+          const events = [];
+          manager.onPeerTopologyChange((event) => events.push(event));
+
+          expect(() => manager.handlePeerUpdate(peer, ...args)).to.not.throw();
+          expect(events).to.eql([]);
+          expect(manager.getTopologyEntry(peer.key).outbound.has('50.0.0.1:16127')).to.be.true;
+        });
+      }
+
       it('should ignore update without prior exchange', () => {
         const ws = createMockWs('44.0.0.1');
         const peer = manager.add(ws, '44.0.0.1', '16127', { source: PEER_SOURCE.RANDOM });
@@ -4249,6 +4309,26 @@ describe('FluxPeerManager — a stopping process closes its held connections wit
     sinon.assert.neverCalledWith(duplicate.close, CLOSE_CODES.DUPLICATE_PEER); // the refusal timer is spent
     expect(await stop).to.equal(1);
     clock.restore();
+  });
+
+  describe('incomingCap', () => {
+    it('grows with the network within four and nine times the inbound minimum', () => {
+      expect(FluxPeerManager.incomingCap(0)).to.equal(16);
+      expect(FluxPeerManager.incomingCap(3200)).to.equal(20);
+      expect(FluxPeerManager.incomingCap(16_000)).to.equal(36);
+    });
+
+    it('never falls below the network\'s floor', () => {
+      const { get } = config;
+      sinon.stub(config, 'get').callsFake((key) => ({
+        'fluxapps.minIncoming': 2, 'fluxapps.incomingCapFloor': 32,
+      }[key] ?? get.call(config, key)));
+      try {
+        expect(FluxPeerManager.incomingCap(100)).to.equal(32);
+      } finally {
+        config.get.restore();
+      }
+    });
   });
 
   // The cache entries this file's cases wrote expire on timers.
