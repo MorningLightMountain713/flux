@@ -4,6 +4,7 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const { asConfig } = require('./fixtures/config');
+const fluxEventBus = require('../../ZelBack/src/services/utils/fluxEventBus');
 
 describe('appsRuntimeState tests', () => {
   let appsRuntimeState;
@@ -55,9 +56,15 @@ describe('appsRuntimeState tests', () => {
       },
       // upsert and $max as mongo does them: without upsert a missing document is
       // left missing, and $max keeps the larger of what is there and what is given.
+      // A filter on more than the identifier matches as mongo's does, and the answer
+      // says whether a document matched.
       updateOneInDatabase: async (_db, _coll, query, update, options = {}) => {
-        if (!store.has(query.identifier) && options.upsert !== true) return;
-        const existing = store.get(query.identifier) || {};
+        const held = store.get(query.identifier);
+        const filtered = Object.entries(query).filter(([field]) => field !== 'identifier');
+        if (held && !filtered.every(([field, value]) => held[field] === value)) return { matchedCount: 0 };
+        if (!held && filtered.length) return { matchedCount: 0 };
+        if (!held && options.upsert !== true) return { matchedCount: 0 };
+        const existing = held || {};
         const next = { ...existing, ...update.$set };
         Object.entries(update.$max || {}).forEach(([field, value]) => {
           next[field] = existing[field] === undefined ? value : Math.max(existing[field], value);
@@ -70,6 +77,7 @@ describe('appsRuntimeState tests', () => {
           next[field] = (existing[field] || 0) + by;
         });
         store.set(query.identifier, next);
+        return { matchedCount: 1 };
       },
       removeDocumentsFromCollection: async (_db, _coll, query) => { store.delete(query.identifier); },
     };
@@ -886,6 +894,123 @@ describe('appsRuntimeState tests', () => {
     });
   });
 
+  // A restore that began replacing a component's data and did not finish.
+  describe('restoreUnfinished', () => {
+    it('persists the record and reads it back', async () => {
+      await appsRuntimeState.setRestoreUnfinished('www_App', true);
+      expect(await appsRuntimeState.isRestoreUnfinished('www_App')).to.be.true;
+      await appsRuntimeState.setRestoreUnfinished('www_App', false);
+      expect(await appsRuntimeState.isRestoreUnfinished('www_App')).to.be.false;
+    });
+
+    it('reads as none for a component with no record', async () => {
+      expect(await appsRuntimeState.isRestoreUnfinished('nope_App')).to.be.false;
+    });
+
+    it('says when the record was set, and nothing once it is cleared', async () => {
+      const before = Date.now();
+      await appsRuntimeState.setRestoreUnfinished('www_App', true);
+      const record = await appsRuntimeState.unfinishedRestore('www_App');
+      expect(record.at).to.be.within(before, Date.now());
+      expect(record.scanned).to.equal(false);
+
+      await appsRuntimeState.setRestoreUnfinished('www_App', false);
+      expect(await appsRuntimeState.unfinishedRestore('www_App')).to.equal(null);
+      expect(await appsRuntimeState.unfinishedRestore('nope_App')).to.equal(null);
+    });
+
+    it('marks the record it was asked for scanned, and a new record starts unscanned', async () => {
+      await appsRuntimeState.setRestoreUnfinished('www_App', true);
+      const { at } = await appsRuntimeState.unfinishedRestore('www_App');
+      await appsRuntimeState.setRestoreScanned('www_App', at);
+      expect(await appsRuntimeState.unfinishedRestore('www_App')).to.deep.equal({ at, scanned: true });
+
+      await appsRuntimeState.setRestoreUnfinished('www_App', true);
+      expect((await appsRuntimeState.unfinishedRestore('www_App')).scanned).to.equal(false);
+    });
+
+    it('says when it marked a record scanned, and only then', async () => {
+      const publish = sinon.stub(fluxEventBus, 'publish');
+      await appsRuntimeState.setRestoreUnfinished('www_App', true);
+      const { at } = await appsRuntimeState.unfinishedRestore('www_App');
+      publish.resetHistory();
+
+      await appsRuntimeState.setRestoreScanned('www_App', at - 1);
+      sinon.assert.notCalled(publish);
+      await appsRuntimeState.setRestoreScanned('www_App', at);
+      sinon.assert.calledOnceWithExactly(publish, 'restore:scanned', { identifier: 'www_App' });
+    });
+
+    it('leaves a record set again since the scan was asked for unscanned', async () => {
+      await appsRuntimeState.setRestoreUnfinished('www_App', true);
+      const { at } = await appsRuntimeState.unfinishedRestore('www_App');
+      await appsRuntimeState.setRestoreScanned('www_App', at - 1);
+      expect((await appsRuntimeState.unfinishedRestore('www_App')).scanned).to.equal(false);
+    });
+
+    it('leaves a cleared record cleared', async () => {
+      await appsRuntimeState.setRestoreUnfinished('www_App', true);
+      const { at } = await appsRuntimeState.unfinishedRestore('www_App');
+      await appsRuntimeState.setRestoreUnfinished('www_App', false);
+      await appsRuntimeState.setRestoreScanned('www_App', at);
+      expect(await appsRuntimeState.unfinishedRestore('www_App')).to.equal(null);
+      expect(store.get('www_App').restoreScanned).to.equal(false);
+    });
+
+    it('rejects when the record\'s time cannot be read', async () => {
+      readFails = true;
+      const error = await appsRuntimeState.unfinishedRestore('www_App').catch((caught) => caught);
+      expect(error).to.be.an('error');
+    });
+
+    it('rejects when the record cannot be read, rather than reading as none', async () => {
+      readFails = true;
+      const error = await appsRuntimeState.isRestoreUnfinished('www_App').catch((caught) => caught);
+      expect(error).to.be.an('error');
+    });
+
+    it('is not touched by the operator lock', async () => {
+      await appsRuntimeState.setRestoreUnfinished('www_App', true);
+      await appsRuntimeState.setOperatorStopped('www_App', false);
+      expect(await appsRuntimeState.isRestoreUnfinished('www_App')).to.be.true;
+    });
+  });
+
+  // FluxOS took the container down: its absence is FluxOS's, not tampering.
+  describe('removedByFluxOs', () => {
+    it('is false for a component FluxOS never took down', async () => {
+      expect(await appsRuntimeState.isRemovedByFluxOs('nope_App')).to.be.false;
+    });
+
+    it('clears the record', async () => {
+      await appsRuntimeState.setRemovedByFluxOs('www_App', true);
+      await appsRuntimeState.clearRemovedByFluxOs('www_App');
+      expect(await appsRuntimeState.isRemovedByFluxOs('www_App')).to.be.false;
+    });
+
+    it('a read failure rejects rather than answering "not FluxOS"', async () => {
+      readFails = true;
+      const thrown = await appsRuntimeState.isRemovedByFluxOs('www_App').catch((caught) => caught);
+      expect(thrown, 'an unread record answered false').to.be.an('error');
+    });
+
+    it('a clear that fails is logged, not thrown', async () => {
+      const failing = proxyquire('../../ZelBack/src/services/appManagement/appsRuntimeState', {
+        '../../lib/log': logStub,
+        '../dbHelper': {
+          databaseConnection: () => ({ db: () => ({}) }),
+          findOneInDatabase: async () => ({ identifier: 'www_App', removedByFluxOs: true }),
+          updateOneInDatabase: async () => { throw new Error('db unavailable'); },
+          removeDocumentsFromCollection: async () => {},
+        },
+      });
+
+      await failing.clearRemovedByFluxOs('www_App');
+
+      sinon.assert.calledWithMatch(logStub.error, /www_App/);
+    });
+  });
+
   describe('prepareCollection (merge-dedupe + unique index)', () => {
     // Fleet nodes wrote into this collection before the unique index existed, so
     // same-identifier twins may exist - and because every later updateOne matched
@@ -917,6 +1042,58 @@ describe('appsRuntimeState tests', () => {
     // A field added later and not named by the merge survives only by being carried,
     // and the image record is the one pair that must not be merged field-wise: a path
     // from one twin and a stamp from another describe an image that never existed.
+    it('keeps a record of an unfinished restore that any twin holds, though a newer one says none', async () => {
+      docs = [
+        { _id: 'older', identifier: 'www_App', restoreUnfinished: true, updatedAt: 1000 },
+        { _id: 'newer', identifier: 'www_App', restoreUnfinished: false, updatedAt: 9000 },
+      ];
+
+      await prepState.prepareCollection();
+
+      expect(upserts[0].set.restoreUnfinished).to.equal(true);
+    });
+
+    it('keeps the latest stop request of any twin', async () => {
+      docs = [
+        { identifier: 'www_App', lastStopRequestedAt: 9000, updatedAt: 1000 },
+        { identifier: 'www_App', lastStopRequestedAt: 5000, updatedAt: 9000 },
+      ];
+
+      await prepState.prepareCollection();
+
+      expect(upserts[0].set.lastStopRequestedAt).to.equal(9000);
+    });
+
+    it('takes an unfinished restore\'s time and scan state from the twin that holds it', async () => {
+      docs = [
+        {
+          identifier: 'www_App', restoreUnfinished: true, restoreUnfinishedAt: 5000, restoreScanned: true, updatedAt: 1000,
+        },
+        // written later, holding no record: its nulls must not erase the held one's time
+        {
+          identifier: 'www_App', restoreUnfinished: false, restoreUnfinishedAt: null, restoreScanned: false, updatedAt: 9000,
+        },
+      ];
+
+      await prepState.prepareCollection();
+
+      const merged = upserts[0].set;
+      expect(merged.restoreUnfinished).to.equal(true);
+      expect(merged.restoreUnfinishedAt, 'the held record lost the time a heal needs').to.equal(5000);
+      expect(merged.restoreScanned).to.equal(true);
+    });
+
+    it('keeps a removal record any twin holds', async () => {
+      docs = [
+        { identifier: 'www_App', removedByFluxOs: true, updatedAt: 1000 },
+        { identifier: 'www_App', removedByFluxOs: false, updatedAt: 9000 },
+      ];
+
+      await prepState.prepareCollection();
+
+      expect(upserts[0].set.removedByFluxOs, 'a removal FluxOS made would read as tampering').to.equal(true);
+    });
+
     it('carries fields the merge does not name, from whichever twin has them', async () => {
       docs = [
         {
