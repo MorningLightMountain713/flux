@@ -32,7 +32,12 @@ async function directBenchRpc(method, params = []) {
 describe('Daemon interaction', function () {
   before(async function () {
     this.timeout(120000);
-    env = await createTestEnv({ hookCtx: this, nodes: NODE_COUNT, tickerAutostart: false });
+    // A daemon that publishes nothing is polled, and a poll its RPC fails is a daemon
+    // unreachable: what the RPC failure cases below observe. A daemon that publishes
+    // its chain tip is judged by its silence instead (119).
+    env = await createTestEnv({
+      hookCtx: this, nodes: NODE_COUNT, tickerAutostart: false, zmqTopics: [],
+    });
     await waitForDaemonReady(env.clients[0]);
   });
 
