@@ -180,9 +180,10 @@ describe('a database that stops answering takes nothing down', function () {
     // boot that started again from the top would log either of them twice.
     const BEFORE_SCHEMA = /System service initiated/;
     const AFTER_SCHEMA = /Flux checks operational/;
-    // The schema phase begun and not finished when the hold ends: the boot was held
-    // on the database, inside the step boot runs again until it succeeds.
-    const SCHEMA_BEGUN = /Preparing local database/;
+    // The local database's preparation - its migrations, then its schema - begun and
+    // not finished when the hold ends: the boot was held on the database, inside the
+    // step it runs again until it succeeds.
+    const SCHEMA_BEGUN = /capability localDbPrepared: down -> coming-up/;
     const SCHEMA_FINISHED = /Local database prepared/;
     let counts;
     let atRelease;
