@@ -755,6 +755,27 @@ describe('residentialNodeDosService tests', () => {
 
       expect(service.isDosActive()).to.equal(true);
     });
+
+    it('does not DOS an apparently empty node while a redeploy is in flight', async () => {
+      installedApps = [];
+      const redeploy = operationRegistry.acquire('arrivingapp', 'redeploy', 'test');
+
+      const { decided } = await service.enforceResidentialPolicy();
+      operationRegistry.release('arrivingapp', redeploy);
+
+      expect(decided).to.equal(false);
+      expect(service.isDosActive()).to.equal(false);
+    });
+
+    it('DOSes an empty node while another kind of operation holds an app', async () => {
+      installedApps = [];
+      const backup = operationRegistry.acquire('leavingapp', 'backup', 'test');
+
+      await service.enforceResidentialPolicy();
+      operationRegistry.release('leavingapp', backup);
+
+      expect(service.isDosActive()).to.equal(true);
+    });
   });
 
   describe('what /flux/info reports: dosStaging', () => {
