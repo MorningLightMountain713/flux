@@ -77,6 +77,19 @@ describe('framework timing derivation', () => {
         `a slower wire must buy a longer interval: ${slow.wsPingIntervalMs} vs ${fast.wsPingIntervalMs}`);
     });
 
+    it('puts the admission deadline clear of the declared round trip, and the peers\' hold past it', () => {
+      const { fluxapps } = deriveTiming({ wireLatency: { delay: '4000ms 200ms' } }, CTX).overrides;
+      assert.ok(fluxapps.admissionTimeoutMs >= 3 * wireRttMs('4000ms 200ms'),
+        `deadline ${fluxapps.admissionTimeoutMs}ms must clear 3x the ${wireRttMs('4000ms 200ms')}ms round trip`);
+      assert.ok(fluxapps.admissionHoldMs > fluxapps.admissionTimeoutMs,
+        `a peer's hold ${fluxapps.admissionHoldMs}ms must outlast the deadline ${fluxapps.admissionTimeoutMs}ms`);
+    });
+
+    it('keeps production\'s admission window for a wire it already covers', () => {
+      const { fluxapps } = deriveTiming({ wireLatency: { delay: '80ms 20ms' } }, CTX).overrides;
+      assert.deepEqual(fluxapps, { admissionTimeoutMs: 10000, admissionHoldMs: 25000 });
+    });
+
     it('compresses the budget for a partitioning suite instead of raising it', () => {
       const { overrides } = deriveTiming({ partitions: true }, CTX);
       const { wsPingIntervalMs: ping, wsMaxMissedPongs: pongs } = overrides.peers;

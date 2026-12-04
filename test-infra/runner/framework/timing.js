@@ -1,6 +1,7 @@
 'use strict';
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 // The harness's coupled cadences, derived once instead of restated per suite.
@@ -51,6 +52,12 @@ const OWED_BLOCK_MS = 10000;
 // the block itself and one for a poll that slips under load. Production's bound
 // is ten blocks, and the suites that declare a window would wait it out.
 const CHAIN_STALE_OWED_BLOCKS = 2;
+// Admitting an app message crosses the wire at least twice (the proposal out, the
+// holds back) and relays add hops, so its deadline gets the liveness floor's slack
+// over the round trip. The peers' hold on a proposal keeps production's ratio to
+// that deadline, so a peer still holds the message when the commit reaches it.
+const ADMISSION_RTT_FACTOR = 3;
+const { fluxapps: PRODUCTION_FLUXAPPS } = createRequire(import.meta.url)('../../../ZelBack/config/default.js');
 
 // The fixture read is cached; the offset is NOT. Caching the computed offset keys a
 // derived answer on nothing — the second caller gets the first caller's height back
@@ -130,6 +137,12 @@ export function deriveTiming(timing, { initialHeight }) {
     // a decision rather than an artefact of the arithmetic.
     const ping = Math.ceil(needed / MISSED_PONGS / 500) * 500;
     overrides.peers = { wsPingIntervalMs: ping, wsMaxMissedPongs: MISSED_PONGS };
+    const { admissionTimeoutMs, admissionHoldMs } = PRODUCTION_FLUXAPPS;
+    const admission = Math.max(admissionTimeoutMs, Math.ceil((ADMISSION_RTT_FACTOR * rtt) / 1000) * 1000);
+    overrides.fluxapps = {
+      admissionTimeoutMs: admission,
+      admissionHoldMs: Math.max(admissionHoldMs, Math.ceil((admission * admissionHoldMs) / admissionTimeoutMs)),
+    };
   }
 
   if (partitions) {
