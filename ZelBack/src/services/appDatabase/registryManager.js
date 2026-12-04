@@ -937,10 +937,16 @@ async function getApplicationSpecificationAPI(req, res) {
       // Decrypting a spec is the owner's alone. A partly-redacted one would be
       // neither usable nor safe, and everything left in it is still theirs; the
       // flux team decrypts out of band, as a deliberate act by a named person.
+      // Authorised against the app the registry holds under that name, as the
+      // registry spells it, so the app checked is the app read.
+      const registered = await appRecords.registry().byName(mainAppName);
+      if (!registered) {
+        throw new Error(`Application: ${mainAppName} not found`);
+      }
       const authorized = await verificationHelper.verifyPrivilege(
         Privilege.APP_OWNER,
         authOf(req),
-        { appName: mainAppName },
+        { appName: registered.name },
       );
 
       if (authorized !== true) {

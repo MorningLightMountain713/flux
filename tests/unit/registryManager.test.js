@@ -127,6 +127,11 @@ describe('registryManager tests', () => {
 
       expect(getOwnerResult).to.equal(appOwner);
     });
+
+    it('is a name, not a pattern', async () => {
+      expect(await appsRepository.getApplicationOwner('TestApp$|_MyOwnApp')).to.equal(null);
+      expect(await appsRepository.getApplicationOwner('.*')).to.equal(null);
+    });
   });
 
   describe('getAppHashes tests', () => {
@@ -521,16 +526,9 @@ describe('registryManager tests', () => {
     // beside this one is how a wider path gets re-admitted, and it would fail
     // here.
     it('gates a decrypted enterprise spec on the owner, and nobody else', async () => {
-      const collection = config.database.appsglobal.collections.appsInformation;
-      await dbHelper.insertOneToDatabase(database, collection, {
-        name: 'EntSpecApp',
-        version: 8,
-        enterprise: 'encrypted-blob',
-        owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC',
-        compose: [],
-        hash: 'entspechash',
-        height: 100,
-      });
+      await appRecords.registry().put(await registeredSpec(
+        await v8Spec({ name: 'EntSpecApp', owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC' }), { hash: 'entspechash', height: 100 },
+      ));
 
       const req = {
         inputs: { appname: 'EntSpecApp', decrypt: true },
@@ -551,6 +549,41 @@ describe('registryManager tests', () => {
       await subject.getApplicationSpecificationAPI(req, res);
 
       sinon.assert.calledOnceWithExactly(verifyPrivilege, Privilege.APP_OWNER, authOf(req), { appName: 'EntSpecApp' });
+    });
+
+    // Authorised against the app the lookup returned, not against the name the
+    // request spelled: an owner of one app must not reach another's by a spelling
+    // the two lookups read differently.
+    it('asks about the name of the spec it found, whatever spelling the request used', async () => {
+      await appRecords.registry().put(await registeredSpec(
+        await v8Spec({ name: 'EntSpecOwnerApp', owner: '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC' }), { hash: 'entspecownerhash', height: 100 },
+      ));
+      const req = {
+        inputs: { appname: 'entspecownerapp', decrypt: true },
+        headers: { 'enterprise-key': 'session-key' },
+      };
+      const verifyPrivilege = sinon.stub().resolves(false);
+      const subject = proxyquire('../../ZelBack/src/services/appDatabase/registryManager', {
+        '../utils/enterpriseHelper': { checkAndDecryptAppSpecs: async (spec) => spec },
+        '../utils/appUtilities': { specificationFormatter: (spec) => spec },
+        '../verificationHelper': { verifyPrivilege },
+      });
+
+      await subject.getApplicationSpecificationAPI(req, { json: sinon.fake() });
+
+      sinon.assert.calledOnceWithExactly(verifyPrivilege, Privilege.APP_OWNER, authOf(req), { appName: 'EntSpecOwnerApp' });
+    });
+
+    it('finds nothing for a name that is an alternation of two apps, or a pattern', async () => {
+      await appRecords.registry().put(await registeredSpec(
+        await v8Spec({ name: 'SpecTestApp', owner: '196GJWyLxzAw3MirTT7Bqs2iGpUQio29GH' }), { hash: 'h-spectestapp', height: 1 },
+      ));
+      for (const appname of ['SpecTestApp|Other_Mine', 'SpecTestApp$|_MyOwnApp', '.*']) {
+        const res = { json: sinon.fake((param) => param) };
+        // eslint-disable-next-line no-await-in-loop
+        await registryManager.getApplicationSpecificationAPI({ inputs: { appname } }, res);
+        expect(res.json.firstCall.args[0].status, appname).to.equal('error');
+      }
     });
   });
 
