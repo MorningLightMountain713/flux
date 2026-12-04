@@ -808,7 +808,12 @@ async function uninstallApplication(appName, options = {}) {
     status(`The removal of ${appName} runs once the ${operationRegistry.OPERATION_NAMES[holder]} of ${appName} stops`);
     return { status: UninstallStatus.PENDING, reason: `A ${operationRegistry.OPERATION_NAMES[holder]} of ${appName} is stopping for its removal` };
   }
-  return background ? Promise.race([prelude, removal]) : removal;
+  // A removal that joined another is answered with that removal's outcome.
+  const answered = first || parent ? removal : removal.then((outcome) => {
+    status(`Flux App ${appName} was being removed already. Result: ${outcome?.status}`);
+    return outcome;
+  });
+  return background ? Promise.race([prelude, answered]) : answered;
 }
 
 /**

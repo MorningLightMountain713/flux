@@ -812,6 +812,16 @@ describe('appUninstaller tests', () => {
     describe('a removal that joins another', () => {
       const announced = () => broadcast.getCalls().filter((call) => call.args[0]?.appName === 'leaving').length;
 
+      it('answers its caller that the app was being removed already, with the outcome of the removal it joined', async () => {
+        const said = [];
+        const first = appUninstaller.uninstallApplication('leaving', { forceKill: true, wait: true });
+        const second = appUninstaller.uninstallApplication('leaving', { forceKill: true, wait: true, onStatus: (msg) => said.push(msg) });
+        const [, outcome] = await Promise.all([first, second]);
+
+        expect(outcome.status).to.equal(appUninstaller.UninstallStatus.REMOVED);
+        expect(said.map((msg) => msg.status ?? msg)).to.include(`Flux App leaving was being removed already. Result: ${appUninstaller.UninstallStatus.REMOVED}`);
+      });
+
       it('tells the network once the removal it joined, which tells nothing, is done', async () => {
         const quiet = appUninstaller.uninstallApplication('leaving', { forceKill: true, wait: true });
         const telling = appUninstaller.uninstallApplication('leaving', { forceKill: true, broadcastRemoval: true, wait: true });
