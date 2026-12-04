@@ -1,6 +1,6 @@
 import { MongoClient } from 'mongodb';
 import {
-  AppMessages, AppRegistry, InstanceResourceStore, PAYMENT_WINDOW_MS, POOL_FIELDS, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter, toMongoUpdate,
+  AppMessages, AppRegistry, HostedInstances, InstanceResourceStore, PAYMENT_WINDOW_MS, POOL_FIELDS, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter, toMongoUpdate,
 } from '@runonflux/flux-spec-backend';
 import { Chain } from '@runonflux/flux-spec';
 import { getSubnetConfig } from './subnet-config.js';
@@ -1218,9 +1218,16 @@ export function dbClient(nodeNum) {
       await globalDb.collection('appstateevents').insertMany(events, { ordered: true });
     },
 
-    async seedLocalApp(spec) {
-      const localDb = await db('appsLocal');
-      await localDb.collection('zelappsinformation').insertOne(spec);
+    // flux-spec's HostedInstances over this node's installed apps.
+    async hostedInstanceStore() {
+      const collection = (await db('appsLocal')).collection('zelappsinformation');
+      return new HostedInstances(new StoreCollection(HostedInstances.STORE, collection), { chain: Chain.HARNESS });
+    },
+
+    // Installs an app as this node's store writes one: `row` is read as a stored
+    // record and put, so every field the store derives follows from the record.
+    async seedLocalApp(row) {
+      await (await this.hostedInstanceStore()).put(HostedInstances.fromStored(row, Chain.HARNESS));
     },
 
     // The app as this node has it installed.
