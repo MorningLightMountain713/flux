@@ -19,6 +19,7 @@ const availabilitySourceTest = require('../../ZelBack/src/services/utils/availab
 
 const geolocationService = require('../../ZelBack/src/services/geolocationService');
 const sinon = require('sinon');
+const config = require('config');
 const proxyquire = require('proxyquire');
 
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
@@ -40,6 +41,7 @@ const daemonServiceBenchmarkRpcs = require('../../ZelBack/src/services/daemonSer
 const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceFluxnodeRpcs');
 const daemonServiceBlockchainRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceBlockchainRpcs');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
+const chainUtilities = require('../../ZelBack/src/services/utils/chainUtilities');
 const dockerService = require('../../ZelBack/src/services/dockerService');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const logLib = require('../../ZelBack/src/lib/log');
@@ -98,6 +100,13 @@ const generateResponse = () => {
   res.end = sinon.stub();
   return res;
 };
+
+// fluxd keeps another network's chain in a subdirectory of its data directory
+function onAnotherNetwork() {
+  const { get } = config;
+  sinon.stub(config, 'get').callsFake((key) => (key === 'daemon.chainSubdir' ? 'labnet' : get.call(config, key)));
+  sinon.stub(daemonServiceUtils, 'fluxdDataDir').returns('/home/flux/.flux');
+}
 
 describe('fluxService tests', () => {
   describe('streamChainPreparation maintenance window tests', () => {
@@ -1587,6 +1596,16 @@ describe('fluxService tests', () => {
       expect(result).to.eql(expectedResponse);
       sinon.assert.calledWithMatch(res.download, 'debug.log');
     });
+
+    it('downloads the debug.log fluxd keeps for the network', async () => {
+      verifyPrivilegeStub.returns(true);
+      onAnotherNetwork();
+      const res = generateResponse();
+
+      await fluxService.daemonDebug(undefined, res);
+
+      sinon.assert.calledOnceWithExactly(res.download, '/home/flux/.flux/labnet/debug.log', 'debug.log');
+    });
   });
 
   describe('benchmarkDebug tests', () => {
@@ -1700,6 +1719,17 @@ describe('fluxService tests', () => {
       await serviceHelper.delay(200);
       sinon.assert.calledOnceWithExactly(res.json, expectedResponse);
       sinon.assert.calledWithMatch(runCmdStub, 'tail', { params: ['-n', '100', nodedpath] });
+    });
+
+    it('tails the debug.log fluxd keeps for the network', async () => {
+      verifyPrivilegeStub.returns(true);
+      runCmdStub.resolves({ error: null, stdout: 'tail' });
+      onAnotherNetwork();
+      const res = generateResponse();
+
+      await fluxService.tailDaemonDebug(undefined, res);
+
+      sinon.assert.calledWithMatch(runCmdStub, 'tail', { params: ['-n', '100', '/home/flux/.flux/labnet/debug.log'] });
     });
   });
 
@@ -2196,6 +2226,28 @@ describe('fluxService tests', () => {
           hashesPresent: 1,
         },
       });
+    });
+
+    it('counts the app hashes from the height app payments count from on the node\'s chain', async () => {
+      daemonServiceControlRpcsStub.returns({ value: 'info data' });
+      daemonServiceFluxnodeRpcsStub.returns({ status: 'success', data: 'status data' });
+      benchmarkServiceGetInfoStub.returns({ value: 'info2 data' });
+      benchmarkServiceGetStatusStub.returns({ value: 'status2 data' });
+      benchmarkServiceGetBenchmarksStub.returns({ value: 'benchmarks data' });
+      appsServiceFluxUsageStub.resolves('usage data');
+      appsServiceListRunningAppsStub.resolves([runningContainer]);
+      appsServiceAppsResourcesStub.returns({ status: 'success', data: { ...lockedResources } });
+      appsServiceGetAppHashesStub.resolves([{ height: 0, message: true }, { height: 1, message: true }, { height: 40, message: false }]);
+      explorerServiceStub.returns({ value: 'getScannedHeight data' });
+      fluxCommunicationStub.returns(['peer']);
+      fluxNetworkHelperStub.returns(['peer']);
+      syncthingServiceStub.returns({ status: 'success', data: 'syncthingVersion data' });
+      sinon.stub(chainUtilities, 'appPaymentsFrom').returns(1);
+      const res = generateResponse();
+
+      await fluxService.getFluxInfoAPI({}, res);
+
+      sinon.assert.calledOnceWithMatch(res.json, { data: { appsHashesTotal: 2, hashesPresent: 1 } });
     });
 
     // calledOnceWithMatch is a partial match, so it would pass on resources
