@@ -72,6 +72,14 @@ mapfile -t STUBS < <(
 )
 
 build_fluxos() {
+  # A stub's vendored source sits inside this image's build context, so every
+  # stub is vendored before the digest is taken, whichever images are built.
+  local stub
+  for stub in "${STUBS[@]}"; do
+    if [ -f "test-infra/${stub}/vendor.sh" ]; then
+      bash "test-infra/${stub}/vendor.sh"
+    fi
+  done
   # The fixture binaries the suites need (test-infra/fixtures.sh): gitignored,
   # so they survive branch switches and are easy to forget after a clean. Each is
   # built only when a product is missing or older than its sources. Built BEFORE
