@@ -20,9 +20,10 @@ const payments = () => db('database.daemon.database').collection(config.get('dat
 const permanent = () => db('database.appsglobal.database').collection(config.get('database.appsglobal.collections.appsMessages'));
 const pool = () => db('database.appsglobal.database').collection(config.get('database.appsglobal.collections.appsTemporaryMessages'));
 const appMessages = () => db('database.appsglobal.database').collection(config.get('database.appsglobal.collections.appMessages'));
+const staging = () => db('database.appsglobal.database').collection('zelappsmessagesstaging');
 
 async function dropAll() {
-  for (const c of [payments(), permanent(), pool(), appMessages()]) {
+  for (const c of [payments(), permanent(), pool(), appMessages(), staging()]) {
     // eslint-disable-next-line no-await-in-loop
     await c.drop().catch(() => {});
   }
@@ -42,6 +43,18 @@ describe('the app-messages migration', function () {
   });
   beforeEach(dropAll);
   after(dropAll);
+
+  // What a bulk hash sync had fetched and not yet verified when it stopped: never
+  // a node's messages, so nothing of it is moved.
+  it('drops the staged messages an interrupted bulk hash sync left, moving none of them', async () => {
+    await staging().insertOne({ hash: 'staged', height: 1, message: contents('staged') });
+
+    expect(await migrateAppMessages()).to.deep.equal({ payments: 0, permanent: 0, pooled: 0 });
+
+    const names = await db('database.appsglobal.database').listCollections({ name: 'zelappsmessagesstaging' }).toArray();
+    expect(names).to.deep.equal([]);
+    expect(await appMessages().countDocuments({})).to.equal(0);
+  });
 
   it('moves nothing on a node that never kept the old collections', async () => {
     expect(await migrateAppMessages()).to.deep.equal({ payments: 0, permanent: 0, pooled: 0 });

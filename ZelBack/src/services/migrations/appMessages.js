@@ -16,6 +16,10 @@ const OLD = Object.freeze({
   pool: { database: 'database.appsglobal.database', collection: 'database.appsglobal.collections.appsTemporaryMessages' },
 });
 
+// What a bulk hash sync had fetched from peers and not yet verified when it
+// stopped: none of it is this node's messages, so it is dropped unread.
+const STAGED = Object.freeze({ database: 'database.appsglobal.database', name: 'zelappsmessagesstaging' });
+
 function collectionOf({ database, collection }) {
   return dbHelper.databaseConnection().db(config.get(database)).collection(config.get(collection));
 }
@@ -187,13 +191,19 @@ async function movePaymentsAndMessages(present, moved) {
  * once: each payment row becomes a payment half, each permanent message its
  * hash's contents, each pool row contents awaiting a payment, stamped with the
  * payment deadline the pool keeps; then the three collections are dropped. A
- * node with none of them has nothing to move.
+ * node with none of them has nothing to move. The staged messages of an
+ * interrupted bulk hash sync are dropped, never moved.
  *
  * The payments and the permanent messages are written whole, a batch per
  * write (movePaymentsAndMessages); the pool, a few rows, one at a time.
  * @returns {Promise<{payments: number, permanent: number, pooled: number}>}
  */
 async function migrateAppMessages() {
+  const stagedDb = dbHelper.databaseConnection().db(config.get(STAGED.database));
+  if ((await stagedDb.listCollections({ name: STAGED.name }).toArray()).length) {
+    await stagedDb.collection(STAGED.name).drop();
+    log.info('migrations - app messages: the staged messages an interrupted bulk hash sync left dropped');
+  }
   const present = {
     payments: await exists(OLD.payments),
     permanent: await exists(OLD.permanent),

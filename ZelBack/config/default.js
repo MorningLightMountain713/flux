@@ -161,7 +161,6 @@ module.exports = {
         appsInformation: 'zelappsinformation', // stores actual state of flux app configuration info - initial state and its overwrites with update messages
         appsTemporaryMessages: 'zelappstemporarymessages', // the temporary pool of nodes not yet past the app-messages migration, which moves it and drops this
         appsHeldMessages: 'zelappsheldmessages', // temp app messages received and not yet checked
-        appsMessagesStaging: 'zelappsmessagesstaging', // messages fetched from peers in bulk, held until this node has verified them
         appsUnpayableMessages: 'appsunpayablemessages', // v9 messages this node dropped from the pool with no payment inside their window: the chain can no longer pay them
         appsInstallingLocations: 'appsinstallinglocations', // stores install location of flux apps as documents containing name, ip, obtainedAt
         limitCounterRecords: 'limitcounterrecords', // gossiped record of one caller's use of a limited feature, keyed by the counter's hash; self-reaping on its own endsAt
@@ -1064,11 +1063,6 @@ module.exports = {
     hashSyncPeersPerRound: 3,
     hashSyncEphemeralPeers: 5,
     hashSyncFallbackRecheckBlocks: 100,
-    // a peer that sends nothing for this long during a bulk fetch is abandoned; it covers the wait for
-    // the first byte, which the whole-log route spends building its answer
-    hashSyncBulkIdleMs: 120_000,
-    // apps whose messages a bulk hash sync verifies at once
-    hashSyncVerifyConcurrency: 4,
     // a reader of this node's permanent messages that takes nothing of the answer for this long has
     // its connection closed; a healthy reader pauses only to store each 1000 messages it receives
     messageReaderIdleMs: 30_000,
