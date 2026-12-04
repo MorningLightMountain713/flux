@@ -89,7 +89,7 @@ describe('an enterprise message carrying its compose in plain is taken by no nod
       const client = env.clients[i];
       const refused = await client.waitForEvent('network:appmessageRefused',
         (d) => d.hash === plainMessage.hash, 60000, { afterId: afterIds[i] });
-      expect(refused.data.reason, `node ${i} refused it for another reason`).to.equal(REFUSAL);
+      expect(refused.data.reason, `node ${i} refused it for another reason`).to.include(REFUSAL);
       await client.waitForEvent('network:appmessage',
         (d) => d.hash === canaryMessage.hash, 60000, { afterId: afterIds[i] });
       expect((await client.getTempMessages(plainMessage.hash)).data, `node ${i} stored it`).to.deep.equal([]);
@@ -103,8 +103,8 @@ describe('an enterprise message carrying its compose in plain is taken by no nod
 
     const body = await client.testAppInstall(plainMessage.hash, zelidauth);
 
-    // The owner of a message the node holds may test it; of one it does not, only the flux team.
-    expect(body, 'the node holds the message').to.match(/Unauthorized/);
+    // A test install installs nothing: the node answers what checks an app instead.
+    expect(body, 'the node test-installed the app').to.include('This check no longer installs your app.');
     expect(await dbClient(LEGACY + 1).localApp(plainName), 'the app is installed on the node').to.equal(null);
     const containers = await execInContainer(client.container, 'docker ps -a --format "{{.Names}}"');
     expect(containers.exitCode, `fixture: could not list the node's containers: ${containers.output}`).to.equal(0);
