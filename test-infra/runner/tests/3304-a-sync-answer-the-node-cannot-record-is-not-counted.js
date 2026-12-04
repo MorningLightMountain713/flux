@@ -6,16 +6,15 @@ import {
   waitForDaemonReady, waitForNodeStatus, waitFor,
 } from '../framework/wait.js';
 import { bootAndPeer, seedSimpleApp } from '../framework/reconciler-suite.js';
-import { failCommands, failWrites } from '../framework/mongo-control.js';
+import { failWrites } from '../framework/mongo-control.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 
 // A node joining the network asks a peer for the network's app state, and the peer
 // answers in several messages, only the last saying it is done. Here the joining
-// node's database fails a call made while it records the first message - a write
-// that reports it stored part of the batch, or the prune of old location rows,
-// which throws - and the node must not count that peer as having answered: it ends
-// the request and asks another peer.
+// node's database fails the write that records the first message's running-app
+// events, and the node must not count that peer as having answered: it ends the
+// request and asks another peer.
 //
 // The harness keeps one sync request open at a time (appSyncMinCompletions), so a
 // peer counted despite the failed write leaves one peer asked, and a peer replaced
@@ -38,12 +37,8 @@ function step(what) {
 
 const FAILURES = [
   {
-    what: 'a location write the database fails',
-    arm: (nodeNum) => failWrites(nodeNum, 'globalzelapps', 'zelappslocation', { times: 1 }),
-  },
-  {
-    what: 'a location prune the database fails, which throws',
-    arm: (nodeNum) => failCommands(nodeNum, 'globalzelapps', 'zelappslocation', { commands: ['delete'], times: 1 }),
+    what: 'a running-app write the database fails',
+    arm: (nodeNum) => failWrites(nodeNum, 'globalzelapps', 'appstateevents', { times: 1 }),
   },
 ];
 
