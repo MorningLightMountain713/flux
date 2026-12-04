@@ -56,8 +56,8 @@ describe('an r: or s: component a restore left part replaced sends nothing and h
   const appOf = (appName, mode) => ({
     appName, mode, identifier: null, folder: null,
   });
-  const R = appOf(`e2erheal${ts}`, 'r');
-  const S = appOf(`e2esheal${ts}`, 's');
+  const R = appOf(`e2erheal${ts}`, 'syncFirst');
+  const S = appOf(`e2esheal${ts}`, 'sync');
 
   const sending = async (i, app) => {
     const config = await getFolderConfig(client(i), app.folder);
@@ -110,7 +110,7 @@ describe('an r: or s: component a restore left part replaced sends nothing and h
 
   async function place(app) {
     await pushImage(app.appName, 'v1');
-    const spec = await buildSeedableSyncthingApp({ name: app.appName, mode: app.mode, env, instances: HOLDERS.length });
+    const spec = await buildSeedableSyncthingApp({ name: app.appName, syncMode: app.mode, env, instances: HOLDERS.length });
     app.identifier = componentIdentifier(spec);
     app.folder = folderIdOf(spec);
     await installOnNodes(env, spec, HOLDERS);

@@ -47,9 +47,9 @@ describe('a restore record that cannot be read changes no running copy', functio
   const appOf = (appName, mode) => ({
     appName, mode, identifier: null, folder: null,
   });
-  const G = appOf(`e2egunread${ts}`, 'g');
-  const R = appOf(`e2erunread${ts}`, 'r');
-  const S = appOf(`e2esunread${ts}`, 's');
+  const G = appOf(`e2egunread${ts}`, 'activeStandby');
+  const R = appOf(`e2erunread${ts}`, 'syncFirst');
+  const S = appOf(`e2esunread${ts}`, 'sync');
 
   const sending = async (i, app) => {
     const config = await getFolderConfig(client(i), app.folder);
@@ -68,12 +68,12 @@ describe('a restore record that cannot be read changes no running copy', functio
 
   async function place(app) {
     await pushImage(app.appName, 'v1');
-    const spec = await buildSeedableSyncthingApp({ name: app.appName, mode: app.mode, env, instances: HOLDERS.length });
+    const spec = await buildSeedableSyncthingApp({ name: app.appName, syncMode: app.mode, env, instances: HOLDERS.length });
     app.identifier = componentIdentifier(spec);
     app.folder = folderIdOf(spec);
     await installOnNodes(env, spec, HOLDERS);
     // a g: component runs on one holder; an r: or s: one on each
-    const runs = app.mode === 'g' ? 1 : HOLDERS.length;
+    const runs = app.mode === 'activeStandby' ? 1 : HOLDERS.length;
     await waitFor(async () => (await runners(app)).length === runs, {
       timeout: 300000, interval: 3000, label: `${app.appName} runs on ${runs} holder(s)`,
     });

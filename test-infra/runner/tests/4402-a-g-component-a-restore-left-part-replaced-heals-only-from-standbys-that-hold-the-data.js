@@ -113,7 +113,7 @@ describe('a g: component a restore left part replaced heals only from standbys t
   // Places an app on the holders in order, and has the primary's data on every standby.
   async function place(app) {
     await pushImage(app.appName, 'v1');
-    const spec = await buildSeedableSyncthingApp({ name: app.appName, mode: 'g', env, instances: HOLDERS.length });
+    const spec = await buildSeedableSyncthingApp({ name: app.appName, syncMode: 'activeStandby', env, instances: HOLDERS.length });
     app.identifier = componentIdentifier(spec);
     app.folder = folderIdOf(spec);
     await installOnNodes(env, spec, [PRIMARY]);

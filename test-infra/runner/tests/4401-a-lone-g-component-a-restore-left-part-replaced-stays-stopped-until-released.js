@@ -98,7 +98,7 @@ describe('a lone g: component a restore left part replaced stays stopped until a
     })));
 
     await pushImage(appName, 'v1');
-    const app = await buildSeedableSyncthingApp({ name: appName, mode: 'g', env, instances: 1 });
+    const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby', env, instances: 1 });
     identifier = componentIdentifier(app);
     folder = folderIdOf(app);
     await electMaster(appName, client().ip);
