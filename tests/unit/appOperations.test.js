@@ -9,6 +9,7 @@ const fsPromises = require('node:fs/promises');
 const appOperations = require('../../ZelBack/src/services/appLifecycle/appOperations');
 const routeTable = require('../../ZelBack/src/routeTableV1');
 const appUninstaller = require('../../ZelBack/src/services/appLifecycle/appUninstaller');
+const imageReaper = require('../../ZelBack/src/services/appLifecycle/imageReaper');
 const appReconciler = require('../../ZelBack/src/services/appMonitoring/appReconciler');
 const componentProvisioner = require('../../ZelBack/src/services/appLifecycle/componentProvisioner');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
@@ -1752,7 +1753,7 @@ describe('appOperations tests', () => {
       sinon.stub(hwRequirements, 'checkStaticIp').returns(true);
       sinon.stub(hwRequirements, 'dataCenterShortfall').resolves(null);
       sinon.stub(hwRequirements, 'appGeolocationVerdict').resolves({ verdict: hwRequirements.GeoVerdict.PASS, source: null, reason: null });
-      sinon.stub(appUninstaller, 'reclaimUnusedImages').resolves();
+      sinon.stub(imageReaper, 'reclaimImages').resolves({ removed: 0, kept: 0, deferred: 0 });
       uninstallComponentStub = sinon.stub(appUninstaller, 'uninstallComponent').resolves();
       denyPortsStub = sinon.stub(appUninstaller, 'denyPorts').resolves();
       openHostPortsStub = sinon.stub(componentProvisioner, 'openHostPorts').resolves();
@@ -2444,6 +2445,7 @@ describe('appOperations tests', () => {
       expect(dbTeardown, 'the leaving component was torn down').to.not.equal(undefined);
       expect(instanceResources.removeComponent.firstCall.calledAfter(dbTeardown), 'the block goes once the component has').to.equal(true);
       expect(instanceResources.setComponent.getCalls().map((c) => c.args[2]), 'only the components that remain have ports recorded').to.deep.equal(['web']);
+      sinon.assert.calledOnceWithExactly(imageReaper.reclaimImages, [both.components.db.image], sinon.match.object);
     });
 
     it('skips the port-open (but still closes) when a cancel teardown is owed', async () => {

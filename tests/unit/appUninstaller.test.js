@@ -182,7 +182,14 @@ describe('appUninstaller tests', () => {
     reopenVolumeStub = sinon.stub();
     fileOperationRecoveryStub = { endFileOperationsOn: sinon.stub().resolves(reopenVolumeStub) };
     fluxosTrialStub = { settled: sinon.stub().resolves() };
+    // The real reaper on the same docker seam, so the uninstaller's image removals
+    // are decided by its rule.
+    const imageReaper = proxyquire('../../ZelBack/src/services/appLifecycle/imageReaper', {
+      '../dockerService': dockerServiceStub,
+      './imageCacheRetention': { shouldRetainImage: sinon.stub().resolves(false) },
+    });
     appUninstaller = proxyquire('../../ZelBack/src/services/appLifecycle/appUninstaller', {
+      './imageReaper': imageReaper,
       '../utils/fluxosTrial': fluxosTrialStub,
       config: asConfig(configStub),
       '../verificationHelper': verificationHelperStub,
@@ -854,46 +861,6 @@ describe('appUninstaller tests', () => {
     });
   });
 
-  describe('reclaimUnusedImages (reference-gated image GC)', () => {
-    const noop = () => {};
-
-    it('removes an image no remaining container references', async () => {
-      dockerServiceStub.dockerListContainers.resolves([]);
-      await appUninstaller.reclaimUnusedImages(['alpine:latest'], noop);
-      expect(dockerServiceStub.appDockerImageRemove.calledOnceWithExactly('alpine:latest')).to.be.true;
-    });
-
-    it('leaves an image still referenced by another container (matched by tag)', async () => {
-      dockerServiceStub.dockerListContainers.resolves([{ Image: 'alpine:latest' }]);
-      await appUninstaller.reclaimUnusedImages(['alpine:latest'], noop);
-      expect(dockerServiceStub.appDockerImageRemove.called).to.be.false;
-    });
-
-    it('leaves an image still referenced by ImageID', async () => {
-      dockerServiceStub.dockerListContainers.resolves([{ Image: 'other:tag', ImageID: 'sha256:abc' }]);
-      await appUninstaller.reclaimUnusedImages(['sha256:abc'], noop);
-      expect(dockerServiceStub.appDockerImageRemove.called).to.be.false;
-    });
-
-    it('deduplicates a shared image to a single removal', async () => {
-      dockerServiceStub.dockerListContainers.resolves([]);
-      await appUninstaller.reclaimUnusedImages(['alpine:latest', 'alpine:latest', 'alpine:latest'], noop);
-      expect(dockerServiceStub.appDockerImageRemove.calledOnce).to.be.true;
-    });
-
-    it('treats a Docker "must force" 409 as benign (no error logged)', async () => {
-      dockerServiceStub.dockerListContainers.resolves([]);
-      dockerServiceStub.appDockerImageRemove.rejects(new Error('(HTTP code 409) unable to remove repository reference "alpine:latest" (must force)'));
-      await appUninstaller.reclaimUnusedImages(['alpine:latest'], noop);
-      expect(logStub.error.called).to.be.false;
-    });
-
-    it('no-ops on an empty list without listing containers', async () => {
-      await appUninstaller.reclaimUnusedImages([], noop);
-      expect(dockerServiceStub.dockerListContainers.called).to.be.false;
-    });
-  });
-
   describe('runTeardown stop routing through flux-shutdownd', () => {
     const doc = () => ({
       key: 'myapp',
@@ -977,6 +944,37 @@ describe('appUninstaller tests', () => {
       expect(passed.length, 'the teardown reached the docker seam').to.be.greaterThan(0);
       const prefixed = passed.filter((v) => typeof v === 'string' && v.startsWith('flux'));
       expect(prefixed, `physical names passed to dockerService: ${prefixed}`).to.deep.equal([]);
+    });
+
+    describe('the app\'s images', () => {
+      const withImage = () => ({
+        ...doc(),
+        components: doc().components.map((c) => ({ ...c, image: 'repo/web:v1' })),
+      });
+
+      it('removes the image nothing uses once the app is gone', async () => {
+        fluxShutdowndClientStub.beginAppStop.resolves({ outcome: 'complete' });
+        dockerServiceStub.dockerListContainers.resolves([]);
+
+        await appUninstaller.runTeardown(target(withImage())).catch(() => {});
+
+        sinon.assert.calledWith(dockerServiceStub.appDockerImageRemove, 'repo/web:v1');
+      });
+
+      // Another app's install may have pulled the image and not yet created its
+      // container: the image is left for a later pass.
+      it('leaves the image while another app is being installed', async () => {
+        fluxShutdowndClientStub.beginAppStop.resolves({ outcome: 'complete' });
+        dockerServiceStub.dockerListContainers.resolves([]);
+        const token = operationRegistry.acquire('otherapp', 'install', 'test');
+        try {
+          await appUninstaller.runTeardown(target(withImage())).catch(() => {});
+        } finally {
+          operationRegistry.release('otherapp', token);
+        }
+
+        sinon.assert.notCalled(dockerServiceStub.appDockerImageRemove);
+      });
     });
 
     it('force-disconnects endpoints and removes the network even on a graceful teardown (no leak)', async () => {

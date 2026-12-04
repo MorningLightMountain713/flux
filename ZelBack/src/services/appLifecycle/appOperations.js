@@ -48,6 +48,7 @@ const appCaches = require('../utils/appCaches');
 const fluxEventBus = require('../utils/fluxEventBus');
 const appUninstaller = require('./appUninstaller');
 const componentProvisioner = require('./componentProvisioner');
+const imageReaper = require('./imageReaper');
 const owedRemovals = require('./owedRemovals');
 const appHistory = require('../appDecisions/appHistory');
 const updatePlan = require('./updatePlan');
@@ -2251,13 +2252,13 @@ async function reconcileComponents(appName, oldDeployment, newDeployment, regist
   }
 
   // A reconcile that dropped a component leaves its image behind. Now that the
-  // new component set is in place, reclaim the removed components' images,
-  // reference-gated — an image still shared with a surviving component (or
-  // another app) is left alone, and there is no churn because the new set is up.
-  // This is the set-diff layer that knows what was dropped; the per-component
-  // uninstall primitive does not.
+  // new component set is in place, the removed components' images are offered to
+  // the reaper, which keeps one a surviving component or another app uses and
+  // leaves one for a later pass while anything is being built. This is the
+  // set-diff layer that knows what was dropped; the per-component uninstall
+  // primitive does not.
   const removedImages = removed.map((key) => oldByKey.get(key).image);
-  await appUninstaller.reclaimUnusedImages(removedImages, (msg) => log.info(msg));
+  await imageReaper.reclaimImages(removedImages, { report: (msg) => log.info(msg) });
 
   // The applied spec changed, so the app-wide shutdown plan (hash, components,
   // timeouts) may differ. Push the refreshed plan for graceful apps; if the update

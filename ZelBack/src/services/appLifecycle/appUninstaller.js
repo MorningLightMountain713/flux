@@ -37,7 +37,7 @@ const pendingTeardownStore = require('./pendingTeardownStore');
 const instanceResourceObserver = require('./instanceResourceObserver');
 const meshReconciler = require('../appMesh/meshReconciler');
 const meshOrdinals = require('../appMesh/meshOrdinals');
-const imageCacheRetention = require('./imageCacheRetention');
+const imageReaper = require('./imageReaper');
 const shutdownPlan = require('./shutdownPlan');
 const reconcilerQueue = require('../appMonitoring/reconcilerQueue');
 const syncthingMonitorHelpers = require('../appMonitoring/syncthingMonitorHelpers');
@@ -303,64 +303,6 @@ async function denyPorts(ports, appName, options = {}) {
 }
 
 /**
- * Reclaim app images after their containers are gone — deduplicated and
- * reference-gated. An image is removed only when no remaining container (a
- * sibling component, a re-spawn, or another app sharing a base image like
- * alpine:latest) still references it; a shared image is left in place silently
- * rather than attempting a removal Docker correctly refuses with a 409. Never
- * force-removes — forcing would break the referrer.
- *
- * @param {string[]} images - candidate image refs (deduplicated internally)
- * @param {Function} status - progress logger
- */
-async function reclaimUnusedImages(images, status) {
-  const distinct = [...new Set((images || []).filter(Boolean))];
-  if (distinct.length === 0) return;
-  let inUse;
-  try {
-    const containers = await dockerService.dockerListContainers(true);
-    inUse = new Set();
-    // eslint-disable-next-line no-restricted-syntax
-    for (const c of containers) {
-      if (c.Image) inUse.add(c.Image);
-      if (c.ImageID) inUse.add(c.ImageID);
-    }
-  } catch (error) {
-    log.warn(`Image reclaim skipped (could not list containers): ${error.message}`);
-    return;
-  }
-  // eslint-disable-next-line no-restricted-syntax
-  for (const image of distinct) {
-    if (inUse.has(image)) {
-      status(`Image ${image} still referenced by another container; leaving it`);
-      // eslint-disable-next-line no-continue
-      continue;
-    }
-    // An image pinned in the enterprise image cache survives its app's teardown
-    // so a later reinstall is a local layer-cache hit instead of a full re-pull.
-    // eslint-disable-next-line no-await-in-loop
-    if (await imageCacheRetention.shouldRetainImage(image)) {
-      status(`Image ${image} pinned in the enterprise image cache; leaving it`);
-      // eslint-disable-next-line no-continue
-      continue;
-    }
-    // eslint-disable-next-line no-await-in-loop
-    await dockerService.appDockerImageRemove(image)
-      .then(() => status(`Image ${image} removed`))
-      .catch((error) => {
-        // Backstop for an ID-vs-tag reference miss: Docker's own "must force" / 409
-        // confirms the image is still in use, so treat it as benign, not an error.
-        const msg = error.message || '';
-        if (/in use|must force|409/i.test(msg)) {
-          status(`Image ${image} still in use; leaving it`);
-        } else {
-          log.error(`Image remove failed for ${image}: ${msg}`);
-        }
-      });
-  }
-}
-
-/**
  * The ONE per-component teardown core: every path that takes a component's
  * container down — true removal, storage recreate, rebuild-in-place — runs
  * through here. The grant release keys on the data: removeVolumes destroys
@@ -519,8 +461,8 @@ async function teardownComponentCore(c, opts = {}) {
 
 /**
  * Uninstall a single component: the rebuild flows' entry to the shared
- * teardown core. Image cleanup is app-level and reference-gated (see
- * reclaimUnusedImages, called by uninstallApplication). Driven off the
+ * teardown core. Image cleanup is app-level, through imageReaper (called by the
+ * whole-app teardown). Driven off the
  * normalized DeploymentSpec component.
  *
  * @param {import('@runonflux/flux-spec-backend').DeploymentComponent} component
@@ -1377,7 +1319,7 @@ async function executeTeardown(target, { onStatus = null } = {}) {
       }
     }
     // Reclaim the app's images (reference-gated) — an image-store mutation, so under the lock.
-    await reclaimUnusedImages(list.map((c) => c.image?.reference), status);
+    await imageReaper.reclaimImages(list.map((c) => c.image?.reference), { report: status });
     status('Cleaning up docker network...');
     // Force-disconnect any remaining endpoints before removing the network. The app's
     // own containers are already gone by here; the only endpoints left are foreign
@@ -1585,5 +1527,4 @@ module.exports = {
   clearSpawnThrottleForPinnedReinstall,
   removeUnrequiredDependencies,
   // exposed for tests
-  reclaimUnusedImages,
 };
