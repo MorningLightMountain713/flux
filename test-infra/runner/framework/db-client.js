@@ -448,6 +448,23 @@ export function dbClient(nodeNum) {
       return app.version < 9 ? componentName : null;
     },
 
+    // The syncthing folder id of the component a container identifier names
+    // (`<component key>_<identity>[_<replica>]`), from this node's registration row
+    // for that identity: the 8.x name for an app registered before v9, the
+    // identifier for a v9 registration. Null while the node holds no such row.
+    async componentFolderId(identifier) {
+      const [key, identity, replica = null] = identifier.split('_');
+      const globalDb = await db('appsGlobal');
+      const app = await globalDb.collection('zelappsinformation')
+        .findOne({ identity }, { projection: { _id: 0, name: 1 } });
+      if (!app) return null;
+      const registrationVersion = await this.registrationVersion(app.name);
+      if (registrationVersion === null) return null;
+      if (registrationVersion >= 9) return identifier;
+      const base = `flux${key}_${app.name}`;
+      return replica != null ? `${base}_${replica}` : base;
+    },
+
     // The container identifier of one component, `<component key>_<identity>[_<replica>]`,
     // from this node's registration row and the component's key: the docker name, the
     // appdata directory under the apps folder and the backing image are all named by

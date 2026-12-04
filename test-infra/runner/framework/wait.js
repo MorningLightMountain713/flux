@@ -1,5 +1,6 @@
 import { getAppContainerStatus, restartFluxos, isAppFullyGone } from './container.js';
 import { throwIfInfraDead, sleepUnlessInfraDead } from './infra-death.js';
+import { dbClient } from './db-client.js';
 // The node's own enum, not a copy of its values: a rename on the product side has to
 // break this import rather than quietly stop matching.
 import installStatusModule from '../../../ZelBack/src/services/appLifecycle/installStatus.js';
@@ -588,13 +589,23 @@ export async function waitForReconcileActuated(node, identifier, action, timeout
 // The first pass that writes a newly installed g:/r:/s: component's folder: from
 // it the sync layer has taken the component on, its folder created to receive.
 // The folder is the identifier for an app registered on v9, and keeps its 8.x
-// name (flux<identifier>) for one registered before.
+// name (flux<component>_<app name>) for one registered before: the node's own
+// registration row says which, so the name is read from it once the row exists.
 export async function waitForFolderTakenOn(node, identifier, timeout = 60000, opts) {
-  const names = [identifier, `flux${identifier}`];
+  const deadline = Date.now() + timeout;
+  let folder = null;
+  while (!folder) {
+    // eslint-disable-next-line no-await-in-loop
+    folder = await dbClient(node.num).componentFolderId(identifier);
+    if (folder) break;
+    if (Date.now() >= deadline) throw new Error(`waitForFolderTakenOn: node ${node.num} holds no registration naming ${identifier}`);
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+  }
   return node.waitForEvent(
     'syncthing:passComplete',
-    (d) => Array.isArray(d.wrote) && names.some((name) => d.wrote.includes(name)),
-    timeout,
+    (d) => Array.isArray(d.wrote) && d.wrote.includes(folder),
+    Math.max(1, deadline - Date.now()),
     opts,
   );
 }
