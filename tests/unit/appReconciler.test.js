@@ -3269,4 +3269,67 @@ describe('appReconciler tests', () => {
       expect(ids).to.deep.equal(Object.values(deployment.components).map((c) => c.identifier));
     });
   });
+
+  // A component a restore left part replaced holds no running opinion until the
+  // record is cleared; stopped is still taken.
+  describe('an unfinished restore and the running opinion', () => {
+    const running = { State: { Running: true, Status: 'running' } };
+
+    it('writes no running for a component an unfinished restore holds, and says why', async () => {
+      stubs.appsRuntimeState.isRestoreUnfinished.resolves(true);
+
+      expect(await appReconciler.setRunningUnlessOperatorStopped('db_App', 'masterSlave primary'))
+        .to.equal(appReconciler.RunRequest.RESTORE_UNFINISHED);
+      expect(appReconciler.hasControllerOpinion('db_App')).to.equal(false);
+    });
+
+    it('throws, writing nothing, while the record cannot be read', async () => {
+      stubs.appsRuntimeState.isRestoreUnfinished.rejects(new Error('database unavailable'));
+
+      let error = null;
+      await appReconciler.setRunningUnlessOperatorStopped('db_App', 'masterSlave primary').catch((err) => { error = err; });
+
+      expect(error?.message).to.equal('database unavailable');
+      expect(appReconciler.hasControllerOpinion('db_App')).to.equal(false);
+    });
+
+    it('writes running once the record is cleared', async () => {
+      expect(await appReconciler.setRunningUnlessOperatorStopped('db_App', 'masterSlave primary'))
+        .to.equal(appReconciler.RunRequest.WRITTEN);
+    });
+
+    it('adopts no running for a component an unfinished restore holds', async () => {
+      stubs.dockerService.dockerContainerInspect.resolves(running);
+      stubs.appsRuntimeState.isRestoreUnfinished.resolves(true);
+
+      expect(await appReconciler.adoptControllerDesired('db_App', 'running', 'masterSlave primary')).to.equal(false);
+      expect(appReconciler.hasControllerOpinion('db_App')).to.equal(false);
+    });
+
+    it('still adopts stopped for a component an unfinished restore holds', async () => {
+      stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 0 } });
+      stubs.appsRuntimeState.isRestoreUnfinished.resolves(true);
+
+      expect(await appReconciler.adoptControllerDesired('db_App', 'stopped', 'masterSlave standby')).to.equal(true);
+    });
+
+    it('adopts nothing over a stop requested while it read docker', async () => {
+      let answer;
+      // the adoption's own read waits; every later one answers at once
+      stubs.dockerService.dockerContainerInspect.resolves(running);
+      stubs.dockerService.dockerContainerInspect.onFirstCall().callsFake(() => new Promise((resolve) => { answer = resolve; }));
+
+      const adopting = appReconciler.adoptControllerDesired('db_App', 'running', 'masterSlave primary');
+      for (let i = 0; i < 50 && !answer; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise(setImmediate);
+      }
+      appReconciler.setControllerDesired('db_App', 'stopped', 'syncthing: receives its data before it runs');
+      answer(running);
+
+      expect(await adopting).to.equal(false);
+      expect(appReconciler.hasControllerOpinion('db_App')).to.equal(true);
+      expect((await appReconciler.desiredRunState('db_App')).desired).to.equal(false);
+    });
+  });
 });
