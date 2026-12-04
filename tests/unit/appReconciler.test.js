@@ -1875,6 +1875,35 @@ describe('appReconciler tests', () => {
       expect(stubs.appUninstaller.uninstallApplication.calledOnceWith('app', { broadcastRemoval: true })).to.be.true;
     });
 
+    // The app is what has run here: a component that never ran (one an update
+    // added) failing its recreate does not take its siblings' data with it.
+    it('keeps an app another of whose components has run here when one that never ran fails its recreate', async () => {
+      const deployment = await installApp(await v9App('app', { www: {}, db: {} }));
+      const [failing, sibling] = Object.values(deployment.components).map((c) => c.identifier);
+      stubs.deploymentProvider.getInstalledDeployments.withArgs('app').resolves([deployment]);
+      stubs.dockerService.dockerContainerInspect.resolves(null); // docker's list has no match: confirmed absent
+      stubs.containerHealthMonitor.recreateMissingContainers.rejects(new Error('image not found'));
+      stubs.appsRuntimeState.getState.withArgs(sibling).resolves({ hasSuccessfullyStarted: true });
+
+      await appReconciler.reconcile(failing);
+
+      expect(stubs.appUninstaller.uninstallApplication.called, 'an app that has run here is not removed').to.be.false;
+      expect(stubs.appsRuntimeState.recordRestart.calledWith(failing)).to.be.true;
+    });
+
+    it('removes nothing when whether the app has run here cannot be read', async () => {
+      stubs.dockerService.dockerContainerInspect.resolves(null); // docker's list has no match: confirmed absent
+      // the records can be read until the recreate has failed
+      stubs.containerHealthMonitor.recreateMissingContainers.callsFake(async () => {
+        stubs.appsRuntimeState.getState.rejects(new Error('connection pool closed'));
+        throw new Error('image not found');
+      });
+
+      await appReconciler.reconcile('www_app');
+
+      expect(stubs.appUninstaller.uninstallApplication.called).to.be.false;
+    });
+
     // §14.5: a component that has run here before must NEVER be destroyed on a
     // failed rebuild (unpullable image, bad update) — it degrades to down + retry,
     // so a broken update can't delete an established app + its data.

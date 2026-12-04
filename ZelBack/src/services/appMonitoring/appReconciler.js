@@ -896,10 +896,25 @@ async function desiredRunState(identifier) {
 }
 
 /**
+ * Whether any component of an app has run here: the asking component's runtime
+ * record, or that of any component the app's installed deployments name.
+ * Rejects when a record cannot be read.
+ * @param {object} installed The app's registered record.
+ * @param {string} identifier The component asking, counted whatever the deployments name.
+ * @returns {Promise<boolean>}
+ */
+async function appHasRunHere(installed, identifier) {
+  const ids = new Set([identifier, ...await componentIdsOf([installed])]);
+  const states = await Promise.all([...ids].map((id) => appsRuntimeState.getState(id)));
+  return states.some((state) => state?.hasSuccessfullyStarted === true);
+}
+
+/**
  * Recreates a vanished container (no Docker event fires for absence), recording
- * the tampering signals. When the recreate fails, a component that has run on
- * this node is kept, down, and retried on the restart ladder; the app of one that
- * never ran here is removed, as a step of the rebuild.
+ * the tampering signals. When the recreate fails, an app with a component that
+ * has run on this node is kept, the component down and retried on the restart
+ * ladder; an app none of whose components ran here is removed, as a step of the
+ * rebuild.
  * @param {string} identifier
  * @param {{installed: object|null, name: string|null}} app The owning app, as appFor found it.
  * @param {object} op The rebuild operation holding the app.
@@ -986,17 +1001,24 @@ async function recreateMissing(identifier, app, op) {
     if (appTamperingDetectionService.isNetworkMissingError(err.message)) {
       await appTamperingDetectionService.recordEvent(mainAppName, 'network_pruned', `Docker network missing during recreation: ${err.message}`);
     }
-    // §14.5 principle: a component that has PROVEN a run here before is NOT
-    // destroyed on a failed rebuild (its image is now unpullable, a bad update, a
-    // registry blip) — it degrades to DOWN and backs off, so a broken update can
-    // never delete an established app + its data, fleet-wide. Only a never-proven
-    // component (a fresh install that vanished before it ever demonstrated a run)
-    // is removed, mirroring the install trial's count-based rollback.
-    const rs = await appsRuntimeState.getState(identifier);
-    if (rs && rs.hasSuccessfullyStarted) {
+    // An app with a component that has run here is kept, the failed component down
+    // and its recreate retried on the ladder: a recreate that fails (an image that
+    // cannot be pulled, a bad update, a registry blip) is no reason to delete an
+    // established app and its data. An app none of whose components has run here
+    // is a failed install, and is removed. A record that cannot be read decides
+    // nothing.
+    let ranHere;
+    try {
+      ranHere = await appHasRunHere(app.installed, identifier);
+    } catch (stateError) {
+      log.warn(`appReconciler - whether ${mainAppName} has run here could not be read (${stateError.message}); retrying, not removing`);
+      scheduleRetry(identifier, MANAGED_RETRY_MS);
+      return;
+    }
+    if (ranHere) {
       await appsRuntimeState.recordRestart(identifier);
       const wait = Math.max(await appsRuntimeState.restartWaitMs(identifier), MANAGED_RETRY_MS);
-      log.warn(`appReconciler - ${identifier} could not be recreated but has run here before; keeping it (down) and retrying in ${Math.round(wait / 1000)}s`);
+      log.warn(`appReconciler - ${identifier} could not be recreated but ${mainAppName} has run here; keeping it (down) and retrying in ${Math.round(wait / 1000)}s`);
       fluxEventBus.publish('reconciler:actuated', { identifier, action: 'recreateFailedKept', waitMs: wait });
       scheduleRetry(identifier, wait);
       return;
