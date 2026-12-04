@@ -2879,6 +2879,55 @@ describe('fluxService tests', () => {
       sinon.assert.calledOnce(res.end);
     });
 
+    for (const containerAddress of ['172.23.5.9', '::ffff:172.23.5.200']) {
+      it(`should return 403 if the request comes from an app container's address ${containerAddress}`, async () => {
+        const res = generateResponse();
+        const req = { socket: { remoteAddress: containerAddress } };
+
+        await fluxService.streamChain(req, res);
+
+        expect(res.statusMessage).to.equal('Request must be from an address on the same private network as the host.');
+        sinon.assert.calledWithExactly(res.status, 403);
+        sinon.assert.calledOnce(res.end);
+      });
+    }
+
+    it('should not refuse a private address in the range of the app networks that is none of them', async () => {
+      const res = generateResponse();
+      const req = { socket: { remoteAddress: '172.23.200.9' }, inputs: { body: {} } };
+      osStub.returns('/home/testuser');
+      fsPromisesStubs.stat.rejects(new Error('no chain here'));
+
+      await fluxService.streamChain(req, res);
+
+      sinon.assert.neverCalledWith(res.status, 403);
+    });
+
+    it('should turn a private address away for now, not let it through, when docker cannot be asked', async () => {
+      dockerService.getFluxDockerNetworkSubnets.rejects(new Error('connect ENOENT /var/run/docker.sock'));
+      const res = generateResponse();
+      const req = { socket: { remoteAddress: '172.23.5.9' } };
+
+      await fluxService.streamChain(req, res);
+
+      sinon.assert.calledWithExactly(res.status, 503);
+      sinon.assert.calledOnce(res.end);
+    });
+
+    it('should turn a private address away for now when docker does not answer in time', async () => {
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      dockerService.getFluxDockerNetworkSubnets.returns(new Promise(() => {}));
+      const res = generateResponse();
+      const req = { socket: { remoteAddress: '172.23.5.9' } };
+
+      const streaming = fluxService.streamChain(req, res);
+      await clock.tickAsync(3000);
+      await streaming;
+
+      sinon.assert.calledWithExactly(res.status, 503);
+      sinon.assert.calledOnce(res.end);
+    });
+
     it('should return 500 if any chain folders are missing', async () => {
       const res = generateResponse();
       const req = { socket: { remoteAddress: '10.20.30.40' }, inputs: { body: {} } };
