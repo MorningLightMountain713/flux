@@ -87,12 +87,20 @@ describe('a renamed component keeps what it holds', function () {
 
   // An update the door accepts, confirmed and applied on the nodes named.
   async function update(components, indices, label) {
+    const from = new Map(indices.map((i) => [i, env.clients[i].getLastEventId()]));
     const res = await updateEncryptedV9App(url(registrar), {
       name, ...shape(components), previousKeys: app.componentKeys, identity: app.identity,
     });
     expect(res.status, `${label}: the update is accepted: ${JSON.stringify(res).slice(0, 300)}`).to.equal('success');
     await confirmOnChain(res.data, env.clients.filter(Boolean));
     await view.installedEverywhere(res.data, indices, `${label}: every host applies it`);
+    // The installed record carries the update before its components are recreated.
+    await Promise.all(indices.map((i) => env.clients[i].waitForEvent(
+      'app:reconciled',
+      (d) => d.name === name && d.hash === res.data && d.outcome === 'complete',
+      CONVERGE_MS,
+      { afterId: from.get(i) },
+    )));
     app = { ...app, componentKeys: res.componentKeys };
     latest = res.data;
     return res;
