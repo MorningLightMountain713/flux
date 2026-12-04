@@ -671,7 +671,7 @@ describe('fluxCommunication tests', () => {
       await fluxCommunication.handleAppRunningMessage(message, '127.0.0.5', '16127');
 
       const [call] = apprunningPublished(publish);
-      expect(call.args[1]).to.deep.equal({ ip: '203.0.113.31:16127', apps: message.data.apps });
+      expect(call.args[1]).to.deep.equal({ ip: '203.0.113.31:16127', apps: message.data.apps, cleared: false });
       sinon.assert.calledOnceWithExactly(announceSpy, objectHash(message.data), '127.0.0.5:16127', undefined);
     });
   });

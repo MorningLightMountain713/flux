@@ -745,7 +745,9 @@ async function handleAppRunningMessage(message, fromIP, port, announcer = null) 
     // An announcement that advances nothing stops here rather than being passed on.
     const { isNewer } = await appStateApply.apply(message, { announcer });
     if (isNewer) {
-      fluxEventBus.publish('network:apprunning', { ip: message.data.ip, apps: message.data.apps || [{ name: message.data.name }] });
+      // A report naming no apps clears the sender's rows: it is the newest, and names none.
+      const apps = message.data.apps || [{ name: message.data.name }];
+      fluxEventBus.publish('network:apprunning', { ip: message.data.ip, apps, cleared: apps.length === 0 });
     }
     const currentTimeStamp = Date.now();
     const timestampOK = fluxCommunicationUtils.verifyTimestampInFluxBroadcast(message, currentTimeStamp, 240_000);
