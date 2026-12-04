@@ -10,6 +10,8 @@ const log = require('../../ZelBack/src/lib/log');
 const proxyquire = require('proxyquire');
 const { asConfig } = require('./fixtures/config');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
+const globalState = require('../../ZelBack/src/services/utils/globalState');
+const systemdSockets = require('../../ZelBack/src/services/utils/systemdSockets');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
 const daemonServiceNetworkRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceNetworkRpcs');
 const fluxCommunicationUtils = require('../../ZelBack/src/services/fluxCommunicationUtils');
@@ -1607,6 +1609,16 @@ describe('fluxNetworkHelper tests', () => {
       sinon.assert.calledOnceWithExactly(publishStub, 'firewall:adjusted', { outboundRemoved: 0, rulesFailed: [], appliedBy: 'library' });
     });
 
+    it('on ArcaneOS also lets app networks reach flux-shutdownd\'s termination API', async () => {
+      sinon.stub(globalState, 'isArcane').returns(true);
+      firewallEnabled(true);
+      answered({ removed: 0, applied: true });
+
+      await fluxNetworkHelper.adjustFirewall();
+
+      expect(appliedRules()).to.deep.include(['allow', 'from', '172.23.0.0/16', 'proto', 'tcp', 'to', '169.254.43.43/32', 'port', '16102']);
+    });
+
     it('should write no outbound rule and never set a default policy', async () => {
       firewallEnabled(true);
       answered({ removed: 0, applied: true });
@@ -2153,6 +2165,42 @@ describe('fluxNetworkHelper tests', () => {
       expect(await fluxNetworkHelper.egressDevice('1.1.1.1')).to.equal(null);
       sinon.assert.calledOnce(socket.close);
       sinon.assert.notCalled(interfaces);
+    });
+  });
+  describe('portAnsweredUdp with a port the socket cannot use', () => {
+    // socket.send throws for these rather than calling back
+    [80.5, 70_000, -1].forEach((port) => {
+      it(`answers undefined for ${port} instead of throwing`, async () => {
+        const answer = await fluxNetworkHelper.portAnsweredUdp('127.0.0.1', port, { schedule: [0, 10], deadline: 200 });
+        expect(answer).to.equal(undefined);
+      });
+    });
+  });
+
+  describe('addFluxNodeServiceIpToLoopback', () => {
+    afterEach(() => {
+      sinon.restore();
+    });
+
+    const addsTheAddress = (run) => run.getCalls().some((call) => call.args[0] === 'ip'
+      && JSON.stringify(call.args[1].params) === JSON.stringify(['addr', 'add', '169.254.43.43/32', 'dev', 'lo']));
+
+    it('leaves the address to an image that passed the node service socket', async () => {
+      sinon.stub(systemdSockets, 'fd').withArgs(systemdSockets.NODE_SERVICE).returns(3);
+      const run = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: '', stderr: '' });
+
+      await fluxNetworkHelper.addFluxNodeServiceIpToLoopback();
+
+      expect(addsTheAddress(run)).to.equal(false);
+    });
+
+    it('adds the address when no socket was passed', async () => {
+      sinon.stub(systemdSockets, 'fd').returns(undefined);
+      const run = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null, stdout: '', stderr: '' });
+
+      await fluxNetworkHelper.addFluxNodeServiceIpToLoopback();
+
+      expect(addsTheAddress(run)).to.equal(true);
     });
   });
 });
