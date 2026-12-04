@@ -364,6 +364,24 @@ describe('explorerService tests', () => {
 
       expect(next).to.equal(862_002);
       sinon.assert.notCalled(blockScannedStub);
+      sinon.assert.neverCalledWithMatch(dbStubUpdate, sinon.match.any, sinon.match.any, sinon.match.any, { $set: { generalScannedHeight: 700_000 } });
+    });
+
+    it('scans every height on a network whose profile names no range', async () => {
+      const { get } = config;
+      sinon.stub(config, 'get').callsFake((key) => (key === 'fluxapps.explorerInsightSkipRanges' ? [] : get.call(config, key)));
+      daemonStatusStub.returns({ synced: true });
+      daemonServiceBlockchainRpcsStub.returns({
+        status: 'success',
+        data: {
+          tx: [], height: 700_000, time: 1_600_000_000, confirmations: 1,
+        },
+      });
+
+      const next = await explorerService.processOneBlock(700_000, true, { atTip: false });
+
+      expect(next).to.equal(700_001);
+      sinon.assert.calledWithMatch(dbStubUpdate, sinon.match.any, sinon.match.any, sinon.match.any, { $set: { generalScannedHeight: 700_000 } });
     });
 
     it('should update db if all parameters are passed correctly, block height == 695000', async () => {
@@ -2048,6 +2066,61 @@ describe('explorerService tests', () => {
 
     afterEach(() => {
       sinon.restore();
+    });
+
+    // A block fluxd refuses for any reason but not holding it yet is recovered from,
+    // and asked for again at the poll's pace rather than as fast as fluxd answers.
+    describe('a block fluxd refuses', () => {
+      const POLL = config.get('fluxapps.explorerIdlePollMs');
+      let clock;
+
+      beforeEach(() => {
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      });
+
+      afterEach(() => {
+        explorerService.stopScanning();
+        clock.restore();
+      });
+
+      const recoversAtThePollsPace = async () => {
+        await explorerService.startScanning();
+
+        sinon.assert.called(addressRecord.restoreToHeight);
+        const askedOnce = fetched.filter((height) => height === 1003).length;
+        expect(askedOnce, 'asked once before the recovery').to.equal(1);
+
+        await clock.tickAsync(POLL - 1);
+        expect(fetched.filter((height) => height === 1003).length, 'not asked again before the poll interval').to.equal(1);
+        await clock.tickAsync(1);
+        expect(fetched.filter((height) => height === 1003).length, 'asked again at the poll interval').to.equal(2);
+      };
+
+      it('is recovered from, and asked for one poll interval later, when fluxd refuses it for another reason', async () => {
+        let refused = false;
+        daemonServiceBlockchainRpcs.getBlock.callsFake(async ({ hashheight }) => {
+          fetched.push(hashheight);
+          if (hashheight === 1003 && !refused) {
+            refused = true;
+            return { status: 'error', data: { code: -28, name: 'RPCError', message: 'Loading block index...' } };
+          }
+          return { status: 'success', data: blockAt(hashheight) };
+        });
+
+        await recoversAtThePollsPace();
+      });
+
+      it('is recovered from when out of range is raised after the block was fetched', async () => {
+        let raised = false;
+        addressRecord.recordBlock.callsFake(async (block) => {
+          if (block.height === 1003 && !raised) {
+            raised = true;
+            throw Object.assign(new Error('Block height out of range'), { code: -8 });
+          }
+        });
+
+        await recoversAtThePollsPace();
+      });
     });
 
     it('starts the drain again from the rewound cursor when a rewind lands between blocks', async () => {
