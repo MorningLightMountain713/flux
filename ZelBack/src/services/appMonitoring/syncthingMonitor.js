@@ -1264,6 +1264,27 @@ async function syncthingAppsCore(state, getGlobalStateFn) {
     if (devicesConfiguration.length > 0) {
       await syncthingService.adjustConfigDevices({ method: ConfigMethod.PUT, config: devicesConfiguration });
     }
+    // An operation owns its app's folders (a backup pauses them, an install creates
+    // them) and this write would undo that. The loop passes over apps held when it
+    // reached them; an app an operation took since has its folder in the batch, so
+    // the holds are read again here and those folders held back. An operation takes
+    // its app before it touches a folder, so its own write comes later and wins.
+    const takenSince = new Set();
+    // eslint-disable-next-line no-restricted-syntax
+    for (const deployment of deployments) {
+      if (operationRegistry.isHeld(deployment.appName)) {
+        for (const [, comp] of deployment.componentEntries()) {
+          if (comp.syncFolderId) takenSince.add(comp.syncFolderId);
+        }
+      }
+    }
+    if (takenSince.size) {
+      const kept = newFoldersConfiguration.filter((folder) => !takenSince.has(folder.id));
+      newFoldersConfiguration.filter((folder) => takenSince.has(folder.id))
+        .forEach((folder) => { if (!heldForBusy.includes(folder.id)) heldForBusy.push(folder.id); });
+      newFoldersConfiguration.splice(0, newFoldersConfiguration.length, ...kept);
+    }
+
     // Inert in production - the bus is a no-op unless the harness enables it -
     // and the only way anything outside can tell a pass that reached the folder
     // write from one that never ran. A pass with nothing to change writes

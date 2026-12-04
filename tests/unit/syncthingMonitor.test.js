@@ -372,7 +372,8 @@ describe('syncthingMonitor tests', () => {
     syncthingMonitorHelpersMock.ensureStfolderExists.reset();
     syncthingMonitorHelpersMock.ensureStfolderExists.resolves(true);
     syncthingMonitorHelpersMock.createSyncthingFolderConfig.resetHistory();
-    syncthingMonitorHelpersMock.buildDeviceConfiguration.resetHistory();
+    syncthingMonitorHelpersMock.buildDeviceConfiguration.reset();
+    syncthingMonitorHelpersMock.buildDeviceConfiguration.resolves([]);
     // reset(), not resetHistory(): a test that drives this true must not leak
     // it into every test after it
     syncthingMonitorHelpersMock.folderNeedsUpdate.reset();
@@ -922,6 +923,28 @@ describe('syncthingMonitor tests', () => {
         expect(passes()).to.have.lengthOf(1);
         expect(passes()[0].heldForBusy).to.deep.equal([syncFolderId]);
         expect(passes()[0].wrote, 'a held app contributes nothing to the write').to.not.include(syncFolderId);
+      });
+
+      // An operation takes its app before it touches a folder: one that takes the
+      // app after the loop passed it finds its folder held back at the write.
+      it('holds back the folder of an app an operation takes during the pass', async () => {
+        // a pass that writes the app's folder
+        syncthingServiceMock.getDeviceId.resolves('DEVICE-ID');
+        fluxNetworkHelperMock.getLocalSocketAddress.resolves('10.0.0.1:16127');
+        deploymentProviderMock.listInstalledDeployments.resolves([syncDeployment]);
+        syncthingServiceMock.getConfigFolders.resolves([]);
+        syncthingMonitorHelpersMock.folderNeedsUpdate.returns(true);
+        syncthingMonitorHelpersMock.buildDeviceConfiguration.callsFake(async () => {
+          if (!operationRegistry.isHeld('testapp')) operationRegistry.acquire('testapp', 'install', 'test');
+          return [];
+        });
+
+        monitorControl = syncthingMonitor.syncthingApps(mockState, mockGetGlobalStateFn);
+        await clock.tickAsync(100);
+
+        sinon.assert.called(syncthingMonitorHelpersMock.buildDeviceConfiguration);
+        expect(passes()[0].heldForBusy).to.deep.equal([syncFolderId]);
+        expect(passes()[0].wrote).to.not.include(syncFolderId);
       });
 
       // An app registered before v9 shares its folders under 8.x names, which
