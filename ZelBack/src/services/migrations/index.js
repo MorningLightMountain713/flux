@@ -45,6 +45,7 @@ const migrations = [
     id: 'node-identity',
     // Node-local state, read by everything that uses the local database.
     before: 'localDbPrepared',
+    mustSucceed: true,
     description: 'adopt node runtime state that older versions kept in config/userconfig.js',
     run: () => nodeIdentityMigration.migrateNodeIdentity(),
   },
@@ -53,6 +54,7 @@ const migrations = [
     // Before the preparation asserts the current indexes, one of which shares a
     // name with a retired expiry index.
     before: 'localDbPrepared',
+    mustSucceed: true,
     description: 'drop collections and indexes no version reads',
     run: () => retiredSchema.dropRetiredSchema(),
   },
@@ -61,6 +63,7 @@ const migrations = [
     // After the retired expiry index is dropped and before anything reads a
     // message: every reader reads the one collection.
     before: 'localDbPrepared',
+    mustSucceed: true,
     description: 'move the payment index, the permanent messages and the temporary pool into the app messages',
     run: () => appMessagesMigration.migrateAppMessages(),
   },
@@ -70,6 +73,7 @@ const migrations = [
     // looked for for a year from this node's first look, and a payment whose
     // looking was counted from its payment instead looks afresh.
     before: 'localDbPrepared',
+    mustSucceed: true,
     description: 'look afresh for the messages of payments whose looking was counted from the payment',
     run: () => appRecords.messages().restartLooking(),
   },
@@ -78,6 +82,7 @@ const migrations = [
     // After the retired unique index is dropped, before the preparation asserts
     // the index on identity and hash, which a hashless row would collide on.
     before: 'localDbPrepared',
+    mustSucceed: true,
     description: 'drop manifest rows written before a manifest row carried its hash',
     run: () => appRecords.manifests().dropHashless(),
   },

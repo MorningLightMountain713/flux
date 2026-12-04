@@ -122,17 +122,37 @@ describe('migrations tests', () => {
       expect(stubs.containerLabelBackfill.backfillContainerLabels.called).to.be.false;
     });
 
-    it('never throws when a migration does', async () => {
-      // A migration that can stop a boot ships to the whole fleet at once. Not
-      // running is never worse than the state the node is already in.
-      stubs.nodeIdentityMigration.migrateNodeIdentity.rejects(new Error('mongo gone'));
+    it('never throws when a migration that may fail does', async () => {
+      stubs.instanceResourceObserver.adoptInstanceResources.rejects(new Error('mongo gone'));
 
-      const results = await migrations.runBefore('localDbPrepared');
+      const results = await migrations.runBefore('bootReconcileDecided');
 
       expect(results).to.deep.equal([
-        { id: 'node-identity', ok: false }, { id: 'retired-schema', ok: true }, { id: 'app-messages', ok: true }, { id: 'hash-retry-windows', ok: true }, { id: 'content-manifest-rows', ok: true },
+        { id: 'installed-resources', ok: false }, { id: 'app-identity', ok: true }, { id: 'container-labels', ok: true }, { id: 'component-keys', ok: true },
       ]);
-      sinon.assert.calledWithMatch(stubs.log.error, /node-identity failed/);
+      sinon.assert.calledWithMatch(stubs.log.error, /installed-resources failed/);
+    });
+
+    it('runs every migration before the local database is prepared again until it succeeds', async () => {
+      const clock = sinon.useFakeTimers();
+      const steps = [
+        stubs.nodeIdentityMigration.migrateNodeIdentity,
+        stubs.retiredSchema.dropRetiredSchema,
+        stubs.appMessagesMigration.migrateAppMessages,
+        stubs.messages.restartLooking,
+        stubs.manifests.dropHashless,
+      ];
+      steps.forEach((step) => step.onFirstCall().rejects(new Error('connection timed out')));
+      let settled = false;
+      const run = migrations.runBefore('localDbPrepared').then((results) => { settled = true; return results; });
+
+      await clock.tickAsync(steps.length * BOOT_STEP_RETRY_MS - 1);
+      expect(settled, 'returned while a migration had not succeeded').to.be.false;
+      await clock.tickAsync(1);
+
+      expect((await run).every((result) => result.ok)).to.be.true;
+      steps.forEach((step) => sinon.assert.calledTwice(step));
+      sinon.assert.callOrder(...steps);
     });
 
     it('reports a migration that succeeded', async () => {
@@ -181,6 +201,8 @@ describe('migrations tests', () => {
       rebuilt.migrations.forEach((migration) => {
         // eslint-disable-next-line no-param-reassign
         migration.before = 'localDbPrepared';
+        // eslint-disable-next-line no-param-reassign
+        delete migration.mustSucceed;
       });
 
       const results = await rebuilt.runBefore('localDbPrepared');
