@@ -877,7 +877,10 @@ export async function inodeInContainer(container, appName, componentName, path) 
 // appdata volume. Run in the first content suite's boot before any content assertion;
 // if the node isn't root in the DinD container, every injected write fails silently.
 export async function assertNodeRunsAsRoot(container) {
-  const uidRes = await execInContainer(container, "awk '/^Uid:/{print $2}' /proc/\"$(cat /tmp/fluxos.pid)\"/status 2>/dev/null || echo unknown");
+  const pid = await fluxosPid(container);
+  const uidRes = pid === null
+    ? { stdout: 'unknown' }
+    : await execInContainer(container, `awk '/^Uid:/{print $2}' /proc/${pid}/status 2>/dev/null || echo unknown`);
   const probe = await execInContainer(container, 'f=/mnt/appdata/.e2e-roottest; touch "$f" && chown root:root "$f" && chmod 0444 "$f" && stat -c \'%u %g %a\' "$f"; rc=$?; rm -f "$f"; exit $rc');
   return { fluxosUid: uidRes.stdout.trim(), rootOpsOk: probe.exitCode === 0, statLine: probe.stdout.trim() };
 }
