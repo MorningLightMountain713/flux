@@ -1957,6 +1957,15 @@ describe('messageStore tests', () => {
       expect(result.message).to.include('no app named');
     });
 
+    it('refuses a version 2 message naming no app', async () => {
+      const result = await messageStore.storeAppRemovedMessage({
+        type: 'fluxappremoved', version: 2, apps: [], broadcastedAt: Date.now(), ip: '192.168.1.1',
+      });
+
+      expect(result).to.be.instanceOf(Error);
+      expect(result.message).to.include('no app named');
+    });
+
     it('accepts a removal for relay without deleting any row', async () => {
       const message = {
         type: 'fluxappremoved',

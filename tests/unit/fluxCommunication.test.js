@@ -2288,6 +2288,19 @@ describe('fluxCommunication tests', () => {
         expect(completions).to.deep.equal([]);
       });
 
+      // Refused whole when not exactly its format: a running message with a field
+      // the format does not have is not stored, whoever relays it.
+      it('stores no apprunning a peer synced that is not exactly a running message', async () => {
+        const padded = () => ({
+          type: 'apprunning', envelope: envelope(), data: { ...wellFormedRunning(), unexpected: true },
+        });
+
+        await respond('handleAppRunningSyncResponse', 'fluxapprunningsync', [padded()], true);
+
+        sinon.assert.notCalled(messageStore.storeBatchAppRunningEvents);
+        sinon.assert.notCalled(messageStore.storeAppStateEvent);
+      });
+
       it('ends the apprunning request when storing a state event throws', async () => {
         messageStore.storeAppStateEvent.rejects(new Error('operation exceeded time limit'));
 
