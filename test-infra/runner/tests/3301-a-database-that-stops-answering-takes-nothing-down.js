@@ -5,7 +5,7 @@ import { createTestEnv } from '../framework/test-env.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import {
-  execInContainer, getAppContainerStatus, crashFluxos, releaseFluxos, fluxosPid,
+  getAppContainerStatus, crashFluxos, releaseFluxos, fluxosPid,
 } from '../framework/container.js';
 import {
   START_ACTIONS, waitFor, waitForUp, waitForDown, waitForOperatorIntent, waitForBootSettled, assertNoEvent,
@@ -62,6 +62,7 @@ describe('a database that stops answering takes nothing down', function () {
   const stoppedName = `e2edbstop${Date.now()}`;
   let runningIdx;
   let stoppedIdx;
+  let stoppedIdentifier;
   let held = false;
 
   before(async function () {
@@ -74,7 +75,7 @@ describe('a database that stops answering takes nothing down', function () {
     });
     await bootAndPeer(env);
     ({ index: runningIdx } = await seedSimpleApp(env, runningName));
-    ({ index: stoppedIdx } = await seedSimpleApp(env, stoppedName));
+    ({ index: stoppedIdx, identifier: stoppedIdentifier } = await seedSimpleApp(env, stoppedName));
     await waitForUp(env.clients[runningIdx], runningName, 'the running app is up');
     await waitForUp(env.clients[stoppedIdx], stoppedName, 'the app to stop is up');
 
@@ -82,7 +83,7 @@ describe('a database that stops answering takes nothing down', function () {
     const auth = await authenticate(client.url, appOwnerKey());
     const stopRes = await client.getAuthed(`/apps/appstop/${stoppedName}`, auth.zelidauth);
     expect(stopRes.status, `appstop refused: ${JSON.stringify(stopRes.data)}`).to.equal('success');
-    await waitForOperatorIntent(client, `${stoppedName}_${stoppedName}`, true);
+    await waitForOperatorIntent(client, stoppedIdentifier, true);
     await waitForDown(client, stoppedName, 'stopped by its owner');
   });
 
@@ -151,7 +152,7 @@ describe('a database that stops answering takes nothing down', function () {
     it('keeps the operator-stopped component stopped', async function () {
       this.timeout(30000);
       const client = env.clients[stoppedIdx];
-      await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === `${stoppedName}_${stoppedName}` && START_ACTIONS.includes(d.action), 1, { afterId: anchors[stoppedIdx] });
+      await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === stoppedIdentifier && START_ACTIONS.includes(d.action), 1, { afterId: anchors[stoppedIdx] });
       const stopped = await getAppContainerStatus(client.container, stoppedName, { all: true });
       expect(stopped && stopped.status.startsWith('Up'), 'the stopped component was started').to.not.equal(true);
     });
