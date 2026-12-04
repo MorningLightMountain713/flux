@@ -86,8 +86,9 @@ describe('a node that links while a peer announces an app learns it from the syn
     await Promise.all(BYSTANDERS.map((i) => client(i).holdCheckpoint(SPAWNER_BEFORE_PASS)));
     await Promise.all(BYSTANDERS.map((i, k) => client(i).waitForEvent('checkpoint:held', (d) => d.name === SPAWNER_BEFORE_PASS, 180000, { afterId: parkedFrom[k] })));
     await stopTicker();
-    await deliverAppByBlock(env, app, online);
+    const { handOver } = await deliverAppByBlock(env, app, online);
     await advanceBlock();
+    await handOver();
     await startTicker();
     await waitFor(async () => (await Promise.all(online.map((i) => dbClient(i + 1).globalAppSpec(appName))))
       .every((row) => row?.hash === app.hash), { timeout: 120000, interval: 2000, label: 'every node online holds the app' });
