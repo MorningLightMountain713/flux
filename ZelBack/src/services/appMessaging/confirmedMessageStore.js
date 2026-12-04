@@ -1,7 +1,8 @@
 'use strict';
 
-
+const config = require('config');
 const log = require('../../lib/log');
+const dbHelper = require('../dbHelper');
 const daemonServiceBlockchainRpcs = require('../daemonService/daemonServiceBlockchainRpcs');
 const appEventVerifier = require('./appEventVerifier');
 const { getSpecBackend } = require('../utils/specLibs');
@@ -115,6 +116,41 @@ async function paymentRecords(hashes) {
   return appRecords.messages().payments(hashes);
 }
 
+// The deepest a stored message may nest objects and arrays. No valid app message
+// comes near it; the database refuses a document nested far deeper.
+const MAX_MESSAGE_DEPTH = 32;
+
+function nestedDeeperThan(value, limit) {
+  const open = [[value, 1]];
+  while (open.length > 0) {
+    const [node, depth] = open.pop();
+    if (node !== null && typeof node === 'object') {
+      if (depth > limit) return true;
+      Object.values(node).forEach((child) => open.push([child, depth + 1]));
+    }
+  }
+  return false;
+}
+
+/**
+ * Why the database cannot store these contents, or null when it can: nested
+ * deeper than MAX_MESSAGE_DEPTH, not encodable, or over the largest message a
+ * node takes from a peer. No valid app message is any of these.
+ * @param {object} contents
+ * @returns {string|null}
+ */
+function unstorable(contents) {
+  if (nestedDeeperThan(contents, MAX_MESSAGE_DEPTH)) return `nested deeper than ${MAX_MESSAGE_DEPTH}`;
+  let bytes;
+  try {
+    bytes = dbHelper.encodedSize(contents);
+  } catch (error) {
+    return error.message;
+  }
+  const largest = config.get('fluxapps.gossipMessageMaxBytes');
+  return bytes > largest ? `${bytes} bytes, over ${largest}` : null;
+}
+
 /**
  * A legacy message whose spec this library cannot read, as stored: its contents
  * as sent, with this node's chain facts. Null unless the spec as sent hashes to
@@ -226,6 +262,12 @@ async function storeConfirmedMessages(candidates) {
         // eslint-disable-next-line no-await-in-loop
         await messages.setBlockTime(hash, event.registeredAt);
       }
+    }
+    // decided before the write, so a frame holding only this message stands
+    const cannotStore = unstorable(contents);
+    if (cannotStore) {
+      result.refused.push({ hash, reason: `the database cannot store it: ${cannotStore}` });
+      continue;
     }
     accepted.push({
       hash, event, record, contents,

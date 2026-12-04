@@ -32,7 +32,7 @@ describe('confirmedMessageStore', () => {
     writes = 0;
     unwritable = new Set();
     store = proxyquire('../../ZelBack/src/services/appMessaging/confirmedMessageStore', {
-      config: asConfig({}),
+      config: asConfig({ fluxapps: { gossipMessageMaxBytes: 64 * 1024 } }),
       '../../lib/log': { warn: sinon.stub(), info: sinon.stub(), error: sinon.stub() },
       // The app messages: the payments a test records, the hashes it holds
       // contents for, and the contents the store writes.
@@ -306,6 +306,40 @@ describe('confirmedMessageStore', () => {
     expect(result.stored.map(({ hash }) => hash)).to.deep.equal([messages[0].hash, messages[2].hash]);
     expect(result.refused).to.deep.equal([{ hash: messages[1].hash, reason: 'the database cannot store it: document too large' }]);
     expect(result.alreadyStored).to.deep.equal([]);
+  });
+
+  // A legacy message whose spec this library cannot read is stored as sent, so
+  // what the database can hold decides; the frame it arrived in, alone, stands.
+  describe('a message the database cannot store, sent alone', () => {
+    async function legacyWithSpec(appSpecifications) {
+      const { computeMessageHash } = await load();
+      const message = {
+        type: 'zelappregister', version: 1, appSpecifications, timestamp: 1_560_000_000_000, signature: 'H'.padEnd(88, 'A'),
+      };
+      message.hash = computeMessageHash(message.type, message.version, appSpecifications, message.timestamp, message.signature);
+      pay(message);
+      return message;
+    }
+
+    let nested = { leaf: true };
+    for (let depth = 0; depth < 40; depth += 1) nested = { nested };
+
+    [
+      ['with a field name holding a null character', { name: 'nulled', 'bad\u0000key': 1 }],
+      ['with objects nested past the deepest a message nests', { name: 'deep', nested }],
+      ['over the largest message a node takes from a peer', { name: 'large', padding: 'x'.repeat(65 * 1024) }],
+    ].forEach(([what, spec]) => {
+      it(`refuses one ${what}, and writes nothing`, async () => {
+        const message = await legacyWithSpec(spec);
+
+        const result = await store.storeConfirmedMessages([message]);
+
+        expect(result.refused.map(({ hash }) => hash)).to.deep.equal([message.hash]);
+        expect(result.refused[0].reason).to.match(/^the database cannot store it: /);
+        expect(result.stored).to.deep.equal([]);
+        expect(writes).to.equal(0);
+      });
+    });
   });
 
   it('raises any other failure to write', async () => {

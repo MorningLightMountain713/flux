@@ -709,7 +709,18 @@ async function collectionStats(database, collection) {
   }
 }
 
+/**
+ * The bytes a document takes as the database encodes it.
+ * @param {object} document
+ * @returns {number}
+ * @throws {Error} When the database cannot encode it (a field name holding a null character).
+ */
+function encodedSize(document) {
+  return mongodb.BSON.serialize(document).length;
+}
+
 module.exports = {
+  encodedSize,
   ensureIndex,
   ensureIndexes,
   dedupeByKey,
