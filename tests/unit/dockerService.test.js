@@ -1528,6 +1528,59 @@ describe('dockerService tests', () => {
 
       expect(deadlineOf(signalOf(list))).to.equal(PROBE);
     });
+
+    it('bounds a network listing by label', async () => {
+      const list = sinon.stub(Dockerode.prototype, 'listNetworks').resolves([]);
+
+      await dockerService.dockerListNetworksByLabel('flux.app=appx');
+
+      expect(deadlineOf(signalOf(list))).to.equal(PROBE);
+    });
+
+    it('inspects an image through the modem with the probe deadline, for its presence, size and digest', async () => {
+      const dial = sinon.stub(new Dockerode().modem.constructor.prototype, 'dial')
+        .callsFake((opts, callback) => callback(null, { Size: 5, RepoDigests: ['repo/web@sha256:abc'] }));
+
+      await dockerService.dockerImageInspect('repo/web:v2');
+      expect(await dockerService.appDockerImageSize('repo/web:v2')).to.equal(5);
+      expect(await dockerService.appDockerImageDigest('repo/web:v2')).to.equal('sha256:abc');
+
+      expect(dial.callCount).to.equal(3);
+      dial.getCalls().forEach((call) => {
+        expect(call.args[0].path).to.equal('/images/repo/web:v2/json');
+        expect(call.args[0].method).to.equal('GET');
+        expect(deadlineOf(call.args[0].abortSignal)).to.equal(PROBE);
+      });
+    });
+
+    it('bounds a signal sent to a container', async () => {
+      const kill = sinon.stub(Dockerode.Container.prototype, 'kill').resolves();
+
+      await dockerService.appDockerSignal(FIXTURE_NAME, 'SIGHUP');
+
+      expect(kill.lastCall.args[0].signal).to.equal('SIGHUP');
+      expect(deadlineOf(signalOf(kill))).to.equal(REQUEST);
+    });
+
+    it('bounds the inspect and the disconnect of a network disconnect', async () => {
+      const inspect = sinon.stub(Dockerode.Container.prototype, 'inspect')
+        .resolves({ NetworkSettings: { Networks: { fluxDockerNetwork_appx: {} } } });
+      const disconnect = sinon.stub(Dockerode.Network.prototype, 'disconnect').resolves();
+
+      await dockerService.appDockerNetworkDisconnect('web_appx', 'fluxDockerNetwork_appx');
+
+      expect(deadlineOf(signalOf(inspect))).to.equal(PROBE);
+      expect(disconnect.lastCall.args[0].Container).to.equal('web_appx');
+      expect(deadlineOf(signalOf(disconnect))).to.equal(REQUEST);
+    });
+
+    it('bounds a ping', async () => {
+      const ping = sinon.stub(Dockerode.prototype, 'ping').resolves('OK');
+
+      expect(await dockerService.pingDocker()).to.equal(true);
+
+      expect(deadlineOf(signalOf(ping))).to.equal(PROBE);
+    });
   });
 
   describe('appDockerForceRemove by container id', () => {
@@ -1919,7 +1972,7 @@ describe('dockerService tests', () => {
       await dockerService.appDockerNetworkDisconnect('web_myapp', 'fluxDockerNetwork_dep');
 
       sinon.assert.calledOnceWithExactly(getNetworkStub, 'fluxDockerNetwork_dep');
-      sinon.assert.calledOnceWithExactly(disconnectStub, { Container: 'web_myapp' });
+      sinon.assert.calledOnceWithExactly(disconnectStub, { Container: 'web_myapp', abortSignal: sinon.match.instanceOf(AbortSignal) });
     });
 
     it('skips the disconnect call when the container is not attached', async () => {
@@ -1951,7 +2004,7 @@ describe('dockerService tests', () => {
 
       await dockerService.appDockerNetworkDisconnect('web_myapp', 'fluxDockerNetwork_dep');
 
-      sinon.assert.calledOnceWithExactly(disconnectStub, { Container: 'web_myapp' });
+      sinon.assert.calledOnceWithExactly(disconnectStub, { Container: 'web_myapp', abortSignal: sinon.match.instanceOf(AbortSignal) });
     });
 
     it('swallows the race-window not-connected error from disconnect', async () => {
@@ -2085,6 +2138,16 @@ describe('dockerService tests', () => {
         await dockerService.appDockerCreate(makeDeployComp(), { cgroupSlice: 'flux-playground.slice' });
         expect(dockerStub.secondCall.args[0].HostConfig).to.not.have.property('CgroupParent');
       });
+    });
+
+    it('bounds the create by the request deadline', async () => {
+      const timeouts = sinon.spy(AbortSignal, 'timeout');
+
+      await dockerService.appDockerCreate(makeDeployComp());
+
+      const { abortSignal } = dockerStub.firstCall.args[0];
+      const made = timeouts.getCalls().find((call) => call.returnValue === abortSignal);
+      expect(made?.args[0]).to.equal(config.get('fluxapps.dockerRequestTimeoutMs'));
     });
 
     // Docker starts no Flux container itself: the reconciler starts each once its

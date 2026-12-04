@@ -1520,7 +1520,7 @@ async function appDockerCreate(deployComp, options = {}) {
   containerConfig.Env.push(...Object.entries(platformEnv).map(([name, value]) => `${name}=${value}`));
 
   await requirePlainBindSources(containerConfig.HostConfig.Mounts);
-  const app = await docker.createContainer(containerConfig).catch((error) => {
+  const app = await docker.createContainer({ ...containerConfig, abortSignal: deadline(REQUEST_TIMEOUT_MS) }).catch((error) => {
     log.error(error);
     throw error;
   });
@@ -2164,9 +2164,7 @@ async function appDockerImageRemove(idOrName) {
  * @returns {Promise<object>} the docker image inspect result
  */
 async function dockerImageInspect(idOrName) {
-  const dockerImage = docker.getImage(idOrName);
-  const info = await dockerImage.inspect();
-  return info;
+  return inspectImage(idOrName);
 }
 
 /**
@@ -2288,7 +2286,7 @@ async function dockerNetworkId(networkName) {
  */
 async function appDockerImageSize(idOrName) {
   try {
-    const info = await docker.getImage(idOrName).inspect();
+    const info = await inspectImage(idOrName);
     return info.Size || 0;
   } catch (error) {
     log.warn(`appDockerImageSize - could not inspect ${idOrName}: ${error.message}`);
@@ -2305,7 +2303,7 @@ async function appDockerImageSize(idOrName) {
  */
 async function appDockerImageDigest(idOrName) {
   try {
-    const info = await docker.getImage(idOrName).inspect();
+    const info = await inspectImage(idOrName);
     const repoDigest = (info.RepoDigests || []).find((entry) => entry.includes('@'));
     return repoDigest ? repoDigest.slice(repoDigest.indexOf('@') + 1) : null;
   } catch (error) {
@@ -2328,7 +2326,7 @@ async function appDockerSignal(idOrName, signal) {
   const dockerContainer = await getDockerContainer(idOrName);
   if (!dockerContainer) throw new Error(`Container ${idOrName} not found`);
 
-  await dockerContainer.kill({ signal });
+  await dockerContainer.kill({ signal, abortSignal: deadline(REQUEST_TIMEOUT_MS) });
   return `Flux App ${idOrName} successfully signalled ${signal}.`;
 }
 
@@ -2478,6 +2476,7 @@ async function getFluxDockerNetworks() {
 async function dockerListNetworksByLabel(label) {
   return docker.listNetworks({
     filters: JSON.stringify({ label: [label] }),
+    abortSignal: deadline(PROBE_TIMEOUT_MS),
   });
 }
 
@@ -2783,7 +2782,7 @@ async function appDockerNetworkConnect(componentIdentifier, networkName, aliases
 async function appDockerNetworkDisconnect(componentIdentifier, networkName) {
   const appId = getAppIdentifier(componentIdentifier);
   try {
-    const containerInfo = await docker.getContainer(appId).inspect();
+    const containerInfo = await docker.getContainer(appId).inspect({ abortSignal: deadline(PROBE_TIMEOUT_MS) });
     const attached = containerInfo && containerInfo.NetworkSettings && containerInfo.NetworkSettings.Networks;
     if (!attached || !Object.prototype.hasOwnProperty.call(attached, networkName)) {
       return;
@@ -2798,7 +2797,7 @@ async function appDockerNetworkDisconnect(componentIdentifier, networkName) {
 
   const network = docker.getNetwork(networkName);
   try {
-    await network.disconnect({ Container: appId });
+    await network.disconnect({ Container: appId, abortSignal: deadline(REQUEST_TIMEOUT_MS) });
   } catch (error) {
     if (error.statusCode === 404 || /is not connected/i.test(error.message || '')) {
       return;
@@ -3036,7 +3035,7 @@ async function getAppNameByContainerIp(ip) {
  */
 async function pingDocker() {
   try {
-    await docker.ping();
+    await docker.ping({ abortSignal: deadline(PROBE_TIMEOUT_MS) });
     return true;
   } catch {
     return false;
