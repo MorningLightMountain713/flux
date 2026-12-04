@@ -1729,7 +1729,7 @@ export async function createTestEnv({
       perNodeZmq, seedPolicyGrant, ipLocationSeeded, harnessClock, fluxDrive, unscanned, addressIndex,
     }, stubCapabilities);
     env.stopSyncthingTrace = startSyncthingTrace(env.clients, tracePackages);
-    if (env.ipLocationSnapshot) await assertIpLocationSnapshotAdopted(env);
+    if (env.ipLocationSnapshot) await assertIpLocationSnapshotAdopted(env, fluxosHeldNodes);
     return env;
   } catch (err) {
     // Boot failed: the env owns everything started so far. The shared teardown
@@ -1769,13 +1769,15 @@ function releaseImageNodes(nodeImageTags) {
 /**
  * Every started node on the main image adopted the IP location table its database holds
  * and loaded none. A node that loads it anyway pays the cost the snapshot removes, and
- * nothing else would say so. Stub peers run no FluxOS, and a deferred node has not booted.
+ * nothing else would say so. Stub peers run no FluxOS, and a deferred node or one
+ * created with its FluxOS held has not booted it.
  * @param {object} env
+ * @param {number[]} fluxosHeldNodes
  */
-async function assertIpLocationSnapshotAdopted(env) {
+async function assertIpLocationSnapshotAdopted(env, fluxosHeldNodes) {
   const booted = env.containers.fluxNodes
     .map((node, index) => ({ node, index, client: env.clients[index] }))
-    .filter(({ node, client }) => node.container && client && node.imageTag === IMAGE_TAG);
+    .filter(({ node, index, client }) => node.container && client && node.imageTag === IMAGE_TAG && !fluxosHeldNodes.includes(index));
   const published = (client, name) => client.getEventBuffer().some((e) => e.event === name);
   try {
     await waitFor(() => booted.every(({ client }) => published(client, 'ipLocation:baselineAdopted')), {
