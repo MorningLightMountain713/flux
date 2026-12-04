@@ -20,7 +20,7 @@ import {
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
-  componentIdentifier, execInContainer, folderIdOf, isAppContainerRunning,
+  componentIdentifier, execInContainer, isAppContainerRunning,
 } from '../framework/container.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
@@ -47,10 +47,9 @@ describe('an operation on an app meets another', function () {
   const teamAuth = async () => (await authenticate(client().url, fluxTeamKey())).zelidauth;
 
   // An app of the case's own, running on the subject with its data in place.
-  // Each app placedApp built, by name: its components and folders are named from it.
+  // Each app placedApp built, by name: its components are named from it.
   const built = new Map();
   const identifierOf = (appName) => componentIdentifier(built.get(appName));
-  const folderOf = (appName) => folderIdOf(built.get(appName));
 
   async function placedApp(tag) {
     const appName = `e2e${tag}${ts}`;
@@ -97,9 +96,11 @@ describe('an operation on an app meets another', function () {
   it('refuses an owner\'s start, stop and restart while a restore holds the app, and leaves the restore\'s record', async function () {
     this.timeout(600000);
     const appName = await placedApp('ownerrefused');
-    const folder = folderOf(appName);
+    // The restore's checkpoint is keyed by the component's folder, or by its
+    // identifier for a component that shares none, as this one.
+    const restoreKey = identifierOf(appName);
     await stageLocalArchive(client(), appName, appName, RESTORED);
-    const { running: restoring } = await heldAt('restore:beforeClear', folder, async () => restoreLocal(client(), appName, [appName], await ownerAuth()));
+    const { running: restoring } = await heldAt('restore:beforeClear', restoreKey, async () => restoreLocal(client(), appName, [appName], await ownerAuth()));
     expect(await restoreRecord(SUBJECT, identifierOf(appName)), 'the restore recorded the component held').to.equal(true);
 
     // eslint-disable-next-line no-restricted-syntax
@@ -110,7 +111,7 @@ describe('an operation on an app meets another', function () {
     }
     expect(await restoreRecord(SUBJECT, identifierOf(appName)), 'a refused owner action changed the restore\'s record').to.equal(true);
 
-    await client().releaseCheckpoint('restore:beforeClear', folder);
+    await client().releaseCheckpoint('restore:beforeClear', restoreKey);
     await restoring;
     expect(await readAppdata(client(), appName, appName, Object.keys(RESTORED)), 'the restored data').to.deep.equal(RESTORED);
     expect(await restoreRecord(SUBJECT, identifierOf(appName)), 'the restore cleared its record').to.equal(false);
