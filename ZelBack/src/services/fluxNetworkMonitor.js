@@ -401,7 +401,10 @@ async function recordOwnMove(previousSocket, currentSocket, announce) {
 async function confirmOwnAddress(record) {
   const status = await daemonServiceFluxnodeRpcs.getFluxNodeStatus();
   const listed = status?.status === 'success' ? status.data?.ip : null;
-  if (listed && socketAddressesMatch(listed, record.socketAddress)) return true;
+  if (listed && socketAddressesMatch(listed, record.socketAddress)) {
+    await publicPorts.setConfirmedApiPort(extractPort(record.socketAddress));
+    return true;
+  }
   if (record.confirmationAcceptedAt === record.movedAt) return false;
   const { value, reason } = await daemonServiceFluxnodeRpcs.createConfirmationTransaction();
   if (value && value.status !== 'Fail to send') {
@@ -435,6 +438,9 @@ async function confirmOwnAddress(record) {
  */
 async function reconcileOwnMove() {
   const record = await ownAddressRepository.read();
+  if (record?.socketAddress && (!record.movedFrom || record.settledAt === record.movedAt)) {
+    await publicPorts.setConfirmedApiPort(extractPort(record.socketAddress));
+  }
   if (!record?.movedFrom || !record.movedAt || record.settledAt === record.movedAt) {
     await spawnerControl.setMoveDue(false);
     return;

@@ -20,6 +20,7 @@ const nodeDosState = require('../../ZelBack/src/services/nodeDosState');
 const registryManager = require('../../ZelBack/src/services/appDatabase/registryManager');
 const spawnerControl = require('../../ZelBack/src/services/utils/spawnerControl');
 const ufw = require('../../ZelBack/src/services/utils/ufw');
+const publicPorts = require('../../ZelBack/src/services/utils/publicPorts');
 const { peerManager } = require('../../ZelBack/src/services/utils/peerState');
 const { stubHostedInstances, installedRecord } = require('./fixtures/appRecords');
 const { requireMongo } = require('./dbTestHelper');
@@ -654,6 +655,30 @@ describe('fluxNetworkHelper own address tests', () => {
       await pass('198.51.100.56:16127');
       sinon.assert.notCalled(daemonServiceFluxnodeRpcs.getFluxNodeStatus);
       expect(confirm.callCount).to.equal(2);
+    });
+
+    describe('the API port the chain lists, told to the proxy', () => {
+      beforeEach(() => sinon.stub(publicPorts, 'setConfirmedApiPort').resolves());
+
+      it('is the new port once the chain lists the move, and not before', async () => {
+        configure('198.51.100.58');
+        await adopt('198.51.100.58:16127');
+
+        await fluxNetworkMonitor.handleOwnAddress('198.51.100.58:16157');
+        sinon.assert.neverCalledWith(publicPorts.setConfirmedApiPort, 16_157);
+
+        daemonServiceFluxnodeRpcs.getFluxNodeStatus.resolves({ status: 'success', data: { ip: '198.51.100.58:16157' } });
+        await pass('198.51.100.58:16157');
+        sinon.assert.calledWith(publicPorts.setConfirmedApiPort, 16_157);
+      });
+
+      it('is the port of the address held by a node that has not moved', async () => {
+        await adopt('198.51.100.59:16137');
+
+        await fluxNetworkMonitor.requestOwnMoveReconcile();
+
+        sinon.assert.calledOnceWithExactly(publicPorts.setConfirmedApiPort, 16_137);
+      });
     });
 
     it('takes a node out of service for its second IP change within 20 hours, as the record holds them across a restart', async () => {
