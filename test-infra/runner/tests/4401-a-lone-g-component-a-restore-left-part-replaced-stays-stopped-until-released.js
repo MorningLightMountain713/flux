@@ -228,7 +228,7 @@ describe('a lone g: component a restore left part replaced stays stopped until a
 
   it('keeps a lone copy held whose restore deleted nothing, having no peer to heal from', async function () {
     this.timeout(600000);
-    const dir = appdataOf(appName);
+    const dir = await appdataOf(client(), appName);
     await waitForUp(client(), appName, 'the component runs before the restore', { timeout: 300000, interval: 3000 });
     await unlockPart(client(), appName);
     await writeAppdata(client(), appName, appName, ORIGINAL);

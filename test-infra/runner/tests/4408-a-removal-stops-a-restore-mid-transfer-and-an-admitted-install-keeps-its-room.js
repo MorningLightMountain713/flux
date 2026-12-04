@@ -137,9 +137,10 @@ describe('a removal meets a restore mid-transfer, and admission', function () {
     const appName = await placedApp('restoreunpack');
     const identifier = identifierOf(appName);
     // incompressible, so the unpack is still running when the test freezes it
+    const archive = await localArchiveOf(client(), appName);
     const built = await execInContainer(client().container,
-      `rm -rf /tmp/big && mkdir -p /tmp/big && head -c 400M /dev/urandom > /tmp/big/big.bin && mkdir -p "$(dirname ${localArchiveOf(appName)})" `
-      + `&& tar -czf ${localArchiveOf(appName)} -C /tmp/big . && rm -rf /tmp/big`);
+      `rm -rf /tmp/big && mkdir -p /tmp/big && head -c 400M /dev/urandom > /tmp/big/big.bin && mkdir -p "$(dirname ${archive})" `
+      + `&& tar -czf ${archive} -C /tmp/big . && rm -rf /tmp/big`);
     expect(built.exitCode, `building the archive failed: ${built.output}`).to.equal(0);
 
     // The bracket keeps a pattern from matching the shell that runs pgrep or pkill.

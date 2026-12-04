@@ -47,7 +47,7 @@ describe('one operation holds an app: a removal stops its backup or restore, a r
 
   // What the app's local archive holds, or null when there is none.
   async function archiveListing(appName) {
-    const r = await execInContainer(client().container, `tar -tzf ${localArchiveOf(appName)} 2>/dev/null`);
+    const r = await execInContainer(client().container, `tar -tzf ${await localArchiveOf(client(), appName)} 2>/dev/null`);
     return r.exitCode === 0 ? r.stdout : null;
   }
 

@@ -156,7 +156,9 @@ describe('a g: component a restore left part replaced heals only from standbys t
     if (env) {
       await Promise.all(HOLDERS.flatMap((i) => [A, EMPTY, UNTOUCHED].map(async (app) => {
         await unlockPart(client(i), app.appName).catch(() => {});
-        await execInContainer(client(i).container, `chattr -R -i ${appdataOf(app.appName)} 2>/dev/null; true`).catch(() => {});
+        await appdataOf(client(i), app.appName)
+          .then((dir) => execInContainer(client(i).container, `chattr -R -i ${dir} 2>/dev/null; true`))
+          .catch(() => {});
       })));
     }
     await env?.teardown();
@@ -165,7 +167,7 @@ describe('a g: component a restore left part replaced heals only from standbys t
   it('reverts a standby\'s local deletions to the copy its peers hold', async function () {
     this.timeout(420000);
     const standby = STANDBYS[1];
-    const removed = await execInContainer(client(standby).container, `rm ${appdataOf(A.appName)}/a.txt`);
+    const removed = await execInContainer(client(standby).container, `rm ${await appdataOf(client(standby), A.appName)}/a.txt`);
     expect(removed.exitCode, `fixture: deleting on the standby: ${removed.output}`).to.equal(0);
     // what syncthing reports for a receive-only folder whose only local change is a deletion
     let measured = null;
@@ -231,7 +233,7 @@ describe('a g: component a restore left part replaced heals only from standbys t
     const p = client(PRIMARY);
     await stageLocalArchive(p, A.appName, A.appName, RESTORED);
     // every entry immutable, so the clear removes nothing
-    const lock = await execInContainer(p.container, `chattr -R +i ${appdataOf(A.appName)}`);
+    const lock = await execInContainer(p.container, `chattr -R +i ${await appdataOf(p, A.appName)}`);
     expect(lock.exitCode, `fixture: locking appdata: ${lock.output}`).to.equal(0);
     let mark;
     try {
@@ -239,7 +241,7 @@ describe('a g: component a restore left part replaced heals only from standbys t
       const body = await restoreLocal(p, A.appName, [A.appName], await ownerAuth(PRIMARY));
       expect(body, 'fixture: the restore failed at the clear').to.match(/could not clear/i);
     } finally {
-      await execInContainer(p.container, `chattr -R -i ${appdataOf(A.appName)}`);
+      await execInContainer(p.container, `chattr -R -i ${await appdataOf(p, A.appName)}`);
     }
     expect(await readAppdata(p, A.appName, A.appName, Object.keys(ORIGINAL)), 'fixture: nothing was deleted').to.deep.equal(ORIGINAL);
     await waitHolding(async () => {
@@ -309,7 +311,8 @@ describe('a g: component a restore left part replaced heals only from standbys t
     const folder = await folderOf(primary, A);
     expect({ type: folder?.type, paused: folder?.paused }, 'fixture: the primary\'s folder as the restore left it').to.deep.equal({ type: 'sendreceive', paused: true });
     // FluxOS stops part way through the clear: some of the data is already gone
-    const cleared = await execInContainer(p.container, DELETED_BY_CLEAR.map((path) => `rm ${appdataOf(A.appName)}/${path}`).join(' && '));
+    const dataDir = await appdataOf(p, A.appName);
+    const cleared = await execInContainer(p.container, DELETED_BY_CLEAR.map((path) => `rm ${dataDir}/${path}`).join(' && '));
     expect(cleared.exitCode, `fixture: the part of the clear that ran: ${cleared.output}`).to.equal(0);
     await crashFluxos(p.container, { hold: true });
     await restore;
@@ -451,7 +454,7 @@ describe('a g: component a restore left part replaced heals only from standbys t
     const p = client(PRIMARY);
     await stageLocalArchive(p, UNTOUCHED.appName, UNTOUCHED.appName, RESTORED);
     // every entry immutable, so the clear removes nothing
-    const lock = await execInContainer(p.container, `chattr -R +i ${appdataOf(UNTOUCHED.appName)}`);
+    const lock = await execInContainer(p.container, `chattr -R +i ${await appdataOf(p, UNTOUCHED.appName)}`);
     expect(lock.exitCode, `fixture: locking appdata: ${lock.output}`).to.equal(0);
     let mark;
     try {
@@ -459,7 +462,7 @@ describe('a g: component a restore left part replaced heals only from standbys t
       const body = await restoreLocal(p, UNTOUCHED.appName, [UNTOUCHED.appName], cutOffAuth);
       expect(body, 'fixture: the restore failed at the clear').to.match(/could not clear/i);
     } finally {
-      await execInContainer(p.container, `chattr -R -i ${appdataOf(UNTOUCHED.appName)}`);
+      await execInContainer(p.container, `chattr -R -i ${await appdataOf(p, UNTOUCHED.appName)}`);
     }
     expect(await readAppdata(p, UNTOUCHED.appName, UNTOUCHED.appName, Object.keys(ORIGINAL)), 'fixture: nothing was deleted').to.deep.equal(ORIGINAL);
     expect(recordWrites(p, UNTOUCHED.identifier, mark), 'fixture: the restore recorded the component held').to.deep.equal([true]);

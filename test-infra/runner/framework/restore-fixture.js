@@ -12,13 +12,14 @@
 // another app's folder on the same node. readAppdata takes that line off again.
 
 import { expect } from 'chai';
-import { execInContainer } from './container.js';
+import { appDataRoot, execInContainer } from './container.js';
 import { dbClient } from './db-client.js';
 
-// A component's volume root, which is the root of its syncthing folder too.
-export const componentDir = (appName, component = appName) => `/mnt/appdata/flux-apps/flux${component}_${appName}`;
-export const appdataOf = (appName, component = appName) => `${componentDir(appName, component)}/appdata`;
-export const localArchiveOf = (appName, component = appName) => `${componentDir(appName, component)}/backup/local/backup_${component.toLowerCase()}.tar.gz`;
+// A component's volume root on a node, which is the root of its syncthing folder
+// too, read off the node's container for it.
+export const componentDir = (client, appName, component = appName) => appDataRoot(client.container, appName, component);
+export const appdataOf = async (client, appName, component = appName) => `${await componentDir(client, appName, component)}/appdata`;
+export const localArchiveOf = async (client, appName, component = appName) => `${await componentDir(client, appName, component)}/backup/local/backup_${component.toLowerCase()}.tar.gz`;
 
 // The entries a component's data holds before the restore: three files the clear
 // deletes, and one inside the directory it cannot.
@@ -40,7 +41,7 @@ const quoted = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
  * each back.
  */
 export async function writeAppdata(client, appName, component, files = ORIGINAL) {
-  const root = appdataOf(appName, component);
+  const root = await appdataOf(client, appName, component);
   const writes = Object.entries(files).map(([path, content]) => `mkdir -p "$(dirname ${root}/${path})" && printf %s ${quoted(`${content}${identityLine(appName, component)}`)} > ${root}/${path}`);
   await run(client, writes.join(' && '), `writing ${component}'s appdata`);
   expect(await readAppdata(client, appName, component, Object.keys(files)), `${component}'s appdata as written`).to.deep.equal(files);
@@ -52,7 +53,7 @@ const ABSENT = '__absent__';
  * @returns {Promise<object>} relative path -> content, null for a file that is absent
  */
 export async function readAppdata(client, appName, component, paths) {
-  const root = appdataOf(appName, component);
+  const root = await appdataOf(client, appName, component);
   const out = {};
   // eslint-disable-next-line no-restricted-syntax
   for (const path of paths) {
@@ -69,14 +70,14 @@ export async function readAppdata(client, appName, component, paths) {
  * Makes appdata/locked immutable, so a clear removes everything else and fails.
  */
 export async function lockPart(client, appName, component = appName) {
-  const dir = `${appdataOf(appName, component)}/locked`;
+  const dir = `${await appdataOf(client, appName, component)}/locked`;
   await run(client, `test -d ${dir} && chattr +i ${dir}`, `locking ${dir}`);
   const attrs = await run(client, `lsattr -d ${dir}`, `reading ${dir}'s attributes`);
   expect(attrs.split(/\s+/)[0], `${dir} is immutable`).to.contain('i');
 }
 
 export async function unlockPart(client, appName, component = appName) {
-  await execInContainer(client.container, `chattr -i ${appdataOf(appName, component)}/locked 2>/dev/null; true`);
+  await execInContainer(client.container, `chattr -i ${await appdataOf(client, appName, component)}/locked 2>/dev/null; true`);
 }
 
 /**
@@ -85,7 +86,7 @@ export async function unlockPart(client, appName, component = appName) {
 export async function stageLocalArchive(client, appName, component, files) {
   const stage = `/tmp/stage-${component}_${appName}`;
   const writes = Object.entries(files).map(([path, content]) => `mkdir -p "$(dirname ${stage}/${path})" && printf %s ${quoted(content)} > ${stage}/${path}`);
-  const archive = localArchiveOf(appName, component);
+  const archive = await localArchiveOf(client, appName, component);
   await run(client, `rm -rf ${stage} && mkdir -p ${stage} && ${writes.join(' && ')} `
     + `&& mkdir -p "$(dirname ${archive})" && tar -czf ${archive} -C ${stage} .`, `staging ${component}'s archive`);
   const listed = await run(client, `tar -tzf ${archive}`, `listing ${archive}`);
@@ -93,7 +94,7 @@ export async function stageLocalArchive(client, appName, component, files) {
 }
 
 export async function archiveDigest(client, appName, component = appName) {
-  const r = await execInContainer(client.container, `md5sum ${localArchiveOf(appName, component)} 2>/dev/null | cut -d' ' -f1`);
+  const r = await execInContainer(client.container, `md5sum ${await localArchiveOf(client, appName, component)} 2>/dev/null | cut -d' ' -f1`);
   return r.stdout.trim() || null;
 }
 

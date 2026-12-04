@@ -151,7 +151,7 @@ describe('an operation on an app meets another', function () {
     this.timeout(900000);
     const appName = await placedApp('tarstop');
     // incompressible, so the tar is still running when the test freezes it
-    const big = `${appdataOf(appName)}/big.bin`;
+    const big = `${await appdataOf(client(), appName)}/big.bin`;
     const written = await execInContainer(client().container, `head -c 400M /dev/urandom > ${big} && stat -c %s ${big}`);
     expect(written.stdout.trim(), 'the data the backup archives').to.equal(String(400 * 1024 * 1024));
 
