@@ -2459,6 +2459,28 @@ describe('appReconciler tests', () => {
       }
     });
 
+    it('refuses a component while docker cannot be reached', async () => {
+      const refused = Object.assign(new Error('connect ECONNREFUSED /var/run/docker.sock'), { code: 'ECONNREFUSED' });
+      stubs.dockerService.dockerContainerInspect.rejects(refused);
+      stubs.dockerService.dockerListContainers.rejects(refused);
+      const result = await appReconciler.holdStopped(['www_app']);
+      expect(result).to.deep.equal({ stopped: false, refused: [{ identifier: 'www_app', reason: 'unavailable' }] });
+    });
+
+    it('refuses a component docker lists but cannot inspect', async () => {
+      stubs.dockerService.dockerContainerInspect.rejects(new Error('socket hang up'));
+      stubs.dockerService.dockerListContainers.resolves([{ Names: ['/fluxwww_app'], State: 'running' }]);
+      const result = await appReconciler.holdStopped(['www_app']);
+      expect(result).to.deep.equal({ stopped: false, refused: [{ identifier: 'www_app', reason: 'unavailable' }] });
+    });
+
+    it('answers stopped for a component docker no longer lists', async () => {
+      stubs.dockerService.dockerContainerInspect.rejects(new Error('socket hang up'));
+      stubs.dockerService.dockerListContainers.resolves([]);
+      const result = await appReconciler.holdStopped(['www_app']);
+      expect(result).to.deep.equal({ stopped: true, refused: [] });
+    });
+
     it('keeps a held component stopped on a later reconcile', async () => {
       stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 0 } });
       await appReconciler.holdStopped(['www_app']);
