@@ -37,7 +37,7 @@ describe('a restore refuses a backup folder that is a link', function () {
   dumpLogsOnFailure(() => env);
 
   const appName = `e2erestlink${Date.now()}`;
-  const root = volumeRoot(appName);
+  let root;
   // Outside the volume, on the node: where a link in the volume points.
   const outside = `/tmp/${appName}-outside`;
 
@@ -118,6 +118,7 @@ describe('a restore refuses a backup folder that is a link', function () {
     const installAfter = client.getLastEventId();
     await installOnNodes(env, app, [0]);
     await waitForFolderTakenOn(client, componentIdentifier(app), 90000, { afterId: installAfter });
+    root = await volumeRoot(client.container, appName);
     await setSynced({ ip: subnet.nodeIp(1), folder: folderIdOf(app) });
 
     auth = await authenticate(client.url, appOwnerKey());
