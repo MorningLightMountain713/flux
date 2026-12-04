@@ -291,7 +291,13 @@ async function provisionInstance(registered, options, op, state) {
     });
 
     if (!admitted.reserved) {
-      if (!admitted.reclaimable) throw new Error(admitted.shortfall);
+      // No room is a fact about this node, not a fault of the app: the install
+      // declines before anything of the app exists, and touches nothing.
+      if (!admitted.reclaimable) {
+        log.info(`appInstaller - ${appName} declined: ${admitted.shortfall}`);
+        if (onStatus) onStatus(messageHelper.createErrorMessage(admitted.shortfall));
+        return { status: InstallStatus.REJECTED, reason: admitted.shortfall };
+      }
 
       // Outside the lock: reclaiming tears down containers, and every other
       // admission would wait behind it.

@@ -11,7 +11,7 @@ const InstallStatus = Object.freeze({
   INSTALLED: 'installed', // installed and launched
   SKIPPED: 'skipped', // already installed - nothing to do
   DEFERRED: 'deferred', // could not decide / node busy - retry later
-  REJECTED: 'rejected', // admission denied for this spec - won't change on retry
+  REJECTED: 'rejected', // declined before anything was made: the spec is refused here, or the node has no room for it
   FAILED: 'failed', // install started then errored - local cleanup already done
 });
 

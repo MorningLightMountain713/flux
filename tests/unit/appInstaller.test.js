@@ -1007,17 +1007,19 @@ describe('appInstaller tests', () => {
           expect(installComponent.called, 'provisioned nothing').to.be.false;
         });
 
-        it('still FAILS when the node is genuinely too small, reclaim or not', async () => {
+        it('declines, touching nothing, an app the node has no room for', async () => {
           // Short on both readings: no session is holding it, the app does not fit.
           hwRequirementsStub.capacityShortfall.returns('Not enough cpu');
           const asked = [];
           admissionControl.setReclaimer(async (totals) => { asked.push(totals); });
 
-          const { installer } = loadFresh();
+          const { installer, installComponent, uninstallApplication } = loadFresh();
           const result = await installer.installApplication(newappRegistered, {});
 
-          expect(result.status).to.equal(appInstaller.InstallStatus.FAILED);
+          expect(result).to.deep.equal({ status: appInstaller.InstallStatus.REJECTED, reason: 'Not enough cpu' });
           expect(asked.length, 'nothing to reclaim, so nothing asked').to.equal(0);
+          expect(installComponent.called, 'provisioned nothing').to.be.false;
+          expect(uninstallApplication.called, 'tore nothing down').to.be.false;
         });
 
         it('does not hold the admission lock across the reclaim', async () => {
