@@ -481,10 +481,9 @@ module.exports = {
     // the verification cache and the spawner's back-off both key on it, so the
     // worst-case stacked bench is 2x this value
     registryTransientBackoffMs: 120_000,
-    // absolute ceiling on a recreate's provision - the stall detector owns the
-    // dead-registry case, so this only guards the residual non-pull steps (a
-    // sick disk mid volume-create, a hung docker create) from wedging the
-    // component's reconcile single-flight; generous so no live pull ever hits it
+    // how long a recreate's provision runs before it is told to stop; the rebuild
+    // holds the app until it has. The stall detector owns the dead-registry case,
+    // so this is generous enough that no live pull reaches it
     recreateProvisionCapMs: 900_000,
     // in flux main chain per month
     price: net.fluxapps.price,

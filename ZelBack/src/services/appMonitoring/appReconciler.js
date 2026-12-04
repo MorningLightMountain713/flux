@@ -933,20 +933,19 @@ async function recreateMissing(identifier, app, op) {
     // a removal that stops the rebuild ends the provision as the cap does
     if (op.signal.aborted) abortController.abort(op.signal.reason);
     else op.signal.addEventListener('abort', () => abortController.abort(op.signal.reason), { once: true });
-    const capTimer = setTimeout(() => abortController.abort(), RECREATE_PROVISION_CAP_MS);
+    let capped = false;
+    const capTimer = setTimeout(() => {
+      capped = true;
+      abortController.abort();
+    }, RECREATE_PROVISION_CAP_MS);
     if (capTimer.unref) capTimer.unref();
-    const provision = containerHealthMonitor.recreateMissingContainers(identifier, app.installed, { abortSignal: abortController.signal });
-    // a capped provision keeps running detached; its eventual rejection must land
-    // here, not as an unhandledRejection
-    provision.catch(() => {});
+    // The rebuild holds the app until the provision has stopped, so no step of it
+    // can create a container after the app is released.
     try {
-      // the race ends the PASS at the cap even if a sub-step ignores the signal
-      await Promise.race([
-        provision,
-        new Promise((_, reject) => {
-          abortController.signal.addEventListener('abort', () => reject(new Error(`recreate provisioning exceeded ${Math.round(RECREATE_PROVISION_CAP_MS / 1000)}s, aborted`)), { once: true });
-        }),
-      ]);
+      await containerHealthMonitor.recreateMissingContainers(identifier, app.installed, { abortSignal: abortController.signal });
+    } catch (error) {
+      if (capped) throw new Error(`recreate provisioning exceeded ${Math.round(RECREATE_PROVISION_CAP_MS / 1000)}s, aborted`);
+      throw error;
     } finally {
       clearTimeout(capTimer);
     }

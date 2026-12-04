@@ -1887,18 +1887,25 @@ describe('appReconciler tests', () => {
       expect(stubs.appsRuntimeState.recordRestart.calledWith('www_app')).to.be.true;
     });
 
-    // A recreate provision against a black-holed registry (dead IP behind a stale
-    // DNS cache) hangs rather than refuses. Unbounded, the hung await wedges this
-    // component's reconcile single-flight forever - every later trigger coalesces
-    // into a pass that never runs. The cap fails the recreate instead.
-    it('caps a hung recreate provision - the pass fails the recreate instead of wedging the single-flight', async () => {
+    // A provision still working at the cap is told to stop, and the rebuild holds
+    // the app until it has: nothing is released while a step can still create a
+    // container for it.
+    it('stops a recreate provision at the cap, and ends the rebuild only once the provision has stopped', async () => {
       stubs.dockerService.dockerContainerInspect.resolves(null); // docker's list has no match: confirmed absent
-      stubs.containerHealthMonitor.recreateMissingContainers.returns(new Promise(() => {})); // black hole
+      let stopped = false;
+      stubs.containerHealthMonitor.recreateMissingContainers.callsFake((identifier, installed, { abortSignal }) => new Promise((resolve, reject) => {
+        abortSignal.addEventListener('abort', () => setTimeout(() => {
+          stopped = true;
+          reject(new Error('aborted'));
+        }, 50), { once: true });
+      }));
       stubs.appsRuntimeState.getState.resolves({ hasSuccessfullyStarted: true });
-      await appReconciler.reconcile('www_app'); // must terminate at the cap, not hang
+
+      await appReconciler.reconcile('www_app');
+
+      expect(stopped, 'the rebuild ended while its provision was still running').to.be.true;
       expect(stubs.appsRuntimeState.recordRestart.calledWith('www_app'), 'the cap is a recreate failure - the proven app is kept and paced').to.be.true;
       const opts = stubs.containerHealthMonitor.recreateMissingContainers.firstCall.args[2];
-      expect(opts.abortSignal, 'the provision must receive the abort signal so the pull ends too').to.be.instanceOf(AbortSignal);
       expect(opts.abortSignal.aborted).to.be.true;
     });
 

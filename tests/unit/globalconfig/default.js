@@ -271,8 +271,7 @@ const harnessOverrides = {
     convergeFailAttempts: 3,
     convergeBackstopMs: 300_000,
     convergeRetryMs: 10_000,
-    // small so the hung-provision cap test observes the cap without a long wait;
-    // only ever reached by a provision stub that deliberately never resolves
+    // small so the cap test sees a provision told to stop without a long wait
     recreateProvisionCapMs: 250,
     // transient registry back-off mirror (prod value, so TTL tests assert prod math)
     registryTransientBackoffMs: 120_000,
