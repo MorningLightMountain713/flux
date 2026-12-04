@@ -72,10 +72,32 @@ class StoreCollection extends StorageProvider {
     if (records.length) await this.#of(store).insertMany(records.map((record) => ({ ...record })));
   }
 
+  async replace(store, query, record, { upsert = false } = {}) {
+    await this.#of(store).replaceOne(toMongoFilter(query), { ...record }, { upsert });
+  }
+
   async update(store, query, change) {
     const update = toMongoUpdate(change);
     if (!update) return this.#of(store).countDocuments(toMongoFilter(query));
     return (await this.#of(store).updateMany(toMongoFilter(query), update)).matchedCount;
+  }
+
+  // Each change as update applies it, in one write; a change that sets and unsets
+  // nothing writes nothing, and its records are counted.
+  async updateEach(store, changes) {
+    const writes = [];
+    let counted = 0;
+    for (const { query, change } of changes) {
+      const update = toMongoUpdate(change);
+      if (update) {
+        writes.push({ updateMany: { filter: toMongoFilter(query), update } });
+      } else {
+        // eslint-disable-next-line no-await-in-loop
+        counted += await this.#of(store).countDocuments(toMongoFilter(query));
+      }
+    }
+    if (writes.length === 0) return counted;
+    return counted + (await this.#of(store).bulkWrite(writes, { ordered: true })).matchedCount;
   }
 
   async remove(store, query) {
