@@ -13,7 +13,9 @@
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { crashFluxos, releaseFluxos, isAppContainerRunning } from '../framework/container.js';
+import {
+  componentIdentifier, crashFluxos, isAppContainerRunning, releaseFluxos,
+} from '../framework/container.js';
 import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
@@ -45,8 +47,7 @@ describe('a restore left part replaced is released only by new data or its owner
   const isUp = (appName) => isAppContainerRunning(client().container, appName);
   const heldPasses = (identifier) => client().getDecisionCount('reconciler:held', identifier, 'restoreUnfinished');
   // Holds "stopped and recorded" until the reconciler has decided about it PASSES more times.
-  async function holdThroughPasses(appName, label) {
-    const identifier = `${appName}_${appName}`;
+  async function holdThroughPasses({ appName, identifier }, label) {
     const from = await heldPasses(identifier);
     await waitHolding(async () => {
       expect(await restoreRecord(SUBJECT, identifier), 'the record').to.equal(true);
@@ -60,20 +61,20 @@ describe('a restore left part replaced is released only by new data or its owner
   async function heldApp(tag) {
     const appName = `e2e${tag}${ts}`;
     const app = await buildSeedableApp({ name: appName, env, instances: 1 });
+    const identifier = componentIdentifier(app);
     apps.push(appName);
     await installOnNodes(env, app, [SUBJECT]);
     await waitForUp(client(), appName, `${appName} runs before its restore`, { timeout: 180000, interval: 2000 });
     await writeAppdata(client(), appName, appName, ORIGINAL);
     await stageLocalArchive(client(), appName, appName, RESTORED);
     await lockPart(client(), appName);
-    const identifier = `${appName}_${appName}`;
     const mark = client().getLastEventId();
     const body = await restoreLocal(client(), appName, [appName], await ownerAuth());
     expect(body, 'fixture: the restore failed at the clear').to.match(/could not clear/i);
     const left = await readAppdata(client(), appName, appName, Object.keys(ORIGINAL));
     DELETED_BY_CLEAR.forEach((path) => expect(left[path], `fixture: the clear deleted ${path}`).to.equal(null));
     expect(recordWrites(client(), identifier, mark), 'the restore recorded the component held').to.deep.equal([true]);
-    await holdThroughPasses(appName, `${appName} held after its restore failed`);
+    await holdThroughPasses({ appName, identifier }, `${appName} held after its restore failed`);
     return { app, appName, identifier };
   }
 
@@ -104,7 +105,7 @@ describe('a restore left part replaced is released only by new data or its owner
     const held = await heldApp('rsnone');
     await crashFluxos(client().container, { hold: true });
     await releaseFluxos(client().container);
-    await holdThroughPasses(held.appName, 'held after a FluxOS restart');
+    await holdThroughPasses(held, 'held after a FluxOS restart');
     await unlockPart(client(), held.appName);
     const mark = client().getLastEventId();
     await client().getAuthed(`/apps/appstart/${held.appName}`, await ownerAuth());
@@ -122,7 +123,7 @@ describe('a restore left part replaced is released only by new data or its owner
     const mark = client().getLastEventId();
     await client().redeployApp(held.appName, await ownerAuth(), { force: false });
     await client().waitForEvent('app:softRedeployed', (d) => d.name === held.appName, 300000, { afterId: mark });
-    await holdThroughPasses(held.appName, 'held after a soft redeploy');
+    await holdThroughPasses(held, 'held after a soft redeploy');
     expect(recordWrites(client(), held.identifier, mark), 'record writes since the redeploy').to.deep.equal([]);
   });
 

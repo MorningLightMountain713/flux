@@ -23,7 +23,9 @@ import {
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { isAppContainerRunning, execInContainer } from '../framework/container.js';
+import {
+  componentIdentifier, execInContainer, isAppContainerRunning,
+} from '../framework/container.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
@@ -53,9 +55,14 @@ describe('a removal meets a restore mid-transfer, and admission', function () {
   const teamAuth = async () => (await authenticate(client().url, fluxTeamKey())).zelidauth;
   const stalled = [];
 
+  // Each app placedApp built, by name: its components are named from it.
+  const built = new Map();
+  const identifierOf = (appName) => componentIdentifier(built.get(appName));
+
   async function placedApp(tag) {
     const appName = `e2e${tag}${ts}`;
     const app = await buildSeedableApp({ name: appName, env, instances: 1 });
+    built.set(appName, app);
     await installOnNodes(env, app, [SUBJECT]);
     await waitForUp(client(), appName, `${appName} runs`, { timeout: 180000, interval: 2000 });
     await writeAppdata(client(), appName, appName, ORIGINAL);
@@ -128,7 +135,7 @@ describe('a removal meets a restore mid-transfer, and admission', function () {
   it('stops a restore\'s unpack for a removal, starts nothing while it runs, and removes the app', async function () {
     this.timeout(900000);
     const appName = await placedApp('restoreunpack');
-    const identifier = `${appName}_${appName}`;
+    const identifier = identifierOf(appName);
     // incompressible, so the unpack is still running when the test freezes it
     const built = await execInContainer(client().container,
       `rm -rf /tmp/big && mkdir -p /tmp/big && head -c 400M /dev/urandom > /tmp/big/big.bin && mkdir -p "$(dirname ${localArchiveOf(appName)})" `

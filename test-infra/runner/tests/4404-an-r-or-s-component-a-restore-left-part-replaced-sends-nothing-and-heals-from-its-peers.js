@@ -18,7 +18,7 @@ import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
-  isAppContainerRunning, crashFluxos, releaseFluxos, blockTraffic,
+  blockTraffic, componentIdentifier, crashFluxos, folderIdOf, isAppContainerRunning, releaseFluxos,
 } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
@@ -54,7 +54,7 @@ describe('an r: or s: component a restore left part replaced sends nothing and h
   const teamAuth = async (i) => (await authenticate(client(i).url, fluxTeamKey())).zelidauth;
 
   const appOf = (appName, mode) => ({
-    appName, mode, identifier: `${appName}_${appName}`, folder: `flux${appName}_${appName}`,
+    appName, mode, identifier: null, folder: null,
   });
   const R = appOf(`e2erheal${ts}`, 'r');
   const S = appOf(`e2esheal${ts}`, 's');
@@ -111,6 +111,8 @@ describe('an r: or s: component a restore left part replaced sends nothing and h
   async function place(app) {
     await pushImage(app.appName, 'v1');
     const spec = await buildSeedableSyncthingApp({ name: app.appName, mode: app.mode, env, instances: HOLDERS.length });
+    app.identifier = componentIdentifier(spec);
+    app.folder = folderIdOf(spec);
     await installOnNodes(env, spec, HOLDERS);
     await Promise.all(HOLDERS.map((i) => waitFor(() => isUp(i, app), {
       timeout: 300000, interval: 3000, label: `node ${i} runs ${app.appName}`,

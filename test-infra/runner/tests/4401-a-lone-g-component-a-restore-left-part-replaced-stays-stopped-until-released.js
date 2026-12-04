@@ -15,7 +15,7 @@ import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
-  crashFluxos, releaseFluxos, isAppContainerRunning, getAppContainerStatus, execInContainer,
+  componentIdentifier, crashFluxos, execInContainer, folderIdOf, getAppContainerStatus, isAppContainerRunning, releaseFluxos,
 } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp, buildSeedableSyncthingApp } from '../framework/seed-helper.js';
@@ -43,8 +43,8 @@ describe('a lone g: component a restore left part replaced stays stopped until a
 
   const appName = `e2elone${Date.now()}`;
   const mixName = `e2emix${Date.now()}`;
-  const identifier = `${appName}_${appName}`;
-  const folder = `flux${identifier}`;
+  let identifier;
+  let folder;
   const SUBJECT = 1;
   const client = () => env.clients[SUBJECT];
   const ownerAuth = async () => (await authenticate(client().url, appOwnerKey())).zelidauth;
@@ -99,6 +99,8 @@ describe('a lone g: component a restore left part replaced stays stopped until a
 
     await pushImage(appName, 'v1');
     const app = await buildSeedableSyncthingApp({ name: appName, mode: 'g', env, instances: 1 });
+    identifier = componentIdentifier(app);
+    folder = folderIdOf(app);
     await electMaster(appName, client().ip);
     await installOnNodes(env, app, [SUBJECT]);
     await waitForUp(client(), appName, 'the lone holder runs the component', { timeout: 300000, interval: 3000 });

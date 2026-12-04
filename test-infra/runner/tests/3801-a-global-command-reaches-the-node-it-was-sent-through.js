@@ -16,6 +16,7 @@
  * itself; no election decides which of them may.
  */
 import { describe, it, before } from 'mocha';
+import { componentIdentifier } from '../framework/container.js';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
@@ -40,7 +41,7 @@ describe('a global command reaches the node it was sent through', function () {
   dumpLogsOnFailure(() => env);
 
   const appName = `e2eglobalvia${Date.now()}`;
-  const identifier = `${appName}_${appName}`;
+  let identifier;
   const client = (i) => env.clients[i];
   const marks = () => Object.fromEntries(HOLDERS.map((i) => [i, client(i).getLastEventId()]));
 
@@ -95,6 +96,7 @@ describe('a global command reaches the node it was sent through', function () {
         repoauth: '',
       }],
     });
+    identifier = componentIdentifier(app);
     await installOnNodes(env, app, HOLDERS);
 
     // The fan-out sends to the locations the node holds, so the node must list

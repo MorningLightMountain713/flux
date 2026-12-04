@@ -14,7 +14,7 @@
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { execInContainer } from '../framework/container.js';
+import { componentIdentifier, execInContainer, folderIdOf } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
@@ -117,8 +117,8 @@ describe('a restore refuses a backup folder that is a link', function () {
     });
     const installAfter = client.getLastEventId();
     await installOnNodes(env, app, [0]);
-    await waitForFolderTakenOn(client, `${appName}_${appName}`, 90000, { afterId: installAfter });
-    await setSynced({ ip: subnet.nodeIp(1), folder: `flux${appName}_${appName}` });
+    await waitForFolderTakenOn(client, componentIdentifier(app), 90000, { afterId: installAfter });
+    await setSynced({ ip: subnet.nodeIp(1), folder: folderIdOf(app) });
 
     auth = await authenticate(client.url, appOwnerKey());
   });

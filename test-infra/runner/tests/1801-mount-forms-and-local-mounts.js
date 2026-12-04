@@ -107,7 +107,6 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
 
   // The node holding the folder sendreceive: the one the cold start seeded.
   async function seederIndex() {
-    const folderId = `flux${appName}_${appName}`;
     let seeder = null;
     await waitFor(async () => {
       const modes = await Promise.all(nodes.map(async (i) => {
@@ -230,24 +229,24 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
   it('claims the owner\'s data, and not the scaffolding every mount form leaves beside it', async function () {
     this.timeout(600000);
     const claimName = `e2eclaim${Date.now()}`;
-    const folderId = `flux${claimName}_${claimName}`;
-    const claimIdentifier = `${claimName}_${claimName}`;
     const client = env.clients[holderIndex];
     const peer = env.clients[heldIndex];
 
     await pushImage(claimName, 'v1');
     const app = await buildSeedableSyncthingApp({ name: claimName, syncMode: 'syncFirst', extraMounts: MOUNT_FORMS });
+    const claimFolderId = folderIdOf(app);
+    const claimIdentifier = componentIdentifier(app);
 
     // A holder publishes a claim only while its folder is receive-only, and an r: folder
     // stays that way only until a peer's measurement lets it seed, join or sync. Holding
     // the peer's measurement keeps this node there for as long as the claim takes to read.
     const peerFrom = peer.getLastEventId();
     const holderFrom = client.getLastEventId();
-    await peer.holdCheckpoint(BEFORE_HOLDINGS, folderId);
+    await peer.holdCheckpoint(BEFORE_HOLDINGS, claimFolderId);
     await installOnNodes(env, app, nodes);
     await waitForFolderTakenOn(client, claimIdentifier, 120000, { afterId: holderFrom });
     await peer.waitForEvent(
-      'checkpoint:held', (d) => d.name === BEFORE_HOLDINGS && d.key === folderId, 180000, { afterId: peerFrom },
+      'checkpoint:held', (d) => d.name === BEFORE_HOLDINGS && d.key === claimFolderId, 180000, { afterId: peerFrom },
     );
 
     // The owner's data, written into a volume that already carries every mount form's
@@ -263,9 +262,9 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
     // waited on the ONE number that answers the question: an OR across two counters
     // passes on whichever is transiently true, which is how the first run of this
     // cleared its wait and then read back zero.
-    await scanFolder(client, folderId);
+    await scanFolder(client, claimFolderId);
     await waitFor(async () => {
-      const status = await getFolderStatus(client, folderId).catch(() => null);
+      const status = await getFolderStatus(client, claimFolderId).catch(() => null);
       return (status?.localBytes ?? 0) > 0;
     }, { timeout: 180000, interval: 5000, label: 'the daemon accounts for the bytes written into the volume' });
 
@@ -274,7 +273,7 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
 
     let held = null;
     await waitFor(async () => {
-      held = await holdingFor(client, folderId, asPeer);
+      held = await holdingFor(client, claimFolderId, asPeer);
       return (held?.bytes ?? 0) > 0;
     }, { timeout: 180000, interval: 5000, label: 'the node claims the owner\'s data it now holds' });
 
@@ -285,7 +284,7 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
     // rounding error, it is an empty node outranking a node holding the customer's world.
     expect(held.bytes, `the claim must be the owner's ${ownerBytes} bytes and nothing else on the volume`).to.equal(ownerBytes);
     expect(held.newestModified, 'a claim carrying bytes must carry when they were written').to.be.greaterThan(0);
-    const claimType = async (node) => (await getFolders(node)).find((folder) => folder.id === folderId)?.type;
+    const claimType = async (node) => (await getFolders(node)).find((folder) => folder.id === claimFolderId)?.type;
     expect(await claimType(client), 'the claim must be read from a receive-only folder').to.equal('receiveonly');
 
     // WHO MAY READ IT. The claim above is a size and a last-write time for a
@@ -311,7 +310,7 @@ describe('mount forms on a replicated volume, and the directory a spec keeps loc
     expect(answer?.data?.holding, 'a signature naming another node was honoured here').to.equal(undefined);
 
     // Once the peer is measured, the claim decides the seed.
-    await peer.releaseCheckpoint(BEFORE_HOLDINGS, folderId);
+    await peer.releaseCheckpoint(BEFORE_HOLDINGS, claimFolderId);
     await waitFor(async () => (await claimType(client)) === 'sendreceive', {
       timeout: 120000, interval: 3000, label: 'the node holding the owner\'s data seeds',
     });

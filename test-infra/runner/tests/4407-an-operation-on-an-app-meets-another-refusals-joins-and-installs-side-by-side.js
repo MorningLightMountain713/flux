@@ -19,7 +19,9 @@ import {
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { isAppContainerRunning, execInContainer } from '../framework/container.js';
+import {
+  componentIdentifier, execInContainer, folderIdOf, isAppContainerRunning,
+} from '../framework/container.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
@@ -45,9 +47,15 @@ describe('an operation on an app meets another', function () {
   const teamAuth = async () => (await authenticate(client().url, fluxTeamKey())).zelidauth;
 
   // An app of the case's own, running on the subject with its data in place.
+  // Each app placedApp built, by name: its components and folders are named from it.
+  const built = new Map();
+  const identifierOf = (appName) => componentIdentifier(built.get(appName));
+  const folderOf = (appName) => folderIdOf(built.get(appName));
+
   async function placedApp(tag) {
     const appName = `e2e${tag}${ts}`;
     const app = await buildSeedableApp({ name: appName, env, instances: 1 });
+    built.set(appName, app);
     await installOnNodes(env, app, [SUBJECT]);
     await waitForUp(client(), appName, `${appName} runs`, { timeout: 180000, interval: 2000 });
     await writeAppdata(client(), appName, appName, ORIGINAL);
@@ -89,10 +97,10 @@ describe('an operation on an app meets another', function () {
   it('refuses an owner\'s start, stop and restart while a restore holds the app, and leaves the restore\'s record', async function () {
     this.timeout(600000);
     const appName = await placedApp('ownerrefused');
-    const folder = `flux${appName}_${appName}`;
+    const folder = folderOf(appName);
     await stageLocalArchive(client(), appName, appName, RESTORED);
     const { running: restoring } = await heldAt('restore:beforeClear', folder, async () => restoreLocal(client(), appName, [appName], await ownerAuth()));
-    expect(await restoreRecord(SUBJECT, `${appName}_${appName}`), 'the restore recorded the component held').to.equal(true);
+    expect(await restoreRecord(SUBJECT, identifierOf(appName)), 'the restore recorded the component held').to.equal(true);
 
     // eslint-disable-next-line no-restricted-syntax
     for (const action of ['appstart', 'appstop', 'apprestart']) {
@@ -100,12 +108,12 @@ describe('an operation on an app meets another', function () {
       const answer = await client().appControl(action, appName, await ownerAuth());
       expect(JSON.stringify(answer.data), `the ${action}`).to.include(`Refused: a restore of ${appName} is in progress`);
     }
-    expect(await restoreRecord(SUBJECT, `${appName}_${appName}`), 'a refused owner action changed the restore\'s record').to.equal(true);
+    expect(await restoreRecord(SUBJECT, identifierOf(appName)), 'a refused owner action changed the restore\'s record').to.equal(true);
 
     await client().releaseCheckpoint('restore:beforeClear', folder);
     await restoring;
     expect(await readAppdata(client(), appName, appName, Object.keys(RESTORED)), 'the restored data').to.deep.equal(RESTORED);
-    expect(await restoreRecord(SUBJECT, `${appName}_${appName}`), 'the restore cleared its record').to.equal(false);
+    expect(await restoreRecord(SUBJECT, identifierOf(appName)), 'the restore cleared its record').to.equal(false);
   });
 
   it('runs one removal for two removals of an app asked at once, and answers both', async function () {
@@ -171,7 +179,7 @@ describe('an operation on an app meets another', function () {
     await removed(appName);
 
     const started = client().getEventBuffer().filter((e) => e.id > mark && e.event === 'reconciler:actuated'
-      && e.data?.identifier === `${appName}_${appName}` && e.data?.action === 'started');
+      && e.data?.identifier === identifierOf(appName) && e.data?.action === 'started');
     expect(started, 'the component was started between the stopped backup and its removal').to.have.lengthOf(0);
   });
 

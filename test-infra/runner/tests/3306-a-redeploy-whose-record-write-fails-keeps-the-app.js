@@ -22,7 +22,9 @@ import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
-import { getAppContainerId } from '../framework/container.js';
+import {
+  componentIdentifier, getAppContainerId,
+} from '../framework/container.js';
 import { waitFor, waitForComponentRedeployed } from '../framework/wait.js';
 import { driveUntil, stopTicker } from '../framework/daemon-control.js';
 import { failWrites } from '../framework/mongo-control.js';
@@ -39,7 +41,7 @@ describe('a redeploy whose record write fails keeps the app', function () {
   dumpLogsOnFailure(() => env);
 
   const appName = `e2eredeployrow${Date.now()}`;
-  const identifier = `${appName}_${appName}`;
+  let identifier;
   let holder;
   let recreateHeld = false;
   let app;
@@ -83,6 +85,7 @@ describe('a redeploy whose record write fails keeps the app', function () {
         repoauth: '',
       }],
     });
+    identifier = componentIdentifier(app);
     await installOnNodes(env, app, [HOLDER]);
     await waitFor(async () => {
       containerBefore = await getAppContainerId(holder.container, appName, appName);

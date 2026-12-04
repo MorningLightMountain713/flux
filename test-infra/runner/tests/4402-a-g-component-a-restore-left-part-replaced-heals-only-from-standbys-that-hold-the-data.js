@@ -18,7 +18,7 @@ import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
-  execInContainer, isAppContainerRunning, crashFluxos, releaseFluxos, blockTraffic, unblockTraffic,
+  blockTraffic, componentIdentifier, crashFluxos, execInContainer, folderIdOf, isAppContainerRunning, releaseFluxos, unblockTraffic,
 } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
@@ -55,7 +55,7 @@ describe('a g: component a restore left part replaced heals only from standbys t
   const client = (i) => env.clients[i];
   const ownerAuth = async (i) => (await authenticate(client(i).url, appOwnerKey())).zelidauth;
 
-  const appOf = (appName) => ({ appName, identifier: `${appName}_${appName}`, folder: `flux${appName}_${appName}` });
+  const appOf = (appName) => ({ appName, identifier: null, folder: null });
   const A = appOf(`e2eheal${ts}`);
   const EMPTY = appOf(`e2eempty${ts}`);
   const UNTOUCHED = appOf(`e2euntouched${ts}`);
@@ -114,6 +114,8 @@ describe('a g: component a restore left part replaced heals only from standbys t
   async function place(app) {
     await pushImage(app.appName, 'v1');
     const spec = await buildSeedableSyncthingApp({ name: app.appName, mode: 'g', env, instances: HOLDERS.length });
+    app.identifier = componentIdentifier(spec);
+    app.folder = folderIdOf(spec);
     await installOnNodes(env, spec, [PRIMARY]);
     await waitForUp(client(PRIMARY), app.appName, `the primary runs ${app.appName}`, { timeout: 300000, interval: 3000 });
     await waitFor(() => sending(PRIMARY, app), { timeout: 180000, interval: 2000, label: `the primary's ${app.appName} folder sends` });
