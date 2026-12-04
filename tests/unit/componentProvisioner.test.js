@@ -16,6 +16,9 @@ describe('componentProvisioner tests', () => {
   let appDockerImageDigestStub;
   let verifyAppVolumeMountStub;
   let provisionComponentContentStub;
+  let checkpointStub;
+  // What installComponent did, in order: the checkpoints it passed and its pull.
+  let steps;
   const APPS_FOLDER = '/apps/';
   // The app's identity, carried by every component the library resolves.
   const IDENTITY = `b${'a'.repeat(52)}`;
@@ -38,8 +41,11 @@ describe('componentProvisioner tests', () => {
     verifyAppVolumeMountStub = sinon.stub().resolves();
     provisionComponentContentStub = sinon.stub().resolves();
     instanceResourcesStub = { addComponent: sinon.stub().resolves(true), setComponent: sinon.stub().resolves() };
+    steps = [];
+    checkpointStub = sinon.stub().callsFake(async (name, key) => { steps.push(`${name} ${key}`); });
     return proxyquire.load('../../ZelBack/src/services/appLifecycle/componentProvisioner', {
       '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
+      '../utils/fluxEventBus': { checkpoint: checkpointStub, Checkpoint: { INSTALL_BEFORE_PULL: 'install:beforePull' } },
       '../dockerService': {
         appDockerCreate: appDockerCreateStub,
         appDockerImageSize: appDockerImageSizeStub,
@@ -64,7 +70,7 @@ describe('componentProvisioner tests', () => {
       '../appManagement/appsRuntimeState': { isCondemned: isCondemnedStub || sinon.stub().resolves(false), clearRemovedByFluxOs: sinon.stub().resolves() },
       './owedRemovals': { removalOwedFor: sinon.stub().resolves(teardownOwed) },
       '../appMesh/meshReconciler': { prepareComponentMesh: meshPrepareStub || sinon.stub().resolves(null) },
-      util: { promisify: () => async () => { if (pullError) throw pullError; return 'pulled'; } },
+      util: { promisify: () => async () => { steps.push('pull'); if (pullError) throw pullError; return 'pulled'; } },
     });
   }
 
@@ -177,6 +183,12 @@ describe('componentProvisioner tests', () => {
       await provisioner.installComponent(makeComponent(null, { hostPorts: [31_000] }), { skipPorts: true });
       expect(resourcesWrite('hostPorts')).to.equal(undefined);
       sinon.assert.notCalled(allowPortStub);
+    });
+
+    it('passes install:beforePull, by app name, before it pulls the image', async () => {
+      const provisioner = loadProvisioner();
+      await provisioner.installComponent(makeComponent(null), { createVolumes: true });
+      expect(steps).to.deep.equal(['install:beforePull syncholdapp', 'pull']);
     });
 
     it('records the image with the digest the daemon holds after the pull, before the volume is built', async () => {

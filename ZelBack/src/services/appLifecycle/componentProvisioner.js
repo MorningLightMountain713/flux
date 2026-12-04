@@ -13,6 +13,7 @@
 const util = require('util');
 const path = require('node:path');
 const log = require('../../lib/log');
+const fluxEventBus = require('../utils/fluxEventBus');
 const appRecords = require('../appDatabase/appRecords');
 const dockerService = require('../dockerService');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
@@ -228,6 +229,7 @@ async function installComponent(component, options = {}) {
       // Thread the install's abort signal so a concurrent cancel/removal of this app ends the
       // in-flight download (docker-modem >=5 makes the pull abortable).
       if (abortSignal) pullConfig.abortSignal = abortSignal;
+      await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.INSTALL_BEFORE_PULL, component.appName);
       await dockerPullStreamPromise(pullConfig, onStatus ? { write: (data) => onStatus(data), flush: () => {} } : null);
       status(`Pulling ${id} was successful`);
     } catch (error) {

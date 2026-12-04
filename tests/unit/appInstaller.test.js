@@ -588,7 +588,7 @@ describe('appInstaller tests', () => {
 
     // A waiter on the bus learns what every attempt did: an install says app:installed,
     // and every other outcome says which one it was, by the node's own status value.
-    it('passes install:afterAdmission, then install:beforeContainers and install:beforePull with its record put and before any component, by app name', async () => {
+    it('passes install:afterAdmission, then install:beforeContainers with its record put and before any component, by app name', async () => {
       const {
         installer, checkpoint, installComponent, installedStub,
       } = loadFresh();
@@ -597,7 +597,7 @@ describe('appInstaller tests', () => {
 
       const names = checkpoint.getCalls().map((call) => call.args);
       expect(names).to.deep.equal([
-        [Checkpoint.INSTALL_AFTER_ADMISSION, 'newapp'], [Checkpoint.INSTALL_BEFORE_CONTAINERS, 'newapp'], [Checkpoint.INSTALL_BEFORE_PULL, 'newapp'],
+        [Checkpoint.INSTALL_AFTER_ADMISSION, 'newapp'], [Checkpoint.INSTALL_BEFORE_CONTAINERS, 'newapp'],
       ]);
       sinon.assert.callOrder(installedStub.put, checkpoint.withArgs(Checkpoint.INSTALL_BEFORE_CONTAINERS), installComponent);
     });
