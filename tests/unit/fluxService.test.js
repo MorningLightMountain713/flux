@@ -42,6 +42,7 @@ const daemonServiceFluxnodeRpcs = require('../../ZelBack/src/services/daemonServ
 const daemonServiceBlockchainRpcs = require('../../ZelBack/src/services/daemonService/daemonServiceBlockchainRpcs');
 const daemonServiceUtils = require('../../ZelBack/src/services/daemonService/daemonServiceUtils');
 const chainUtilities = require('../../ZelBack/src/services/utils/chainUtilities');
+const globalState = require('../../ZelBack/src/services/utils/globalState');
 const dockerService = require('../../ZelBack/src/services/dockerService');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
 const logLib = require('../../ZelBack/src/lib/log');
@@ -3638,6 +3639,44 @@ describe('fluxService tests', () => {
       await fluxService.updateFlux(undefined, generateResponse());
       await clock.tickAsync(5000);
       expect(pm2Restarts()).to.have.length(1);
+    });
+  });
+
+  describe('daemon and benchmark control on ArcaneOS', () => {
+    let runCommandStub;
+
+    beforeEach(() => {
+      sinon.stub(verificationHelper, 'verifyPrivilege').returns(true);
+      runCommandStub = sinon.stub(serviceHelper, 'runCommand').resolves({ error: null });
+      sinon.stub(globalState, 'isArcane').returns(true);
+    });
+
+    afterEach(() => { sinon.restore(); });
+
+    ['stopDaemon', 'stopBenchmark', 'startBenchmarkByDaemon', 'stopBenchmarkByDaemon'].forEach((endpoint) => {
+      it(`${endpoint} is refused`, async () => {
+        const res = generateResponse();
+        await fluxService[endpoint]({}, res);
+        expect(res.json.firstCall.args[0].status).to.equal('error');
+        expect(res.json.firstCall.args[0].data.message).to.include('ArcaneOS');
+      });
+    });
+
+    it('restartFluxOS is refused and runs nothing', async () => {
+      const res = generateResponse();
+      await fluxService.restartFluxOS({}, res);
+      sinon.assert.notCalled(runCommandStub);
+      expect(res.json.firstCall.args[0].status).to.equal('error');
+    });
+
+    ['startDaemon', 'restartDaemon', 'reindexDaemon', 'updateDaemon',
+      'startBenchmark', 'restartBenchmark', 'updateBenchmark'].forEach((endpoint) => {
+      it(`${endpoint} is refused and runs nothing`, async () => {
+        const res = generateResponse();
+        await fluxService[endpoint]({}, res);
+        sinon.assert.notCalled(runCommandStub);
+        expect(res.json.firstCall.args[0].status).to.equal('error');
+      });
     });
   });
 });
