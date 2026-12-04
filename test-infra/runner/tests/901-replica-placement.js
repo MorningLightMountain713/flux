@@ -1,12 +1,13 @@
 // fleet: 5
 import { readFileSync } from 'node:fs';
+import { untilWithBlocks } from '../framework/block-rounds.js';
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { registerEncryptedV9App, updateEncryptedV9App } from '../framework/content-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
-import { queueAppTx, advanceBlock, advanceBlocks } from '../framework/daemon-control.js';
+import { queueAppTx, advanceBlocks } from '../framework/daemon-control.js';
 import { waitFor } from '../framework/wait.js';
 import {
   getAppContainerStatus, isAppContainerRunning, execInContainer, appContainersFor,
@@ -136,28 +137,6 @@ describe('replica placement (v9): assignment + placement, overrides, platform en
     return res.data; // update message hash
   }
 
-  // Update convergence runs at every block processed AT THE TIP — a block
-  // processed during catch-up carries 2+ confirmations and skips the
-  // convergence pass. So each round advances ONE block and waits for every
-  // node to process THAT height. Anchoring on the height matters: a wait
-  // satisfied by "any new block event" resolves on the PREVIOUS height's
-  // event whenever the explorer runs a block behind, locking alternate
-  // heights into catch-up. Waiting for the advanced height drains any lag
-  // each round, so every height lands at tip and convergence (plus any
-  // staggered adoption delay) is bounded within the round budget.
-  async function untilWithBlocks(check, { rounds = 45, label } = {}) {
-    for (let i = 0; i < rounds; i += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      const { currentHeight } = await advanceBlock();
-      // eslint-disable-next-line no-await-in-loop
-      await Promise.all(env.clients.map((c) => c.waitForEvent(
-        'block:processed', (d) => d.height >= currentHeight, 60000,
-      )));
-      // eslint-disable-next-line no-await-in-loop
-      if (await check()) return;
-    }
-    throw new Error(`${label} not reached within ${rounds} block-advancing rounds`);
-  }
 
   // Node indices (into env.clients) whose docker runs the app's container.
   async function runningIndexes(appName) {
@@ -384,6 +363,7 @@ describe('replica placement (v9): assignment + placement, overrides, platform en
     // The kept replica ADOPTS the new spec (installed row rewritten to the update
     // hash) with its container untouched — its effective view did not change.
     await untilWithBlocks(
+      env,
       async () => (await dbClient(env.clients[1].num).getLocalApp(nameSingle))?.hash === updateHash,
       { label: `node 2 adopted ${nameSingle} v2` },
     );
@@ -410,6 +390,7 @@ describe('replica placement (v9): assignment + placement, overrides, platform en
     // The de-named node removes its instance via the reconcile sweep.
     const removedAfter = env.clients[3].getLastEventId();
     await untilWithBlocks(
+      env,
       async () => env.clients[3].getEventBuffer().some(
         (e) => e.event === 'app:removed' && e.id > removedAfter && e.data.name === nameOverride,
       ),
@@ -423,6 +404,7 @@ describe('replica placement (v9): assignment + placement, overrides, platform en
     // The survivor adopted the new spec without a restart: dropping a SIBLING's
     // override does not change this replica's effective view.
     await untilWithBlocks(
+      env,
       async () => (await dbClient(env.clients[2].num).getLocalApp(nameOverride))?.hash === updateHash,
       { label: `node 3 adopted ${nameOverride} v2` },
     );
@@ -437,6 +419,7 @@ describe('replica placement (v9): assignment + placement, overrides, platform en
     });
 
     await untilWithBlocks(
+      env,
       async () => (await runningIndexes(nameCandidate)).join(',') === '0',
       { rounds: 60, label: `${nameCandidate} converged to node 1 only` },
     );
@@ -465,6 +448,7 @@ describe('replica placement (v9): assignment + placement, overrides, platform en
     let stable = 0;
     let last = '';
     await untilWithBlocks(
+      env,
       async () => {
         const running = await runningIndexes(nameCandidate);
         const key = running.join(',');

@@ -1,11 +1,12 @@
 // fleet: 5
 import { describe, it, before, after } from 'mocha';
+import { untilWithBlocks } from '../framework/block-rounds.js';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { registerEncryptedV9App, updateEncryptedV9App } from '../framework/content-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
-import { queueAppTx, advanceBlock, advanceBlocks } from '../framework/daemon-control.js';
+import { queueAppTx, advanceBlocks } from '../framework/daemon-control.js';
 import { waitFor } from '../framework/wait.js';
 import {
   appContainersFor, appIdentity, getAppContainerStatus, killAppContainer, execInContainer,
@@ -99,23 +100,6 @@ describe('replica co-location: two named replicas of one app on one node, separa
     return res.data;
   }
 
-  // Update convergence runs only at blocks processed AT THE TIP, so each round
-  // advances ONE block and waits for every node to process THAT height —
-  // anchoring on the height drains any explorer lag rather than letting
-  // alternate heights fall into catch-up.
-  async function untilWithBlocks(check, { rounds = 45, label } = {}) {
-    for (let i = 0; i < rounds; i += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      const { currentHeight } = await advanceBlock();
-      // eslint-disable-next-line no-await-in-loop
-      await Promise.all(env.clients.map((c) => c.waitForEvent(
-        'block:processed', (d) => d.height >= currentHeight, 60000,
-      )));
-      // eslint-disable-next-line no-await-in-loop
-      if (await check()) return;
-    }
-    throw new Error(`${label} not reached within ${rounds} block-advancing rounds`);
-  }
 
   // docker inspect of ONE identity's container. Every read below goes through a
   // replica-qualified lookup: on this node a bare app name is ambiguous.
@@ -401,6 +385,7 @@ describe('replica co-location: two named replicas of one app on one node, separa
     });
 
     await untilWithBlocks(
+      env,
       async () => (await runningReplicas(scaleName)).join(',') === 'k1,k2',
       { rounds: 60, label: `${scaleName} scaled to a co-located pair` },
     );
@@ -428,6 +413,7 @@ describe('replica co-location: two named replicas of one app on one node, separa
     expect(stopCall.replica, 'the de-target drain must name the departing identity').to.equal('s2');
 
     await untilWithBlocks(
+      env,
       async () => (await runningReplicas(appName)).join(',') === 's1',
       { rounds: 60, label: `${appName} converged to s1 alone` },
     );

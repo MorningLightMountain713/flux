@@ -1,11 +1,12 @@
 // fleet: 5
 import { describe, it, before, after } from 'mocha';
+import { untilWithBlocks } from '../framework/block-rounds.js';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { registerEncryptedV9App, updateEncryptedV9App } from '../framework/content-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
-import { queueAppTx, advanceBlock, advanceBlocks } from '../framework/daemon-control.js';
+import { queueAppTx, advanceBlocks } from '../framework/daemon-control.js';
 import { waitFor } from '../framework/wait.js';
 import {
   appContainersFor, getAppContainerStatus, execInContainer,
@@ -97,19 +98,6 @@ describe('flux-shutdownd (real): per-identity plans and replica-scoped drains', 
       .sort();
   }
 
-  async function untilWithBlocks(check, { rounds = 45, label } = {}) {
-    for (let i = 0; i < rounds; i += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      const { currentHeight } = await advanceBlock();
-      // eslint-disable-next-line no-await-in-loop
-      await Promise.all(env.clients.map((c) => c.waitForEvent(
-        'block:processed', (d) => d.height >= currentHeight, 60000,
-      )));
-      // eslint-disable-next-line no-await-in-loop
-      if (await check()) return;
-    }
-    throw new Error(`${label} not reached within ${rounds} block-advancing rounds`);
-  }
 
   before(async function () {
     this.timeout(600000);
@@ -197,6 +185,7 @@ describe('flux-shutdownd (real): per-identity plans and replica-scoped drains', 
     // and drains only the group it was named. Getting this wrong takes the
     // sibling down, which is exactly what the label grouping exists to prevent.
     await untilWithBlocks(
+      env,
       async () => (await runningReplicas()).join(',') === 's1',
       { rounds: 60, label: `${appName} converged to s1 alone` },
     );
