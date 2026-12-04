@@ -767,11 +767,23 @@ async function uninstallApplication(appName, options = {}) {
     status(`Operator force-remove: escalating the in-flight teardown of ${appName} to a force stop`);
   }
 
+  // A removal of the same target already pending or running answers this one with
+  // its outcome; asked to tell the network, this one has that removal tell it.
+  const target = replica === undefined ? appName : `${appName}#${replica ?? ''}`;
+  let inFlight = parent ? null : removalsInFlight.get(target);
+  const first = !parent && !inFlight;
+  if (first) {
+    inFlight = { announced: false, announce: false };
+    removalsInFlight.set(target, inFlight);
+  } else if (inFlight && options.broadcastRemoval) {
+    inFlight.announce = true;
+  }
+
   let answerPrelude = null;
   const prelude = new Promise((resolve) => { answerPrelude = resolve; });
-  const removal = operationRegistry.submit(appName, 'remove', (op) => removeHolding(appName, options, op, answerPrelude), {
+  const removal = operationRegistry.submit(appName, 'remove', (op) => removeHolding(appName, options, op, answerPrelude, inFlight), {
     owner: callerLine,
-    target: replica === undefined ? appName : `${appName}#${replica ?? ''}`,
+    target,
     parent,
     onWait: ({ holder: running }) => {
       status(running === 'remove'
@@ -780,6 +792,18 @@ async function uninstallApplication(appName, options = {}) {
       if (running !== 'remove') fluxEventBus.publish('app:operationPreempted', { appName, operation: running, by: 'removal' });
     },
   });
+  if (first) {
+    const settled = async (outcome) => {
+      if (removalsInFlight.get(target) === inFlight) removalsInFlight.delete(target);
+      if (outcome?.status !== UninstallStatus.REMOVED || !inFlight.announce || inFlight.announced) return;
+      inFlight.announced = true;
+      const lastReplica = (await appRecords.hostedInstances().instancesOf(appName)).length === 0;
+      await announceRemoval(appName, replica, lastReplica);
+    };
+    removal.then(settled, () => {
+      if (removalsInFlight.get(target) === inFlight) removalsInFlight.delete(target);
+    }).catch((error) => log.error(`${appName} removed, and its removal not announced: ${error.message}`));
+  }
   if (!wait && holder && holder !== 'remove') {
     status(`The removal of ${appName} runs once the ${operationRegistry.OPERATION_NAMES[holder]} of ${appName} stops`);
     return { status: UninstallStatus.PENDING, reason: `A ${operationRegistry.OPERATION_NAMES[holder]} of ${appName} is stopping for its removal` };
@@ -788,15 +812,53 @@ async function uninstallApplication(appName, options = {}) {
 }
 
 /**
+ * Tells the network this node removed an app (fluxappremoved). An announcement
+ * cycle that read the table before the removal's mark still names the app, so the
+ * cycle in flight is waited for and the two go on the wire in the order they
+ * happened. Whether this node can be heard is read as the message goes out; a
+ * removal it cannot send now, or whose send fails, is kept and sent by the
+ * announcement cycle once it can.
+ * @param {string} appName
+ * @param {string|null|undefined} replica The replica removed; null or undefined for the app.
+ * @param {boolean} lastReplica Whether no instance of the app is left here.
+ * @returns {Promise<void>}
+ */
+async function announceRemoval(appName, replica, lastReplica) {
+  await waitForAnnouncementInFlight();
+  const ip = await fluxNetworkHelper.getLocalSocketAddress();
+  if (!ip || !nodeConfirmationService.canSendMessages()) {
+    await keptRemovals.keepRemoval(appName, replica ?? null);
+    if (ip) await keptRemovals.recordUnannouncedRemoval(appName, ip);
+    return;
+  }
+  keptRemovals.sendRemoval(appName, ip)
+    .then((sent) => (sent ? null : keptRemovals.keepRemoval(appName, replica ?? null)))
+    .catch((e) => {
+      log.warn(`appremoved broadcast failed: ${e.message}`);
+      return keptRemovals.keepRemoval(appName, replica ?? null);
+    });
+  if (lastReplica) {
+    const { runningAppsCache } = globalState;
+    if (runningAppsCache.has(appName)) runningAppsCache.delete(appName);
+  }
+}
+
+// target -> { announced, announce }, for the removal of that target sent to its app's
+// manager and not yet settled: whether it told the network, and whether a removal that
+// joined it asked for the network to be told.
+const removalsInFlight = new Map();
+
+/**
  * The removal, run by the app's manager while it holds the app.
  * @param {string} appName
  * @param {object} options - as uninstallApplication takes them.
  * @param {{signal: AbortSignal}} op - the operation holding the app.
  * @param {function(object): void} onPrelude - told the outcome of a background removal
  *   once its teardown is running; the app stays held until the teardown ends.
+ * @param {{announced: boolean}|null} [inFlight] - this removal's entry in removalsInFlight.
  * @returns {Promise<{status: string, reason: string|null}>}
  */
-async function removeHolding(appName, options, op, onPrelude) {
+async function removeHolding(appName, options, op, onPrelude, inFlight = null) {
   const {
     forceKill = false,
     broadcastRemoval = false,
@@ -926,30 +988,8 @@ async function removeHolding(appName, options, op, onPrelude) {
     // read as "no siblings" and clear a running sibling.
     const lastReplica = (await appRecords.hostedInstances().instancesOf(appName)).length === 0;
     if (broadcastRemoval) {
-      // An announcement cycle that read the table before this removal's mark still
-      // names the app. Waiting for the cycle in flight puts the two on the wire in the
-      // order they happened, so the claim is applied first and this message clears it.
-      await waitForAnnouncementInFlight();
-      const ip = await fluxNetworkHelper.getLocalSocketAddress();
-      // Read as the message goes out: whether this node can be heard changes while
-      // a removal waits for the cycle above. A removal it cannot send now is kept
-      // and sent by the announcement cycle once it can.
-      if (!ip || !nodeConfirmationService.canSendMessages()) {
-        await keptRemovals.keepRemoval(appName, replica ?? null);
-        if (ip) await keptRemovals.recordUnannouncedRemoval(appName, ip);
-      } else {
-        // a removal not sent is kept and sent by the announcement cycle
-        keptRemovals.sendRemoval(appName, ip)
-          .then((sent) => (sent ? null : keptRemovals.keepRemoval(appName, replica ?? null)))
-          .catch((e) => {
-            log.warn(`appremoved broadcast failed: ${e.message}`);
-            return keptRemovals.keepRemoval(appName, replica ?? null);
-          });
-        if (lastReplica) {
-          const { runningAppsCache } = globalState;
-          if (runningAppsCache.has(appName)) runningAppsCache.delete(appName);
-        }
-      }
+      if (inFlight) inFlight.announced = true;
+      await announceRemoval(appName, replica, lastReplica);
     }
 
     await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.REMOVAL_BEFORE_TEARDOWN, appName);

@@ -807,6 +807,46 @@ describe('appUninstaller tests', () => {
       sinon.assert.calledOnceWithExactly(keepRemovalStub, 'pinned', 's1');
     });
 
+    // A removal that joins one already pending or running gets its outcome and runs
+    // nothing itself; asked to tell the network, it has that removal tell it.
+    describe('a removal that joins another', () => {
+      const announced = () => broadcast.getCalls().filter((call) => call.args[0]?.appName === 'leaving').length;
+
+      it('tells the network once the removal it joined, which tells nothing, is done', async () => {
+        const quiet = appUninstaller.uninstallApplication('leaving', { forceKill: true, wait: true });
+        const telling = appUninstaller.uninstallApplication('leaving', { forceKill: true, broadcastRemoval: true, wait: true });
+        await Promise.all([quiet, telling]);
+        await operationRegistry.whenNoneHeldOfType('remove');
+        await tick();
+
+        expect(announced()).to.equal(1);
+      });
+
+      it('tells the network for a removal that stopped waiting behind another operation', async () => {
+        const token = operationRegistry.acquire('leaving', 'backup', 'test');
+        const quiet = await appUninstaller.uninstallApplication('leaving', { forceKill: true });
+        const telling = await appUninstaller.uninstallApplication('leaving', { forceKill: true, broadcastRemoval: true });
+        expect([quiet.status, telling.status]).to.deep.equal([appUninstaller.UninstallStatus.PENDING, appUninstaller.UninstallStatus.PENDING]);
+
+        operationRegistry.release('leaving', token);
+        await tick();
+        await operationRegistry.whenNoneHeldOfType('remove');
+        await tick();
+
+        expect(announced()).to.equal(1);
+      });
+
+      it('a canary: a removal joining one that tells the network does not tell it again', async () => {
+        const first = appUninstaller.uninstallApplication('leaving', { forceKill: true, broadcastRemoval: true, wait: true });
+        const second = appUninstaller.uninstallApplication('leaving', { forceKill: true, broadcastRemoval: true, wait: true });
+        await Promise.all([first, second]);
+        await operationRegistry.whenNoneHeldOfType('remove');
+        await tick();
+
+        expect(announced()).to.equal(1);
+      });
+    });
+
     it('keeps nothing for a removal that tells the network nothing', async () => {
       canSendMessagesStub.returns(false);
 
