@@ -3,7 +3,7 @@ import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
-  waitForDaemonReady, waitForNodeStatus, waitFor,
+  waitForCapabilityUp, waitForDaemonReady, waitForNodeStatus, waitFor,
 } from '../framework/wait.js';
 import { bootAndPeer, seedSimpleApp } from '../framework/reconciler-suite.js';
 import { failWrites } from '../framework/mongo-control.js';
@@ -81,9 +81,12 @@ FAILURES.forEach(({ what, arm }) => describe(`a sync answer the node cannot reco
       { timeout: 300000, interval: 1000, label: `node ${i} answers a state sync` },
     )));
 
+    joining = await env.startNode(JOINING);
+    // Armed once the node has prepared its database, which writes the same
+    // collection, and before it has peered to ask for the network's state.
+    await waitForCapabilityUp(joining, 'localDbPrepared', 180000);
     step(`arming ${what}`);
     release = await arm(JOINING + 1);
-    joining = await env.startNode(JOINING);
     await waitForDaemonReady(joining);
     await waitForNodeStatus(joining, (d) => d.confirmed === true, 60000);
     await joining.waitForEvent('ephemeralSync:allComplete', () => true, 180000);
