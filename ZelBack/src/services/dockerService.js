@@ -431,10 +431,10 @@ async function dockerContainerInspect(idOrName, options = {}) {
   const { identifierType, ...inspectOptions } = options;
   const dockerContainer = await getDockerContainer(idOrName, { identifierType });
   if (!dockerContainer) return null;
-  const response = await dockerContainer.inspect({
-    ...inspectOptions,
-    abortSignal: deadline(PROBE_TIMEOUT_MS),
-  });
+  // a sized inspect walks the container's filesystem, which takes as long as the disk does
+  const response = await dockerContainer.inspect(inspectOptions.size
+    ? inspectOptions
+    : { ...inspectOptions, abortSignal: deadline(PROBE_TIMEOUT_MS) });
   return response;
 }
 

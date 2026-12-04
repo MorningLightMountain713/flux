@@ -610,14 +610,23 @@ describe('dockerService tests', () => {
     it('passes the caller\'s inspect options through, under a deadline', async () => {
       const inspect = sinon.stub(Dockerode.Container.prototype, 'inspect').resolves({});
 
-      await dockerService.dockerContainerInspect('website', { size: true });
+      await dockerService.dockerContainerInspect('website', { identifierType: 'name' });
 
       const { abortSignal, ...passed } = inspect.firstCall.args[0];
-      expect(passed).to.deep.equal({ size: true });
+      expect(passed).to.deep.equal({});
       // An unbounded probe is how a wedged daemon stays invisible: every retry
       // count in this tree is counted in answers, and a daemon that gives none
       // never reaches a second attempt.
       expect(abortSignal, 'the probe is bounded').to.be.an.instanceOf(AbortSignal);
+    });
+
+    // A sized inspect walks the container's filesystem, as a sized listing does.
+    it('leaves a sized inspect unbounded', async () => {
+      const inspect = sinon.stub(Dockerode.Container.prototype, 'inspect').resolves({});
+
+      await dockerService.dockerContainerInspect('website', { size: true });
+
+      expect(inspect.firstCall.args[0]).to.deep.equal({ size: true });
     });
 
     it('should throw error if the container does not exist', async () => {
