@@ -184,6 +184,15 @@ describe('containerHealthMonitor tests', () => {
         expect(appVolumeServiceStub.ensureMountSourcesExist.called).to.be.false;
       });
 
+      it('hands the operation\'s signal to the install it runs', async () => {
+        const { signal } = new AbortController();
+        volumeServiceStub.verifyAppVolumeMount.resolves(true);
+
+        await containerHealthMonitor.recreateMissingContainers('web_testapp', registered, { abortSignal: signal });
+
+        expect(componentProvisionerStub.installComponent.firstCall.args[1].abortSignal).to.equal(signal);
+      });
+
       it('stamps the app instance identifier on the container it recreates', async () => {
         volumeServiceStub.verifyAppVolumeMount.resolves(true);
         const install = { name: registered.name, identity: registered.identity, uuid: 'u-app' };
