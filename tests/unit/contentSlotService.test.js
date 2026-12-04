@@ -1303,6 +1303,16 @@ describe('contentSlotService', () => {
         ...overrides,
       };
     }
+    // ownMessages.record as it runs: sign, keep by the caller's apply, hand back the send.
+    function recordAs(signed) {
+      const send = sinon.stub().resolves();
+      const record = sinon.stub().callsFake(async (data, { apply }) => {
+        await apply(signed);
+        return { message: signed, send };
+      });
+      record.send = send;
+      return record;
+    }
     function subDeps(overrides = {}) {
       return {
         // The standalone update reads the app off the registry: sealed spec.
@@ -1313,7 +1323,7 @@ describe('contentSlotService', () => {
         waitingTransfer: async () => null,
         isInstalledHere: async () => null,
         openEnvelope: async () => sealedPayload(),
-        broadcast: sinon.spy(),
+        record: recordAs({ signed: true }),
         take: sinon.stub().resolves({ outcome: 'stored' }),
         schedule: sinon.stub().resolves(),
         uploader: makeUploader(),
@@ -1341,7 +1351,7 @@ describe('contentSlotService', () => {
       );
       sinon.assert.calledWith(waitingTransfer, APP, OWNER);
       sinon.assert.notCalled(openEnvelope);
-      sinon.assert.notCalled(deps.broadcast);
+      sinon.assert.notCalled(deps.record);
     });
 
     it('transport-opens, processes, stores, and gossips the sealed manifest', async () => {
@@ -1349,23 +1359,34 @@ describe('contentSlotService', () => {
       const deps = subDeps();
       const out = await service.submitContentUpdate(subBody(), deps);
       expect(out.slots).to.have.property('sealed'); // at-rest sealed for gossip
-      sinon.assert.calledOnce(deps.broadcast);
-      expect(deps.broadcast.firstCall.args[0]).to.include({ type: 'fluxappcontentmanifest', appName: APP });
+      sinon.assert.calledOnce(deps.record);
+      expect(deps.record.firstCall.args[0]).to.include({ type: 'fluxappcontentmanifest', appName: APP });
+      sinon.assert.calledOnce(deps.record.send);
       expect(deps.uploader.calls[0].headers.source).to.equal('slot');
     });
 
-    it('takes the manifest with the exact signed broadcast it gossiped, for boot-sync re-serving', async () => {
+    it('keeps the manifest under the exact signed broadcast it is sent as, and sends it only once kept', async () => {
       const { service } = loadSub();
       const data = { type: 'fluxappcontentmanifest', appName: APP, manifest: { sealed: true } };
       const signed = {
         version: 1, timestamp: 7, pubKey: 'pk', signature: 's', data,
       };
-      const deps = subDeps({ broadcast: sinon.stub().resolves(signed) });
+      const deps = subDeps({ record: recordAs(signed) });
       const out = await service.submitContentUpdate(subBody(), deps);
       sinon.assert.calledOnce(deps.take);
       const [taken, opts] = deps.take.firstCall.args;
       expect(taken).to.equal(out);
       expect(opts.broadcast).to.equal(signed);
+      sinon.assert.callOrder(deps.take, deps.record.send);
+    });
+
+    it('keeps the manifest and sends nothing when this node cannot sign', async () => {
+      const { service } = loadSub();
+      const deps = subDeps({ record: sinon.stub().resolves(null) });
+      const out = await service.submitContentUpdate(subBody(), deps);
+      sinon.assert.calledOnce(deps.take);
+      expect(deps.take.firstCall.args[0]).to.equal(out);
+      expect(deps.take.firstCall.args[1]).to.deep.equal({});
     });
 
     it('signs under the listed ownership: the manifest carries the height the owner took the app, and refuses an owner with none', async () => {
@@ -1418,7 +1439,7 @@ describe('contentSlotService', () => {
       });
       const out = await service.submitContentUpdate(subBody(), deps);
       expect(out.slots).to.have.property('sealed');
-      sinon.assert.calledOnce(deps.broadcast);
+      sinon.assert.calledOnce(deps.record.send);
     });
 
     it('refuses a content update whose payload carries no FluxDrive signature over its manifest, before uploading or gossiping anything', async () => {
@@ -1428,7 +1449,7 @@ describe('contentSlotService', () => {
       const error = await service.submitContentUpdate(subBody(), deps).catch((e) => e);
       expect(error.message).to.match(/carries the owner's FluxDrive signature over its manifest \(manifestPutSig\)/);
       expect(uploader.calls).to.deep.equal([]);
-      sinon.assert.notCalled(deps.broadcast);
+      sinon.assert.notCalled(deps.record);
       sinon.assert.notCalled(deps.take);
     });
 

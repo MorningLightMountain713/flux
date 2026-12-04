@@ -75,7 +75,7 @@ describe('appSubmission tests', () => {
       '../utils/enterpriseNetwork': stubs.enterpriseNetwork,
       '../appMessaging/messageVerifier': {},
       '../appMessaging/appEventVerifier': {},
-      '../fluxCommunicationMessagesSender': {},
+      '../appMessaging/ownMessages': { record: sinon.stub().resolves(null) },
       '../verificationHelper': {},
       '../utils/peerState': { peerManager: {} },
       '../../lib/log': { warn: sinon.stub(), info: sinon.stub(), error: sinon.stub() },
@@ -1104,17 +1104,23 @@ describe('appSubmission tests', () => {
         takeManifest: sinon.stub().resolves({ outcome: 'held' }),
         backstopManifest: sinon.stub().resolves(false),
       };
-      const sender = { broadcastMessageToAll: sinon.stub().resolves({ signed: true }) };
-      appSubmission = load({ '../appLifecycle/contentSlotService': contentSlotService, '../fluxCommunicationMessagesSender': sender });
+      const send = sinon.stub().resolves();
+      const ownMessages = {
+        record: sinon.stub().callsFake(async (data, { apply }) => {
+          await apply({ signed: true });
+          return { message: { signed: true }, send };
+        }),
+      };
+      appSubmission = load({ '../appLifecycle/contentSlotService': contentSlotService, '../appMessaging/ownMessages': ownMessages });
       stubs.contentBlobService.specContentHashes.returns(new Set());
-      return { contentSlotService, sender };
+      return { contentSlotService, ownMessages, send };
     }
     const envelopeWith = (manifest) => stubs.transportHelper.openContentEnvelope.resolves(Buffer.from(JSON.stringify({
       blobs: { [HSLOT]: Buffer.from('slot-bytes').toString('base64') }, manifest, manifestPutSig: 'put-sig',
     })));
 
     it('verifies a registration\'s first manifest for the identity and owner it was given, hands FluxDrive the write naming the registration, then stores and gossips it', async () => {
-      const { contentSlotService, sender } = slotPath();
+      const { contentSlotService, ownMessages, send } = slotPath();
       const firstManifest = {
         appName: 'myapp', version: 1, timestamp: 1_700_000_000_000, slots: { s: { hash: HSLOT } },
       };
@@ -1138,14 +1144,17 @@ describe('appSubmission tests', () => {
       expect(putCtx).to.deep.equal({
         appName: 'myapp', identity: IDENTITY, version: 1, timestamp: 1_700_000_000_000, manifestPutSig: 'put-sig', pendingMessageHash: MSG,
       });
-      sinon.assert.calledOnce(sender.broadcastMessageToAll);
-      // Taken with the broadcast it was gossiped in; this node holds it until the registration applies.
+      sinon.assert.calledOnce(ownMessages.record);
+      expect(ownMessages.record.firstCall.args[0]).to.deep.equal({ type: 'fluxappcontentmanifest', appName: 'myapp', manifest: { sealed: true, version: 2 } });
+      // Held under the broadcast it is sent as, and sent only once held: this node holds
+      // it until the registration applies, and never takes a peer's relay of it.
       sinon.assert.calledOnceWithExactly(contentSlotService.takeManifest, { sealed: true, version: 2 }, { broadcast: { signed: true } });
+      sinon.assert.callOrder(contentSlotService.takeManifest, send);
       expect(out.carriedManifest).to.equal(null);
     });
 
     it('returns an update\'s manifest to ride in the update\'s message, verified for the listed owner, hands FluxDrive the write naming the update, and stores or gossips nothing', async () => {
-      const { contentSlotService, sender } = slotPath();
+      const { contentSlotService, ownMessages } = slotPath();
       stubs.appHistory.ownerships = sinon.stub().resolves([{ owner: '1id', from: 2_400_000 }]);
       envelopeWith({ appName: 'myapp', version: 2, slots: { s: { hash: HSLOT } } });
       const buyer = { name: 'myapp', owner: '1buyer', version: 9 };
@@ -1160,7 +1169,7 @@ describe('appSubmission tests', () => {
       expect(input.spec).to.equal(buyer);
       expect(out.carriedManifest).to.deep.equal({ sealed: true, version: 2 });
       expect(contentSlotService.backstopManifest.firstCall.args[2]).to.include({ identity: IDENTITY, pendingMessageHash: MSG });
-      sinon.assert.notCalled(sender.broadcastMessageToAll);
+      sinon.assert.notCalled(ownMessages.record);
       sinon.assert.notCalled(contentSlotService.takeManifest);
     });
 

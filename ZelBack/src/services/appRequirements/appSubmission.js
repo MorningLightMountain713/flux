@@ -10,7 +10,6 @@ const ingressAttestationService = require('../appMessaging/ingressAttestationSer
 const ingressCapture = require('../utils/ingressCapture');
 const registryManager = require('../appDatabase/registryManager');
 const verificationHelper = require('../verificationHelper');
-const fluxCommunicationMessagesSender = require('../fluxCommunicationMessagesSender');
 const admissionQuorum = require('../appMessaging/admissionQuorum');
 const unpaidAdmission = require('../appMessaging/unpaidAdmission');
 const placementFeasibility = require('../appPlacement/placementFeasibility');
@@ -34,6 +33,7 @@ const enterpriseNetwork = require('../utils/enterpriseNetwork');
 const signatureVerifier = require('../signatureVerifier');
 const contentSlotService = require('../appLifecycle/contentSlotService');
 const messageStore = require('../appMessaging/messageStore');
+const ownMessages = require('../appMessaging/ownMessages');
 const fluxDriveClient = require('../utils/fluxDriveClient');
 const globalState = require('../utils/globalState');
 const { assertSubmittableTimestamp } = require('../appMessaging/submittableTimestamp');
@@ -864,14 +864,16 @@ async function uploadSealedContent(spec, content, ownerSigs, {
     if (priorSpec) return { payload, blobs, carriedManifest: gossipManifest };
     // A registration's manifest is gossiped so the network holds the slots'
     // starting content alongside the spec; every node, this one included, holds
-    // it until the registration applies and judges it then. Broadcast first:
-    // broadcastMessageToAll returns the exact signed node broadcast it relayed,
-    // so the held row carries that same envelope (one signature) and is
-    // boot-sync-servable to a fresh node.
-    const signedBroadcast = await fluxCommunicationMessagesSender.broadcastMessageToAll({
-      type: 'fluxappcontentmanifest', appName: spec.name, manifest: gossipManifest,
-    });
-    await contentSlotService.takeManifest(gossipManifest, { broadcast: signedBroadcast });
+    // it until the registration applies and judges it then. The held row carries
+    // the exact signed broadcast it is sent as (one signature), so it is
+    // boot-sync-servable to a fresh node, and it is sent only once held: a peer's
+    // relay of it is this node's own message and is never taken a second time.
+    const own = await ownMessages.record(
+      { type: 'fluxappcontentmanifest', appName: spec.name, manifest: gossipManifest },
+      { apply: (signed) => contentSlotService.takeManifest(gossipManifest, { broadcast: signed }) },
+    );
+    if (own) await own.send();
+    else await contentSlotService.takeManifest(gossipManifest);
   }
 
   return { payload, blobs, carriedManifest: null };

@@ -33,6 +33,7 @@ const fluxEventBus = require('../utils/fluxEventBus');
 const { getSpec } = require('../utils/specLibs');
 const { Privilege, authOf } = require('../utils/privileges');
 const messageStore = require('../appMessaging/messageStore');
+const ownMessages = require('../appMessaging/ownMessages');
 
 const MANIFEST_GOSSIP_TYPE = 'fluxappcontentmanifest';
 
@@ -1777,7 +1778,7 @@ async function submitContentUpdate(body, deps = {}) {
     isInstalledHere = (name) => appRecords.hostedInstances().byName(name),
     openEnvelope = transportHelper.openContentEnvelope,
     processSubmission = processManifestSubmission,
-    broadcast = fluxCommunicationMessagesSender.broadcastMessageToAll,
+    record = ownMessages.record,
     take = takeManifest,
     uploader = fluxDriveClient,
     benchmark, now, verify, provider, schedule = scheduleContentApplication,
@@ -1836,10 +1837,15 @@ async function submitContentUpdate(body, deps = {}) {
     { uploader, benchmark, now, verify, provider },
   );
 
-  // Broadcast first: broadcastMessageToAll returns the exact signed node broadcast it
-  // relayed, so we keep that same envelope (one signature) for boot-sync re-serving.
-  const signedBroadcast = await broadcast({ type: MANIFEST_GOSSIP_TYPE, appName, manifest: gossipManifest });
-  await take(gossipManifest, { broadcast: signedBroadcast }, { verify, provider });
+  // Kept under the exact signed broadcast it is sent as (one signature, re-served at
+  // boot sync), and sent only once kept: a peer's relay of it is this node's own
+  // message, marked seen, and is never taken a second time.
+  const own = await record(
+    { type: MANIFEST_GOSSIP_TYPE, appName, manifest: gossipManifest },
+    { apply: (signed) => take(gossipManifest, { broadcast: signed }, { verify, provider }) },
+  );
+  if (own) await own.send();
+  else await take(gossipManifest, {}, { verify, provider });
   fluxEventBus.publish('content:contentUpdateApplied', { appName, version: ver });
 
   // Populate the FluxDrive backstop so a cold-start node with no running peer can
@@ -1851,10 +1857,11 @@ async function submitContentUpdate(body, deps = {}) {
     appName, identity, version: ver, timestamp: ts, manifestPutSig,
   }, { benchmark });
 
-  // The submitter applies locally if it runs the app — gossip doesn't loop back. Detached,
-  // the way every peer applies it: by here the submission has done all it promised (stored,
-  // broadcast, backstopped), so a local rollout problem is a warn line here as it
-  // is on any other node, not the answer to a submission that succeeded.
+  // The submitter applies locally if it runs the app: its own message is never taken
+  // back from a peer. Detached, the way every peer applies it: by here the submission
+  // has done all it promised (stored, sent, backstopped), so a local rollout problem is
+  // a warn line here as it is on any other node, not the answer to a submission that
+  // succeeded.
   const installed = await isInstalledHere(appName);
   if (installed && schedule) {
     schedule(manifest, spec).catch((error) => log.warn(`contentSlot: local apply of ${appName} v${ver} failed - ${error.message ?? error}`));

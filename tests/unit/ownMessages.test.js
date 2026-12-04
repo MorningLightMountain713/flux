@@ -81,4 +81,18 @@ describe('ownMessages', () => {
     await own.send({ excludeCapability: 'appInstallingClaims' });
     sinon.assert.calledOnceWithExactly(sendToAll, JSON.stringify(signedOf(removal)), { excludeCapability: 'appInstallingClaims' });
   });
+
+  it('keeps a message by the apply its caller names, marked seen before it is kept', async () => {
+    const manifest = { type: 'fluxappcontentmanifest', appName: 'app', manifest: { version: 2 } };
+    const keep = sinon.stub().callsFake(async () => { order.push('keep'); });
+
+    const own = await ownMessages.record(manifest, { apply: keep });
+
+    expect(order).to.deep.equal(['sign', 'seen', 'keep']);
+    sinon.assert.calledOnceWithExactly(keep, signedOf(manifest));
+    sinon.assert.notCalled(apply);
+    expect(seen.has(hash(manifest))).to.equal(true);
+    await own.send();
+    sinon.assert.calledOnce(sendToAll);
+  });
 });
