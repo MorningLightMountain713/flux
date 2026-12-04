@@ -588,9 +588,8 @@ export async function waitForReconcileActuated(node, identifier, action, timeout
 
 // The first pass that writes a newly installed g:/r:/s: component's folder: from
 // it the sync layer has taken the component on, its folder created to receive.
-// The folder is the identifier for an app registered on v9, and keeps its 8.x
-// name (flux<component>_<app name>) for one registered before: the node's own
-// registration row says which, so the name is read from it once the row exists.
+// The folder is the one the node recorded for the component (flux-spec's
+// InstanceResources), read once the install has recorded it.
 export async function waitForFolderTakenOn(node, identifier, timeout = 60000, opts) {
   const deadline = Date.now() + timeout;
   let folder = null;
@@ -598,7 +597,7 @@ export async function waitForFolderTakenOn(node, identifier, timeout = 60000, op
     // eslint-disable-next-line no-await-in-loop
     folder = await dbClient(node.num).componentFolderId(identifier);
     if (folder) break;
-    if (Date.now() >= deadline) throw new Error(`waitForFolderTakenOn: node ${node.num} holds no registration naming ${identifier}`);
+    if (Date.now() >= deadline) throw new Error(`waitForFolderTakenOn: node ${node.num} recorded no folder for ${identifier}`);
     // eslint-disable-next-line no-await-in-loop
     await new Promise((resolve) => { setTimeout(resolve, 500); });
   }

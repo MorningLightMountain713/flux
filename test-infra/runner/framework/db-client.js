@@ -1,6 +1,6 @@
 import { MongoClient } from 'mongodb';
 import {
-  AppMessages, AppRegistry, PAYMENT_WINDOW_MS, POOL_FIELDS, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter, toMongoUpdate,
+  AppMessages, AppRegistry, InstanceResourceStore, PAYMENT_WINDOW_MS, POOL_FIELDS, RegisteredSpec, REGISTRY_DERIVED_FIELDS, StorageProvider, toMongoFilter, toMongoUpdate,
 } from '@runonflux/flux-spec-backend';
 import { Chain } from '@runonflux/flux-spec';
 import { getSubnetConfig } from './subnet-config.js';
@@ -35,18 +35,21 @@ export async function closeDb() {
   }
 }
 
-// The app messages a v9 node holds, read and written through flux-spec's AppMessages
-// as the node's own store does, so a seeded record has the node's shape.
-class AppMessagesCollection extends StorageProvider {
+// One flux-spec store over the node's collection for it, read and written as the
+// node's own store does, so what a suite seeds or reads has the node's shape.
+class StoreCollection extends StorageProvider {
+  #store;
+
   #collection;
 
-  constructor(collection) {
+  constructor(store, collection) {
     super();
+    this.#store = store;
     this.#collection = collection;
   }
 
   #of(store) {
-    if (store !== AppMessages.STORE) throw new Error(`AppMessagesCollection: no store ${store}`);
+    if (store !== this.#store) throw new Error(`StoreCollection(${this.#store}): no store ${store}`);
     return this.#collection;
   }
 
@@ -448,21 +451,18 @@ export function dbClient(nodeNum) {
       return app.version < 9 ? componentName : null;
     },
 
-    // The syncthing folder id of the component a container identifier names
-    // (`<component key>_<identity>[_<replica>]`), from this node's registration row
-    // for that identity: the 8.x name for an app registered before v9, the
-    // identifier for a v9 registration. Null while the node holds no such row.
+    // flux-spec's InstanceResourceStore over what this node recorded it created for
+    // each instance it hosts, under the names it created it with.
+    async instanceResourceStore() {
+      const collection = (await db('appsLocal')).collection('zelappsinstanceresources');
+      return new InstanceResourceStore(new StoreCollection(InstanceResourceStore.STORE, collection));
+    },
+
+    // The syncthing folder id this node recorded for the component a container
+    // identifier names. Null while it has recorded none for it.
     async componentFolderId(identifier) {
-      const [key, identity, replica = null] = identifier.split('_');
-      const globalDb = await db('appsGlobal');
-      const app = await globalDb.collection('zelappsinformation')
-        .findOne({ identity }, { projection: { _id: 0, name: 1 } });
-      if (!app) return null;
-      const registrationVersion = await this.registrationVersion(app.name);
-      if (registrationVersion === null) return null;
-      if (registrationVersion >= 9) return identifier;
-      const base = `flux${key}_${app.name}`;
-      return replica != null ? `${base}_${replica}` : base;
+      const resources = await (await this.instanceResourceStore()).byIdentifier(identifier);
+      return resources?.blockOf(identifier)?.syncFolder?.id ?? null;
     },
 
     // The container identifier of one component, `<component key>_<identity>[_<replica>]`,
@@ -576,7 +576,7 @@ export function dbClient(nodeNum) {
 
     // flux-spec's AppMessages over this node's message records.
     async appMessageStore() {
-      return new AppMessages(new AppMessagesCollection(await this.messages()));
+      return new AppMessages(new StoreCollection(AppMessages.STORE, await this.messages()));
     },
 
     // A release before v9 keeps the unpaid messages it holds in a collection of
