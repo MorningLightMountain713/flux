@@ -6,7 +6,10 @@
 // them, because the ordering - guard first, cache second - is the whole point
 // and a direct call to the guard cannot show it.
 
+const http = require('node:http');
+const { once } = require('node:events');
 const { expect } = require('chai');
+const sinon = require('sinon');
 const express = require('express');
 const request = require('supertest');
 const apicache = require('apicache');
@@ -16,8 +19,16 @@ const {
   answerDaemonUnavailable,
   asyncRoute,
   isDaemonUnavailable,
+  limitConcurrent,
   rejectQueryParameters,
+  requireDatabase,
 } = require('../../ZelBack/src/services/utils/routeGuards');
+const dbHelper = require('../../ZelBack/src/services/dbHelper');
+
+async function closeServer(server) {
+  server.close();
+  await once(server, 'close');
+}
 
 describe('routeGuards', () => {
   describe('rejectQueryParameters', () => {
@@ -241,6 +252,246 @@ describe('routeGuards', () => {
 
       expect(res.status).to.equal(200);
       expect(res.body).to.deep.equal({ ok: true });
+    });
+  });
+  describe('requireDatabase', () => {
+    let app;
+    let server;
+    let handlerCalls;
+    let connection;
+
+    beforeEach(() => {
+      clearApiCache();
+      connection = null;
+      sinon.stub(dbHelper, 'databaseConnection').callsFake(() => connection);
+      handlerCalls = 0;
+      app = express();
+      app.get('/flux/info', requireDatabase, apicache.middleware('60 seconds'), (req, res) => {
+        handlerCalls += 1;
+        res.json({ status: 'success', data: {} });
+      });
+    });
+
+    afterEach(async () => {
+      sinon.restore();
+      clearApiCache();
+      if (server) { await closeServer(server); server = null; }
+    });
+
+    const get = () => {
+      if (!server) server = app.listen(0);
+      return request(server).get('/flux/info');
+    };
+
+    it('refuses before the database is connected, and says when to come back', async () => {
+      const res = await get();
+      expect(res.status).to.equal(503);
+      expect(res.headers['retry-after']).to.equal('15');
+      expect(res.body.data.name).to.equal('ServiceUnavailable');
+      expect(res.body.data.message).to.match(/database/i);
+      expect(handlerCalls).to.equal(0);
+    });
+
+    it('answers from the handler once connected, not from a remembered refusal', async () => {
+      await get();
+      connection = { db: () => ({}) };
+      const res = await get();
+      expect(res.status).to.equal(200);
+      expect(handlerCalls).to.equal(1);
+    });
+  });
+
+  describe('limitConcurrent', () => {
+    let server;
+    let url;
+    let held;
+
+    function withoutHash(req) {
+      return !req.params.hash;
+    }
+
+    // The handler holds every request it takes open until the test answers it,
+    // as a long read holds its place.
+    beforeEach(async () => {
+      held = [];
+      const app = express();
+      app.get('/read/:hash?', limitConcurrent(2, 'Busy reading', { limited: withoutHash }), (req, res) => {
+        held.push(res);
+      });
+      server = http.createServer(app);
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      url = `http://127.0.0.1:${server.address().port}`;
+    });
+
+    afterEach(async () => {
+      server.closeAllConnections();
+      await closeServer(server);
+    });
+
+    /** Starts a GET, returning the client request; its answer is `answered`. */
+    function open(path) {
+      const req = http.get(`${url}${path}`);
+      req.answered = new Promise((resolve, reject) => {
+        req.on('response', function readBody(res) {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => { body += chunk; });
+          res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+        });
+        req.on('error', reject);
+      });
+      req.on('error', () => {});
+      return req;
+    }
+
+    async function untilHeld(count) {
+      const deadline = Date.now() + 1000;
+      while (held.length < count && Date.now() < deadline) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setTimeout(resolve, 5); });
+      }
+      expect(held).to.have.lengthOf(count);
+    }
+
+    it('admits as many requests at once as its limit', async () => {
+      open('/read');
+      open('/read');
+      await untilHeld(2);
+    });
+
+    it('refuses one more with a 503, the error envelope and when to come back', async () => {
+      open('/read');
+      open('/read');
+      await untilHeld(2);
+
+      const refused = await open('/read').answered;
+
+      expect(refused.status).to.equal(503);
+      expect(refused.headers['retry-after']).to.equal('10');
+      expect(JSON.parse(refused.body)).to.deep.equal({
+        status: 'error',
+        data: { code: 503, name: 'ServiceUnavailable', message: 'Busy reading' },
+      });
+      expect(held).to.have.lengthOf(2);
+    });
+
+    it('admits another once an answer has finished', async () => {
+      const first = open('/read');
+      open('/read');
+      await untilHeld(2);
+
+      held[0].json({ status: 'success' });
+      await first.answered;
+      open('/read');
+
+      await untilHeld(3);
+    });
+
+    it('admits another once a client has gone without its answer', async () => {
+      const first = open('/read');
+      open('/read');
+      await untilHeld(2);
+
+      const closed = once(held[0], 'close');
+      first.destroy();
+      await closed;
+      open('/read');
+
+      await untilHeld(3);
+    });
+
+    it('lets a request it does not limit straight through, however many it is holding', async () => {
+      open('/read');
+      open('/read');
+      await untilHeld(2);
+
+      open('/read/abc');
+
+      await untilHeld(3);
+    });
+  });
+
+  describe('limitConcurrent with a limit per caller', () => {
+    let server;
+    let url;
+    let held;
+
+    // Two places, one per caller address; the handler holds each request open
+    // until the test closes it.
+    beforeEach(async () => {
+      held = [];
+      const app = express();
+      app.get('/read', limitConcurrent(2, 'Busy reading', { perCaller: 1 }), (req, res) => {
+        held.push(res);
+      });
+      server = http.createServer(app);
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      url = `http://127.0.0.1:${server.address().port}`;
+    });
+
+    afterEach(async () => {
+      server.closeAllConnections();
+      await closeServer(server);
+    });
+
+    /** Starts a GET from `from` (any 127.0.0.x reaches the server); its answer is `answered`. */
+    function openFrom(from) {
+      const req = http.get(`${url}/read`, { localAddress: from });
+      req.answered = new Promise((resolve, reject) => {
+        req.on('response', function readBody(res) {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => { body += chunk; });
+          res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+        });
+        req.on('error', reject);
+      });
+      req.on('error', () => {});
+      return req;
+    }
+
+    async function untilHeld(count) {
+      const deadline = Date.now() + 1000;
+      while (held.length < count && Date.now() < deadline) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setTimeout(resolve, 5); });
+      }
+      expect(held).to.have.lengthOf(count);
+    }
+
+    it('refuses a caller a second place while it holds one, with a 503 and when to come back', async () => {
+      openFrom('127.0.0.1');
+      await untilHeld(1);
+
+      const refused = await openFrom('127.0.0.1').answered;
+
+      expect(refused.status).to.equal(503);
+      expect(refused.headers['retry-after']).to.equal('10');
+      expect(JSON.parse(refused.body).data.message).to.equal('Busy reading for one caller');
+      expect(held).to.have.lengthOf(1);
+    });
+
+    it('admits another caller beside it', async () => {
+      openFrom('127.0.0.1');
+      await untilHeld(1);
+
+      openFrom('127.0.0.2');
+
+      await untilHeld(2);
+    });
+
+    it('admits the caller again once its place has closed', async () => {
+      const first = openFrom('127.0.0.1');
+      await untilHeld(1);
+
+      const closed = once(held[0], 'close');
+      first.destroy();
+      await closed;
+      openFrom('127.0.0.1');
+
+      await untilHeld(2);
     });
   });
 });
