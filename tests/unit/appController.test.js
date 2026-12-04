@@ -585,6 +585,26 @@ describe('appController tests', () => {
       expect(result.status).to.equal('success');
       expect(result.data.message).to.include('global start');
     });
+
+    // A global command's share for this node runs here, in process, as the
+    // same route asked locally.
+    const runShareHere = async (route) => {
+      const fanOut = sinon.stub(globalCommand, 'executeAppGlobalCommand');
+      await route({ inputs: { appname: 'TestApp', global: true }, headers: { zelidauth: 'test-auth' } }, { json: sinon.fake() });
+      const runHere = fanOut.firstCall.args[4];
+      expect(runHere, 'the fan-out was handed this node\'s share').to.be.a('function');
+      await runHere();
+    };
+
+    it('a global start clears the operator lock here', async () => {
+      verificationHelperStub.resolves(true);
+      installedHolds(await flatApp('TestApp'));
+
+      await runShareHere(appController.appStart);
+
+      sinon.assert.calledWithMatch(setOperatorStopped, sinon.match.string, false);
+      sinon.assert.neverCalledWithMatch(setOperatorStopped, sinon.match.string, true);
+    });
   });
 
   describe('appStop tests', () => {
@@ -593,6 +613,25 @@ describe('appController tests', () => {
     beforeEach(() => {
       enqueueComponent = stubApplyIntent();
       setOperatorStopped = sinon.stub(appsRuntimeState, 'setOperatorStopped').resolves();
+    });
+
+    // A global command's share for this node runs here, in process, as the
+    // same route asked locally.
+    const runShareHere = async (route) => {
+      const fanOut = sinon.stub(globalCommand, 'executeAppGlobalCommand');
+      await route({ inputs: { appname: 'TestApp', global: true }, headers: { zelidauth: 'test-auth' } }, { json: sinon.fake() });
+      const runHere = fanOut.firstCall.args[4];
+      expect(runHere, 'the fan-out was handed this node\'s share').to.be.a('function');
+      await runHere();
+    };
+
+    it('a global stop takes the operator lock here', async () => {
+      verificationHelperStub.resolves(true);
+      installedHolds(await flatApp('TestApp'));
+
+      await runShareHere(appController.appStop);
+
+      sinon.assert.calledWithMatch(setOperatorStopped, sinon.match.string, true);
     });
 
     it('sets the operator stop lock and enqueues the reconciler (no direct docker stop)', async () => {
@@ -759,6 +798,38 @@ describe('appController tests', () => {
       setOperatorStopped = sinon.stub(appsRuntimeState, 'setOperatorStopped').resolves();
       requestRestart = sinon.stub(appsRuntimeState, 'requestRestart').resolves();
       isOperatorStopped = sinon.stub(appsRuntimeState, 'isOperatorStopped').resolves(false);
+    });
+
+    // A global command's share for this node runs here, in process, as the
+    // same route asked locally.
+    const runShareHere = async (route) => {
+      const fanOut = sinon.stub(globalCommand, 'executeAppGlobalCommand');
+      await route({ inputs: { appname: 'TestApp', global: true }, headers: { zelidauth: 'test-auth' } }, { json: sinon.fake() });
+      const runHere = fanOut.firstCall.args[4];
+      expect(runHere, 'the fan-out was handed this node\'s share').to.be.a('function');
+      await runHere();
+    };
+
+    it('a global restart raises the restart generation here', async () => {
+      verificationHelperStub.resolves(true);
+      installedHolds(await flatApp('TestApp'));
+
+      await runShareHere(appController.appRestart);
+
+      sinon.assert.calledWith(requestRestart, 'TestApp');
+    });
+
+    // Only a start accepts the data a restore left half-replaced.
+    it('keeps the record of a restore that did not finish: a restart accepts nothing', async () => {
+      verificationHelperStub.resolves(true);
+      installedHolds(await flatApp('TestApp'));
+      sinon.stub(appsRuntimeState, 'isRestoreUnfinished').resolves(true);
+      const setRestoreUnfinished = sinon.stub(appsRuntimeState, 'setRestoreUnfinished').resolves();
+
+      await appController.appRestart({ inputs: { appname: 'TestApp' }, headers: {} }, { json: sinon.fake() });
+
+      sinon.assert.calledWith(requestRestart, 'TestApp');
+      sinon.assert.notCalled(setRestoreUnfinished);
     });
 
     // Another instance's restore asks this one to read the data it replaced.
