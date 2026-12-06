@@ -40,7 +40,7 @@
  * ones it makes.
  */
 import {
-  describe, it, before, after, afterEach,
+  describe, it, before, afterEach,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -50,6 +50,7 @@ import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { fluxTeamKey } from '../framework/keys.js';
 import { hold, release, releaseAll } from '../framework/packet-hold.js';
 import { authenticate } from '../auth.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const API_PORT = 16127;
 const RING_PASS = 'ringReconciler:beforePass';
@@ -177,8 +178,7 @@ describe('a crossing dial keeps the connection the pair\'s owner dialed', functi
     }
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

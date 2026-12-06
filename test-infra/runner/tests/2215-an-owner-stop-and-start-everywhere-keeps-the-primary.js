@@ -1,6 +1,6 @@
 // fleet: 4
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer, isAppContainerRunning, crashFluxos, releaseFluxos, componentIdentifier } from '../framework/container.js';
@@ -18,6 +18,7 @@ import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // An owner stops a single-writer (g:) app on every node at once and starts it
 // on every node at once - the global stop and start the owner's tools send.
@@ -183,8 +184,7 @@ describe('an owner stop and start everywhere keeps the primary', function () {
     });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

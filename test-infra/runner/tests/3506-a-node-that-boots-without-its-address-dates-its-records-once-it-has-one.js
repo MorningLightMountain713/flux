@@ -16,7 +16,7 @@
  * registration door opens, and the registration goes in at its middle.
  */
 import { fileURLToPath } from 'node:url';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -29,6 +29,7 @@ import { setBenchmarkUnresolved } from '../framework/daemon-control.js';
 import { socketAddr } from '../framework/state-events.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { upgradeBase } from '../framework/upgrade-base.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const { tag: BASE_TAG } = upgradeBase(fileURLToPath(import.meta.url));
 const UPGRADED = 0;
@@ -113,8 +114,7 @@ describe('a node that boots without its address dates its records once it has on
     expect(releasedSince, 'fixture: the released node announced the app').to.be.a('number');
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     if (address) await setBenchmarkUnresolved(address, false).catch(() => {});
     await env?.teardown();
   });

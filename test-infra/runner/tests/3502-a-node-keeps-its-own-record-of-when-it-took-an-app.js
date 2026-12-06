@@ -10,7 +10,7 @@
  *
  * One instance, pinned to the middle of a three-node ring.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -23,6 +23,7 @@ import { waitFor, assertNoEvent, waitForAppRemoved } from '../framework/wait.js'
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const HOLDER = 1;
 const OTHERS = [0, 2];
@@ -98,8 +99,7 @@ describe('a node keeps its own record of when it took an app', function () {
     auth = await authenticate(holder.url, appOwnerKey());
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

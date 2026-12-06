@@ -1,6 +1,6 @@
 // fleet: 7
 import {
-  describe, it, before, after,
+  describe, it, before,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -18,6 +18,7 @@ import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { PRODUCTION } from '../framework/coupled-knobs.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The node list and the chain's record of moves decide where a node's apps stand,
 // and every peer reads the same two.
@@ -191,8 +192,7 @@ describe('a moved or departed node loses its rows on the chain\'s terms', functi
     }));
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await Promise.all(cuts.map(({ container, ips }) => unblockPeerAccess(container, ips, API_PORT).catch(() => {})));
     await Promise.all(held.map(([i, socket]) => client(i).releaseCheckpoint(BEFORE_RECONCILE, socket).catch(() => {})));
     await Promise.all(dropped.map((ip) => Promise.all([restoreToNodeList(ip).catch(() => {}), clearNodeStatus(ip).catch(() => {})])));

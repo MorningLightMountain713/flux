@@ -1,5 +1,5 @@
 // fleet: 4
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -9,6 +9,7 @@ import { queueAppTx } from '../framework/daemon-control.js';
 import { dbClient } from '../framework/db-client.js';
 import { confirmTwoUpdatesInOneBlock } from '../framework/same-block-updates.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A node's payment records carry each transaction's position in its block, as
 // the explorer meets them. A node whose records carry none - records made
@@ -37,8 +38,7 @@ describe('payment positions a node never recorded are recovered from the chain a
     db = dbClient(NODE + 1);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

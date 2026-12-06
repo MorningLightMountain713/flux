@@ -11,7 +11,7 @@
  * decision the chain outran, a removal still running - and checks the turn did not move with it.
  */
 import { readFileSync } from 'node:fs';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { dbClient } from '../framework/db-client.js';
 import {
@@ -27,6 +27,7 @@ import {
 } from '../framework/residential-fleet.js';
 import { keysOf, turnOf } from '../framework/handback-turns.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const FLEET = [1, 2, 3, 4, 5];
 const HOLDERS = keysOf(FLEET);
@@ -76,8 +77,7 @@ describe('handback turns are the same on every node', function () {
     env = await bootResidentialFleet(this);
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await Promise.all((env?.clients ?? []).map((client) => client.releaseAllCheckpoints().catch(() => {})));
     await clearSystemSecure().catch(() => {});
     await stopTicker().catch(() => {});

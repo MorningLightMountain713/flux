@@ -1,5 +1,5 @@
 // fleet: 8
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { fluxTeamKey } from '../framework/keys.js';
@@ -7,6 +7,7 @@ import { authenticate } from '../auth.js';
 import { dbClient } from '../framework/db-client.js';
 import { waitForDaemonReady, waitFor } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A node decides two things from the device its internet traffic leaves by:
 // whether it holds a static address (a public address on that device), and
@@ -143,8 +144,7 @@ describe('The device a node reaches the internet by', function () {
     }));
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

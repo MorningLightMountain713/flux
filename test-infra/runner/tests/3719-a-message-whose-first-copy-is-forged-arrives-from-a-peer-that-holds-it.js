@@ -12,7 +12,7 @@
  * so its copy fails verification.
  */
 import {
-  describe, it, before, after,
+  describe, it, before,
 } from 'mocha';
 import { expect } from 'chai';
 import objectHash from 'object-hash';
@@ -22,6 +22,7 @@ import { waitFor } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import { nodeKey } from '../framework/keys.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const SUBJECT = 0;
 const CREATOR = 1;
@@ -93,8 +94,7 @@ describe('a message whose first copy is forged arrives from a peer that holds it
     });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
