@@ -975,6 +975,15 @@ async function removeHolding(appName, options, op, onPrelude, inFlight = null) {
         await appsRuntimeState.setCondemned(c.identifier, true, { force: forceKill });
       }
     }
+    // From the commit the app's router ports are wanted no more, so a mapping
+    // waiting its turn asks for none of them; the teardown removes what is mapped.
+    // eslint-disable-next-line no-restricted-syntax
+    for (const target of targets) {
+      // eslint-disable-next-line no-restricted-syntax
+      for (const c of target.components) {
+        (c.hostPorts || []).filter(({ opened }) => opened.includes('upnp')).forEach(({ port }) => portReconciler.unwant(port));
+      }
+    }
     // On an operator (foreground non-force) removal of an app still pinned to this node, clear
     // its spawn-throttle so the spawner reinstalls promptly instead of waiting out the ~12h
     // throttle (see clearSpawnThrottleForPinnedReinstall for the gating rationale).

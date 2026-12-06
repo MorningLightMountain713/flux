@@ -644,6 +644,20 @@ describe('portReconciler tests', () => {
       expect([...portReconciler.pendingRemovals.keys()].sort()).to.deep.equal(['777/TCP', '777/UDP']);
     });
 
+    it('maps nothing on a refresh of a port no longer wanted, and removes it on its release', async () => {
+      await portReconciler.want(779, 'Flux_App_web');
+      createMappingStub.resetHistory();
+      portReconciler.unwant(779);
+
+      const result = await portReconciler.keep(779);
+
+      expect(result.released).to.equal(true);
+      sinon.assert.notCalled(createMappingStub);
+      removeMappingStub.resetHistory();
+      expect(await portReconciler.release(779, 'Flux_App_web')).to.equal(true);
+      sinon.assert.calledTwice(removeMappingStub);
+    });
+
     it('refreshes a released port once it is mapped again', async () => {
       await portReconciler.want(778, 'Flux_App_web');
       removeMappingStub.rejects(refused());

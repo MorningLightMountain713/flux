@@ -438,6 +438,17 @@ function desiredAppPorts() {
 }
 
 /**
+ * Stops wanting a port an installation wanted, asking the router nothing: a keep
+ * from here maps nothing, and the release that follows removes what was mapped.
+ * A port a test holds is left to its holder.
+ * @param {number|string} port
+ */
+function unwant(port) {
+  const current = wanted.get(+port);
+  if (current && current.holder === null) wanted.delete(+port);
+}
+
+/**
  * Releases a port and removes what this node mapped of it.
  * @param {number|string} port
  * @param {string} [description] the mapping's description, for the log
@@ -496,6 +507,7 @@ module.exports = {
   declare,
   keep,
   release,
+  unwant,
   hold,
   holds,
   isWanted,

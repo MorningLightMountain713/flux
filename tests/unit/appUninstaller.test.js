@@ -175,7 +175,7 @@ describe('appUninstaller tests', () => {
       getFluxNodePublicKey: sinon.stub().resolves('nodepubkey'),
     };
     upnpServiceStub = { isUPNP: sinon.stub().returns(false) };
-    portReconcilerStub = { release: sinon.stub().resolves() };
+    portReconcilerStub = { release: sinon.stub().resolves(), unwant: sinon.stub() };
     syncthingMonitorHelpersStub = { removeSyncthingFolder: sinon.stub().resolves() };
 
     runCommandStub = sinon.stub().resolves({ error: null, stdout: '', stderr: '' });
@@ -1293,6 +1293,30 @@ describe('appUninstaller tests', () => {
 
       expect(installedStub.markOwed.getCalls().map((c) => c.args.slice(0, 2))).to.deep.equal([['pinnedapp', 's1'], ['pinnedapp', 's2']]);
       sinon.assert.notCalled(installedStub.byReplica);
+    });
+
+    it('wants none of the app\'s router ports from the commit, before its teardown releases them', async () => {
+      hosting(spec);
+      instanceResourcesStub.byInstance.resolves(resourcesOf({
+        [`c${'w'.repeat(52)}`]: {
+          identifier: 'web_pinnedapp',
+          image: { reference: 'img', digest: null },
+          hostPorts: [{ port: 31_001, opened: ['upnp'] }, { port: 31_002, opened: ['ufw'] }],
+          volume: null,
+          mountSources: [],
+          syncFolder: null,
+          aliases: [],
+          mesh: null,
+          tls: null,
+        },
+      }));
+
+      await appUninstaller.uninstallApplication('pinnedapp', { forceKill: true, background: true });
+
+      sinon.assert.calledOnceWithExactly(portReconcilerStub.unwant, 31_001);
+      if (portReconcilerStub.release.called) {
+        expect(portReconcilerStub.unwant.calledBefore(portReconcilerStub.release), 'unwanted before the release').to.equal(true);
+      }
     });
 
     it('a replica-named removal marks only that instance owed', async () => {
