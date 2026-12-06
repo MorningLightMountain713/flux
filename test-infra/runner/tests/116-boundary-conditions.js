@@ -22,7 +22,12 @@ describe('Boundary: peer thresholds', function () {
 
   before(async function () {
     this.timeout(180000);
-    env = await createTestEnv({ hookCtx: this, nodes: 3, tickerAutostart: false });
+    env = await createTestEnv({
+      hookCtx: this,
+      nodes: 3,
+      tickerAutostart: false,
+      configOverrides: { fluxapps: { appSyncPeerThreshold: 2, appSyncDegradedThreshold: 1 } },
+    });
     await Promise.all(env.clients.map((c) => waitForDaemonReady(c)));
     await Promise.all(env.clients.map((c) => waitForNodeStatus(c, (d) => d.confirmed === true, 30000)));
     await env.startDiscovery();
