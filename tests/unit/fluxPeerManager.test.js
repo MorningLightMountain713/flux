@@ -1024,6 +1024,22 @@ describe('FluxPeerManager tests', () => {
       capabilities.resetForTests();
     });
 
+    it('holds peersAboveFloor up from the start when the threshold asks for no peers', () => {
+      capabilities.resetForTests();
+      const { get } = config;
+      sinon.stub(config, 'get').callsFake((key) => ({
+        'fluxapps.appSyncPeerThreshold': 0, 'fluxapps.appSyncDegradedThreshold': 0,
+      }[key] ?? get.call(config, key)));
+      try {
+        const peerless = new FluxPeerManager();
+        expect(peerless.isAboveThreshold()).to.equal(true);
+        expect(capabilities.isUp('peersAboveFloor')).to.equal(true);
+      } finally {
+        config.get.restore();
+        capabilities.resetForTests();
+      }
+    });
+
     it('emits neither edge while the count moves inside the hysteresis band', () => {
       const up = [];
       const down = [];

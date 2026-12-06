@@ -216,6 +216,9 @@ class FluxPeerManager extends EventEmitter {
     this.#syncDegradedThreshold = config.get('fluxapps.appSyncDegradedThreshold');
     // A threshold of zero asks for no peers, so it holds before the first.
     this.#aboveThreshold = this.#syncPeerThreshold === 0;
+    if (this.#aboveThreshold) {
+      capabilities.claim('peersAboveFloor', 'FluxPeerManager').raise('no peers asked for, threshold 0');
+    }
 
     /**
      * Hash message handlers — set by fluxCommunication.js to break circular dependency.
