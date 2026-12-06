@@ -196,7 +196,7 @@ async function quoteFrom(env, message, indices) {
 /**
  * A node on a release resolves its recorded payments against its pending messages
  * when asked; it is asked once its scan holds the paying block, and this returns
- * once it has stored the specification.
+ * once its store holds the specification.
  * @param {object} env
  * @param {object} app
  * @param {number} i
@@ -209,14 +209,16 @@ async function resolvedFromScan(env, app, i, paidIn) {
   await waitFor(async () => (await dbClient(i + 1).explorerHeight()) >= paidIn, {
     timeout: STORED_WAIT_MS, interval: 1000, label: `node ${i} has scanned block ${paidIn}, which pays for ${name}`,
   });
-  const mark = client.getLastEventId();
   const auth = await authenticate(client.url, fluxTeamKey());
   const asked = await client.getAuthed('/apps/checkhashes', auth.zelidauth);
   if (asked?.status !== 'success') {
     throw new Error(`node ${i} refused to resolve its app payments: ${JSON.stringify(asked)}`);
   }
+  // Read from the store: the scan that reached the block may have stored it already.
   try {
-    await client.waitForEvent('app:specStored', (d) => d.name === name && d.hash === app.hash, STORED_WAIT_MS, { afterId: mark });
+    await waitFor(async () => (await dbClient(i + 1).releasedGlobalAppSpec(name))?.hash === app.hash, {
+      timeout: STORED_WAIT_MS, interval: 1000, label: `node ${i} holds ${name} (${app.hash})`,
+    });
   } catch (error) {
     throw new Error(`node ${i} did not store ${name} (${app.hash}) from its payment in block ${paidIn}: ${error.message}`);
   }

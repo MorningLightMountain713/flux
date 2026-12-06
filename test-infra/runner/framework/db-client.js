@@ -936,6 +936,13 @@ export function dbClient(nodeNum) {
       return stored;
     },
 
+    // The specification row a node on a release before v9 holds for one app, which
+    // it keys by name alone.
+    async releasedGlobalAppSpec(name) {
+      const globalDb = await db('appsGlobal');
+      return globalDb.collection('zelappsinformation').findOne({ name }, { projection: { _id: 0 } });
+    },
+
     async globalAppSpecs() {
       const globalDb = await db('appsGlobal');
       return globalDb.collection('zelappsinformation').find({}, {
