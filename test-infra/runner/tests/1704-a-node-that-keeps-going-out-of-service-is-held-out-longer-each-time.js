@@ -179,8 +179,11 @@ describe('a node that keeps going out of service is held out longer each time', 
   it('is back in service once its router recovers from a second episode in the window', async function () {
     this.timeout(OUT_WITHIN_MS + BACK_WITHIN_MS + 120000);
     const episode = await routerRefusesUntilOutOfService();
-    secondHeight = firstHeight + QUARANTINE_BLOCKS;
-    expect(episode.episodeHeights).to.deep.equal([firstHeight, secondHeight]);
+    // Recorded at the height the node read as it went out, at least the quarantine on.
+    secondHeight = episode.episodeHeights[1];
+    expect(episode.episodeHeights).to.have.lengthOf(2);
+    expect(episode.episodeHeights[0]).to.equal(firstHeight);
+    expect(secondHeight).to.be.at.least(firstHeight + QUARANTINE_BLOCKS);
     expect(episode.dosHold).to.equal(null);
 
     const mark = node().getLastEventId();
