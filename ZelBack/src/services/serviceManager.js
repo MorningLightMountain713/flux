@@ -418,9 +418,9 @@ async function startDependencies() {
 }
 
 // Whether fluxd keeps the address index, read once fluxd is reached. Without it
-// the node serves its API holding the DOS, the hold removes its apps, and the
-// network owner, which places app payments in chain order from the index and
-// bootstraps the explorer from it, does not start.
+// the node serves its API holding the DOS, the hold removes its apps, and
+// neither the explorer, which bootstraps from the index, nor the network owner,
+// which places app payments in chain order from it, starts.
 let addressIndexed = false;
 
 /**
@@ -577,12 +577,14 @@ async function startFluxFunctions() {
       }),
       runOwner('chain state', async () => {
         // The rewind reads the collections the local database's migrations move.
-        await capabilities.whenUp('localDbPrepared', { for: 'chainStateConsistent' });
+        await capabilities.whenUp(['localDbPrepared', 'daemonReachable'], { for: 'chainStateConsistent' });
         // Not awaited: it rewinds and builds the histories at once, then scans once
         // the daemon is synced. Safe to leave unhandled: initiateBlockProcessor does
         // not reject.
-        explorerService.initiateBlockProcessor({ deepRestore: true });
-        log.info('Flux Block Processing Service started');
+        if (addressIndexed) {
+          explorerService.initiateBlockProcessor({ deepRestore: true });
+          log.info('Flux Block Processing Service started');
+        }
         // Decides stored app messages whenever chain state is consistent,
         // derives the app registry from the decisions, and sweeps the pool as
         // the scan moves. The collections are prepared with the local database.
