@@ -275,7 +275,8 @@ export async function deliverToFleet(env, app) {
   await handOver();
   const name = app.permanentMessage.appSpecifications.name;
   try {
-    await waitFor(async () => (await Promise.all(online.map((i) => dbClient(i + 1).globalAppSpec(name))))
+    const held = (i) => (onThisBuild(env, i) ? dbClient(i + 1).globalAppSpec(name) : dbClient(i + 1).releasedGlobalAppSpec(name));
+    await waitFor(async () => (await Promise.all(online.map(held)))
       .every((row) => row?.hash === app.hash), { timeout: STORED_WAIT_MS * 2, interval: 2000, label: `every running node holds ${name}` });
   } catch (error) {
     throw new Error(`${error.message}: the fleet did not store ${name} (${app.hash}) from its payment in a block`);

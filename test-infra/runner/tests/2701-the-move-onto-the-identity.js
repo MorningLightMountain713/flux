@@ -5,8 +5,8 @@ import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
-import { buildAppSpec, registerAndConfirm } from '../framework/app-helper.js';
-import { nodeKey } from '../framework/keys.js';
+import { buildSeedableApp } from '../framework/seed-helper.js';
+import { deliverToFleet } from '../framework/app-delivery.js';
 import {
   waitFor, waitForBootSettled, waitForInstallSettled,
 } from '../framework/wait.js';
@@ -72,14 +72,10 @@ describe('the move onto the identity at the first start of the new code', functi
     });
     await bootAndPeer(env);
     node = env.clients[0];
-    const registrar = env.clients[1];
     db = dbClient(node.num);
-    // A submission is broadcast only once the node can sign as itself, which its
-    // orchestrator's READY requires; one sent before that is signed by nobody and
-    // sent nowhere, and the door answers that the network could not be reached.
-    await registrar.waitForEvent('orchestrator:stateChanged', (d) => d.to === 'READY', 300000);
 
-    const spec = buildAppSpec({
+    const built = await buildSeedableApp({
+      env,
       name: appName,
       compose: [{
         name: COMPONENT,
@@ -98,9 +94,8 @@ describe('the move onto the identity at the first start of the new code', functi
       }],
     });
     const installMark = node.getLastEventId();
-    const registered = await registerAndConfirm(registrar.url, nodeKey(2), spec, env.clients);
-    expect(registered.status, JSON.stringify(registered)).to.equal('success');
-    app = registered.app;
+    await deliverToFleet(env, built);
+    app = built;
 
     // The released node installs the app the way a node takes one from the network: its
     // own spawner places it from the registration it holds. An install asked for over the

@@ -20,8 +20,8 @@ import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
-import { buildAppSpec, registerAndConfirm } from '../framework/app-helper.js';
-import { nodeKey } from '../framework/keys.js';
+import { buildSeedableApp } from '../framework/seed-helper.js';
+import { deliverToFleet } from '../framework/app-delivery.js';
 import { IMAGE_TAG } from '../framework/flux-spec-vendor.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { waitForBootSettled, waitForInstallSettled, assertNoEvent } from '../framework/wait.js';
@@ -83,10 +83,9 @@ describe('a node that boots without its address dates its records once it has on
     await bootAndPeer(env);
     node = env.clients[UPGRADED];
     address = socketAddr(UPGRADED + 1);
-    const registrar = env.clients[REGISTRAR];
-    await registrar.waitForEvent('orchestrator:stateChanged', (d) => d.to === 'READY', 300000);
 
-    const spec = buildAppSpec({
+    const built = await buildSeedableApp({
+      env,
       name: appName,
       compose: [{
         name: 'web',
@@ -106,8 +105,7 @@ describe('a node that boots without its address dates its records once it has on
     });
     const installMark = node.getLastEventId();
     const announcedMark = env.clients[REGISTRAR].getLastEventId();
-    const registered = await registerAndConfirm(registrar.url, nodeKey(REGISTRAR + 1), spec, env.clients);
-    expect(registered.status, JSON.stringify(registered)).to.equal('success');
+    await deliverToFleet(env, built);
     // The released node takes the app the way a node takes one from the network:
     // its own spawner places it from the registration it holds.
     await waitForInstallSettled(node, appName, 300000, { afterId: installMark });
