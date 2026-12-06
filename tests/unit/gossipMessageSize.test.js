@@ -186,10 +186,12 @@ describe('gossip message size tests', () => {
     expect(() => verifyEncryptedSpec(wire)).to.throw(`Maximum of ${MAX_ENTERPRISE_LENGTH} characters`);
   });
 
-  it('the harness sends either side of the limits the product holds', () => {
+  it('the harness sends either side of the limits the product holds', async () => {
+    const flux = await loadSpecLibrary();
     expect(harnessLimits).to.deep.equal({
       GOSSIP_MESSAGE_MAX_BYTES: config.fluxapps.gossipMessageMaxBytes,
       PEER_FRAME_MAX_BYTES: config.fluxapps.peerFrameMaxBytes,
+      LEGACY_APP_MESSAGE_MAX_BYTES: flux.SealedSpecV8.maxWireBytes + (4 * 1024),
       MAX_ENTERPRISE_LENGTH,
       INSTALL_ERROR_MAX_LENGTH,
     });

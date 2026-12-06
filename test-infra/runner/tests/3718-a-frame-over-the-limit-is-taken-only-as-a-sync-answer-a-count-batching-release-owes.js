@@ -6,9 +6,9 @@
  * unparsed.
  *
  * JOINER boots cold with one answering stub peer and no other, so the stub is the
- * peer it asks. The answer is two pending messages, each under the per-message
- * limit and together over the frame limit, which only a sender batching by count
- * can produce. A stub peer that does not authenticate links stands for an older
+ * peer it asks. The answer is pending messages each under the largest app message
+ * a node takes and together over the frame limit, which only a sender batching by
+ * count can produce. A stub peer that does not authenticate links stands for an older
  * release, and JOINER is legacy so that it stores an unpaid message from it. An
  * Arcane stub claims the capability that says it batches by bytes.
  *
@@ -26,22 +26,24 @@ import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import limits from '../framework/message-limits.cjs';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
-const { GOSSIP_MESSAGE_MAX_BYTES, PEER_FRAME_MAX_BYTES } = limits;
+const { LEGACY_APP_MESSAGE_MAX_BYTES, PEER_FRAME_MAX_BYTES } = limits;
 
 const ANSWERING = 0;
 const JOINER = 1;
-const PADDING = 'x'.repeat(GOSSIP_MESSAGE_MAX_BYTES - (64 * 1024));
+const PADDING = 'x'.repeat(LEGACY_APP_MESSAGE_MAX_BYTES - (64 * 1024));
+// enough of them to go over the frame limit together
+const PARTS = Math.floor(PEER_FRAME_MAX_BYTES / PADDING.length) + 1;
 const overTheLimit = (d, stub) => d.ip === stub.ip && d.reason === 'frameLimit';
 
 describe('a frame over the limit is taken only as a sync answer a count-batching release owes', function () {
   const stamp = Date.now();
 
-  // Boots JOINER into an answer of two padded messages, and returns what it needs.
+  // Boots JOINER into an answer of PARTS padded messages, and returns what it needs.
   async function joinThroughAnAnswerOverTheLimit(hookCtx, label, fleet) {
     const env = await createTestEnv({
       hookCtx, nodes: 2, deferredNodes: 1, stubPeers: [ANSWERING], answeringSyncPeers: [ANSWERING], ...fleet,
     });
-    const apps = await Promise.all(['a', 'b'].map((part) => buildSeedableApp({ env, name: `e2eframe${label}${part}${stamp}`, instances: 1 })));
+    const apps = await Promise.all(Array.from({ length: PARTS }, (_unused, part) => buildSeedableApp({ env, name: `e2eframe${label}${part}x${stamp}`, instances: 1 })));
     const stub = env.stubPeerClients.get(ANSWERING);
     await stub.answerSyncWith({
       fluxapptempsync: apps.map((app) => ({ ...pendingMessage(app), padding: PADDING })),
@@ -84,7 +86,7 @@ describe('a frame over the limit is taken only as a sync answer a count-batching
         // eslint-disable-next-line no-await-in-loop
         const verdict = await pendingVerdict(joiner, app.hash, {
           event: 'peers:frameDropped', matches: (d) => overTheLimit(d, stub),
-        }, { afterId: mark, label: `JOINER's verdict on ${app.name} in the answer` });
+        }, { afterId: mark, label: `JOINER's verdict on ${app.hash} in the answer` });
         expect(verdict, JSON.stringify(verdict)).to.deep.equal({ stored: true });
       }
     });
@@ -127,7 +129,7 @@ describe('a frame over the limit is taken only as a sync answer a count-batching
       await joiner.waitForEvent('peers:removed', (d) => d.ip === stub.ip, 60000, { afterId: mark });
 
       const held = await Promise.all(apps.map((app) => pendingMessageOn(joiner, app.hash)));
-      expect(held, 'nothing of the answer was taken').to.deep.equal([null, null]);
+      expect(held, 'nothing of the answer was taken').to.deep.equal(apps.map(() => null));
     });
   });
 });

@@ -8,6 +8,9 @@ module.exports = {
   GOSSIP_MESSAGE_MAX_BYTES: 8 * 1024 * 1024,
   // fluxapps.peerFrameMaxBytes: the largest frame a node takes from a peer
   PEER_FRAME_MAX_BYTES: (8 * 1024 * 1024) + (64 * 1024),
+  // flux-spec's MAX_LEGACY_MESSAGE_BYTES: the largest v1-v8 app message a node
+  // takes, its spec's wire cap (SealedSpecV8.maxWireBytes) and 4 KiB of fields
+  LEGACY_APP_MESSAGE_MAX_BYTES: (1024 * 1024) + (4 * 1024),
   // appConstants MAX_ENTERPRISE_LENGTH: the longest v8 enterprise string
   MAX_ENTERPRISE_LENGTH: 2646396,
   // appConstants INSTALL_ERROR_MAX_LENGTH: the longest install error a node stores
