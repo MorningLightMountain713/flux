@@ -696,8 +696,12 @@ describe('2502 app containers are kept off private networks and off each other\'
       await restartDockerd(node.container);
       expect(await chain()).to.equal(rules);
       expect((await inNode('iptables -C FORWARD -j DOCKER-USER')).exitCode, 'the FORWARD jump').to.equal(0);
-      const started = await inNode(`docker start ${PROBE} ${PEER} ${OTHERPUB} >/dev/null`);
+      const started = await inNode(`docker start ${PROBE} >/dev/null`);
       expect(started.exitCode, started.stderr).to.equal(0);
+      // FluxOS starts its own apps' containers again once docker is back.
+      await waitFor(async () => (await inNode(`docker inspect -f '{{.State.Running}}' ${PEER} ${OTHERPUB}`)).stdout.trim() === 'true\ntrue', {
+        timeout: 120000, interval: 1000, label: 'FluxOS starts its apps again after the docker restart',
+      });
       await expectTcpBlocked(PROBE, BRIDGE_LAN.host, TCP_PORT);
       await expectTcpBlocked(PROBE, await containerIp(OTHERPUB), TCP_PORT);
       expect(await tcpAnswer(PROBE, node.ip, OTHER_PUBLISHED_PORT)).to.equal('ok');
@@ -711,7 +715,10 @@ describe('2502 app containers are kept off private networks and off each other\'
   // the FORWARD policy is ACCEPT: the chain is the only filter left.
   describe('with Docker\'s own isolation rules removed', () => {
     before(async () => {
-      const { stdout } = await inNode(`docker start ${OTHER} e2esystem e2edefault e2edefaultpeer e2eowner e2eownerpub >/dev/null; `
+      await waitFor(async () => (await inNode(`docker inspect -f '{{.State.Running}}' ${OTHER}`)).stdout.trim() === 'true', {
+        timeout: 120000, interval: 1000, label: `FluxOS runs ${OTHER}`,
+      });
+      const { stdout } = await inNode('docker start e2esystem e2edefault e2edefaultpeer e2eowner e2eownerpub >/dev/null; '
         + 'iptables -P FORWARD ACCEPT && iptables -F FORWARD && '
         + 'for c in $(iptables -S | awk \'/^-N DOCKER/{print $2}\'); do [ "$c" = DOCKER-USER ] || iptables -F "$c"; done && '
         + 'iptables -I FORWARD -j DOCKER-USER && iptables -t raw -F PREROUTING && iptables -S FORWARD');
