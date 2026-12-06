@@ -358,6 +358,15 @@ class AppSyncOrchestrator {
     return 'open';
   }
 
+  /**
+   * The readiness budget of the epoch running: the chain tip its clock started
+   * at, and the blocks counted against it since.
+   * @returns {{tipAtStart: number, blocks: number}}
+   */
+  readinessBudget() {
+    return { tipAtStart: this.#tipAtSyncStart, blocks: this.#blocksSinceSyncStarted };
+  }
+
   async start(bootContext) {
     if (this.#started) return;
     this.#started = true;
@@ -1958,6 +1967,8 @@ class AppSyncOrchestrator {
   }
 }
 
-fluxEventBus.snapshot('orchestrator', () => ({ state: globalState.appSyncState, attempt: running?.syncAttempt() ?? null }));
+fluxEventBus.snapshot('orchestrator', () => ({
+  state: globalState.appSyncState, attempt: running?.syncAttempt() ?? null, budget: running?.readinessBudget() ?? null,
+}));
 
 module.exports = { AppSyncOrchestrator, STATES };
