@@ -3120,6 +3120,28 @@ describe('appOperations tests', () => {
 
       expect(response?.data?.message).to.equal('Refused: myapp is being removed from this node');
     });
+
+    it('refuses a restore of an app a backup holds, naming the backup', async () => {
+      operationRegistry.acquire('myapp', 'backup', 'test', 'backup myapp');
+      try {
+        const response = await answer(appOperations.appendRestoreTask, { appname: 'myapp', restore: [{ component: 'web', restore: true }], type: 'local' });
+
+        expect(response?.data?.message).to.equal('Refused: a backup of myapp is in progress');
+      } finally {
+        operationRegistry.clear();
+      }
+    });
+
+    it('refuses a backup of an app a restore holds, naming the restore', async () => {
+      operationRegistry.acquire('myapp', 'restore', 'test', 'restore myapp');
+      try {
+        const response = await answer(appOperations.appendBackupTask, { appname: 'myapp', backup: [{ component: 'web', backup: true }] });
+
+        expect(response?.data?.message).to.equal('Refused: a restore of myapp is in progress');
+      } finally {
+        operationRegistry.clear();
+      }
+    });
   });
 
   describe('appendBackupTask hold unwind', () => {

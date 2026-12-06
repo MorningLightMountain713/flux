@@ -881,9 +881,8 @@ async function appendBackupTask(req, res) {
     if (!Array.isArray(backup)) {
       throw new Error('backup must be a list of components');
     }
-    if (operationRegistry.isHeld(appname)) {
-      throw new Error('An operation is already in progress for this app...');
-    }
+    const holding = operationRegistry.get(appname);
+    if (holding) throw new operationRegistry.OperationRefusedError(appname, holding.type);
     const hasTrueBackup = backup.some((backupitem) => backupitem.backup);
     if (hasTrueBackup === false) {
       throw new Error('No backup jobs...');
@@ -1190,9 +1189,8 @@ async function appendRestoreTask(req, res) {
     if (!RESTORE_TYPES.includes(type)) {
       throw new Error(`Refused: type must be one of ${RESTORE_TYPES.join(', ')}`);
     }
-    if (operationRegistry.isHeld(appname)) {
-      throw new Error(`An operation is already in progress for app ${appname}...`);
-    }
+    const holding = operationRegistry.get(appname);
+    if (holding) throw new operationRegistry.OperationRefusedError(appname, holding.type);
     const hasTrueRestore = restore.some((restoreitem) => restoreitem.restore);
     if (hasTrueRestore === false) {
       throw new Error('No restore jobs...');
