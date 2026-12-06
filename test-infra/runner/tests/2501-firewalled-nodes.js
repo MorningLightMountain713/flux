@@ -344,7 +344,7 @@ describe('2501 firewalled nodes', function suite() {
     const node = env.clients[LEGACY];
     const inNode = (command) => execInContainer(node.container, command);
     const NOT_INSTALLED = 'ufw helper not installed at';
-    const reported = () => countPattern(node.container, NOT_INSTALLED);
+    const reported = () => countPattern(node.container.getId(), NOT_INSTALLED);
     const ports = [31961, 31962];
 
     // A file where the copy's directory goes: the install fails.
