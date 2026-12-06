@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { bootAndPeer } from '../framework/reconciler-suite.js';
+import { bootAndPeer, pinnedTo } from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -78,9 +78,13 @@ describe('a clean shutdown reaches released nodes across v9', function () {
     expect(await holds(STOPPING, RELAY), 'the stopping node still holds the relay').to.equal(true);
 
     await pushImage(name, 'v1');
+    // Pinned: the case is the stopping node's shutdown, and any other node could
+    // otherwise take the one instance first.
     const app = await buildSeedableApp({
       name,
       instances: 1,
+      env,
+      nodes: pinnedTo([STOPPING], env),
       compose: [{
         name,
         description: 'a clean shutdown told to released nodes',
