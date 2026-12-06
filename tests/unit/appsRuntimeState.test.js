@@ -828,6 +828,7 @@ describe('appsRuntimeState tests', () => {
             restoreUnfinished: true,
             restoreUnfinishedAt: 1_700_000_000_000,
             restoreScanned: false,
+            removedByFluxOs: true,
           }),
           replaceOneInDatabase: async (_db, _coll, _query, doc) => { replaced.push(doc); },
           updateOneInDatabase: async () => {},
@@ -847,6 +848,7 @@ describe('appsRuntimeState tests', () => {
       expect(replaced[0], 'the unfinished restore of the volume the rebuild keeps').to.include({
         restoreUnfinished: true, restoreUnfinishedAt: 1_700_000_000_000, restoreScanned: false,
       });
+      expect(replaced[0].removedByFluxOs, 'the rebuild\'s own removal is not tampering').to.equal(true);
     });
 
     it('a read failure throws rather than reporting "no image recorded"', async () => {

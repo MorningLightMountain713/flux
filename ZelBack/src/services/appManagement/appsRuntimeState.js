@@ -874,12 +874,17 @@ const SURVIVES_REBUILD = ['hasEverStarted', 'hasSuccessfullyStarted'];
 // An unfinished restore describes the data on the volume: a rebuild that keeps the
 // volume keeps it, and one that makes a new volume clears it (createAppVolume).
 const RESTORE_RECORD = ['restoreUnfinished', 'restoreUnfinishedAt', 'restoreScanned'];
+// FluxOS removed the container itself: the absence the rebuild leaves until its
+// new container is in place is never tampering, and the reconciler clears the
+// mark once it sees one.
+const REMOVAL_MARK = ['removedByFluxOs'];
 const LEGACY_VOLUME_RECORD = ['volumeImagePath', 'volumeFsUuid'];
 
 /**
  * Drops the controller state for a component being rebuilt: the operator's stop
  * lock and every controller verdict, because a rebuild is an explicit "make it
- * run". The run facts, the legacy volume record and an unfinished restore survive.
+ * run". The run facts, the legacy volume record, an unfinished restore and the
+ * mark that FluxOS removed the container survive.
  *
  * THROWS rather than reporting a clear it did not make.
  *
@@ -901,7 +906,7 @@ async function removeControllerState(identifier) {
   );
   if (!state) return;
   const kept = { identifier, updatedAt: Date.now() };
-  [...SURVIVES_REBUILD, ...LEGACY_VOLUME_RECORD, ...RESTORE_RECORD].forEach((field) => {
+  [...SURVIVES_REBUILD, ...LEGACY_VOLUME_RECORD, ...RESTORE_RECORD, ...REMOVAL_MARK].forEach((field) => {
     if (state[field] !== undefined) kept[field] = state[field];
   });
   await dbHelper.replaceOneInDatabase(database, appsRuntimeState, { identifier }, kept);
