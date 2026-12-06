@@ -490,6 +490,12 @@ async function startFluxFunctions() {
     // Before the dependencies are waited for: a stalled one is what this sees.
     // Awaited so a trip recorded in this boot holds the node before boot acts.
     await hostStallService.start();
+    // Resolve the node-capability ("is-arcane") verdict before any consumer reads
+    // it: the firewall rules below open the maintenance port on Arcane alone.
+    // Awaited: on legacy the FLUX_ARCANE_NODE pre-gate returns instantly; on Arcane
+    // the systemd contract guarantees fluxbenchd's RPC is up, so this settles in the
+    // latch window. Depends only on the benchmark channel, not the daemon/db.
+    await nodeCapabilities.resolveNodeCapability();
     // Before any work that a restart would cut short: a registration that
     // needs its kill timeout raised restarts FluxOS, and this waits for it.
     await fluxService.ensurePm2KillTimeout();
@@ -503,12 +509,6 @@ async function startFluxFunctions() {
     // firewall and before any app starts.
     await fluxNetworkHelper.adjustFirewall();
     log.info('Firewalls checked');
-    // Resolve the node-capability ("is-arcane") verdict up front, before any consumer
-    // reads it. Awaited: on legacy the FLUX_ARCANE_NODE pre-gate returns instantly; on
-    // Arcane the systemd contract guarantees fluxbenchd's RPC is up, so this settles in
-    // the latch window (usually already latched by now). Depends only on the benchmark
-    // channel, not the daemon/db.
-    await nodeCapabilities.resolveNodeCapability();
     wireServices();
     // De-auth hook: after each refresh that changes the enterprise owner map, drop
     // image-cache pins owned by a FluxId no longer allowed on this node. Tied to the
