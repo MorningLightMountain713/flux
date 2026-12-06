@@ -264,6 +264,11 @@ export async function setDecidedAddress(node, address) {
  *
  * The node keeps seeing itself: it has its own confirmed-list gate to pass before it
  * will run the availability check at all.
+ *
+ * Only the list a node fetches is filtered. The fluxnodelistdelta stream and the
+ * snapshot that anchors it are one broadcast with no requester and carry the node,
+ * so a peer that follows the stream still lists it: a suite hiding a node runs its
+ * fleet without that topic.
  */
 export async function hideNodeFromPeers(node) {
   return post(`/node-visibility/${String(node).split(':')[0]}`, { hidden: true });

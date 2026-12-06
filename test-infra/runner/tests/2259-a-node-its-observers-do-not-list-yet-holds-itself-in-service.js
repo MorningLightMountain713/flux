@@ -7,6 +7,7 @@ import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { hideNodeFromPeers, revealNodeToPeers } from '../framework/daemon-control.js';
+import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
@@ -36,6 +37,8 @@ describe('a node its observers do not list yet holds itself in service', functio
       hookCtx: this,
       nodes: 3,
       configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1 } },
+      // Each peer fetches its node list, the only list hideNodeFromPeers filters.
+      zmqTopics: ALL_ZMQ_TOPICS.filter((topic) => topic !== 'fluxnodelistdelta'),
       // A node of three can end with no outbound peer or no inbound one, and what
       // the availability check counts for that is not this case's subject.
       nodeConfigOverrides: {
