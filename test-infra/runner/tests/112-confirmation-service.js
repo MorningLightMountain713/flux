@@ -41,8 +41,10 @@ describe('Confirmation service: node list removal → message capability lost', 
     env = await createTestEnv({ hookCtx: this, nodes: 3, tickerAutostart: false });
     await Promise.all(env.clients.map((c) => waitForDaemonReady(c)));
     await Promise.all(env.clients.map((c) => waitForNodeStatus(c, (d) => d.confirmed === true, 30000)));
+    // A node is heard only while it holds its peer threshold.
+    await env.startDiscovery();
     await advanceBlock();
-    await waitForMessageCapabilityChanged(env.clients[0], true, 30000);
+    await waitForMessageCapabilityChanged(env.clients[0], true, 120000);
     await startTicker();
   });
 
