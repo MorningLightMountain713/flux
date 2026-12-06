@@ -1,14 +1,14 @@
 // fleet: 3
 /*
- * An app that names another in its description (networkWith:[...]) is joined to that app's
- * private network only when both have one owner: when the named app redeploys and its network's
- * members are reconnected, and when the node boots onto stopped app containers, as after a
- * reboot, and reconciles every link.
+ * A v8 app that names another in its description (networkWith:[...]) declares a link to that
+ * app's private network, which the reconciler holds each container to on every pass: joined
+ * when both apps have one owner, never otherwise. So the link is applied with the update that
+ * adds it, a container taken off the network is put back, and a node booting onto stopped app
+ * containers, as after a reboot, joins them.
  *
- * Installing a linked app checks its owner, but a description-only update changes the link without
- * installing anything: the node rewrites its record and redeploys nothing. So the two linking apps
- * here gain their link that way, one owned by the network's owner and one by another, and are
- * alike in everything else. The same owner's app joining is the canary for each case.
+ * The two linking apps gain their link by a description-only update, one owned by the
+ * network's owner and one by another, and are alike in everything else. The same owner's app
+ * joining is the canary for each case.
  */
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
@@ -25,10 +25,8 @@ import { deliverApp } from '../framework/app-delivery.js';
 import { appOwnerKey, otherOwnerKeys } from '../framework/keys.js';
 import { PRODUCTION } from '../framework/coupled-knobs.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
-import installOutcomeModule from '../../../ZelBack/src/services/utils/installOutcome.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
-const { InstallOutcome } = installOutcomeModule;
 const HOLDER = 1;
 
 describe('a network link joins apps of one owner', function () {
@@ -121,31 +119,15 @@ describe('a network link joins apps of one owner', function () {
       const records = await Promise.all(linked.map(([name]) => installedRecord(name)));
       return records.every((record) => record?.description?.includes(token));
     }, { timeout: 300000, interval: 5000, label: 'the holder rewrites both records with the link' });
-    // Rewritten without an install, so neither has been joined yet.
-    expect(await isMember(sameOwner), `${sameOwner} on ${network} before any reconnect`).to.equal(false);
-    expect(await isMember(otherOwner), `${otherOwner} on ${network} before any reconnect`).to.equal(false);
-  });
-
-  afterTeardown(async function () {
-    await env?.teardown();
-  });
-
-  it('joins the same owner\'s app, and not another owner\'s, when the named app redeploys', async function () {
-    this.timeout(300000);
-    const mark = holder.getLastEventId();
-    await holder.redeployApp(networkApp, holder.zelidauth);
-    const redeployed = await holder.waitForEvent('app:softRedeployed', (d) => d.name === networkApp, 240000, { afterId: mark });
-    expect(redeployed.data.outcome, 'the redeploy').to.equal(InstallOutcome.INSTALLED);
-
     await waitFor(() => isMember(sameOwner), {
-      timeout: 60000, interval: 2000, label: `${sameOwner} joins ${network}`,
+      timeout: 60000, interval: 2000, label: `${sameOwner} joins ${network} with the update that links it`,
     });
-    expect(await isMember(otherOwner), `${otherOwner} on ${network}`).to.equal(false);
+    expect(await isMember(otherOwner), `${otherOwner} on ${network} after the update that links it`).to.equal(false);
   });
 
-  it('joins the same owner\'s app, and not another owner\'s, when the node boots with its apps stopped', async function () {
-    this.timeout(420000);
-    // Neither linking app on the network, whatever the redeploy left: only the boot can join them.
+  // Takes both linking apps off the network, so only the step under test can join them.
+  async function offTheNetwork() {
+    // eslint-disable-next-line no-restricted-syntax
     for (const name of [sameOwner, otherOwner]) {
       // eslint-disable-next-line no-await-in-loop
       if (await isMember(name)) {
@@ -154,8 +136,27 @@ describe('a network link joins apps of one owner', function () {
         expect(left.exitCode, `disconnecting ${name}: ${left.output}`).to.equal(0);
       }
       // eslint-disable-next-line no-await-in-loop
-      expect(await isMember(name), `${name} before the boot`).to.equal(false);
+      expect(await isMember(name), `${name} off ${network}`).to.equal(false);
     }
+  }
+
+  afterTeardown(async function () {
+    await env?.teardown();
+  });
+
+  it('puts the same owner\'s app back on the network, and not another owner\'s, once taken off it', async function () {
+    this.timeout(300000);
+    await offTheNetwork();
+
+    await waitFor(() => isMember(sameOwner), {
+      timeout: 120000, interval: 2000, label: `the reconciler puts ${sameOwner} back on ${network}`,
+    });
+    expect(await isMember(otherOwner), `${otherOwner} on ${network}`).to.equal(false);
+  });
+
+  it('joins the same owner\'s app, and not another owner\'s, when the node boots with its apps stopped', async function () {
+    this.timeout(420000);
+    await offTheNetwork();
 
     // What a reboot leaves FluxOS to start on: every app container stopped.
     await crashFluxos(holder.container, { hold: true });
