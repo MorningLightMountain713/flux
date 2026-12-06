@@ -411,6 +411,16 @@ describe('fluxNetworkHelper own address tests', () => {
     it('is the reported address for a node that has adopted none', async () => {
       expect(await told('198.51.100.67:16127')).to.equal('198.51.100.67:16127');
     });
+
+    it('is the listed address for a node that has adopted none, where its announcements came from', async () => {
+      expect(await ownAddressRepository.addressToldToNetwork('198.51.100.68:16127', '198.51.100.69:16127')).to.equal('198.51.100.69:16127');
+    });
+
+    it('is the address adopted whatever the list carries', async () => {
+      await adopt('198.51.100.70:16127');
+
+      expect(await ownAddressRepository.addressToldToNetwork('198.51.100.71:16127', '198.51.100.72:16127')).to.equal('198.51.100.70:16127');
+    });
   });
 
   describe('a move under way', () => {

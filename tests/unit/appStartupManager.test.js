@@ -90,6 +90,7 @@ describe('appStartupManager tests', () => {
     nodeConfirmationStub = {
       isConfirmed: sinon.stub().returns(true),
       ownCollateral: sinon.stub().resolves({ txhash: OWN_TXHASH, txindex: 0 }),
+      getNodeStatus: sinon.stub().returns(null),
     };
 
     const mockDb = { db: sinon.stub().returns('mockDatabase') };
@@ -878,9 +879,19 @@ describe('appStartupManager tests', () => {
         appsRepositoryStub.appLocationFromEvents.withArgs({ ip: MOVED_FROM }).resolves([{ name: 'AppA', ip: MOVED_FROM }]);
 
         expect(await appStartupManager.enforceNodePlacement('return')).to.deep.equal({ placed: true, removed: [], failed: [] });
-        sinon.assert.calledOnceWithExactly(ownAddressRepositoryStub.addressToldToNetwork, '10.0.0.1:16127');
+        sinon.assert.calledOnceWithExactly(ownAddressRepositoryStub.addressToldToNetwork, '10.0.0.1:16127', null);
         sinon.assert.calledOnceWithExactly(appsRepositoryStub.appLocationFromEvents, { ip: MOVED_FROM });
         expect(appUninstallerStub.uninstallApplication.called).to.equal(false);
+      });
+
+      it('asks for the address told with the address the node list carries it at', async () => {
+        installedStub.names.resolves(['AppA']);
+        nodeConfirmationStub.getNodeStatus.returns({ ip: '10.0.0.9' });
+        appsRepositoryStub.appLocationFromEvents.withArgs({ ip: MOVED_FROM }).resolves([{ name: 'AppA', ip: MOVED_FROM }]);
+
+        await appStartupManager.enforceNodePlacement('certificate');
+
+        sinon.assert.calledOnceWithExactly(ownAddressRepositoryStub.addressToldToNetwork, '10.0.0.1:16127', '10.0.0.9:16127');
       });
 
       it('with no row there, names that address in what it held', async () => {

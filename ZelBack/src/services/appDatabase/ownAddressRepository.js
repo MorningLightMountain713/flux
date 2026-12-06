@@ -96,13 +96,16 @@ async function recordMove(move) {
 /**
  * The address this node has told the network it is at: the address it moved
  * from while a move to be told is not yet told, and otherwise the address it
- * adopted. `current` answers for a node that has adopted none.
+ * adopted. A node that has adopted none is at the address the node list carries
+ * it at, where its announcements came from, and `current` answers when the list
+ * is not known.
  * @param {string|null} current This node's address as reported now.
+ * @param {string|null} [listed] The address the node list carries this node at.
  * @returns {Promise<string|null>}
  */
-async function addressToldToNetwork(current) {
+async function addressToldToNetwork(current, listed = null) {
   const record = await read();
-  if (!record) return current;
+  if (!record) return listed ?? current;
   if (record.movedFrom && record.announce && record.announcedAt !== record.movedAt) return record.movedFrom;
   return record.socketAddress;
 }

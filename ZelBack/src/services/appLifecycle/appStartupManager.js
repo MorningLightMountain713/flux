@@ -41,6 +41,7 @@ const capabilities = require('../utils/capabilities');
 const fluxEventBus = require('../utils/fluxEventBus');
 const nodeConfirmationService = require('../nodeConfirmationService');
 const { NODE_DOWN_GRACE_MS } = require('../utils/appConstants');
+const { normalizeSocketAddress } = require('../utils/socketAddressUtils');
 const { parseContainerName } = require('../utils/appUtilities');
 const { untilSucceeds, BOOT_STEP_RETRY_MS } = require('../utils/untilSucceeds');
 const nodeDownStore = require('../appMessaging/nodeDownStore');
@@ -195,7 +196,8 @@ class BootAppsReconcileTimeout extends Error {
  * @throws {Error} When the rows, the address told or the collateral cannot be read.
  */
 async function readPlacement(localSocketAddr) {
-  const address = await ownAddressRepository.addressToldToNetwork(localSocketAddr);
+  const listedAt = nodeConfirmationService.getNodeStatus()?.ip;
+  const address = await ownAddressRepository.addressToldToNetwork(localSocketAddr, listedAt ? normalizeSocketAddress(listedAt) : null);
   const { txhash, txindex } = await nodeConfirmationService.ownCollateral();
   const [rows, lockout] = await Promise.all([
     appsRepository.appLocationFromEvents({ ip: address }),
