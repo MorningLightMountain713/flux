@@ -125,7 +125,8 @@ describe('a network link joins apps of one owner', function () {
     expect(await isMember(otherOwner), `${otherOwner} on ${network} after the update that links it`).to.equal(false);
   });
 
-  // Takes both linking apps off the network, so only the step under test can join them.
+  // Takes both linking apps off the network. The reconciler puts a same-owner app
+  // back at its next pass, so a disconnect is proven by its exit code, not read after.
   async function offTheNetwork() {
     // eslint-disable-next-line no-restricted-syntax
     for (const name of [sameOwner, otherOwner]) {
@@ -135,8 +136,6 @@ describe('a network link joins apps of one owner', function () {
         const left = await execInContainer(holder.container, `docker network disconnect ${network} ${await containerOf(name)}`);
         expect(left.exitCode, `disconnecting ${name}: ${left.output}`).to.equal(0);
       }
-      // eslint-disable-next-line no-await-in-loop
-      expect(await isMember(name), `${name} off ${network}`).to.equal(false);
     }
   }
 
@@ -146,20 +145,20 @@ describe('a network link joins apps of one owner', function () {
 
   it('puts the same owner\'s app back on the network, and not another owner\'s, once taken off it', async function () {
     this.timeout(300000);
+    const mark = holder.getLastEventId();
     await offTheNetwork();
 
-    await waitFor(() => isMember(sameOwner), {
-      timeout: 120000, interval: 2000, label: `the reconciler puts ${sameOwner} back on ${network}`,
-    });
+    await holder.waitForEvent('reconciler:actuated', (d) => d.action === 'networkMembership' && d.connected?.includes(network), 120000, { afterId: mark });
+    expect(await isMember(sameOwner), `${sameOwner} on ${network}`).to.equal(true);
     expect(await isMember(otherOwner), `${otherOwner} on ${network}`).to.equal(false);
   });
 
   it('joins the same owner\'s app, and not another owner\'s, when the node boots with its apps stopped', async function () {
     this.timeout(420000);
-    await offTheNetwork();
-
-    // What a reboot leaves FluxOS to start on: every app container stopped.
+    // What a reboot leaves FluxOS to start on: every app container stopped, and
+    // taken off the network while FluxOS is down, so only the boot can join it.
     await crashFluxos(holder.container, { hold: true });
+    await offTheNetwork();
     for (const name of [networkApp, sameOwner, otherOwner]) {
       // eslint-disable-next-line no-await-in-loop
       const stopped = await stopAppContainer(holder.container, name);
