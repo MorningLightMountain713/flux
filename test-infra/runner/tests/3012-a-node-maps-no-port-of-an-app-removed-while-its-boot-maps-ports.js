@@ -59,7 +59,7 @@ describe('a node maps no port of an app removed while its boot maps the installe
     });
     app = await buildSeedableApp({
       name: appName,
-      nodes: pinnedTo([SUBJECT]),
+      nodes: pinnedTo([SUBJECT], env),
       compose: [{
         name: appName,
         description: 'holds a port on the router',
