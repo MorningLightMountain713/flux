@@ -14,6 +14,7 @@ import { execInContainer, restartFluxos } from '../framework/container.js';
 import { BUSYBOX_BIN } from '../framework/registry-helper.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { waitFor } from '../framework/wait.js';
+import { countPattern } from '../framework/log-reader.js';
 import { authenticate } from '../auth.js';
 import { fluxTeamKey } from '../framework/keys.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
@@ -343,7 +344,7 @@ describe('2501 firewalled nodes', function suite() {
     const node = env.clients[LEGACY];
     const inNode = (command) => execInContainer(node.container, command);
     const NOT_INSTALLED = 'ufw helper not installed at';
-    const reported = async () => Number((await inNode(`grep -c '${NOT_INSTALLED}' /flux/error.log; true`)).stdout.trim() || 0);
+    const reported = () => countPattern(node.container, NOT_INSTALLED);
     const ports = [31961, 31962];
 
     // A file where the copy's directory goes: the install fails.
