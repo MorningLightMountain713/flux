@@ -12,7 +12,7 @@
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { isAppContainerRunning, execInContainer } from '../framework/container.js';
+import { componentIdentifier, isAppContainerRunning, execInContainer } from '../framework/container.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { waitFor, waitForUp } from '../framework/wait.js';
@@ -36,9 +36,11 @@ describe('one operation holds an app: a removal stops its backup or restore, a r
   const ownerAuth = async () => (await authenticate(client().url, appOwnerKey())).zelidauth;
 
   // An app of the case's own, running on the subject with its data in place.
+  const placed = new Map();
   async function placedApp(tag) {
     const appName = `e2e${tag}${ts}`;
     const app = await buildSeedableApp({ name: appName, env, instances: 1 });
+    placed.set(appName, app);
     await installOnNodes(env, app, [SUBJECT]);
     await waitForUp(client(), appName, `${appName} runs`, { timeout: 180000, interval: 2000 });
     await writeAppdata(client(), appName, appName, ORIGINAL);
@@ -120,18 +122,19 @@ describe('one operation holds an app: a removal stops its backup or restore, a r
   it('stops a restore for a removal of the app before it clears the data', async function () {
     this.timeout(900000);
     const appName = await placedApp('rremove');
-    const folder = `flux${appName}_${appName}`;
+    // the component does not sync, so the restore's checkpoint names the component
+    const component = componentIdentifier(placed.get(appName));
     await stageLocalArchive(client(), appName, appName, RESTORED);
-    await client().holdCheckpoint('restore:beforeClear', folder);
+    await client().holdCheckpoint('restore:beforeClear', component);
     await client().holdCheckpoint('removal:beforeTeardown', appName);
     let mark = client().getLastEventId();
     const restoring = restoreLocal(client(), appName, [appName], await ownerAuth());
-    await client().waitForEvent('checkpoint:held', (d) => d.name === 'restore:beforeClear' && d.key === folder, 180000, { afterId: mark });
+    await client().waitForEvent('checkpoint:held', (d) => d.name === 'restore:beforeClear' && d.key === component, 180000, { afterId: mark });
 
     mark = client().getLastEventId();
     const removing = client().removeAppLocally(appName, await ownerAuth());
     await client().waitForEvent('app:operationPreempted', (d) => d.appName === appName && d.operation === 'restore' && d.by === 'removal', 120000, { afterId: mark });
-    await client().releaseCheckpoint('restore:beforeClear', folder);
+    await client().releaseCheckpoint('restore:beforeClear', component);
     expect(await restoring, 'the restore').to.include(`${appName}: stopped for its removal`);
 
     // the removal has not torn anything down yet: what the restore left is the data as it was
