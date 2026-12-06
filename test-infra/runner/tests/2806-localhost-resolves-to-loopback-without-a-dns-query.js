@@ -100,8 +100,6 @@ describe('localhost resolves to loopback without a DNS query', function () {
         cpu: 0.1,
         ram: 100,
         hdd: 1,
-        tiered: false,
-        secrets: '',
         repoauth: '',
       }],
       instances: 3,

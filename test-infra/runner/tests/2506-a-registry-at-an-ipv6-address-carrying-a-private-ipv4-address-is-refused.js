@@ -59,8 +59,6 @@ describe('a registry at an IPv6 address carrying a private IPv4 address is refus
         cpu: 0.1,
         ram: 100,
         hdd: 1,
-        tiered: false,
-        secrets: '',
         repoauth: '',
       }],
       instances: 3,
