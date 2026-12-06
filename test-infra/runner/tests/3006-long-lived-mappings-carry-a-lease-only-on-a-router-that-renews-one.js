@@ -8,7 +8,7 @@ import { createTestEnv } from '../framework/test-env.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { crashFluxos, releaseFluxos, setNodeApiPort } from '../framework/container.js';
+import { signalFluxos, releaseFluxos, setNodeApiPort } from '../framework/container.js';
 import { bootAndPeer, seedAndInstall } from '../framework/reconciler-suite.js';
 import { enableUpnpGateway, setUpnpLeases, upnpGatewayState } from '../framework/external-http-control.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
@@ -73,9 +73,10 @@ describe('long-lived mappings carry a lease only on a router that renews one', f
 
   // A clean table behind the router as `leases` sets it, and FluxOS started again on it.
   // FluxOS is down before the table is cleared, so every request the router records from
-  // then on is the started FluxOS's.
+  // then on is the started FluxOS's. Stopped as a service stops it: a node that dies
+  // unannounced is certified down, and one that dies once per case is locked out.
   const restartOnRouter = async (leases) => {
-    await crashFluxos(env.clients[idx].container, { hold: true });
+    await signalFluxos(env.clients[idx].container, 'TERM', { hold: true, exitTimeoutMs: 120000 });
     await enableUpnpGateway(nodeIp);
     if (leases) await setUpnpLeases(nodeIp, leases);
     startedAt = Date.now();
@@ -120,8 +121,8 @@ describe('long-lived mappings carry a lease only on a router that renews one', f
       hookCtx: this,
       nodes: 3,
       configOverrides: {
-        // Each case restarts the node; production's grace keeps a restart from being
-        // certified down, which removes the app at the next boot.
+        // Each case restarts the node; production's grace keeps a stop it announced
+        // from being certified down before it is back.
         fluxapps: { minOutgoing: 1, minIncoming: 1, ...PRODUCTION_LOCATION_EXPIRIES },
         system: { bootSyncTimeoutMs: BOOT_SYNC_TIMEOUT_MS },
         upnp: { renewalTestLeaseS: RENEWAL_TEST_LEASE_S },
