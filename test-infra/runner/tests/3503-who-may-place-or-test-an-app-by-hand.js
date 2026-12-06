@@ -17,9 +17,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 
 // An app registered and not yet paid for exists only as a temporary message.
 // installapplocally places registered apps, for the flux team, and never one of
-// these. testappinstall tries one out in a test run - its containers run outside
-// the app machinery and are removed, and nothing is installed - for its owner or
-// the flux team, and refuses any other caller before a container is made.
+// these. testappinstall installs nothing for anyone: it answers every caller with
+// a notice saying so, because the frontend shows the payment step only when that
+// call succeeds.
 
 const REAL_NODES = 3;
 const NODE = 0;
@@ -39,10 +39,6 @@ describe('who may place or test an app by hand', function () {
     await assertNoEvent(client(), 'app:placementRecorded', (d) => d.name === appName, 0, { afterId: afterIds[NODE] });
     expect(await dbClient(NODE + 1).localApp(appName), 'the app is installed on the node').to.equal(null);
   }
-  // A test leaves no app installed.
-  const assertTornDown = async () => {
-    expect(await dbClient(NODE + 1).localApp(appName), 'the app is installed on the node').to.equal(null);
-  };
 
   before(async function () {
     this.timeout(420000);
@@ -92,27 +88,15 @@ describe('who may place or test an app by hand', function () {
     await assertNotPlaced(afterIds);
   });
 
-  it('refuses another user testing it', async function () {
-    this.timeout(120000);
-    const body = await client().testAppInstall(messageHash, await authAs(userKey()));
+  for (const [who, key] of [['another user', userKey], ['its owner', appOwnerKey], ['the flux team', fluxTeamKey]]) {
+    it(`answers ${who} testing it that nothing was installed, and installs nothing`, async function () {
+      this.timeout(120000);
+      const afterIds = marks();
+      const body = await client().testAppInstall(messageHash, await authAs(key()));
 
-    expect(body, 'another user was not refused').to.match(/Unauthorized/);
-    await assertTornDown();
-  });
-
-  it('lets its owner test it, and leaves nothing behind', async function () {
-    this.timeout(300000);
-    const body = await client().testAppInstall(messageHash, await authAs(appOwnerKey()));
-
-    expect(body, 'the owner\'s test did not run the app').to.match(new RegExp(`Flux App ${appName} successfully installed and launched`));
-    await assertTornDown();
-  });
-
-  it('lets the flux team test it', async function () {
-    this.timeout(300000);
-    const body = await client().testAppInstall(messageHash, await authAs(fluxTeamKey()));
-
-    expect(body, 'the flux team\'s test did not run the app').to.match(new RegExp(`Flux App ${appName} successfully installed and launched`));
-    await assertTornDown();
-  });
+      expect(body, 'the notice').to.include('Nothing was installed here.');
+      expect(body, 'the notice').to.not.match(/Flux App .* successfully installed/);
+      await assertNotPlaced(afterIds);
+    });
+  }
 });
