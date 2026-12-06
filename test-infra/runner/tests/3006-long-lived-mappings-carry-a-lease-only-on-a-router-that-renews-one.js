@@ -5,6 +5,7 @@ import {
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { crashFluxos, releaseFluxos, setNodeApiPort } from '../framework/container.js';
@@ -119,7 +120,9 @@ describe('long-lived mappings carry a lease only on a router that renews one', f
       hookCtx: this,
       nodes: 3,
       configOverrides: {
-        fluxapps: { minOutgoing: 1, minIncoming: 1 },
+        // Each case restarts the node; production's grace keeps a restart from being
+        // certified down, which removes the app at the next boot.
+        fluxapps: { minOutgoing: 1, minIncoming: 1, ...PRODUCTION_LOCATION_EXPIRIES },
         system: { bootSyncTimeoutMs: BOOT_SYNC_TIMEOUT_MS },
         upnp: { renewalTestLeaseS: RENEWAL_TEST_LEASE_S },
       },
