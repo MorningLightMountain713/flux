@@ -871,12 +871,15 @@ async function recordExit(identifier, exitCode) {
  * release reads it once, and it is kept until then.
  */
 const SURVIVES_REBUILD = ['hasEverStarted', 'hasSuccessfullyStarted'];
+// An unfinished restore describes the data on the volume: a rebuild that keeps the
+// volume keeps it, and one that makes a new volume clears it (createAppVolume).
+const RESTORE_RECORD = ['restoreUnfinished', 'restoreUnfinishedAt', 'restoreScanned'];
 const LEGACY_VOLUME_RECORD = ['volumeImagePath', 'volumeFsUuid'];
 
 /**
  * Drops the controller state for a component being rebuilt: the operator's stop
  * lock and every controller verdict, because a rebuild is an explicit "make it
- * run". The run facts and the legacy volume record survive.
+ * run". The run facts, the legacy volume record and an unfinished restore survive.
  *
  * THROWS rather than reporting a clear it did not make.
  *
@@ -898,7 +901,7 @@ async function removeControllerState(identifier) {
   );
   if (!state) return;
   const kept = { identifier, updatedAt: Date.now() };
-  [...SURVIVES_REBUILD, ...LEGACY_VOLUME_RECORD].forEach((field) => {
+  [...SURVIVES_REBUILD, ...LEGACY_VOLUME_RECORD, ...RESTORE_RECORD].forEach((field) => {
     if (state[field] !== undefined) kept[field] = state[field];
   });
   await dbHelper.replaceOneInDatabase(database, appsRuntimeState, { identifier }, kept);

@@ -825,6 +825,9 @@ describe('appsRuntimeState tests', () => {
             restartHistory: [1, 2, 3],
             volumeImagePath: '/mnt/data/img',
             volumeFsUuid: 'u-1',
+            restoreUnfinished: true,
+            restoreUnfinishedAt: 1_700_000_000_000,
+            restoreScanned: false,
           }),
           replaceOneInDatabase: async (_db, _coll, _query, doc) => { replaced.push(doc); },
           updateOneInDatabase: async () => {},
@@ -841,6 +844,9 @@ describe('appsRuntimeState tests', () => {
       expect(replaced[0].restartHistory).to.equal(undefined);
       expect(replaced[0].hasSuccessfullyStarted, 'a rebuild erased that the component has run here').to.equal(true);
       expect(replaced[0].hasEverStarted).to.equal(true);
+      expect(replaced[0], 'the unfinished restore of the volume the rebuild keeps').to.include({
+        restoreUnfinished: true, restoreUnfinishedAt: 1_700_000_000_000, restoreScanned: false,
+      });
     });
 
     it('a read failure throws rather than reporting "no image recorded"', async () => {
