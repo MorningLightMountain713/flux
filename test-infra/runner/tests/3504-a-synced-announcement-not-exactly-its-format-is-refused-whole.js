@@ -113,6 +113,6 @@ describe('a synced announcement not exactly its format is refused whole', functi
 
   it('keeps the well-formed report in the log it serves its own peers', async function () {
     const logged = await dbClient(JOINER + 1).getAppStateEvents({ ip: socketAddr(REFUSED_NODE), type: 'apprunning' });
-    expect(logged.map((event) => event.data.apps.map((a) => a.name)), 'the refused report took the well-formed one\'s place').to.deep.equal([[held]]);
+    expect(logged.map((event) => event.data.apps.map((a) => a.name)), `the log about the node: ${JSON.stringify(logged)}`).to.deep.equal([[held]]);
   });
 });
