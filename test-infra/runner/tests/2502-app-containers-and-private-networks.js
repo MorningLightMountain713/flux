@@ -696,12 +696,14 @@ describe('2502 app containers are kept off private networks and off each other\'
       await restartDockerd(node.container);
       expect(await chain()).to.equal(rules);
       expect((await inNode('iptables -C FORWARD -j DOCKER-USER')).exitCode, 'the FORWARD jump').to.equal(0);
-      const started = await inNode(`docker start ${PROBE} >/dev/null`);
-      expect(started.exitCode, started.stderr).to.equal(0);
-      // FluxOS starts its own apps' containers again once docker is back.
+      // FluxOS starts its own apps' containers again once docker is back, each at
+      // the address it pinned. The probe joins the network after them: started
+      // first, it would take one of those addresses from the network's pool.
       await waitFor(async () => (await inNode(`docker inspect -f '{{.State.Running}}' ${PEER} ${OTHERPUB}`)).stdout.trim() === 'true\ntrue', {
         timeout: 120000, interval: 1000, label: 'FluxOS starts its apps again after the docker restart',
       });
+      const started = await inNode(`docker start ${PROBE} >/dev/null`);
+      expect(started.exitCode, started.stderr).to.equal(0);
       await expectTcpBlocked(PROBE, BRIDGE_LAN.host, TCP_PORT);
       await expectTcpBlocked(PROBE, await containerIp(OTHERPUB), TCP_PORT);
       expect(await tcpAnswer(PROBE, node.ip, OTHER_PUBLISHED_PORT)).to.equal('ok');
