@@ -4,7 +4,7 @@ import {
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { waitFor } from '../framework/wait.js';
+import { waitFor, waitForCapabilityUp } from '../framework/wait.js';
 import { execInContainer } from '../framework/container.js';
 import { authenticate } from '../auth.js';
 import { fluxTeamKey } from '../framework/keys.js';
@@ -75,6 +75,9 @@ describe('fluxos logging: journald sink under a real systemd unit', function () 
     client = env.clients[0];
     ({ zelidauth } = await authenticate(client.url, fluxTeamKey()));
 
+    // The route answers once the registry stands; before that its gate refuses
+    // without logging anything.
+    await waitForCapabilityUp(client, 'appRegistryConsistent', 120000);
     // One failing request: an app nobody registered has no original owner.
     const askedAt = Date.now() - 1000;
     const res = await client.get(`/apps/apporiginalowner/e2elog${Date.now()}`, { noCache: true });
