@@ -80,6 +80,9 @@ describe('content manifest sync: cold-boot in-band reconcile off the ephemeral p
       // The readiness budget is the backstop, not the subject: long enough that
       // READY on every node here comes from its syncs completing.
       configOverrides: { fluxapps: { appSyncFallbackMinutes: 125 } },
+      // A fleet that declares its budget has no node made synced, so it names the
+      // one the rest sync from.
+      syncedNodes: [INITIAL_IDX[INITIAL_IDX.length - 1]],
     });
     await bootAndPeerInitial(env, INITIAL_IDX);
     // this suite boots its fleet through the local index-taking helper, so it
