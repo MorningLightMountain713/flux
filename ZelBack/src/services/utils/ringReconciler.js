@@ -353,6 +353,9 @@ class RingReconciler {
     // Standing before this pass's own dials: a damped duty takes a slot
     // lazily, only when the floor is covered without it.
     const standingBefore = this.#outboundStanding();
+    // While the list names an address this node has left, a peer would dial
+    // that: every duty is this node's to dial until the list follows it.
+    const listedElsewhere = this.#deps.listedElsewhere ? this.#deps.listedElsewhere() : false;
     const current = new Map();
     const standings = await Promise.all(duties.map(async (duty) => ({
       duty,
@@ -382,7 +385,7 @@ class RingReconciler {
           this.#followsRule.delete(duty.outpoint);
         }
       }
-      if (this.#followsRule.has(duty.outpoint)) {
+      if (this.#followsRule.has(duty.outpoint) && !listedElsewhere) {
         if (dialer === 'peer' && !this.#deps.isHeld(socketAddress)) {
           current.set(duty.outpoint, { state: DUTY_STATE.PEER_DIALS, socketAddress, writtenOff: true });
           return;

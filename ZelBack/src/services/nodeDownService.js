@@ -22,7 +22,7 @@ const { FlapLadder } = require('./utils/flapLadder');
 const meshOrdinals = require('./appMesh/meshOrdinals');
 const { FluxPeerManager } = require('./utils/FluxPeerManager');
 const { CLOSE_CODES } = require('./utils/FluxPeerSocket');
-const { normalizeSocketAddress, extractIp } = require('./utils/socketAddressUtils');
+const { normalizeSocketAddress, extractIp, socketAddressesMatch } = require('./utils/socketAddressUtils');
 const fluxEventBus = require('./utils/fluxEventBus');
 const capabilities = require('./utils/capabilities');
 const { NODE_DOWN_GRACE_MS } = require('./utils/appConstants');
@@ -58,6 +58,7 @@ let dropHandler = null;
 let addHandler = null;
 let answerHandler = null;
 let unsubscribeList = null;
+let onOwnAddressChanged = null;
 let unsubscribeFloorDown = null;
 let unsubscribeFloorUp = null;
 let unsubscribeSynced = null;
@@ -968,6 +969,12 @@ function start(injectedTransport) {
         return { lockedOut: selfLocked, count: null, liftsAt: null };
       }
     },
+    // The list still names the address this node left: a peer dials that.
+    listedElsewhere: () => {
+      const me = myOutpoint();
+      const listed = me ? resolveOutpoint(me) : null;
+      return Boolean(listed && localSocketAddress && !socketAddressesMatch(listed, localSocketAddress));
+    },
     dialPlan: (outpoint) => ladder.dialPlan(outpoint),
     noteContact: (outpoint) => ladder.noteContact(outpoint),
     noteDutyUnreachable: (outpoint) => {
@@ -1056,6 +1063,12 @@ function start(injectedTransport) {
     onListMoved().catch((error) => log.warn(`nodeDownService: list move failed: ${error.message}`));
   });
 
+  onOwnAddressChanged = (address) => {
+    localSocketAddress = normalizeSocketAddress(address);
+    if (reconciler) reconciler.schedule('own-address');
+  };
+  fluxNetworkHelper.onLocalSocketAddressChange(onOwnAddressChanged);
+
   primeLocalAddress().then(() => reconciler.start());
   // A node started before its list arrives owes duties it cannot name yet:
   // the list's arrival is the pass that dials them.
@@ -1080,6 +1093,8 @@ function stop() {
   unsubscribeSynced = null;
   if (unsubscribeList) unsubscribeList();
   unsubscribeList = null;
+  if (onOwnAddressChanged) fluxNetworkHelper.offLocalSocketAddressChange(onOwnAddressChanged);
+  onOwnAddressChanged = null;
   clearIsolationTimer();
   if (placementRetryTimer) clearTimeout(placementRetryTimer);
   placementRetryTimer = null;

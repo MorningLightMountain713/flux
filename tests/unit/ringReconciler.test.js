@@ -548,6 +548,23 @@ describe('ringReconciler', () => {
       expect(reconciler.snapshot().duties['r:0']).to.equal('connected');
     });
 
+    it('dials it itself while the list names an address this node has left', async () => {
+      const world = makeWorld({ duties: ['p:0'], peerDials: ['p:0'], advertises: ['addr-p:0'] });
+      world.inbound = 99;
+      world.held.set('addr-p:0', 'outbound');
+      let listedElsewhere = false;
+      world.deps.listedElsewhere = () => listedElsewhere;
+      reconciler = makeReconciler(world);
+      await tick();
+      // the move drops every connection
+      listedElsewhere = true;
+      world.held.delete('addr-p:0');
+      await reconciler.schedule('own-address');
+      await tick();
+
+      expect(world.dials.map((d) => d.socketAddress)).to.deep.equal(['addr-p:0']);
+    });
+
     it('dials the mutual duties it is the designated dialer of', async () => {
       const world = makeWorld({ duties: ['me1:0', 'p:0'], peerDials: ['p:0'], advertises: ['addr-p:0'] });
       world.inbound = 99;
