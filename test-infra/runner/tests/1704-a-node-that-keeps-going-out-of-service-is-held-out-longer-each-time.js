@@ -133,8 +133,12 @@ describe('a node that keeps going out of service is held out longer each time', 
     await waitForBootSettled(node());
     await enableUpnpGateway(nodeIp);
     await setNodeApiPort(node().container, 16127);
+    const restarted = node().getLastEventId();
     await restartFluxos(node().container);
     await bootAndPeer(env);
+    // The restarted boot waits on the router taking the node's ports: a router
+    // made full before it settles holds the node out at boot instead.
+    await waitForBootSettled(node(), 180000, { afterId: restarted });
     await stopTicker();
 
     const { requests } = await upnpGatewayState(nodeIp);
