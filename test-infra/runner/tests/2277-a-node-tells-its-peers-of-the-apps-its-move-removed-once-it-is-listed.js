@@ -66,8 +66,11 @@ describe('a node tells its peers of the apps its move removed once it is listed'
   const client = (i) => env.clients[i];
   const socketOf = (ip) => (String(ip).includes(':') ? String(ip) : `${ip}:${API_PORT}`);
   const watcherRows = async (appName) => (await client(WATCHER).appLocationRows(appName)).map((row) => socketOf(row.ip));
+  // Told by the mover, from either of its addresses: another node that spawned the
+  // app while the mover's row was not yet known trims itself and tells its own.
+  const byMover = (d) => d?.name === staticApp && [socketOf(fromIp), newSocket].includes(socketOf(d.ip));
   const heardRemoval = (afterId) => client(WATCHER).getEventBuffer()
-    .find((e) => e.id > afterId && e.event === 'network:appremoved' && e.data?.name === staticApp) ?? null;
+    .find((e) => e.id > afterId && e.event === 'network:appremoved' && byMover(e.data)) ?? null;
   let fromIp;
   let toIp;
   let newSocket;
@@ -118,7 +121,7 @@ describe('a node tells its peers of the apps its move removed once it is listed'
     await waitFor(async () => (await watcherRows(plainApp)).join() === newSocket, {
       timeout: DETECTION_MS, interval: 3000, label: 'the watcher carried the rows to the new address',
     });
-    await assertNoEvent(client(WATCHER), 'network:appremoved', (d) => d.name === staticApp, STEADY_MS, { afterId: watcherAnchor });
+    await assertNoEvent(client(WATCHER), 'network:appremoved', byMover, STEADY_MS, { afterId: watcherAnchor });
     expect(await dbClient(MOVER + 1).localAppNames(), 'the move did not remove the static-IP app').to.not.include(staticApp);
     expect(await watcherRows(staticApp), 'the row of the removed app the watcher carried').to.deep.equal([newSocket]);
   });
