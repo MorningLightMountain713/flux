@@ -632,11 +632,12 @@ export async function bootAndPeer(env, { minOutbound, minInbound, pricing = fals
     // at the height the bootstrap left the chain at and its registry up, so the
     // first registration a suite submits meets a node that can take it.
     const { currentHeight } = await getState();
-    for (const client of nodes) {
+    for (const [index, client] of env.clients.entries()) {
+      if (!client) continue;
       await waitForBlockProcessed(client, (d) => d.height >= currentHeight, 120000).catch(() => {
         throw new Error(`bootAndPeer: node never scanned the pricing bootstrap's blocks to ${currentHeight} within 120000ms`);
       });
-      await waitForCapabilityState(client, 'appRegistryConsistent', 'up', { timeout: 120000 });
+      if (!releaseImage.has(index)) await waitForCapabilityState(client, 'appRegistryConsistent', 'up', { timeout: 120000 });
     }
   }
   // "Chain is up" is not "node is up": boot recovery is still deciding which
