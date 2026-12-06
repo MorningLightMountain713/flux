@@ -14,6 +14,7 @@ const messageHelper = require('../../ZelBack/src/services/messageHelper');
 const daemonStatus = require('../../ZelBack/src/services/daemonService/daemonStatus');
 const appsRepository = require('../../ZelBack/src/services/appDatabase/appsRepository');
 const appRecords = require('../../ZelBack/src/services/appDatabase/appRecords');
+const appHistory = require('../../ZelBack/src/services/appDecisions/appHistory');
 const appDomain = require('./fixtures/appDomain');
 const verificationHelper = require('../../ZelBack/src/services/verificationHelper');
 const serviceHelper = require('../../ZelBack/src/services/serviceHelper');
@@ -801,6 +802,10 @@ describe('registryManager tests', () => {
       let decryptV8;
       let storageSeal;
 
+      // The app's latest registration message, signed by `owner`.
+      const registeredBy = (owner) => sinon.stub(appHistory, 'latestApplied')
+        .resolves({ message: { appSpecifications: { owner } }, decision: { type: 'registration' } });
+
       const buildReq = (headers) => ({
         inputs: { appname: 'myapp', decrypt: true },
         headers,
@@ -916,6 +921,7 @@ describe('registryManager tests', () => {
         // refuses anything else. The library's own registered test factory is it.
         const provider = await flux.SealedSpecV8.createProviderFor(sealed.name, sealed.owner);
         const legacyCreate = sinon.stub(legacyTransportProvider, 'create').resolves(provider);
+        registeredBy(V8_SUBMISSION.owner);
         const res = { json: sinon.fake((param) => param) };
 
         await registryManager.getApplicationSpecificationAPI(buildReq({ 'enterprise-key': 'wrappedKeyBase64' }), res);
@@ -937,6 +943,37 @@ describe('registryManager tests', () => {
         expect(await storageSeal.firstCall.returnValue).to.be.instanceOf(flux.SealedSpecV8);
         // With the chain facts of the message that registered it.
         expect(result.data).to.include({ hash: 'storedhash', height: 1_700_000 });
+      });
+
+      it('unwraps a v8 view key under the registration owner when the owner has changed since', async () => {
+        const registrationOwner = '1CbErtneaX2QVyUfwU7JGB7VzvPgrgc3uC';
+        const sealed = await sealedV8Spec();
+        await registryHolds(sealed);
+        const provider = await flux.SealedSpecV8.createProviderFor(sealed.name, sealed.owner);
+        const legacyCreate = sinon.stub(legacyTransportProvider, 'create').resolves(provider);
+        const latestApplied = registeredBy(registrationOwner);
+        const res = { json: sinon.fake((param) => param) };
+
+        await registryManager.getApplicationSpecificationAPI(buildReq({ 'enterprise-key': 'wrappedKeyBase64' }), res);
+
+        expect(res.json.firstCall.args[0].status).to.equal('success');
+        sinon.assert.calledOnceWithExactly(latestApplied, 'myapp', { type: 'registration' });
+        sinon.assert.calledOnceWithExactly(legacyCreate, 'myapp', registrationOwner, 'wrappedKeyBase64');
+        expect(sealed.owner).to.not.equal(registrationOwner);
+      });
+
+      it('refuses a v8 view when the app has no registration message', async () => {
+        await registryHolds(await sealedV8Spec());
+        const legacyCreate = sinon.stub(legacyTransportProvider, 'create');
+        sinon.stub(appHistory, 'latestApplied').resolves(null);
+        const res = { json: sinon.fake((param) => param) };
+
+        await registryManager.getApplicationSpecificationAPI(buildReq({ 'enterprise-key': 'wrappedKeyBase64' }), res);
+
+        const result = res.json.firstCall.args[0];
+        expect(result.status).to.equal('error');
+        expect(result.data.message).to.include('No registration message found for myapp');
+        sinon.assert.notCalled(legacyCreate);
       });
 
       it('should reject a v9 app that arrives on the legacy enterprise channel', async () => {

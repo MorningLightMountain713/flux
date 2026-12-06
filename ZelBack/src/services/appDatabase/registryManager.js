@@ -4,6 +4,7 @@ const config = require('config');
 const dbHelper = require('../dbHelper');
 const appsRepository = require('./appsRepository');
 const appRecords = require('./appRecords');
+const appHistory = require('../appDecisions/appHistory');
 const foundingCommittee = require('../appMesh/foundingCommittee');
 const componentKeyMap = require('../appLifecycle/componentKeyMap');
 const log = require('../../lib/log');
@@ -904,9 +905,15 @@ async function getApplicationSpecification(appname, opts = {}) {
   }
 
   // Legacy v8 channel: v8's single shared encryption form, reapplied toward the
-  // caller. Removed when v8 is retired.
+  // caller. Removed when v8 is retired. The caller wraps its key to the
+  // (app, owner) key pair of the owner in the app's latest registration, not
+  // its current owner.
+  const registration = await appHistory.latestApplied(registered.name, { type: 'registration' });
+  if (!registration) {
+    throw new Error(`No registration message found for ${registered.name}`);
+  }
   const transportProvider = await legacyTransportProvider.create(
-    registered.name, registered.owner, enterpriseKey,
+    registered.name, registration.message.appSpecifications.owner, enterpriseKey,
   );
   const resealed = await decrypted.seal(transportProvider);
   return { ...registered.serialize(), ...resealed.serialize() };
