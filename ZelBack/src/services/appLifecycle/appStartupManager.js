@@ -253,14 +253,12 @@ async function prepareInstalledAppStorage() {
 /**
  * The node-wide firewall every app container runs behind: the rules that keep
  * containers off private networks and off each other's networks, applied over
- * the flux networks that exist now, and the port deny rules ufw still holds purged. Docker brings the
- * chain back empty after a host reboot, so this runs before any container starts.
+ * the flux networks that exist now. Docker brings the chain back empty after a
+ * host reboot, so this runs before any container starts.
  */
 async function prepareAppFirewall() {
   await dockerService.applyContainerFirewall()
     .catch((error) => log.error(`appStartupManager - container network isolation: ${error.message}`));
-  await fluxNetworkHelper.purgeUFW()
-    .catch((error) => log.error(`appStartupManager - ufw deny rules: ${error.message}`));
 }
 
 /**

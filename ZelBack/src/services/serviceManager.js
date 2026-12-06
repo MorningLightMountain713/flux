@@ -508,6 +508,9 @@ async function startFluxFunctions() {
     // The node's own firewall rules, before any other code writes to the
     // firewall and before any app starts.
     await fluxNetworkHelper.adjustFirewall();
+    // The deny rules on app ports a node's earlier versions or its operator left,
+    // purged on every boot, whatever the boot decides, before any app port opens.
+    await fluxNetworkHelper.purgeUFW();
     log.info('Firewalls checked');
     wireServices();
     // De-auth hook: after each refresh that changes the enterprise owner map, drop

@@ -612,10 +612,8 @@ describe('appStartupManager tests', () => {
 
       const isolate = dockerServiceStub.applyContainerFirewall;
       sinon.assert.calledOnce(isolate);
-      sinon.assert.calledOnce(fluxNetworkHelperStub.purgeUFW);
       expect(hardwareStub.performBootTimeHardwareValidation.calledBefore(isolate), 'the removals before the firewall').to.equal(true);
       expect(isolate.calledBefore(dockerServiceStub.dockerListContainers), 'the isolation before the reconcile').to.equal(true);
-      expect(fluxNetworkHelperStub.purgeUFW.calledBefore(dockerServiceStub.dockerListContainers), 'the deny purge before the reconcile').to.equal(true);
     });
 
     // The kept apps' ports are wanted ahead of their containers; the mappings
@@ -628,7 +626,7 @@ describe('appStartupManager tests', () => {
 
       const ports = portManagerStub.declareInstalledAppsPorts;
       sinon.assert.calledOnce(ports);
-      expect(fluxNetworkHelperStub.purgeUFW.calledBefore(ports), 'the deny purge before the ports open').to.equal(true);
+      expect(dockerServiceStub.applyContainerFirewall.calledBefore(ports), 'the firewall before the ports open').to.equal(true);
       expect(ports.calledBefore(dockerServiceStub.dockerListContainers), 'the ports before the reconcile').to.equal(true);
       expect(dockerServiceStub.dockerListContainers.calledOnce, 'the reconcile ran').to.equal(true);
     });
@@ -647,14 +645,13 @@ describe('appStartupManager tests', () => {
       expect(dockerServiceStub.dockerListContainers.calledOnce, 'the reconcile ran').to.equal(true);
     });
 
-    it('a firewall step that fails is logged, and the deny purge and the apps still run', async () => {
+    it('a firewall step that fails is logged, and the apps still run', async () => {
       dockerServiceStub.applyContainerFirewall.rejects(new Error('iptables gone'));
       const runBefore = migrationsTaking(1000);
       const manager = loadWithMigrations(runBefore);
 
       await manager.manageAppsOnBoot(contextDropped(60_000));
 
-      sinon.assert.calledOnce(fluxNetworkHelperStub.purgeUFW);
       expect(dockerServiceStub.dockerListContainers.calledOnce, 'the reconcile ran').to.equal(true);
     });
 
