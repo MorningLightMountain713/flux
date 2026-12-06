@@ -1816,6 +1816,13 @@ control.post('/node-list/restore/:ip', (req, res) => {
   });
 });
 
+control.post('/node-list/replace', (req, res) => {
+  const height = connectListChange(() => {
+    deterministicNodeList = req.body.nodes;
+  });
+  res.json({ nodeCount: deterministicNodeList.length, currentHeight: height });
+});
+
 control.post('/node-list/reset', (req, res) => {
   const height = connectListChange(() => {
     deterministicNodeList = [...originalNodeList];

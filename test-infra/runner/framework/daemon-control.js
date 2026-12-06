@@ -366,6 +366,16 @@ export async function setNodeList(nodes) {
   return post('/set-node-list', { nodes });
 }
 
+/**
+ * Change the list mid-run to `nodes`, in a block of its own as the chain changes
+ * it, so every node hears it. setNodeList sets a run's starting list and
+ * publishes nothing.
+ * @param {object[]} nodes
+ */
+export async function replaceNodeList(nodes) {
+  return post('/node-list/replace', { nodes });
+}
+
 export async function removeFromNodeList(ip) {
   return post(`/node-list/remove/${ip}`);
 }

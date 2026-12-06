@@ -17,7 +17,7 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import { waitFor, waitForOperation, waitForNetworkStateSize } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { REGISTRY_ALIAS, REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
-import { setNodeList } from '../framework/daemon-control.js';
+import { replaceNodeList } from '../framework/daemon-control.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -205,16 +205,16 @@ describe('app volume file operations - a peer that does not play fair', function
     // from, whose address is this process. The nodes will now draw it when they
     // look for a peer holding the image.
     //
-    // Anchored before the change and then waited on: the node's view of the
-    // fleet is a cache refreshed on a timer, so setting the list proves only
-    // that the daemon knows - and a test that started asking before this node
-    // had read it would fail for a reason that is not the product.
+    // Anchored before the change and then waited on: the node reads the change
+    // from the block that carries it, so setting the list proves only that the
+    // daemon knows - and a test that started asking before this node had read
+    // it would fail for a reason that is not the product.
     const anchor = env.clients[0].getLastEventId();
     const withRogue = deterministicList.slice(0, NODES + 1).map((entry, index) => ({
       ...entry,
       ip: index < NODES ? subnet.nodeIp(index + 1) : rogueUrl,
     }));
-    await setNodeList(withRogue);
+    await replaceNodeList(withRogue);
     await waitForNetworkStateSize(env.clients[0], NODES + 1, 120000, { afterId: anchor });
 
     await pushImage(appName, 'v1');
