@@ -132,6 +132,19 @@ describe('unpaidAdmission tests', () => {
       expect(JSON.stringify(unpaidAdmission.admittedMessage(JSON.parse(JSON.stringify(built)))), 'a peer rebuilds what it was sent').to.equal(JSON.stringify(built));
     });
 
+    it('keeps the arcaneSender a release signs, after the signature, only where the message carries one', () => {
+      const { clientTag, clientTagHeight, ...rest } = tagged();
+
+      const built = unpaidAdmission.admittedMessage({
+        ...rest, arcaneSender: true, clientTag, clientTagHeight,
+      });
+
+      expect(Object.keys(built)).to.deep.equal([
+        'type', 'version', 'appSpecifications', 'hash', 'timestamp', 'signature', 'arcaneSender', 'clientTag', 'clientTagHeight',
+      ]);
+      expect(Object.keys(unpaidAdmission.admittedMessage(tagged()))).to.not.include('arcaneSender');
+    });
+
     it('carries a client cap last, and only where a submitter range granted one', () => {
       const built = unpaidAdmission.admittedMessage({ clientTagCap: 40, ...tagged() });
 
@@ -236,6 +249,25 @@ describe('unpaidAdmission tests', () => {
       const admission = await unpaidAdmission.admitUnpaid(data, { frame: frameOf(data), daemonHeight: TIP });
 
       expect(admission).to.deep.equal({ refused: 'it is not in the form its admitting node signs' });
+    });
+
+    it('takes a tagged frame a release admitted, which carries the arcaneSender it signed', async () => {
+      const { clientTag, clientTagHeight, ...rest } = tagged();
+      const data = {
+        ...rest, arcaneSender: false, clientTag, clientTagHeight,
+      };
+
+      const admission = await unpaidAdmission.admitUnpaid(data, { frame: frameOf(data), daemonHeight: TIP });
+
+      expect(admission).to.have.all.keys('fields', 'release', 'keep');
+    });
+
+    it('refuses a frame whose arcaneSender is not a boolean', async () => {
+      for (const data of [tagged({ arcaneSender: 'yes' }), message({ arcaneSender: 1 })]) {
+        // eslint-disable-next-line no-await-in-loop
+        const admission = await unpaidAdmission.admitUnpaid(data, { frame: frameOf(data), daemonHeight: TIP });
+        expect(admission).to.deep.equal({ refused: 'its arcaneSender is not a boolean' });
+      }
     });
 
     it('refuses a tagged frame whose fields are not in the order its admitting node signs them', async () => {

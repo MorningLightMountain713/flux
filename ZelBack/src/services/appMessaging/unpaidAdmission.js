@@ -50,13 +50,15 @@ const ORIGIN_SIGNATURE_MAX = 100;
  * this, and every node rebuilds it to re-check that node's signature. A v9
  * message (envelope version 2) also carries the fields its owner signed and its
  * attestation: contentHash, extend, arcaneAttestation and a carried
- * contentManifest, each where present.
+ * contentManifest, each where present. A release admits with arcaneSender in
+ * the form it signs, so the form keeps it where the message carries it; this
+ * node sets none and decides nothing by it.
  * @param {object} message
  * @returns {object}
  */
 function admittedMessage({
   type, version, appSpecifications, hash, contentHash, timestamp, extend, signature, arcaneAttestation, contentManifest,
-  clientTag, clientTagHeight, clientTagCap,
+  arcaneSender, clientTag, clientTagHeight, clientTagCap,
 }) {
   return {
     type,
@@ -69,6 +71,7 @@ function admittedMessage({
     signature,
     ...(arcaneAttestation !== undefined && { arcaneAttestation }),
     ...(contentManifest !== undefined && { contentManifest }),
+    ...(arcaneSender !== undefined && { arcaneSender }),
     clientTag,
     clientTagHeight,
     // only where a submitter range granted one
@@ -326,8 +329,9 @@ function placeOf(hash, fields) {
  */
 async function admitUnpaid(message, { frame, daemonHeight }) {
   const {
-    clientTag, clientTagHeight, clientTagCap,
+    clientTag, clientTagHeight, clientTagCap, arcaneSender,
   } = message;
+  if (arcaneSender !== undefined && typeof arcaneSender !== 'boolean') return { refused: 'its arcaneSender is not a boolean' };
   if (clientTag === undefined) return untaggedRefused() ? { refused: 'it carries no client tag' } : { fields: {} };
 
   if (typeof clientTag !== 'string' || !TAG_PATTERN.test(clientTag)) return { refused: 'its client tag is malformed' };
