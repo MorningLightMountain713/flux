@@ -98,7 +98,7 @@ describe('one operation holds an app: a removal stops its backup or restore, a r
     await client().releaseCheckpoint('backup:beforeArchive', appName);
     expect(await backingUp, 'the backup').to.match(/Finalizing/);
     expect(await archiveListing(appName), 'the archive the redeploy waited for').to.include('a.txt');
-    expect(await redeploying, 'the redeploy').to.include(`Waiting for the backup of ${appName} to finish before redeploying`);
+    expect(await redeploying, 'the redeploy').to.include(`Waiting for the backup of ${appName} to finish before its redeploy`);
     await waitForUp(client(), appName, 'the redeployed app runs', { timeout: 300000, interval: 3000 });
   });
 
