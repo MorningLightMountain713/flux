@@ -3,6 +3,9 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
+const fs = require('node:fs');
+const os = require('node:os');
+const nodePath = require('node:path');
 
 // drainServer is loaded against the REAL globalState so these tests cover the
 // drain socket handlers and the LB-state store as one behavioral unit.
@@ -220,6 +223,37 @@ describe('drainServer tests', () => {
       const loaded = loadWithEtcGroup(sinon.stub().rejects(new Error('EACCES')));
 
       expect(await loaded.daemonAccessGid()).to.equal(null);
+    });
+  });
+
+  describe('start', () => {
+    let dir;
+    let loaded;
+
+    beforeEach(() => {
+      dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'drain-'));
+      fs.chmodSync(dir, 0o755);
+      process.env.FLUX_DRAIN_SOCKET = nodePath.join(dir, 'drain.sock');
+      sinon.stub(globalState, 'isArcane').returns(true);
+      loaded = proxyquire('../../ZelBack/src/services/appMessaging/drainServer', {
+        './peerNotification': { checkAndNotifyPeersOfRunningApps: rebroadcastStub },
+        '../appMonitoring/appReconciler': { enqueueAll: enqueueAllStub },
+        '../../lib/log': { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() },
+      });
+    });
+
+    afterEach(() => {
+      loaded.stop();
+      delete process.env.FLUX_DRAIN_SOCKET;
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('limits the socket to owner and group, and leaves the port file\'s directory readable by everyone', async () => {
+      await loaded.start();
+
+      expect(fs.statSync(loaded.SOCKET_PATH).isSocket()).to.equal(true);
+      expect(fs.statSync(loaded.SOCKET_PATH).mode & 0o777).to.equal(0o660);
+      expect(fs.statSync(dir).mode & 0o777).to.equal(0o755);
     });
   });
 });

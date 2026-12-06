@@ -22,10 +22,11 @@ const appReconciler = require('../appMonitoring/appReconciler');
  *
  * Deliberately a local UNIX socket, NOT the public HTTP API: the API binds all
  * interfaces and is UPnP-forwarded, so a network-reachable drain endpoint would
- * be a remote DoS. Caller authorization is by filesystem permissions -- after
- * listen the socket and its dir are chgrp'd flux-daemon-access (socket 0660,
- * dir 0750) so the flux-shutdownd service user can connect; on hosts without
- * the group (dev) the perms stay owner-only.
+ * be a remote DoS. Caller authorization is the socket's own permissions --
+ * after listen it is chgrp'd flux-daemon-access, mode 0660, so the
+ * flux-shutdownd service user can connect; on hosts without the group (dev) it
+ * stays owner-only. Its directory is the port file's (utils/portFile.js), which
+ * other accounts read, so its mode is not this module's to set.
  */
 
 const SOCKET_PATH = process.env.FLUX_DRAIN_SOCKET || '/run/fluxos/drain.sock';
@@ -232,7 +233,6 @@ async function start() {
   if (server || !globalState.isArcane()) return;
   try {
     await fs.promises.mkdir(nodePath.dirname(SOCKET_PATH), { recursive: true });
-    await fs.promises.chmod(nodePath.dirname(SOCKET_PATH), 0o750).catch(() => { /* dir owned elsewhere */ });
     await fs.promises.unlink(SOCKET_PATH).catch(() => { /* no stale socket */ });
 
     const srv = net.createServer(onConnection);
@@ -245,7 +245,6 @@ async function start() {
     if (gid !== null) {
       try {
         await fs.promises.chown(SOCKET_PATH, -1, gid);
-        await fs.promises.chown(nodePath.dirname(SOCKET_PATH), -1, gid);
       } catch { /* non-root dev runs cannot chgrp; perms stay owner-only */ }
     }
     server = srv;
