@@ -61,8 +61,11 @@ describe('FluxOS publishes the ports it serves on', function () {
 
     const modes = (await sh(`stat -c '%a %U' ${PORT_FILE} /run/fluxos`)).stdout.trim().split('\n');
     expect(modes, 'file and directory modes').to.deep.equal(['644 root', '755 root']);
-    const leftovers = (await sh('ls -A /run/fluxos')).stdout.trim().split('\n');
-    expect(leftovers, 'nothing but the file in its directory').to.deep.equal(['fluxos.json']);
+    // The directory is shared (the drain socket is there too); the write leaves no
+    // temporary copy of the file beside it.
+    const entries = (await sh('ls -A /run/fluxos')).stdout.trim().split('\n');
+    expect(entries, 'the file in its directory').to.include('fluxos.json');
+    expect(entries.filter((name) => name.startsWith('.fluxos.json.')), 'temporary copies of the file').to.deep.equal([]);
 
     // The sockets the FluxOS process itself holds.
     const listening = (await sh(`ss -Hltnp | grep 'pid=${pid},' | awk '{print $4}' | sed 's/.*://' | sort -un`))
