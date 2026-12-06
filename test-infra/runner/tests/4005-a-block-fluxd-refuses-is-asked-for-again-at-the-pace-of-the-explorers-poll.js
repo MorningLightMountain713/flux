@@ -18,6 +18,7 @@
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import {
   stopTicker, advanceBlock, getState, setHeight, failRpc, clearRpcFailures, holdRpc, releaseRpc,
@@ -42,7 +43,13 @@ describe('a block fluxd refuses is asked for again at the pace of the explorer\'
 
   before(async function () {
     this.timeout(420000);
-    env = await createTestEnv({ hookCtx: this, nodes: NODES, tickerAutostart: false });
+    env = await createTestEnv({
+      hookCtx: this,
+      nodes: NODES,
+      tickerAutostart: false,
+      // The node reads fluxd's tip by its poll, the pace under test.
+      zmqTopics: ALL_ZMQ_TOPICS.filter((topic) => topic !== 'hashblockheight'),
+    });
     await bootAndPeer(env);
     await stopTicker();
     client = env.clients[NODE];

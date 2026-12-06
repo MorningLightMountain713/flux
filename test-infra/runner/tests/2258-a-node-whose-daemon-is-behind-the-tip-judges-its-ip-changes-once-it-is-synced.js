@@ -5,6 +5,7 @@ import {
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
 import { crashFluxos, moveNodeAddress, releaseFluxos } from '../framework/container.js';
 import {
   advanceBlock, clearDaemonBehind, clearNodeAddress, clearRpcFailures, failRpc, setDaemonBehind, setHeight, setNodeAddress, stopTicker,
@@ -130,6 +131,9 @@ describe('a node whose daemon is behind the tip judges its IP changes once it is
       hookCtx: this,
       nodes: 3,
       tickerAutostart: false,
+      // The node reads fluxd's height and headers together by its poll, which is
+      // what tells it the daemon is behind.
+      zmqTopics: ALL_ZMQ_TOPICS.filter((topic) => topic !== 'hashblockheight'),
       // The node's app must survive its restart, which the harness does not compress.
       configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1, ...PRODUCTION_LOCATION_EXPIRIES } },
     });
