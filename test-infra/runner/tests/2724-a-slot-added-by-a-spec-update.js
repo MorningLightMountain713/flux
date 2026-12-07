@@ -4,14 +4,14 @@
  *
  * The update carries the file list for every slot the new spec declares, and
  * FluxDrive holds its writes pending until the nodes answer, by the update's
- * own hash, whether it applied. With pending and GC passes run at the times the
- * suite names:
+ * own hash, whether it applied. It asks as a write arrives; the suite runs the
+ * pending and GC passes at the times it names:
  *   - an update that rotates the slot and adds another, never paid, leaves the
  *     node's slots, the manifest FluxDrive serves and the live blob as they were,
  *     past the grace;
- *   - two updates adding a slot each, applied between two passes, both reach
- *     FluxDrive in one pass, the first though the app list never named its spec,
- *     and the host fills each new slot when its update applies;
+ *   - two updates adding a slot each both reach FluxDrive, the first though the
+ *     app list never named its spec, and the host fills each new slot when its
+ *     update applies;
  *   - a node held off every node that runs the app installs it from FluxDrive
  *     alone with every slot filled.
  */
@@ -176,7 +176,8 @@ describe('a slot added by a spec update, on the real FluxDrive', function () {
     expect(registration.status, `the registration is accepted: ${JSON.stringify(registration).slice(0, 300)}`).to.equal('success');
     await confirmOnChain(registration.data, RUNNING.map((i) => env.clients[i]));
     await decidedEverywhere(registration.data, 'applied', 'every node decides the registration applied');
-    expect(await fluxDrivePending(harnessNow()), 'the registration\'s manifest put applies').to.include({ applied: 1 });
+    await fluxDrivePending(harnessNow());
+    expect(await servedVersions(), 'FluxDrive serves the registration\'s manifest').to.deep.equal([1]);
     await waitForInstallSettled(env.clients[host], name, CONVERGE_MS);
     await slotEverywhere(CONF, bytes.conf1, [host], 'the host fills the registration\'s slot');
     locators.conf1 = await locatorOf(bytes.conf1);
@@ -210,7 +211,7 @@ describe('a slot added by a spec update, on the real FluxDrive', function () {
     await view.listedEverywhere(registration.data, RUNNING, 'every node still lists the registration');
   });
 
-  it('applies the writes of two updates adding a slot in one pass, the first though the app list never named its spec', async function () {
+  it('applies the writes of two updates adding a slot, the first though the app list never named its spec', async function () {
     this.timeout(CONVERGE_MS * 4);
     const first = await addSlot([
       { slot: CONF, entry: { hash: blobHash(bytes.conf1) } },
@@ -222,8 +223,7 @@ describe('a slot added by a spec update, on the real FluxDrive', function () {
       { slot: MORE, entry: { bytes: bytes.more } },
     ], { slot: MORE, content: bytes.more }, 'the second update');
 
-    const pass = await fluxDrivePending(harnessNow());
-    expect(pass.applied, `one pass applies both updates' writes: ${JSON.stringify(pass)}`).to.be.at.least(2);
+    await fluxDrivePending(harnessNow());
     expect(await servedVersions(), 'FluxDrive serves the registration\'s manifest and both updates\'')
       .to.deep.equal([1, first.manifest.version, second.manifest.version]);
     locators.extra = await locatorOf(bytes.extra);
