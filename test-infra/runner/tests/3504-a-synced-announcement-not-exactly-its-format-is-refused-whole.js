@@ -63,12 +63,9 @@ describe('a synced announcement not exactly its format is refused whole', functi
     await waitForNodeStatus(joiner, (d) => d.confirmed === true, 30000);
 
     const at = Date.now();
-    // What the joiner already holds about REFUSED_NODE from before it went away:
-    // the well-formed report and the row it wrote.
+    // What the joiner already holds about REFUSED_NODE from before it went away: the
+    // well-formed report, which its row is read from.
     await dbClient(JOINER + 1).seedAppStateEvent(await apprunningEvent({ nodeNum: REFUSED_NODE, broadcastedAt: at - 5000, apps: [held] }));
-    await dbClient(JOINER + 1).seedAppLocation({
-      name: held, ip: socketAddr(REFUSED_NODE), hash: specHashOf(held), broadcastedAt: at - 5000, runningSince: at - 5000,
-    });
     // What every peer serves: a well-formed report for GOOD_NODE; for MIXED_NODE
     // one well-formed app and one without a hash; for REFUSED_NODE a newer report
     // whose only app has no hash.
@@ -113,6 +110,6 @@ describe('a synced announcement not exactly its format is refused whole', functi
 
   it('keeps the well-formed report in the log it serves its own peers', async function () {
     const logged = await dbClient(JOINER + 1).getAppStateEvents({ ip: socketAddr(REFUSED_NODE), type: 'apprunning' });
-    expect(logged.map((event) => event.data.apps.map((a) => a.name)), `the log about the node: ${JSON.stringify(logged)}`).to.deep.equal([[held]]);
+    expect(logged.map((event) => event.data.apps.map((a) => a.name)), 'the log about the node').to.deep.equal([[held]]);
   });
 });
