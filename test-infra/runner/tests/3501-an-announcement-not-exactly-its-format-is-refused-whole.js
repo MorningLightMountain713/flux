@@ -11,6 +11,7 @@ import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.
 import { assertNoEvent } from '../framework/wait.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
+import { startTicker, stopTicker } from '../framework/daemon-control.js';
 import { socketAddr, specHashOf } from '../framework/state-events.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
@@ -214,12 +215,19 @@ describe('an announcement not exactly its format is refused whole', function () 
     const unhashed = `e2eshapeunhashedreal${stamp}`;
     const { hash, ...withoutHash } = await dbClient(idx + 1).localApp(appName);
     expect(hash, 'fixture: the real app is installed with a hash').to.be.a('string');
+    // The registry lists no such app, so the convergence each tip block runs removes
+    // it: no block is mined until the holder has announced.
+    await stopTicker();
     const afterIds = marks();
-    await dbClient(idx + 1).seedLocalApp({ ...withoutHash, name: unhashed });
-
-    const { data: announced } = await env.clients[idx].waitForEvent(
-      'app:running', (d) => d.apps?.some((a) => a.name === appName), 120000, { afterId: afterIds[idx] },
-    );
+    let announced;
+    try {
+      await dbClient(idx + 1).seedLocalApp({ ...withoutHash, name: unhashed });
+      ({ data: announced } = await env.clients[idx].waitForEvent(
+        'app:running', (d) => d.apps?.some((a) => a.name === appName), 120000, { afterId: afterIds[idx] },
+      ));
+    } finally {
+      await startTicker();
+    }
     expect(await dbClient(idx + 1).localApp(unhashed), 'fixture: the unhashed app was still installed when the holder announced').to.not.equal(null);
     expect(announced.apps.map((a) => a.name), 'the holder announced the app it has no hash for').to.not.include(unhashed);
     expect(announced.unannounced, 'the holder did not say what it left out').to.deep.equal([unhashed]);
