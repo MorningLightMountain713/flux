@@ -12,7 +12,7 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
-import { execInContainer } from '../framework/container.js';
+import { appContainerName } from '../framework/container.js';
 import { waitForBootSettled } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { upgradeBase } from '../framework/upgrade-base.js';
@@ -54,11 +54,6 @@ describe('a node upgraded from the release keeps every app it holds', function (
   const stamp = Date.now();
   const names = [`e2eupkepta${stamp}`, `e2eupkeptb${stamp}`];
   const legacy = () => env.clients[LEGACY];
-  const containerNames = async () => {
-    const listed = await execInContainer(legacy().container, 'docker ps -a --format "{{.Names}}"');
-    if (listed.exitCode !== 0) throw new Error(`could not list the node's containers: ${listed.output}`);
-    return listed.output;
-  };
 
   before(async function () {
     this.timeout(600000);
@@ -96,7 +91,7 @@ describe('a node upgraded from the release keeps every app it holds', function (
   });
 
   it('keeps both apps\' containers', async function () {
-    const listed = await containerNames();
-    names.forEach((name) => expect(listed, `${name}'s container was removed`).to.include(`_${name}`));
+    const held = await Promise.all(names.map((name) => appContainerName(legacy().container, name, 'alpha')));
+    expect(held.map((name) => name !== null), 'each app\'s container on the node').to.deep.equal([true, true]);
   });
 });
