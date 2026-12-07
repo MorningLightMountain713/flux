@@ -15,7 +15,7 @@ import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
-  componentIdentifier, crashFluxos, execInContainer, folderIdOf, getAppContainerStatus, isAppContainerRunning, releaseFluxos,
+  componentIdentifier, componentRequestName, crashFluxos, execInContainer, folderIdOf, getAppContainerStatus, isAppContainerRunning, releaseFluxos,
 } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp, buildSeedableSyncthingApp } from '../framework/seed-helper.js';
@@ -276,7 +276,7 @@ describe('a lone g: component a restore left part replaced stays stopped until a
     });
     await electMaster(mixName, client().ip);
     await installOnNodes(env, mix, [SUBJECT]);
-    const up = async (c) => (await getAppContainerStatus(client().container, `${c}_${mixName}`))?.status?.startsWith('Up') === true;
+    const up = async (c) => (await getAppContainerStatus(client().container, mixName, { component: c }))?.status?.startsWith('Up') === true;
     await waitFor(async () => (await up('gs')) && (await up('ps')), {
       timeout: 300000, interval: 3000, label: 'both components of the mixed app run',
     });
@@ -293,16 +293,17 @@ describe('a lone g: component a restore left part replaced stays stopped until a
       const body = await restoreLocal(client(), mixName, [c], auth);
       expect(body, `fixture: ${c}'s restore failed at the clear`).to.match(/could not clear/i);
     }
-    const records = async () => ({ gs: await restoreRecord(SUBJECT, `gs_${mixName}`), ps: await restoreRecord(SUBJECT, `ps_${mixName}`) });
+    const [gsId, psId] = [componentIdentifier(mix, 'gs'), componentIdentifier(mix, 'ps')];
+    const records = async () => ({ gs: await restoreRecord(SUBJECT, gsId), ps: await restoreRecord(SUBJECT, psId) });
     expect(await records(), 'each component\'s record').to.deep.equal({ gs: true, ps: true });
 
     await unlockPart(client(), mixName, 'ps');
     const mark = client().getLastEventId();
-    await client().getAuthed(`/apps/appstart/ps_${mixName}`, auth);
-    await waitFor(() => recordWrites(client(), `ps_${mixName}`, mark).includes(false), {
+    await client().getAuthed(`/apps/appstart/${componentRequestName(mix, 'ps')}`, auth);
+    await waitFor(() => recordWrites(client(), psId, mark).includes(false), {
       timeout: 120000, interval: 1000, label: 'the start of one component clears its record',
     });
-    const gsFolder = `fluxgs_${mixName}`;
+    const gsFolder = folderIdOf(mix, 'gs');
     const from = await client().getDecisionCount('syncthing:restoreUnfinished', gsFolder, 'held');
     await waitHolding(async () => {
       expect((await records()).gs, 'the other component\'s record').to.equal(true);
@@ -310,6 +311,6 @@ describe('a lone g: component a restore left part replaced stays stopped until a
       expect((await getFolderConfig(client(), gsFolder))?.type, 'the other, held, component\'s folder').to.not.equal('sendreceive');
       return (await up('ps')) && (await client().getDecisionCount('syncthing:restoreUnfinished', gsFolder, 'held')) >= from + PASSES;
     }, { timeout: 300000, interval: 2000, label: 'the started component runs and the other stays held' });
-    expect(recordWrites(client(), `gs_${mixName}`, mark), 'record writes for the other component').to.deep.equal([]);
+    expect(recordWrites(client(), gsId, mark), 'record writes for the other component').to.deep.equal([]);
   });
 });
