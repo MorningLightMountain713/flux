@@ -130,7 +130,7 @@ async function priceAgainstPredecessor(spec, prevSpec, {
   const engine = await buildPricingEngine(at);
   return engine.priceUpdate(prevSpec, spec, {
     height: at.height,
-    duration: spec.ttl || 0,
+    duration: spec.termSeconds({ height: at.height }),
     asOf: at.time * 1000,
     recentEvents,
     ...prevTermCost,

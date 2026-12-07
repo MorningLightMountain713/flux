@@ -78,7 +78,7 @@ describe('pricingRegime', () => {
     const HEIGHT = 2_000_000;
     const BLOCK_TIME = 1_750_000_000;
     const events = [{ hash: 'earlier', height: HEIGHT - 5, type: 'fluxappupdate' }];
-    const spec = { name: 'myapp', ttl: 2_592_000, isEncrypted: false };
+    const spec = { name: 'myapp', termSeconds: () => 2_592_000, isEncrypted: false };
 
     function loadV9() {
       const priceUpdate = sinon.stub().resolves({ free: true });
