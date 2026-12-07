@@ -76,15 +76,6 @@ describe('installing claims: election losers release their seats by cleared broa
     });
     await bootAndPeer(env, { minOutbound: 2, minInbound: 2, pricing: true });
 
-    // Boot and peering ran at bridge speed; everything the scenario measures
-    // runs on the shaped wire. The dial's one job is to beat the wake spread
-    // (header comment) - it is not modelling any particular geography. 750ms
-    // beat the ~500ms spread of a quiet box; under a full parallel gate the
-    // spread measures ~2.7s (gate-5 capture: two nodes woke together, three
-    // woke 2.7s later, saw the standing claims and correctly stood down - the
-    // premise collapsed, not the product). Sized to beat the GATE's spread.
-    await setLatency(env);
-
     await pushImage(appName, 'v1');
 
     const res = await registerEncryptedV9App(env.clients[0].url, {
@@ -114,6 +105,14 @@ describe('installing claims: election losers release their seats by cleared broa
       },
     });
     expect(res.status, `register ${appName}`).to.equal('success');
+
+    // Boot, peering and the registration's admission ran at bridge speed: a
+    // proposer waits for its peers' receipts by the latency it last measured.
+    // Everything the scenario measures runs on the shaped wire, from the
+    // payment on. The dial's one job is to beat the wake spread (header
+    // comment); under a full parallel gate the spread measures ~2.7s, two nodes
+    // waking together and three 2.7s later. Sized to beat the gate's spread.
+    await setLatency(env);
     await queueAppTx(res.data);
     await advanceBlocks(3);
   });
