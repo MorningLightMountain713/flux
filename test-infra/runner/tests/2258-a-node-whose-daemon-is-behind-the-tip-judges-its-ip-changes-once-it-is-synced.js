@@ -134,8 +134,12 @@ describe('a node whose daemon is behind the tip judges its IP changes once it is
       // The node reads fluxd's height and headers together by its poll, which is
       // what tells it the daemon is behind.
       zmqTopics: ALL_ZMQ_TOPICS.filter((topic) => topic !== 'hashblockheight'),
-      // The node's app must survive its restart, which the harness does not compress.
-      configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1, ...PRODUCTION_LOCATION_EXPIRIES } },
+      // The node's app must survive its restart, which the harness does not compress,
+      // and a boot whose daemon is still behind waits production's time for its sync.
+      configOverrides: {
+        fluxapps: { minOutgoing: 1, minIncoming: 1, ...PRODUCTION_LOCATION_EXPIRIES },
+        system: { bootSyncTimeoutMs: 300000 },
+      },
     });
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1 });
     await pushImage(appName, 'v1');
