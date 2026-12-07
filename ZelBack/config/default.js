@@ -521,8 +521,6 @@ module.exports = {
     portBlockheightChange: net.fluxapps.portBlockheightChange,
     portMin: 1,
     portMax: 65_535,
-    bannedPorts: ['16100-16299', '26100-26299', '30000-30099', 8384, 27_017, 22, 23, 25, 3389, 5900, 5800, 161, 512, 513, 5901, 3388, 4444, 123, 53],
-    enterprisePorts: ['0-1023', 8080, 8081, 8443, 6667],
     upnpBannedPorts: [],
     maxImageSize: 5_000_000_000, // 5000mb
     // Image preflight. The component count bounds what a single call can ask the

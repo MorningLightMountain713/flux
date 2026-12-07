@@ -2,6 +2,7 @@
 
 /* eslint-disable no-underscore-dangle */
 const config = require('config');
+const specLibrary = require('./utils/specLibrary');
 const systemdSockets = require('./utils/systemdSockets');
 const { decodeWIF, privKeyToPubKey } = require('./utils/fluxCryptoUtils');
 const fs = require('fs').promises;
@@ -178,47 +179,12 @@ async function hasPublicIpOnInterface() {
 }
 
 /**
- * To get if port belongs to enterprise range
- * @returns {boolean} Returns true if enterprise
- */
-function isPortEnterprise(port) {
-  const enterprisePorts = config.get('fluxapps.enterprisePorts');
-  let portEnterprise = false;
-  enterprisePorts.forEach((portOrInterval) => {
-    if (typeof portOrInterval === 'string') { // '0-10'
-      const minPort = Number(portOrInterval.split('-')[0]);
-      const maxPort = Number(portOrInterval.split('-')[1]);
-      if (+port >= minPort && +port <= maxPort) {
-        portEnterprise = true;
-      }
-    } else if (portOrInterval === +port) {
-      portEnterprise = true;
-    }
-  });
-  return portEnterprise;
-}
-
-/**
- * To get if port belongs to banned range
- * @returns {boolean} Returns true if port is banned
+ * Whether no app may bind a host port: flux-spec's one list.
+ * @param {number|string} port
+ * @returns {boolean}
  */
 function isPortBanned(port) {
-  const bannedPorts = config.get('fluxapps.bannedPorts');
-  let portBanned = false;
-
-  bannedPorts.forEach((portOrInterval) => {
-    if (typeof portOrInterval === 'string') { // '0-10'
-      const minPort = Number(portOrInterval.split('-')[0]);
-      const maxPort = Number(portOrInterval.split('-')[1]);
-      if (+port >= minPort && +port <= maxPort) {
-        portBanned = true;
-      }
-    } else if (portOrInterval === +port) {
-      portBanned = true;
-    }
-  });
-
-  return portBanned;
+  return specLibrary.loaded().isBannedHostPort(Number(port));
 }
 
 /**
@@ -2523,7 +2489,6 @@ module.exports = {
   portAnsweredUdp,
   checkAppAvailability,
   verifySignedFluxnodeMessage,
-  isPortEnterprise,
   isPortBanned,
   isPortUPNPBanned,
   allowNodeToBindPrivilegedPorts,

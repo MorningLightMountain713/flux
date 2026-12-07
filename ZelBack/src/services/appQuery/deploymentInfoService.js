@@ -10,6 +10,15 @@ const specLibrary = require('../utils/specLibrary');
 const { nodeChain, specActivationHeights } = require('../utils/nodeChain');
 
 /**
+ * A flux-spec port list as clients read it: each range as "lo-hi", then each port.
+ * @param {{ranges: ReadonlyArray<readonly [number, number]>, individual: readonly number[]}} ports
+ * @returns {Array<string|number>}
+ */
+function portList({ ranges, individual }) {
+  return [...ranges.map(([lo, hi]) => `${lo}-${hi}`), ...individual];
+}
+
+/**
  * To get deployment information including prices and specifications.
  * @param {import('express').Request} req
  * @param {import('express').Response} res
@@ -28,7 +37,7 @@ async function deploymentInformation(req, res) {
     // and the floor in the chain's first blocks, the ceiling in the blocks in
     // force at the tip, and the height the block time changed at.
     const {
-      DEFAULT_LIFETIME_SECONDS, MAX_SUBSCRIPTION_SECONDS, MIN_SUBSCRIPTION_BLOCKS, BLOCKS_ALLOWANCE_INTERVAL,
+      DEFAULT_LIFETIME_SECONDS, MAX_SUBSCRIPTION_SECONDS, MIN_SUBSCRIPTION_BLOCKS, BLOCKS_ALLOWANCE_INTERVAL, BANNED_HOST_PORTS, PREMIUM_HOST_PORTS,
     } = specLibrary.loaded();
     const chain = nodeChain();
     const information = {
@@ -37,8 +46,9 @@ async function deploymentInformation(req, res) {
       address: deployAddr,
       portMin,
       portMax,
-      enterprisePorts: config.get('fluxapps.enterprisePorts'),
-      bannedPorts: config.get('fluxapps.bannedPorts'),
+      // flux-spec's lists, in the form clients read: a range as "lo-hi", a port as a number
+      enterprisePorts: portList(PREMIUM_HOST_PORTS),
+      bannedPorts: portList(BANNED_HOST_PORTS),
       maxImageSize: config.get('fluxapps.maxImageSize'),
       minimumInstances: config.get('fluxapps.minimumInstances'),
       maximumInstances: config.get('fluxapps.maximumInstances'),
