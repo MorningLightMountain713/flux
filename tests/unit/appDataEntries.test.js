@@ -231,14 +231,23 @@ describe('appDataEntries', () => {
       expect(IOUtils.removeDirectory.called, 'no directory is cleared by name').to.equal(false);
     });
 
-    it('format 2: a wipe that fails refuses before unpacking, in those words', async () => {
+    it('format 2: a wipe that fails refuses before unpacking, naming no host path', async () => {
       format2();
       runCommand.withArgs('find').resolves({ error: new Error('busy'), stdout: '', stderr: 'Device or resource busy' });
 
       const status = await appDataEntries.restoreAppData(VOL, '/a.tar.gz', v9Comp);
 
-      expect(status.status).to.equal(false);
-      expect(status.error).to.match(/could not clear/);
+      expect(status).to.deep.equal({ status: false, error: 'could not clear its appdata before unpacking' });
+      expect(IOUtils.untarFile.called).to.equal(false);
+    });
+
+    it('format 1: a clear that fails refuses before unpacking, naming no host path', async () => {
+      format1();
+      IOUtils.removeDirectory.resolves(false);
+
+      const status = await appDataEntries.restoreAppData(VOL, '/a.tar.gz', legacyComp);
+
+      expect(status).to.deep.equal({ status: false, error: 'could not clear its appdata before unpacking' });
       expect(IOUtils.untarFile.called).to.equal(false);
     });
 

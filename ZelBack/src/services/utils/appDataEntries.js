@@ -134,7 +134,8 @@ async function restoreAppData(volumeDir, archivePath, deployComp, { signal } = {
   if (await archiveFormat(archivePath) === ARCHIVE_FORMAT) {
     const wiped = await wipeAppData(volumeDir);
     if (wiped.error) {
-      return { status: false, error: `could not clear ${volumeDir} before unpacking: ${wiped.stderr || wiped.error.message}` };
+      log.error(`could not clear ${volumeDir} before unpacking: ${wiped.stderr || wiped.error.message}`);
+      return { status: false, error: 'could not clear its appdata before unpacking' };
     }
     const unpacked = await IOUtils.untarFile(volumeDir, archivePath, { signal });
     await fs.rm(path.join(volumeDir, MANIFEST_MEMBER), { force: true });
@@ -147,7 +148,8 @@ async function restoreAppData(volumeDir, archivePath, deployComp, { signal } = {
   }
   const cleared = await IOUtils.removeDirectory(primaryDir, true);
   if (cleared !== true) {
-    return { status: false, error: `could not clear ${primaryDir} before unpacking` };
+    log.error(`could not clear ${primaryDir} before unpacking`);
+    return { status: false, error: 'could not clear its appdata before unpacking' };
   }
   log.info(`restoring a format 1 archive into ${primaryDir}`);
   return IOUtils.untarFile(primaryDir, archivePath, { signal });
