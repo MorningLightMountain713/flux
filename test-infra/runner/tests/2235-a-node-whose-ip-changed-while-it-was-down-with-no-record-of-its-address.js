@@ -4,6 +4,7 @@ import {
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { PRODUCTION } from '../framework/coupled-knobs.js';
 import { getAppContainerStatus } from '../framework/container.js';
 import { clearNodeAddress } from '../framework/daemon-control.js';
 import { moveNodeWhileDown } from '../framework/node-address.js';
@@ -26,7 +27,9 @@ const subnet = getSubnetConfig();
 // address is confirmed and becomes its configured IP.
 
 // The rows at the old address have to outlive the node's time down, or a node
-// that ran an app there could not show it.
+// that ran an app there could not show it. The certificate its drop earns
+// negates them once its grace runs, so the grace is production's: a node takes
+// longer than the shared fleet's grace to find nothing answers at its old address.
 const LOCATION_TTL_S = 30 * 60;
 // A node back on a new address has this long to sync its app state before it
 // removes every app it holds; production's figure, not the shared fleet's 30s.
@@ -60,7 +63,9 @@ describe('a node whose IP changed while it was down, with no record of its addre
       nodes: 3,
       tickerAutostart: false,
       configOverrides: {
-        fluxapps: { minOutgoing: 1, minIncoming: 1, locationTtlS: LOCATION_TTL_S },
+        fluxapps: {
+          minOutgoing: 1, minIncoming: 1, locationTtlS: LOCATION_TTL_S, nodeDownGraceS: PRODUCTION.nodeDownGraceS,
+        },
         system: { bootSyncTimeoutMs: BOOT_SYNC_TIMEOUT_MS },
       },
     });
