@@ -50,7 +50,9 @@ import {
 import {
   waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorganised,
 } from '../framework/wait.js';
-import { appIdentityFromUuid, appUuid, generationRecordHash } from '@runonflux/flux-spec';
+import { appIdentityFromUuid, appUuid, OwnerGenerationRecord } from '@runonflux/flux-spec';
+
+const generationRecordHash = (record) => OwnerGenerationRecord.from(record).hash;
 
 const NODES = 11;
 const FRESH = 10; // boots after the sale

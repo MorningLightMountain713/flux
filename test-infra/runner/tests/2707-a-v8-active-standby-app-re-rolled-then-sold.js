@@ -46,7 +46,9 @@ import {
   waitFor, waitForChainFollowed, waitForDaemonReady, waitForReorganised,
   waitForFolderTakenOn,
 } from '../framework/wait.js';
-import { generationRecordHash } from '@runonflux/flux-spec';
+import { OwnerGenerationRecord } from '@runonflux/flux-spec';
+
+const generationRecordHash = (record) => OwnerGenerationRecord.from(record).hash;
 
 const NODES = 11;
 const FRESH = 10; // boots after the sale

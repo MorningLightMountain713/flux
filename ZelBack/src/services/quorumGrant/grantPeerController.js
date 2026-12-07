@@ -158,7 +158,7 @@ async function teach(req, res) {
       return res.status(429).json(messageHelper.createErrorMessage('too many teach asks'));
     }
     const { record } = req.inputs.body;
-    if (!(await ownerGenerationRecord.wellFormed(record)) || !Number.isSafeInteger(record.broadcastedAt)
+    if (!(await ownerGenerationRecord.read(record)) || !Number.isSafeInteger(record.broadcastedAt)
       || typeof record.signature !== 'string' || !record.signature) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed generation record'));
     }

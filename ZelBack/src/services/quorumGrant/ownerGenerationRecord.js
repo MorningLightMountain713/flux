@@ -15,23 +15,24 @@ const { getSpec } = require('../utils/specLibs');
 // mint it. FluxOS never holds this key; the record arrives already signed
 // from the owner's own tooling, exactly like an app registration does.
 //
-// The signed text, its hash and its shape are flux-spec's
-// (ownerGenerationRecord.js there): the frontend signs what the library
-// says, and every node verifies the same string.
+// The record, its signed text and its hash are flux-spec's
+// (OwnerGenerationRecord): the frontend signs what the library says, and every
+// node verifies the same string.
 
 /**
- * The exact string the owner signs, or null when a field would corrupt the
- * framing.
+ * The record a relayed or stored form holds, read once at each intake.
+ * @param {object} raw {identity, role, generation, height, at, ownedFrom, ...}
+ * @returns {Promise<?object>} flux-spec's OwnerGenerationRecord; null when a
+ *   field is not of its type
  */
-async function canonical(record) {
-  const { generationRecordText } = await getSpec();
-  return generationRecordText(record);
-}
-
-/** The hash a spec's grants block names the record by, or null. */
-async function hash(record) {
-  const { generationRecordHash } = await getSpec();
-  return generationRecordHash(record);
+async function read(raw) {
+  const { OwnerGenerationRecord, ValidationError } = await getSpec();
+  try {
+    return OwnerGenerationRecord.from(raw);
+  } catch (error) {
+    if (error instanceof ValidationError) return null;
+    throw error;
+  }
 }
 
 /**
@@ -39,29 +40,19 @@ async function hash(record) {
  * the VERIFIER from its own copy of the app's history — never taken from the
  * record, or anyone could name a friendly "owner".
  *
- * @param {object} record {identity, role, generation, height, at, ownedFrom, signature}
+ * @param {object} record flux-spec's OwnerGenerationRecord
+ * @param {string} signature the owner's signature over the record's text
  * @param {string} owner an owner of the app (ZelID)
  * @returns {Promise<boolean>}
  */
-async function verify(record, owner) {
-  const payload = await canonical(record);
-  if (!payload || !owner || typeof record?.signature !== 'string' || !record.signature) {
-    return false;
-  }
+async function verify(record, signature, owner) {
+  if (!owner || typeof signature !== 'string' || !signature) return false;
   // An owner's word, held to the owner rule; a stored record is judged on who
   // signed it, not on how the signature is spelled.
-  return signatureVerifier.verifySignature(payload, owner, record.signature, { allowLegacyEncoding: true });
-}
-
-/** Shape validation, shared by every intake. */
-async function wellFormed(record) {
-  const { generationRecordWellFormed } = await getSpec();
-  return generationRecordWellFormed(record);
+  return signatureVerifier.verifySignature(record.text, owner, signature, { allowLegacyEncoding: true });
 }
 
 module.exports = {
-  canonical,
-  hash,
+  read,
   verify,
-  wellFormed,
 };

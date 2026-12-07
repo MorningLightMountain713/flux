@@ -1289,7 +1289,8 @@ function notifyGrantGenerationListeners(event) {
 }
 
 async function handleGrantGenerationEvent({ message, envelope }) {
-  if (!(await ownerGenerationRecord.wellFormed(message))) return;
+  const record = await ownerGenerationRecord.read(message);
+  if (!record) return;
   if (!Number.isSafeInteger(message.broadcastedAt)) return;
   try {
     // The signer is an OWNER of the app, and the owners come from this node's
@@ -1308,7 +1309,7 @@ async function handleGrantGenerationEvent({ message, envelope }) {
     let signer = null;
     for (const { owner } of owners) {
       // eslint-disable-next-line no-await-in-loop
-      if (await ownerGenerationRecord.verify(message, owner)) { signer = owner; break; }
+      if (await ownerGenerationRecord.verify(record, message.signature, owner)) { signer = owner; break; }
     }
     if (!signer) { dropped('no owner of the app signed it'); return; }
     // The ownership height inside the signed text is a height at which the
@@ -1322,7 +1323,7 @@ async function handleGrantGenerationEvent({ message, envelope }) {
     // hash, so a record the listed row stops validating is set aside and
     // stands again should the row return to its signer. Which one the node
     // stands on is derived at read (standingGeneration), never chosen here.
-    const hash = await ownerGenerationRecord.hash(message);
+    const { hash } = record;
     const db = dbHelper.databaseConnection();
     const database = db.db(config.get('database.appsglobal.database'));
     const dedupKey = `grantgeneration:${message.identity}/${message.role}/${hash}`;

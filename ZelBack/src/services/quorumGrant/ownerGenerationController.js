@@ -53,8 +53,8 @@ async function submit(req, res) {
       ownedFrom: body.ownedFrom,
       signature: body.signature,
     };
-    if (!(await ownerGenerationRecord.wellFormed(record))
-      || typeof record.signature !== 'string' || !record.signature) {
+    const read = await ownerGenerationRecord.read(record);
+    if (!read || typeof record.signature !== 'string' || !record.signature) {
       return res.status(400).json(messageHelper.createErrorMessage('malformed generation record'));
     }
 
@@ -67,7 +67,7 @@ async function submit(req, res) {
       return res.status(401).json(messageHelper.errUnauthorizedMessage());
     }
 
-    if (!(await ownerGenerationRecord.verify(record, app.owner))) {
+    if (!(await ownerGenerationRecord.verify(read, record.signature, app.owner))) {
       return res.status(403).json(messageHelper.createErrorMessage('record is not signed by the app owner'));
     }
     // The ownership height the owner signed is the height they took the app,

@@ -26,6 +26,16 @@ const BUYER = '1GAehh7TsJAHuUAeKZcXf5CnwuGuGgyX2S';
 const OWNED_FROM = 500_000;
 const BOUGHT_AT = 600_000;
 
+// The record's signed text and hash, as flux-spec reads it; null text for a record it refuses.
+const textOf = async (record) => (await ownerGenerationRecord.read(record))?.text ?? null;
+const hashOf = async (record) => (await ownerGenerationRecord.read(record)).hash;
+const readable = async (record) => (await ownerGenerationRecord.read(record)) !== null;
+// Whether a record as relayed (its six fields and the owner's signature) is the owner's.
+async function verifies(record, owner) {
+  const read = await ownerGenerationRecord.read(record);
+  return read !== null && ownerGenerationRecord.verify(read, record.signature, owner);
+}
+
 async function signedRecord(overrides = {}, wif = OWNER_WIF) {
   const record = {
     identity: 'myapp',
@@ -36,7 +46,7 @@ async function signedRecord(overrides = {}, wif = OWNER_WIF) {
     ownedFrom: OWNED_FROM,
     ...overrides,
   };
-  record.signature = verificationHelper.signMessage(await ownerGenerationRecord.canonical(record), wif);
+  record.signature = verificationHelper.signMessage(await textOf(record), wif);
   return record;
 }
 
@@ -44,15 +54,15 @@ describe('quorumGrant ownerGenerationRecord', () => {
   describe('the record object', () => {
     it('signs and verifies against the owner address', async () => {
       const record = await signedRecord();
-      expect(await ownerGenerationRecord.verify(record, OWNER)).to.equal(true);
+      expect(await verifies(record, OWNER)).to.equal(true);
     });
 
     it('does not verify against a different owner or a tampered field, the ownership height included', async () => {
       const record = await signedRecord();
-      expect(await ownerGenerationRecord.verify(record, '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2')).to.equal(false);
-      expect(await ownerGenerationRecord.verify({ ...record, generation: 3 }, OWNER)).to.equal(false);
-      expect(await ownerGenerationRecord.verify({ ...record, height: 1 }, OWNER)).to.equal(false);
-      expect(await ownerGenerationRecord.verify({ ...record, ownedFrom: OWNED_FROM + 1 }, OWNER)).to.equal(false);
+      expect(await verifies(record, '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2')).to.equal(false);
+      expect(await verifies({ ...record, generation: 3 }, OWNER)).to.equal(false);
+      expect(await verifies({ ...record, height: 1 }, OWNER)).to.equal(false);
+      expect(await verifies({ ...record, ownedFrom: OWNED_FROM + 1 }, OWNER)).to.equal(false);
     });
 
     it('verifies against an owner that is an Ethereum address', async () => {
@@ -67,39 +77,40 @@ describe('quorumGrant ownerGenerationRecord', () => {
         ownedFrom: OWNED_FROM,
         signature: '0x2cacbd1fd133b821193b36e7277c6661b6ba835d0dc59deb9e55493c5a2fb0f30cc81f9b1c91783dad673ca196ddd1745a3c3a2f49b1a84945bd34a471f6f0f71b',
       };
-      expect(await ownerGenerationRecord.canonical(record)).to.equal('fluxgrantgeneration:myapp|founder|2|500100|1750000000000|500000');
-      expect(await ownerGenerationRecord.verify(record, ETH_OWNER)).to.equal(true);
-      expect(await ownerGenerationRecord.verify({ ...record, generation: 3 }, ETH_OWNER)).to.equal(false);
-      expect(await ownerGenerationRecord.verify(record, '0x0000000000000000000000000000000000000001')).to.equal(false);
+      expect(await textOf(record)).to.equal('fluxgrantgeneration:myapp|founder|2|500100|1750000000000|500000');
+      expect(await verifies(record, ETH_OWNER)).to.equal(true);
+      expect(await verifies({ ...record, generation: 3 }, ETH_OWNER)).to.equal(false);
+      expect(await verifies(record, '0x0000000000000000000000000000000000000001')).to.equal(false);
     });
 
     it('is valid for the app it names only: never for another app registered under the same name', async () => {
       const record = await signedRecord({ identity: 'ab12cd34ef56' });
-      expect(await ownerGenerationRecord.verify(record, OWNER)).to.equal(true);
-      expect(await ownerGenerationRecord.verify({ ...record, identity: 'cd34ef56ab12' }, OWNER)).to.equal(false);
+      expect(await verifies(record, OWNER)).to.equal(true);
+      expect(await verifies({ ...record, identity: 'cd34ef56ab12' }, OWNER)).to.equal(false);
     });
 
     it('rejects malformed shapes before any crypto runs', async () => {
-      expect(await ownerGenerationRecord.wellFormed(await signedRecord())).to.equal(true);
-      expect(await ownerGenerationRecord.wellFormed(await signedRecord({ generation: 0 }))).to.equal(false);
-      expect(await ownerGenerationRecord.wellFormed(await signedRecord({ generation: 1.5 }))).to.equal(false);
-      expect(await ownerGenerationRecord.wellFormed(await signedRecord({ role: 'foun_der' }))).to.equal(false);
-      expect(await ownerGenerationRecord.wellFormed(await signedRecord({ height: -1 }))).to.equal(false);
-      expect(await ownerGenerationRecord.wellFormed(await signedRecord({ ownedFrom: 0 }))).to.equal(false);
+      expect(await readable(await signedRecord())).to.equal(true);
+      expect(await readable(await signedRecord({ generation: 0 }))).to.equal(false);
+      expect(await readable(await signedRecord({ generation: 1.5 }))).to.equal(false);
+      expect(await readable(await signedRecord({ role: 'foun_der' }))).to.equal(false);
+      expect(await readable(await signedRecord({ height: -1 }))).to.equal(false);
+      expect(await readable(await signedRecord({ ownedFrom: 0 }))).to.equal(false);
+      expect(await readable({ ...(await signedRecord()), generation: '2' })).to.equal(false);
       const absent = await signedRecord();
       delete absent.ownedFrom;
-      expect(await ownerGenerationRecord.wellFormed(absent)).to.equal(false);
-      expect(await ownerGenerationRecord.wellFormed(null)).to.equal(false);
+      expect(await readable(absent)).to.equal(false);
+      expect(await readable(null)).to.equal(false);
     });
 
     it('refuses fields that would shift the framing', async () => {
-      expect(await ownerGenerationRecord.canonical({
+      expect(await textOf({
         identity: 'my|app', role: 'founder', generation: 1, height: 1, at: 1, ownedFrom: 1,
       })).to.equal(null);
     });
 
     it('hashes the signed text as sha256 and 64 hex', async () => {
-      expect(await ownerGenerationRecord.hash(await signedRecord())).to.match(/^sha256:[a-f0-9]{64}$/);
+      expect(await hashOf(await signedRecord())).to.match(/^sha256:[a-f0-9]{64}$/);
     });
   });
 
@@ -143,7 +154,7 @@ describe('quorumGrant ownerGenerationRecord', () => {
       await stored(record);
       expect(writes).to.have.length(1);
       expect(writes[0].filter).to.deep.equal({
-        type: 'grantgeneration', dedupKey: `grantgeneration:myapp/founder/${await ownerGenerationRecord.hash(record)}`,
+        type: 'grantgeneration', dedupKey: `grantgeneration:myapp/founder/${await hashOf(record)}`,
       });
       expect(writes[0].update.$setOnInsert).to.include({ identity: 'myapp', role: 'founder', signer: OWNER });
       // Explicitly null, never merely absent: a row written by a build that
@@ -223,7 +234,7 @@ describe('quorumGrant ownerGenerationRecord', () => {
     // owns names, in its grants block, the record Alice signed that stands.
     describe('across a transfer', () => {
       const sold = async (namedRecord) => {
-        app = { name: 'myapp', owner: BUYER, grants: namedRecord ? { master: await ownerGenerationRecord.hash(namedRecord) } : null };
+        app = { name: 'myapp', owner: BUYER, grants: namedRecord ? { master: await hashOf(namedRecord) } : null };
         owners = [{ owner: OWNER, from: OWNED_FROM }, { owner: BUYER, from: BOUGHT_AT }];
       };
 
@@ -310,7 +321,7 @@ describe('quorumGrant ownerGenerationRecord', () => {
     // immediately before the standing one.
     describe('predecessorWorld', () => {
       const sell = async (namedRecord) => {
-        app = { name: 'myapp', owner: BUYER, grants: namedRecord ? { master: await ownerGenerationRecord.hash(namedRecord) } : null };
+        app = { name: 'myapp', owner: BUYER, grants: namedRecord ? { master: await hashOf(namedRecord) } : null };
         owners = [{ owner: OWNER, from: OWNED_FROM, grants: null }, { owner: BUYER, from: BOUGHT_AT, grants: app.grants }];
       };
 
@@ -368,7 +379,7 @@ describe('quorumGrant ownerGenerationRecord', () => {
         app = { name: 'myapp', owner: 'carol', grants: null };
         owners = [
           { owner: OWNER, from: OWNED_FROM, grants: null },
-          { owner: BUYER, from: BOUGHT_AT, grants: { master: await ownerGenerationRecord.hash(bobNamed) } },
+          { owner: BUYER, from: BOUGHT_AT, grants: { master: await hashOf(bobNamed) } },
           { owner: 'carol', from: CAROL_AT, grants: null },
         ];
       };
@@ -397,7 +408,7 @@ describe('quorumGrant ownerGenerationRecord', () => {
     it('at a new owner the node asks a sample of nodes for every record they hold, keeps what it lacked, and tells the listeners each role\'s standing generation', async () => {
       const named = await signedRecord({ role: 'master', generation: 1 });
       await stored(await signedRecord({ role: 'master', generation: 2 }));
-      app = { name: 'myapp', owner: BUYER, grants: { master: await ownerGenerationRecord.hash(named) } };
+      app = { name: 'myapp', owner: BUYER, grants: { master: await hashOf(named) } };
       owners = [{ owner: OWNER, from: OWNED_FROM }, { owner: BUYER, from: BOUGHT_AT }];
       sinon.stub(networkStateService, 'getRandomSocketAddressSample').resolves(['198.51.100.7:16127']);
       sinon.stub(serviceHelper, 'axiosGet').callsFake(async (url) => ({

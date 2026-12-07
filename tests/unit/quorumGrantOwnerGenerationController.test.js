@@ -35,7 +35,9 @@ async function signedRecord(overrides = {}) {
     ownedFrom: OWNED_FROM,
     ...overrides,
   };
-  record.signature = verificationHelper.signMessage(await ownerGenerationRecord.canonical(record), OWNER_WIF);
+  // A malformed record still carries a signature, over its own fields: the shape check refuses it.
+  const read = await ownerGenerationRecord.read(record);
+  record.signature = verificationHelper.signMessage(read ? read.text : JSON.stringify(record), OWNER_WIF);
   return record;
 }
 

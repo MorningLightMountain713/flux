@@ -1,4 +1,4 @@
-import { generationRecordText } from '@runonflux/flux-spec';
+import { OwnerGenerationRecord } from '@runonflux/flux-spec';
 import { authenticate, signBtcMessage } from '../auth.js';
 import {
   advanceBlocks, getState, startTicker, stopTicker,
@@ -28,7 +28,7 @@ export async function postGenerationRecord(nodeUrl, {
   const record = {
     identity, role, generation, height: currentHeight, at, ownedFrom: ownership.from,
   };
-  const signature = await signBtcMessage(generationRecordText(record), ownerKey.privkey);
+  const signature = await signBtcMessage(OwnerGenerationRecord.from(record).text, ownerKey.privkey);
   const res = await submitToNode(`${nodeUrl}/apps/grantgeneration`, {
     method: 'POST',
     headers: { zelidauth: auth, 'content-type': 'application/json' },
