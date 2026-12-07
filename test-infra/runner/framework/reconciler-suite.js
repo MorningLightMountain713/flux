@@ -225,9 +225,10 @@ export async function placeInOrder(env, app, order, { timeout = 300000, afterEac
 /**
  * Place an app on the nodes named, and nowhere else, while every running node
  * knows it: every other node's spawner is held at its attempt while the app is
- * delivered to the fleet and installed, and released once the named nodes hold
- * it, so it judges the instance count filled. The app stays free to be placed
- * anywhere later. With `release: false` the holds stay until the suite calls
+ * delivered to the fleet and installed, and released once it lists the app at
+ * every named node, so it judges the instance count filled. A node announces an
+ * app only once its first run is proven, so a spawner released at the install
+ * still counts it missing. The app stays free to be placed anywhere later. With `release: false` the holds stay until the suite calls
  * releaseSpawnerHolds, so an instance still owed is left for a node that boots
  * later, which holds none.
  */
@@ -250,6 +251,7 @@ export async function placeOnNodes(env, app, indices, { timeout = 120000, releas
         throw new Error(`node ${i} does not hold ${app.spec.name}: ${error.message} :: ${body.slice(-400)}`);
       }
     }));
+    if (release) await waitForListedAt(env, app.spec.name, indices, online);
   } catch (error) {
     if (!release) await releaseSpawnerHolds(env, app.spec.name);
     throw error;
@@ -257,6 +259,17 @@ export async function placeOnNodes(env, app, indices, { timeout = 120000, releas
     if (release) await releaseSpawnerHolds(env, app.spec.name);
   }
   return indices;
+}
+
+// Until every held node lists the app at each of the nodes named.
+async function waitForListedAt(env, appName, indices, online) {
+  const named = new Set(indices);
+  const addresses = indices.map((i) => env.clients[i].ip);
+  await Promise.all(online.filter((j) => !named.has(j)).map((j) => waitFor(async () => {
+    const rows = await env.clients[j].appLocationRows(appName);
+    const listed = new Set(rows.map((row) => String(row.ip).replace(/:16127$/, '')));
+    return addresses.every((address) => listed.has(address));
+  }, { timeout: 180000, interval: 2000, label: `node ${j} lists ${appName} at nodes ${indices.join(', ')}` })));
 }
 
 // TARGETED deployment: install a pre-built app on exactly the given node indices

@@ -10,7 +10,7 @@ import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { assertNoEvent, waitFor } from '../framework/wait.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import { bootAndPeer, placeOnNodes } from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { PRODUCTION } from '../framework/coupled-knobs.js';
@@ -132,7 +132,7 @@ describe('a move heard after the chain lists the new address', function () {
         repoauth: '',
       }],
     });
-    await installOnNodes(env, app, [WITH_APP]);
+    await placeOnNodes(env, app, [WITH_APP]);
     const at = socketOf(client(WITH_APP).ip);
     await waitFor(async () => (await Promise.all(others(WITH_APP).map(async (j) => (await client(j).getAppLocationsAt(appName, at)).length > 0))).every(Boolean), {
       timeout: 180000, interval: 3000, label: 'every other node holds the app at its node',
