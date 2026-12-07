@@ -12,7 +12,7 @@ import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { assertNoEvent, waitFor } from '../framework/wait.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import { bootAndPeer, placeOnNodes } from '../framework/reconciler-suite.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
@@ -81,7 +81,7 @@ describe('a node the chain lists after its move announces once it is listed', fu
         repoauth: '',
       }],
     });
-    await installOnNodes(env, app, [MOVER]);
+    await placeOnNodes(env, app, [MOVER]);
     await waitFor(async () => (await client(WATCHER).appLocationRows(appName)).length === 1, {
       timeout: 180000, interval: 3000, label: 'a peer holds the app',
     });
