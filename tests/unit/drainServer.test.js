@@ -231,6 +231,9 @@ describe('drainServer tests', () => {
     let loaded;
 
     beforeEach(() => {
+      // a real socket's listen and fs calls run on the event loop's own timers
+      clock.restore();
+      clock = sinon.useFakeTimers({ now: 1_000_000_000_000, toFake: ['Date'] });
       dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'drain-'));
       fs.chmodSync(dir, 0o755);
       process.env.FLUX_DRAIN_SOCKET = nodePath.join(dir, 'drain.sock');
