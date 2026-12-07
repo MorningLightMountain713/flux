@@ -22,7 +22,9 @@ import {
 } from '../framework/container.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, holdSpawnerExcept, installOnNodes, releaseSpawnerHolds,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding, waitForUp } from '../framework/wait.js';
 import {
   isDaemonUp, isFolderSynced, getFolderConfig, getFolderStatus, dropConnections,
@@ -110,8 +112,11 @@ describe('a g: component a restore left part replaced heals only from standbys t
     return mark;
   }
 
-  // Places an app on the holders in order, and has the primary's data on every standby.
+  // Places an app on the primary, and has its data there. Every node's spawner waits at
+  // its attempt on the app, so no other node takes a seat; the caller installs the
+  // standbys and then releases the spawners.
   async function place(app) {
+    await holdSpawnerExcept(env, app.appName, []);
     await pushImage(app.appName, 'v1');
     const spec = await buildSeedableSyncthingApp({ name: app.appName, syncMode: 'activeStandby', env, instances: HOLDERS.length });
     app.identifier = componentIdentifier(spec);
@@ -149,6 +154,7 @@ describe('a g: component a restore left part replaced heals only from standbys t
         timeout: 300000, interval: 3000, label: `standby ${i} holds the primary's data`,
       });
     }
+    await releaseSpawnerHolds(env, A.appName);
     expect(await runners(A), 'fixture: only the primary runs the component').to.deep.equal([PRIMARY]);
   });
 
@@ -426,6 +432,8 @@ describe('a g: component a restore left part replaced heals only from standbys t
       const spec = await place(app);
       // eslint-disable-next-line no-await-in-loop
       await installOnNodes(env, spec, STANDBYS);
+      // eslint-disable-next-line no-await-in-loop
+      await releaseSpawnerHolds(env, app.appName);
       // eslint-disable-next-line no-await-in-loop
       await Promise.all(STANDBYS.map((i) => waitFor(async () => (await folderOf(i, app)) !== null, {
         timeout: 300000, interval: 3000, label: `standby ${i} holds a ${app.appName} folder`,
