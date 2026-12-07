@@ -349,7 +349,7 @@ async function checkAndNotifyPeersOfRunningApps() {
           const runningOnMyNodeSince = await placementDates.announcedSince(appName, identity, localSocketAddr);
           apps.push({
             name: appName,
-            hash: application.hash || '',
+            hash: application.hash,
             runningSince: runningOnMyNodeSince,
             state: globalState.getAppShutdownPipelineState(appName) ?? 'active',
             ...(identity != null ? { replica: identity } : {}),
@@ -374,7 +374,7 @@ async function checkAndNotifyPeersOfRunningApps() {
       const announced = entries.filter((entry) => isAppRunningEntry(entry, version));
       const unannounced = [...new Set(entries.filter((entry) => !isAppRunningEntry(entry, version)).map((entry) => entry.name))];
       if (unannounced.length) {
-        log.warn(`checkAndNotifyPeersOfRunningApps - installed apps without a name and hash are not announced: ${unannounced.join(', ')}`);
+        log.warn(`checkAndNotifyPeersOfRunningApps - installed apps no report may name are not announced: ${unannounced.join(', ')}`);
       }
       if (announced.length === 0) {
         return;
