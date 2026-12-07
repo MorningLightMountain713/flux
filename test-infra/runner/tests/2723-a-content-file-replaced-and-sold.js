@@ -145,7 +145,8 @@ describe('a content file replaced and sold, on the real FluxDrive', function () 
 
   // A spec update replacing the file: the node it is submitted to sends FluxDrive
   // the update's keep list, which FluxDrive applies once the nodes decide the
-  // update applied.
+  // update applied: asked as it arrives, else at its pending pass. What it then
+  // keeps is read from the files it holds.
   async function replaceFile(bytes, ownerKey, label) {
     const mark = env.clients[registrar].getLastEventId();
     const update = await updateContentApp(url(registrar), {
@@ -156,8 +157,7 @@ describe('a content file replaced and sold, on the real FluxDrive', function () 
     expect(sent.data, `${label}: the keep list names the update and keeps the one file`).to.include({ pendingMessageHash: update.data, kept: 1 });
     await confirmOnChain(update.data, live().map((i) => env.clients[i]));
     await decidedEverywhere(update.data, `${label}: every node decides it applied`);
-    const pending = await fluxDrivePending(harnessNow());
-    expect(pending.applied, `${label}: FluxDrive applies its keep list: ${JSON.stringify(pending)}`).to.be.at.least(1);
+    await fluxDrivePending(harnessNow());
     return update.data;
   }
 
