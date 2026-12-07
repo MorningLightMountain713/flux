@@ -339,13 +339,18 @@ async function probe(socketAddress) {
 
 /**
  * One signed message to another juror, one-way over an ephemeral
- * connection; nothing to a juror the network holds down.
+ * connection; nothing to a juror the network holds down, and nothing to a
+ * node whose held connection shows it is no juror (it claims no
+ * `processStop`): such a node takes the ephemeral connection for a second one
+ * to this node and ends the held one.
  * @param {string} socketAddress
  * @param {object} message
  * @param {string} what journal only
  */
 async function pushToJuror(socketAddress, message, what) {
   try {
+    const held = transport.peerManager.get(socketAddress);
+    if (held && !held.remoteCapabilities?.has('processStop')) return;
     refreshIndex();
     const target = index.bySocket.get(socketAddress);
     if (target && await stoodDown(target)) return;

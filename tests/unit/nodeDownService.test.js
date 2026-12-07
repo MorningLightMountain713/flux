@@ -1556,6 +1556,32 @@ describe('nodeDownService — a subject\'s signed stop travels between its juror
     service.stop();
   });
 
+  it('a stop goes to no juror whose held connection claims no processStop, and to one whose does', async () => {
+    const run = async (claims) => {
+      const harness = makeHarness();
+      withJury(harness);
+      const { service, transport } = harness;
+      transport.peerManager.get = (key) => (key === OTHER_JUROR ? { remoteCapabilities: new Set(claims) } : undefined);
+      service.start(transport);
+      await tick();
+      transport.peerManager.emit('peer:removed', {
+        ip: '10.0.0.2', port: '16127', direction: 'outbound', closeCode: CLOSE_CODES.RESTARTING, stopStatement: statementOf('cd'.repeat(16)),
+      });
+      await tick();
+      await tick();
+      service.stop();
+      return transport;
+    };
+
+    const released = await run(['transmissionTimestamps', 'peerExchange']);
+    sinon.assert.notCalled(released.openEphemeralConnection);
+    sinon.assert.notCalled(released.sendSignedMessage);
+
+    const juror = await run(['processStop']);
+    expect(juror.openEphemeralConnection.args).to.deep.equal([[OTHER_JUROR]]);
+    sinon.assert.calledOnce(juror.sendSignedMessage);
+  });
+
   it('a forwarded stop is checked within the forward age and held for the subject it names', async () => {
     const harness = makeHarness();
     withJury(harness);
