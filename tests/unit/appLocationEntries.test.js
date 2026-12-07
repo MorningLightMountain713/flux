@@ -75,6 +75,80 @@ describe('what a node itself announced', () => {
   });
 });
 
+// A node that moves on from an address it moved to takes its rows with it: a
+// move carries what the move before it brought to its address.
+describe('a node that moves twice', () => {
+  before(requireMongo);
+
+  const FIRST = '203.0.113.193:16127';
+  const SECOND = '203.0.113.194:16127';
+  const THIRD = '203.0.113.195:16127';
+  const HASH = 'd'.repeat(64);
+  let events;
+
+  const announce = (ip, broadcastedAt, names) => messageStore.storeBatchAppRunningEvents([{
+    version: 1,
+    timestamp: broadcastedAt,
+    pubKey: '02nodekey',
+    signature: 'SIG',
+    data: {
+      type: 'fluxapprunning', version: 2, ip, broadcastedAt, osUptime: 1, staticIp: false,
+      apps: names.map((name) => ({ name, hash: HASH, runningSince: '2026-10-01T00:00:00.000Z' })),
+    },
+  }]);
+  const moves = (oldIP, newIP, broadcastedAt) => messageStore.storeAppStateEvent(messageStore.APP_STATE_EVENT_TYPES.IPCHANGED, {
+    message: {
+      type: 'fluxipchanged', version: 1, oldIP, newIP, broadcastedAt,
+    },
+    envelope: {
+      version: 1, timestamp: broadcastedAt, pubKey: '02nodekey', signature: 'SIG',
+    },
+  });
+  const namesAt = async (ip) => (await appsRepository.appLocationFromEvents({ ip })).map((row) => row.name).sort();
+
+  beforeEach(async () => {
+    await dbHelper.initiateDB();
+    events = dbHelper.databaseConnection().db(config.database.appsglobal.database)
+      .collection(config.database.appsglobal.collections.appStateEvents);
+    await events.deleteMany({ ip: { $in: [FIRST, SECOND, THIRD] } });
+  });
+
+  afterEach(async () => {
+    await events.deleteMany({ ip: { $in: [FIRST, SECOND, THIRD] } });
+  });
+
+  it('is placed at the address it moved to last, having announced at neither address it moved to', async () => {
+    const at = Date.now() - 120_000;
+    await announce(FIRST, at, ['held']);
+    await moves(FIRST, SECOND, at + 30_000);
+    await moves(SECOND, THIRD, at + 60_000);
+
+    expect(await namesAt(THIRD)).to.deep.equal(['held']);
+    expect(await namesAt(SECOND), 'the address it moved on from').to.deep.equal([]);
+    expect(await namesAt(FIRST), 'the address it announced at').to.deep.equal([]);
+  });
+
+  it('is placed by its announcement at the last address once it is newer than the one carried there', async () => {
+    const at = Date.now() - 120_000;
+    await announce(FIRST, at, ['carried']);
+    await moves(FIRST, SECOND, at + 30_000);
+    await moves(SECOND, THIRD, at + 60_000);
+    await announce(THIRD, at + 90_000, ['announced']);
+
+    expect(await namesAt(THIRD)).to.deep.equal(['announced']);
+  });
+
+  it('carries nothing a move made before the announcement it would carry', async () => {
+    const at = Date.now() - 120_000;
+    await moves(SECOND, THIRD, at);
+    await moves(FIRST, SECOND, at + 30_000);
+    await announce(FIRST, at - 30_000, ['held']);
+
+    expect(await namesAt(SECOND)).to.deep.equal(['held']);
+    expect(await namesAt(THIRD)).to.deep.equal([]);
+  });
+});
+
 // A node that removed several apps at once says so in one fluxappremoved naming
 // them all (version 2); each app's location there ends with it.
 describe('a removal naming several apps', () => {

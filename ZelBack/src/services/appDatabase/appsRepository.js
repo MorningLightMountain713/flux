@@ -645,21 +645,38 @@ async function resolveAddressMoves(collection, now) {
   ]).toArray();
   const latestAt = new Map(stamps.map((s) => [s._id, s.latest.getTime()]));
 
-  const supersededIps = [];
-  const carried = [];
-  for (const move of moves) {
+  // Taken in the order they were made, so a move from an address the node reached
+  // by an earlier move carries what that move brought there: the announcements of
+  // every address it was carried from (`origins`), at the time of the newest.
+  const vouched = new Set(await movesTheChainVouchesFor(moves, now));
+  const ordered = [...moves].sort((a, b) => a.broadcastedAt.getTime() - b.broadcastedAt.getTime());
+  const held = new Map([...latestAt].map(([address, at]) => [address, { at, origins: [address] }]));
+  const superseded = new Set();
+  const destination = new Map();
+  for (const move of ordered) {
     const from = move.ip;
     const to = move.data.newIP;
-    const announcedFrom = latestAt.get(from);
+    const there = held.get(from);
     // a move only speaks for announcements older than itself
-    if (announcedFrom === undefined || announcedFrom >= move.broadcastedAt.getTime()) continue;
+    if (there === undefined || there.at >= move.broadcastedAt.getTime()) continue;
     const announcedTo = latestAt.get(to);
-    if (announcedTo !== undefined && announcedTo > announcedFrom) supersededIps.push(from);
-    else carried.push(move);
+    if (announcedTo !== undefined && announcedTo > there.at) {
+      held.delete(from);
+      there.origins.forEach((origin) => {
+        superseded.add(origin);
+        destination.delete(origin);
+      });
+    } else if (vouched.has(move)) {
+      held.delete(from);
+      there.origins.forEach((origin) => destination.set(origin, to));
+      const arriving = held.get(to);
+      held.set(to, arriving
+        ? { at: Math.max(arriving.at, there.at), origins: [...arriving.origins, ...there.origins] }
+        : { at: there.at, origins: there.origins });
+    }
   }
-  const translate = new Map();
-  (await movesTheChainVouchesFor(carried, now)).forEach((move) => translate.set(move.ip, move.data.newIP));
-  return { supersededIps, translate };
+  const translate = new Map([...destination].filter(([origin, to]) => origin !== to));
+  return { supersededIps: [...superseded], translate };
 }
 
 /**
