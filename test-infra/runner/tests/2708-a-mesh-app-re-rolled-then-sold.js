@@ -38,7 +38,9 @@ import {
   advanceBlocks, getState, queueAppTx, reorgChain, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
 import { waitFor, waitForAppInstalled, waitForChainFollowed, waitForReorganised } from '../framework/wait.js';
-import { appIdentityFromUuid, appUuid, generationRecordHash } from '@runonflux/flux-spec';
+import { appIdentityFromUuid, appUuid, OwnerGenerationRecord } from '@runonflux/flux-spec';
+
+const generationRecordHash = (record) => OwnerGenerationRecord.from(record).hash;
 
 const NODES = 3;
 const CONVERGE_MS = 300000;
