@@ -36,7 +36,7 @@ describe('a standby\'s local changes are checked off the monitor pass', function
   const appName = `e2echeckoffpass${Date.now()}`;
   const folder = `flux${appName}_${appName}`;
   let root;
-  const client = (i) => fleet.env.clients[i];
+  const client = (i) => fleet?.env?.clients[i];
   const passes = () => client(A).getDecisionCount('syncthing:folderPass', folder, 'evaluated');
   const sh = async (i, command) => {
     const r = await execInContainer(client(i).container, command);

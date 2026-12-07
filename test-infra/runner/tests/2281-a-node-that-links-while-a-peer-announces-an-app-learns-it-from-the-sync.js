@@ -39,7 +39,7 @@ describe('a node that links while a peer announces an app learns it from the syn
   let env;
   dumpLogsOnFailure(() => env);
   const appName = `e2elinkmid${Date.now()}`;
-  const client = (i) => env.clients[i];
+  const client = (i) => env?.clients[i];
   const holderAt = () => subnet.nodeIp(HOLDER + 1);
   // The install answers once the app's announcement is sent, so it is awaited only
   // once the held announcement is released.

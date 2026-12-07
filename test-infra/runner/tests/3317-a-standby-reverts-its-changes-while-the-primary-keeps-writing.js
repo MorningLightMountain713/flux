@@ -47,7 +47,7 @@ describe('a standby reverts its local changes while the primary keeps writing', 
   const appName = `e2ewriting${Date.now()}`;
   const folder = `flux${appName}_${appName}`;
   let root;
-  const client = (i) => fleet.env.clients[i];
+  const client = (i) => fleet?.env?.clients[i];
   let writing = false;
   let writer = null;
   let lines = 0;

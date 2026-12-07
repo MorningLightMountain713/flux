@@ -57,7 +57,7 @@ describe('two holders that can reach each other never both seed', function () {
   const contenders = [lowest, holder];
   const holdingBytes = 5821604997;
 
-  const client = (i) => env.clients[i];
+  const client = (i) => env?.clients[i];
   const runners = async (appName) => {
     const up = await Promise.all(holders.map((i) => isUp(client(i), appName)));
     return holders.filter((_, k) => up[k]);

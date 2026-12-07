@@ -50,7 +50,7 @@ describe('a removal meets a restore mid-transfer, and admission', function () {
 
   const ts = Date.now();
   const SUBJECT = 1;
-  const client = () => env.clients[SUBJECT];
+  const client = () => env?.clients[SUBJECT];
   const ownerAuth = async () => (await authenticate(client().url, appOwnerKey())).zelidauth;
   const teamAuth = async () => (await authenticate(client().url, fluxTeamKey())).zelidauth;
   const stalled = [];

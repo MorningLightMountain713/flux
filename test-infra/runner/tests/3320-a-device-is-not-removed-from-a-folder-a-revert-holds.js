@@ -46,7 +46,7 @@ describe('a device is not removed from a folder a revert holds', function () {
   const appName = `e2eheldrevert${Date.now()}`;
   const folder = `flux${appName}_${appName}`;
   let root;
-  const client = (i) => fleet.env.clients[i];
+  const client = (i) => fleet?.env?.clients[i];
   const sh = async (i, command) => {
     const r = await execInContainer(client(i).container, command);
     if (r.exitCode !== 0) throw new Error(`${command}: ${r.output}`);

@@ -48,7 +48,7 @@ describe('a change checked while the primary held it is kept once the primary is
   const appName = `e2echeckedstale${Date.now()}`;
   const folder = `flux${appName}_${appName}`;
   let root;
-  const client = (i) => fleet.env.clients[i];
+  const client = (i) => fleet?.env?.clients[i];
   const passes = () => client(A).getDecisionCount('syncthing:folderPass', folder, 'evaluated');
   let primaryDevice;
 

@@ -47,7 +47,7 @@ describe('a holder whose volume did not mount does not hold up the seed', functi
   const LOWEST = syncthingSeedIndex(HOLDERS);
   const BROKEN = HOLDERS.find((i) => i !== LOWEST);
 
-  const client = (i) => env.clients[i];
+  const client = (i) => env?.clients[i];
   const { folderOf, oneHolderAtMost } = watchGComponents(() => env, {
     appName, components: [COMPONENT], holders: HOLDERS,
   });
