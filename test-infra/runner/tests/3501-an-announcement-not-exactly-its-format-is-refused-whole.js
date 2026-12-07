@@ -87,7 +87,10 @@ describe('an announcement not exactly its format is refused whole', function () 
       stubPeers: [STUB_INDEX],
       stubPeeredWith: { [STUB_INDEX]: [0] },
       tickerAutostart: false,
-      configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1 } },
+      // An installed app the registry does not list stands until the next block or
+      // the backstop pass converges it; the backstop runs at production's interval,
+      // past the holder's next timed announcement.
+      configOverrides: { fluxapps: { minOutgoing: 1, minIncoming: 1, imageComplianceIntervalMs: 3_600_000 } },
     });
     stub = env.stubPeerClients.get(STUB_INDEX);
     // Nodes 1 and 2 cannot reach the stub, cut off before the fleet peers so
