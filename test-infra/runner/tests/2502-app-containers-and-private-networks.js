@@ -735,7 +735,11 @@ describe('2502 app containers are kept off private networks and off each other\'
       await expectTcpBlocked(PROBE, other, 53);
       await expectUdpBlocked(PROBE, other, UDP_PORT);
       await expectPingBlocked(PROBE, other);
-      expect(await outHits('DROP', otherBridge)).to.be.above(before);
+      const after = await outHits('DROP', otherBridge);
+      if (after <= before) {
+        const { stdout: state } = await inNode(`iptables -L DOCKER-USER -v -x -n; iptables -t raw -S; iptables -S FORWARD; docker inspect -f '{{json .NetworkSettings.Networks}}' ${OTHERPUB} ${PROBE}`);
+        expect.fail(`no drop counted out to ${otherBridge} for ${PROBE} -> ${other} (${before} -> ${after}):\n${state}`);
+      }
     });
 
     // Where Docker's NAT table skips traffic that comes from a container bridge
