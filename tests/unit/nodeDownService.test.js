@@ -35,6 +35,8 @@ const MY_OUTPOINT = 'me:0';
 function makeHarness(opts = {}) {
   capabilities.resetForTests();
   const stubs = {
+    onAddressChange: sinon.stub(),
+    offAddressChange: sinon.stub(),
     registerWithGrantPlane: sinon.stub(),
     handleNodeDownEvent: sinon.stub().resolves({ accepted: true, rebroadcast: true, reason: 'stored' }),
     standingCertificateFor: sinon.stub().resolves(null),
@@ -103,6 +105,8 @@ function makeHarness(opts = {}) {
     './fluxNetworkHelper': {
       getLocalSocketAddress: sinon.stub().resolves(MY_IP),
       getFluxNodePrivateKey: sinon.stub().resolves('L1x'),
+      onLocalSocketAddressChange: stubs.onAddressChange,
+      offLocalSocketAddressChange: stubs.offAddressChange,
     },
     './nodeConfirmationService': { getNodeStatus: () => world.ownStatus, canSendMessages: () => world.canSend },
     './verificationHelper': { signMessage: stubs.signMessage },
@@ -194,6 +198,16 @@ describe('nodeDownService', () => {
     service.stop();
     expect(transport.peerManager.listenerCount('peer:removed')).to.equal(0);
     expect(transport.peerManager.listenerCount('peer:added')).to.equal(0);
+  });
+
+  it('follows its own address while it runs, and stops following it when stopped', async () => {
+    const { service, transport, stubs } = makeHarness();
+    service.start(transport);
+    await tick();
+    sinon.assert.calledOnce(stubs.onAddressChange);
+    const listener = stubs.onAddressChange.firstCall.args[0];
+    service.stop();
+    sinon.assert.calledOnceWithExactly(stubs.offAddressChange, listener);
   });
 
   it('identifies itself by the outpoint its own status carries, whatever address the list shows for it', async () => {
