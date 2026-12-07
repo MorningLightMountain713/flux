@@ -34,8 +34,9 @@ const subnet = getSubnetConfig();
 // found at once; its DOS threshold is production's.
 //
 // The chain is stopped once the fleet has peered and only moved forward by the
-// suite, so every episode is recorded at a height the suite set, and holds end
-// only when the suite moves it.
+// suite. The node takes the chain to have moved on a block for every 30 s since
+// its daemon last reported, so an episode is recorded at the height the node read
+// as it went out, and each case reads that height from the record.
 // Whether a hold stands at a height is read from the service's snapshot once it
 // has judged that height.
 
@@ -76,9 +77,10 @@ describe('a node that keeps going out of service is held out longer each time', 
   let env;
   dumpLogsOnFailure(() => env);
   let nodeIp;
-  // the heights the first, second and fourth episodes are recorded at
+  // the heights the episodes are recorded at
   let firstHeight;
   let secondHeight;
+  let thirdHeight;
   let fourthHeight;
   const node = () => env.clients[SUBJECT];
   const dos = async () => (await node().getDOSState()).data ?? {};
@@ -194,8 +196,11 @@ describe('a node that keeps going out of service is held out longer each time', 
   it(`stays out of service from a third episode in the window, through a FluxOS restart, until ${SHORT_HOLD_BLOCKS} blocks have passed`, async function () {
     this.timeout(OUT_WITHIN_MS + 2 * BACK_WITHIN_MS + 600000);
     const episode = await routerRefusesUntilOutOfService();
-    expect(episode.episodeHeights).to.deep.equal([firstHeight, secondHeight, secondHeight]);
-    expect(episode.dosHold).to.deep.equal({ fromHeight: secondHeight, blocks: SHORT_HOLD_BLOCKS });
+    thirdHeight = episode.episodeHeights[2];
+    expect(episode.episodeHeights).to.have.lengthOf(3);
+    expect(episode.episodeHeights.slice(0, 2)).to.deep.equal([firstHeight, secondHeight]);
+    expect(thirdHeight).to.be.at.least(secondHeight);
+    expect(episode.dosHold).to.deep.equal({ fromHeight: thirdHeight, blocks: SHORT_HOLD_BLOCKS });
 
     // the router recovers and the check passes: the node stays out of service
     await routerTakesMappingsAgain();
@@ -212,11 +217,11 @@ describe('a node that keeps going out of service is held out longer each time', 
       timeout: 120000, interval: 2000, label: 'out of service again once FluxOS is back',
     });
 
-    expect((await chainAt(secondHeight + SHORT_HOLD_BLOCKS - 1)).dosHold, `held ${SHORT_HOLD_BLOCKS - 1} blocks on`).to.not.equal(null);
+    expect((await chainAt(thirdHeight + SHORT_HOLD_BLOCKS - 1)).dosHold, `held ${SHORT_HOLD_BLOCKS - 1} blocks on`).to.not.equal(null);
     expect((await dos()).dosState).to.equal(DOS_THRESHOLD);
 
     const mark = node().getLastEventId();
-    const released = await chainAt(secondHeight + SHORT_HOLD_BLOCKS);
+    const released = await chainAt(thirdHeight + SHORT_HOLD_BLOCKS);
     expect(released.dosHold).to.equal(null);
     await node().waitForEvent('dos:changed', (d) => d.dosState < DOS_THRESHOLD, 60000, { afterId: mark });
     await waitFor(async () => (await recurrence()).record.placementHold !== null, {
@@ -228,8 +233,10 @@ describe('a node that keeps going out of service is held out longer each time', 
   it(`is held out of service for ${LONG_HOLD_BLOCKS} blocks from a fourth episode in the window`, async function () {
     this.timeout(OUT_WITHIN_MS + BACK_WITHIN_MS + 120000);
     const episode = await routerRefusesUntilOutOfService();
-    fourthHeight = secondHeight + SHORT_HOLD_BLOCKS;
-    expect(episode.episodeHeights).to.deep.equal([firstHeight, secondHeight, secondHeight, fourthHeight]);
+    fourthHeight = episode.episodeHeights[3];
+    expect(episode.episodeHeights).to.have.lengthOf(4);
+    expect(episode.episodeHeights.slice(0, 3)).to.deep.equal([firstHeight, secondHeight, thirdHeight]);
+    expect(fourthHeight).to.be.at.least(thirdHeight + SHORT_HOLD_BLOCKS);
     expect(episode.dosHold).to.deep.equal({ fromHeight: fourthHeight, blocks: LONG_HOLD_BLOCKS });
     await routerTakesMappingsAgain();
   });
@@ -244,7 +251,8 @@ describe('a node that keeps going out of service is held out longer each time', 
     await node().waitForEvent('dos:changed', (d) => d.dosState < DOS_THRESHOLD, 60000, { afterId: mark });
 
     const episode = await routerRefusesUntilOutOfService();
-    expect(episode.episodeHeights).to.deep.equal([pastEverything]);
+    expect(episode.episodeHeights).to.have.lengthOf(1);
+    expect(episode.episodeHeights[0]).to.be.at.least(pastEverything);
     expect(episode.dosHold, 'counted with the episodes before the window').to.equal(null);
   });
 });
