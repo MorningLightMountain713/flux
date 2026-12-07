@@ -26,6 +26,8 @@ const UNFIREWALLED = 2;
 // apiport 16127 - 5
 const FLUXADM_PORT = 16122;
 const FLUXOS_RULES_TIMEOUT_MS = 180000;
+// The availability check's pass, held once its test port is open (fluxEventBus.Checkpoint).
+const AVAILABILITY_LISTENING = 'availability:listening';
 // The helper FluxOS ships, and the root-owned copy root runs (utils/ufwHelper.js).
 const SHIPPED_HELPER = '/flux/helpers/ufw/apply-node-firewall.py';
 const INSTALLED_HELPER = '/usr/local/lib/fluxos/apply-node-firewall.py';
@@ -206,6 +208,9 @@ describe('2501 firewalled nodes', function suite() {
     const afterId = node.getLastEventId();
     try {
       await restartFluxos(node.container);
+      // The availability check's boot pass opens its test port through ufw. Held
+      // once it has, so the next test's change is the only FluxOS change on the lock.
+      await node.holdCheckpoint(AVAILABILITY_LISTENING);
       // An operator's ufw command, queued on the same lock.
       await execInContainer(node.container, 'setsid sh -c \'ufw allow 4242 > /tmp/ufw-4242.out 2>&1; echo exit=$? >> /tmp/ufw-4242.out\' >/dev/null 2>&1 &');
       await new Promise((resolve) => { setTimeout(resolve, 5000); });
@@ -220,6 +225,7 @@ describe('2501 firewalled nodes', function suite() {
     // taken from here on would hold back the next test's change behind it.
     await node.waitForEvent('firewall:purged', () => true, FLUXOS_RULES_TIMEOUT_MS, { afterId });
     await node.waitForEvent('boot:settled', () => true, FLUXOS_RULES_TIMEOUT_MS, { afterId });
+    await node.waitForEvent('checkpoint:held', (d) => d.name === AVAILABILITY_LISTENING, FLUXOS_RULES_TIMEOUT_MS, { afterId });
     const { stdout: queued } = await execInContainer(node.container, 'for i in $(seq 1 100); do grep -q exit= /tmp/ufw-4242.out && break; sleep 0.2; done; cat /tmp/ufw-4242.out');
     expect(queued).to.match(/exit=0/);
     const rules = await rulesAdded(LEGACY);
@@ -272,6 +278,7 @@ describe('2501 firewalled nodes', function suite() {
     }
 
     const answer = await opened;
+    await node.releaseCheckpoint(AVAILABILITY_LISTENING);
     expect(answer.status, JSON.stringify(answer)).to.equal('success');
     const { stdout: held } = await execInContainer(node.container, 'cat /tmp/ufw-holder.out');
     expect(held, 'the holder\'s rule').to.match(/Rule added/);
