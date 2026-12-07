@@ -488,7 +488,7 @@ if [ "$FLUX_TELEMETRYD_REAL" = "true" ]; then
   id -u flux-telemetry >/dev/null 2>&1 || useradd -r -g flux-telemetry -s /usr/sbin/nologin flux-telemetry
   groupadd -f -r flux-daemon-access
   id -u fluxos >/dev/null 2>&1 || useradd -r -U -s /usr/sbin/nologin fluxos
-  install -m 0755 /opt/telemetryd-dist/flux-telemetryd /usr/local/bin/flux-telemetryd
+  install -D -m 0755 /opt/telemetryd-dist/flux-telemetryd /usr/libexec/flux/flux-telemetryd
   for unit in flux-telemetryd.service flux-telemetryd.socket flux-telemetryd-identity.socket flux-telemetryd-acl.service; do
     cp "/opt/telemetryd-dist/$unit" /etc/systemd/system/
   done

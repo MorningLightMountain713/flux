@@ -253,7 +253,7 @@ describe('flux-telemetryd e2e: the real daemon against real FluxOS on an Arcane-
       join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'flux-telemetryd', 'pin'),
       'utf-8',
     ).trim();
-    const version = await X('/usr/local/bin/flux-telemetryd --version');
+    const version = await X('/usr/libexec/flux/flux-telemetryd --version');
     expect(version.stdout, 'daemon binary commit matches the pin').to.include(pin.slice(0, 12));
 
     await waitFor(async () => {
