@@ -224,10 +224,11 @@ describe('State sync: 3-peer ephemeral sync', function () {
     await queueAppTx(app.hash);
     await advanceBlock();
 
-    // Wait for running broadcast to propagate
+    // A spawner places the app and announces it once its first run is proven: the
+    // claim's contention window, the install and the proof each take their time.
     await Promise.any(
       env.clients.slice(0, 10).map((c) => c.waitForEvent('network:apprunning',
-        (d) => d.apps?.some((a) => a.name === appName), 60000)),
+        (d) => d.apps?.some((a) => a.name === appName), 180000)),
     );
 
     await waitForOrchestratorState(env.clients[0], 'READY', 120000);
