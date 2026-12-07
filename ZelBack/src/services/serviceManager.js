@@ -208,11 +208,11 @@ async function prepareDatabaseSchema() {
   // cachedImages (localzelapps): unique index on (fluxId, repotag) so a re-submit
   // can't fork an owner's pin record, plus a repotag lookup for the retention gate
   await imageCacheStore.prepareCollection();
-  // The hosted instances and their resources: the indexes each collection's
-  // queries are answered by, the derived key of any record stored without
-  // it, and the move records.
-  await appRecords.hostedInstances().ensureIndexes();
+  // The hosted instances and their resources: the derived key of any record
+  // stored without it, then the indexes each collection's queries are answered
+  // by, one of them unique on that key, and the move records.
   const completedInstalled = await appRecords.hostedInstances().completeDerivedFields();
+  await appRecords.hostedInstances().ensureIndexes();
   log.info(`Installed apps prepared${completedInstalled ? `, ${completedInstalled} record(s) completed` : ''}`);
   await appRecords.instanceResources().ensureIndexes();
   await appIdentityMoveStore.prepareCollection();

@@ -134,6 +134,14 @@ describe('serviceManager prepareDatabaseSchema, temp messages and install errors
 
   const specsOf = (indexes, name) => indexes.getCalls().find((c) => c.args[0].collectionName === name).args[1];
 
+  it('gives every installed app its derived key before the hosted instances\' unique index is built', async () => {
+    await prepared();
+    const installed = stubHostedInstances();
+    sinon.assert.calledOnce(installed.completeDerivedFields);
+    sinon.assert.calledOnce(installed.ensureIndexes);
+    sinon.assert.callOrder(installed.completeDerivedFields, installed.ensureIndexes);
+  });
+
   it('prepares the app messages\' indexes and leaves the retired temporary pool alone', async () => {
     const { indexes } = await prepared();
     sinon.assert.calledOnce(stubMessages().ensureIndexes);
