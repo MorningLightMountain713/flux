@@ -1,6 +1,6 @@
 'use strict';
 
-const signatureVerifier = require('../signatureVerifier');
+const { loaded } = require('./specLibrary');
 const { APP_NAME_REGEX, MAX_APP_NAME_LENGTH } = require('./appConstants');
 
 /**
@@ -14,7 +14,7 @@ function isValidAppNameAndOwner(name, owner) {
   return typeof name === 'string'
     && name.length <= MAX_APP_NAME_LENGTH
     && APP_NAME_REGEX.test(name)
-    && signatureVerifier.isValidSigningIdentity(owner);
+    && loaded().isValidSigningIdentity(owner);
 }
 
 /**

@@ -9,6 +9,7 @@ const verificationHelper = require('./verificationHelper');
 const verificationHelperUtils = require('./verificationHelperUtils');
 const nodeHealthService = require('./nodeHealthService');
 const signatureVerifier = require('./signatureVerifier');
+const { loaded } = require('./utils/specLibrary');
 const { Privilege, authOf, sessionOf } = require('./utils/privileges');
 
 /**
@@ -180,7 +181,7 @@ async function verifyLogin(req, res) {
       throw new Error('No Flux ID is specified');
     }
 
-    if (!signatureVerifier.isValidSigningIdentity(address)) {
+    if (!loaded().isValidSigningIdentity(address)) {
       throw new Error('Flux ID is not valid');
     }
 
@@ -310,7 +311,7 @@ async function provideSign(req, res) {
       throw new Error('No Flux ID is specified');
     }
 
-    if (!signatureVerifier.isValidSigningIdentity(address)) {
+    if (!loaded().isValidSigningIdentity(address)) {
       throw new Error('Flux ID is not valid');
     }
 
