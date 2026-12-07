@@ -14,6 +14,7 @@ const util = require('util');
 const path = require('node:path');
 const log = require('../../lib/log');
 const fluxEventBus = require('../utils/fluxEventBus');
+const operationRegistry = require('../utils/operationRegistry');
 const appRecords = require('../appDatabase/appRecords');
 const dockerService = require('../dockerService');
 const fluxNetworkHelper = require('../fluxNetworkHelper');
@@ -230,9 +231,12 @@ async function installComponent(component, options = {}) {
       // in-flight download (docker-modem >=5 makes the pull abortable).
       if (abortSignal) pullConfig.abortSignal = abortSignal;
       await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.INSTALL_BEFORE_PULL, component.appName);
+      operationRegistry.throwIfPreempted(abortSignal);
       await dockerPullStreamPromise(pullConfig, onStatus ? { write: (data) => onStatus(data), flush: () => {} } : null);
       status(`Pulling ${id} was successful`);
     } catch (error) {
+      // A pull ended by the operation's stop ends the install with the stop's reason.
+      operationRegistry.throwIfPreempted(abortSignal);
       // Pull-first keeps recreates fresh (a same-tag pull is a cheap manifest
       // check); the local image only substitutes when the registry is unreachable
       // AND the bits are already here - the stale-run window is exactly the

@@ -9,6 +9,7 @@ const fsPromises = require('node:fs/promises');
 const appOperations = require('../../ZelBack/src/services/appLifecycle/appOperations');
 const routeTable = require('../../ZelBack/src/routeTableV1');
 const appUninstaller = require('../../ZelBack/src/services/appLifecycle/appUninstaller');
+const appNetworkLinker = require('../../ZelBack/src/services/appLifecycle/appNetworkLinker');
 const imageReaper = require('../../ZelBack/src/services/appLifecycle/imageReaper');
 const appReconciler = require('../../ZelBack/src/services/appMonitoring/appReconciler');
 const componentProvisioner = require('../../ZelBack/src/services/appLifecycle/componentProvisioner');
@@ -418,6 +419,41 @@ describe('appOperations tests', () => {
       expect(admissionControl.reserved().has('myapp'), 'released when the redeploy ends').to.equal(false);
     });
 
+    describe('stopped for a removal', () => {
+      let installComponent;
+      let uninstallComponent;
+      beforeEach(async () => {
+        const deployment = await oneComponentDeployment('myapp', 'frontend', { image: 'myrepo/app:v1' });
+        sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
+        sinon.stub(componentProvisioner, 'verifyComponentImage').resolves();
+        sinon.stub(serviceHelper, 'delay').resolves();
+        stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec())));
+        sinon.stub(deploymentProvider, 'buildDeployment').resolves(deployment);
+        sinon.stub(hwRequirements, 'checkNodeResourcesReclaiming').resolves();
+        installComponent = sinon.stub(componentProvisioner, 'installComponent').resolves();
+        sinon.stub(appReconciler, 'enqueueApp');
+        uninstallComponent = sinon.stub(appUninstaller, 'uninstallComponent').resolves();
+      });
+
+      it('hands the install the operation\'s signal, so a removal ends its pull', async () => {
+        let held = null;
+        installComponent.callsFake(async (comp, options) => {
+          held = options.abortSignal;
+          expect(operationRegistry.preempt('myapp', 'removal')).to.equal(true);
+        });
+        await appOperations.redeployComponent('myapp', 'frontend', { onStatus: () => {} });
+        expect(held.aborted, 'the signal the removal aborts').to.equal(true);
+      });
+
+      it('installs nothing once a removal stops it after the teardown, and says so', async () => {
+        uninstallComponent.callsFake(async () => { operationRegistry.preempt('myapp', 'removal'); });
+        const messages = [];
+        await appOperations.redeployComponent('myapp', 'frontend', { onStatus: (msg) => messages.push(msg) });
+        sinon.assert.notCalled(installComponent);
+        expect(messages.map((msg) => JSON.stringify(msg)).join('\n')).to.include('myapp: stopped for its removal');
+      });
+    });
+
     it('waits for the operation holding the app, then runs', async () => {
       const token = operationRegistry.acquire('myapp', 'backup', 'test');
       const getDeployments = deploymentProvider.getInstalledDeployments.resolves([]);
@@ -821,6 +857,43 @@ describe('appOperations tests', () => {
       // The budget calculator stays stubbed; the real one walks the deployment's
       // components, so the view it was handed has to be able to hand them back.
       assertAnswers(budgetSeconds.firstCall.args[0], ['componentEntries']);
+    });
+
+    describe('stopped for a removal', () => {
+      let installComponent;
+      let uninstallComponent;
+      beforeEach(async () => {
+        const deployment = await oneComponentDeployment('myapp', 'frontend', { image: 'myrepo/app:v1' });
+        sinon.stub(deploymentProvider, 'getInstalledDeployment').resolves(deployment);
+        sinon.stub(deploymentProvider, 'buildDeployment').resolves(deployment);
+        sinon.stub(componentProvisioner, 'verifyComponentImage').resolves();
+        sinon.stub(serviceHelper, 'delay').resolves();
+        stubHostedInstances().byName.resolves(installedRecord(await registeredSpec(await v9Spec())));
+        sinon.stub(relationshipResolver, 'checkAppDependencyRequirements').resolves(true);
+        sinon.stub(fluxShutdowndClient, 'beginAppStop').resolves({ outcome: 'complete' });
+        sinon.stub(appNetworkLinker, 'connectComponentToLinkedApps').resolves();
+        sinon.stub(appReconciler, 'enqueueApp');
+        installComponent = sinon.stub(componentProvisioner, 'installComponent').resolves();
+        uninstallComponent = sinon.stub(appUninstaller, 'uninstallComponent').resolves();
+      });
+
+      it('hands each install the operation\'s signal, so a removal ends its pull', async () => {
+        let held = null;
+        installComponent.callsFake(async (comp, options) => {
+          held = options.abortSignal;
+          expect(operationRegistry.preempt('myapp', 'removal')).to.equal(true);
+        });
+        await appOperations.redeployApplication('myapp', { onStatus: () => {} });
+        expect(held.aborted, 'the signal the removal aborts').to.equal(true);
+      });
+
+      it('installs nothing once a removal stops it after the teardown, and says so', async () => {
+        uninstallComponent.callsFake(async () => { operationRegistry.preempt('myapp', 'removal'); });
+        const told = [];
+        await appOperations.redeployApplication('myapp', { onStatus: (line) => told.push(JSON.stringify(line)) });
+        sinon.assert.notCalled(installComponent);
+        expect(told.join('\n')).to.include('myapp: stopped for its removal');
+      });
     });
 
     it('brings every content file the app declares into the store before tearing anything down', async () => {

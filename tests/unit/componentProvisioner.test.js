@@ -3,6 +3,7 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
+const { OperationPreemptedError } = require('../../ZelBack/src/services/utils/operationRegistry');
 
 describe('componentProvisioner tests', () => {
   let appDockerStartStub;
@@ -28,7 +29,7 @@ describe('componentProvisioner tests', () => {
   function loadProvisioner(opts = {}) {
     const {
       teardownOwed = false, isCondemnedStub = null, firewallActive = false, isUPNP = false, pullError = null,
-      certError = null, meshPrepareStub = null,
+      certError = null, meshPrepareStub = null, onPull = null,
     } = opts;
     appDockerStartStub = sinon.stub().resolves('ok');
     appDockerCreateStub = sinon.stub().resolves();
@@ -70,7 +71,14 @@ describe('componentProvisioner tests', () => {
       '../appManagement/appsRuntimeState': { isCondemned: isCondemnedStub || sinon.stub().resolves(false), clearRemovedByFluxOs: sinon.stub().resolves() },
       './owedRemovals': { removalOwedFor: sinon.stub().resolves(teardownOwed) },
       '../appMesh/meshReconciler': { prepareComponentMesh: meshPrepareStub || sinon.stub().resolves(null) },
-      util: { promisify: () => async () => { steps.push('pull'); if (pullError) throw pullError; return 'pulled'; } },
+      util: {
+        promisify: () => async () => {
+          steps.push('pull');
+          if (onPull) onPull();
+          if (pullError) throw pullError;
+          return 'pulled';
+        },
+      },
     });
   }
 
@@ -275,6 +283,37 @@ describe('componentProvisioner tests', () => {
       await provisioner.openHostPorts([80], 'app', ['ufw']).then(() => { throw new Error('opened'); }, (e) => expect(e.message).to.match(/80 FAILed to open/));
       wantStub.resolves({ mapped: false, reason: 'held by another machine' });
       await provisioner.openHostPorts([80], 'app', ['upnp']).then(() => { throw new Error('mapped'); }, (e) => expect(e.message).to.match(/80 FAILed to map\. held by another machine/));
+    });
+  });
+
+  describe('an install stopped for another operation', () => {
+    const stoppedSignal = () => {
+      const controller = new AbortController();
+      controller.abort(new OperationPreemptedError('syncholdapp', 'removal'));
+      return controller.signal;
+    };
+
+    it('stops at install:beforePull with the stop\'s reason, pulling and creating nothing', async () => {
+      const provisioner = loadProvisioner();
+      const error = await provisioner.installComponent(makeComponent(null), { abortSignal: stoppedSignal() }).catch((e) => e);
+      expect(error).to.be.instanceOf(OperationPreemptedError);
+      expect(error.message).to.equal('syncholdapp: stopped for its removal');
+      expect(steps).to.deep.equal(['install:beforePull syncholdapp']);
+      sinon.assert.notCalled(appDockerCreateStub);
+    });
+
+    it('ends with the stop\'s reason when the stop ends its pull, never the local image', async () => {
+      const controller = new AbortController();
+      const provisioner = loadProvisioner({
+        pullError: Object.assign(new Error('aborted'), { registryErrorClass: 'transient' }),
+        onPull: () => controller.abort(new OperationPreemptedError('syncholdapp', 'removal')),
+      });
+      appDockerImageSizeStub.resolves(5e8);
+      const error = await provisioner.installComponent(makeComponent(null), { abortSignal: controller.signal, allowLocalImageFallback: true })
+        .catch((e) => e);
+      expect(error).to.be.instanceOf(OperationPreemptedError);
+      expect(steps).to.deep.equal(['install:beforePull syncholdapp', 'pull']);
+      sinon.assert.notCalled(appDockerCreateStub);
     });
   });
 

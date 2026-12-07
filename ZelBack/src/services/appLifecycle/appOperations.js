@@ -270,6 +270,7 @@ async function redeployComponentHolding(appName, componentName, options, op) {
       // eslint-disable-next-line no-await-in-loop
       const freshDeployment = await deploymentProvider.buildDeployment(install, { replica: deployComp.replica ?? null });
 
+      operationRegistry.throwIfPreempted(op.signal);
       status(`Installing ${deployComp.identifier}...`);
       // eslint-disable-next-line no-await-in-loop
       await componentProvisioner.installComponent(deployComp, {
@@ -278,6 +279,7 @@ async function redeployComponentHolding(appName, componentName, options, op) {
         specVersion: install.record.version,
         uuid: install.record.uuid,
         requiresEncryption: shutdownPlan.appRequiresDaemonShutdown(freshDeployment),
+        abortSignal: op.signal,
       });
 
       status(`Component ${deployComp.identifier} ${operation} complete`);
@@ -498,6 +500,7 @@ async function redeployApplicationHolding(appName, options, op) {
 
       const requiresEncryption = shutdownPlan.appRequiresDaemonShutdown(freshDeployment);
       for (const [, deployComp] of freshDeployment.componentEntries()) {
+        operationRegistry.throwIfPreempted(op.signal);
         status(`Installing ${deployComp.identifier}...`);
         // eslint-disable-next-line no-await-in-loop
         await componentProvisioner.installComponent(deployComp, {
@@ -506,6 +509,7 @@ async function redeployApplicationHolding(appName, options, op) {
           specVersion: install.record.version,
           uuid: install.record.uuid,
           requiresEncryption,
+          abortSignal: op.signal,
         });
         // Re-attach the recreated container to every linked app's network.
         // eslint-disable-next-line no-await-in-loop
