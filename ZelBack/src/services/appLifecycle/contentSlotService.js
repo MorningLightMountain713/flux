@@ -414,9 +414,10 @@ async function takeManifest(gossipManifest, opts = {}, deps = {}) {
     identity, hash, version: plaintext.version, ownedFrom: plaintext.ownedFrom, data, envelope,
   };
 
+  const receivedAt = new Date(now);
   const app = await getApp(identity);
   if (!app) {
-    const { inserted } = await put({ ...row, signer: null, expireAt: new Date(now + HELD_TTL_MS) }, { now });
+    const { inserted } = await put({ ...row, signer: null, expireAt: new Date(now + HELD_TTL_MS) }, { now: receivedAt });
     fluxEventBus.publish('content:manifestStored', {
       appName, identity, version: plaintext.version, hash, resolved: false,
     });
@@ -431,7 +432,7 @@ async function takeManifest(gossipManifest, opts = {}, deps = {}) {
     return dropped(reason);
   }
   const existing = await getRow(identity, hash);
-  await put({ ...row, signer }, { now });
+  await put({ ...row, signer }, { now: receivedAt });
   fluxEventBus.publish('content:manifestStored', {
     appName, identity, version: plaintext.version, hash, resolved: true,
   });

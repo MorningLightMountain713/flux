@@ -812,7 +812,7 @@ describe('contentSlotService', () => {
       sinon.assert.calledOnceWithExactly(manifests.byHash, IDENTITY, specLib.contentManifestHash(manifest()));
       sinon.assert.calledOnce(manifests.put);
       expect(manifests.put.firstCall.args[0]).to.include({ identity: IDENTITY, hash: taken.hash, signer: OWNER });
-      expect(manifests.put.firstCall.args[1]).to.have.property('now');
+      expect(manifests.put.firstCall.args[1].now).to.be.instanceOf(Date);
     });
 
     it('resolves the signer among every owner of the app\'s applied history, with the height that owner took the app', async () => {
@@ -862,7 +862,7 @@ describe('contentSlotService', () => {
       expect(row.envelope).to.deep.equal({
         version: 1, timestamp: NOW_MS, pubKey: 'node-pubkey', signature: 'node-sig',
       });
-      expect(opts.now).to.equal(1000);
+      expect(opts.now).to.deep.equal(new Date(1000));
       sinon.assert.calledWith(bus.publish, 'content:manifestStored', sinon.match({ identity: IDENTITY, resolved: false }));
     });
 
