@@ -27,9 +27,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // peer's messages in the order they were sent, so a well-formed marker sent after
 // a refused message, once stored, says the refused one was handled before it.
 //
-// The last case is a real node that holds an app installed without a hash beside
-// one installed normally: it leaves the first out of its reports
-// (app:running.unannounced), and every node goes on storing them.
+// The last case is a real node that holds an app whose stored hash is not a
+// specification's hash beside one installed normally: it leaves the first out of
+// its reports (app:running.unannounced), and every node goes on storing them.
 
 const REAL_NODES = 3;
 const STUB_INDEX = 3;
@@ -201,7 +201,7 @@ describe('an announcement not exactly its format is refused whole', function () 
     expect(refusedAtNodeZero(afterIds, 'fluxappremoved'), 'node 0 did not refuse the removal where it arrived').to.equal(true);
   });
 
-  it('leaves out an app installed without a hash, and every node goes on storing the rest', async function () {
+  it('leaves out an app whose hash is not a specification\'s hash, and every node goes on storing the rest', async function () {
     this.timeout(420000);
     const appName = `e2eshapereal${stamp}`;
     await pushImage(appName, 'v1');
@@ -214,17 +214,18 @@ describe('an announcement not exactly its format is refused whole', function () 
     const holder = socketAddr(idx + 1);
     const others = realNodes.filter((i) => i !== idx);
 
-    // An app installed without a hash. Everything else about it is the real app's.
+    // An app whose stored hash a node may hold and no report may carry: text, not
+    // SHA-256 hex. Everything else about it is the real app's.
     const unhashed = `e2eshapeunhashedreal${stamp}`;
-    const { hash, ...withoutHash } = await dbClient(idx + 1).localApp(appName);
-    expect(hash, 'fixture: the real app is installed with a hash').to.be.a('string');
+    const installed = await dbClient(idx + 1).localApp(appName);
+    expect(installed.hash, 'fixture: the real app is installed with a spec hash').to.match(/^[a-f0-9]{64}$/);
     // The registry lists no such app, so the convergence each tip block runs removes
     // it: no block is mined until the holder has announced.
     await stopTicker();
     const afterIds = marks();
     let announced;
     try {
-      await dbClient(idx + 1).seedLocalApp({ ...withoutHash, name: unhashed });
+      await dbClient(idx + 1).seedLocalApp({ ...installed, name: unhashed, hash: 'not-a-spec-hash' });
       ({ data: announced } = await env.clients[idx].waitForEvent(
         'app:running', (d) => d.apps?.some((a) => a.name === appName), 120000, { afterId: afterIds[idx] },
       ));
@@ -232,7 +233,7 @@ describe('an announcement not exactly its format is refused whole', function () 
       await startTicker();
     }
     expect(await dbClient(idx + 1).localApp(unhashed), 'fixture: the unhashed app was still installed when the holder announced').to.not.equal(null);
-    expect(announced.apps.map((a) => a.name), 'the holder announced the app it has no hash for').to.not.include(unhashed);
+    expect(announced.apps.map((a) => a.name), 'the holder announced the app whose hash is not a spec hash').to.not.include(unhashed);
     expect(announced.unannounced, 'the holder did not say what it left out').to.deep.equal([unhashed]);
 
     // Every other node stores the reports made since.
