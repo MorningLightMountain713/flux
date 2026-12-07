@@ -12,7 +12,7 @@ import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { assertNoEvent, waitFor } from '../framework/wait.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import { bootAndPeer, placeOnNodes } from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
@@ -90,8 +90,8 @@ describe('a node tells its peers of the apps its move removed once it is listed'
     const pinned = await buildSeedableApp({
       name: staticApp, instances: 1, staticip: true, compose: [component(staticApp)],
     });
-    await installOnNodes(env, plain, [MOVER]);
-    await installOnNodes(env, pinned, [MOVER]);
+    await placeOnNodes(env, plain, [MOVER]);
+    await placeOnNodes(env, pinned, [MOVER]);
     await waitFor(async () => (await Promise.all([plainApp, staticApp].map(watcherRows))).every((rows) => rows.length === 1), {
       timeout: 180000, interval: 3000, label: 'the watcher holds both apps on the mover',
     });
