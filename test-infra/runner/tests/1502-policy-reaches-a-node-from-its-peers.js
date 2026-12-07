@@ -835,7 +835,7 @@ describe('a fleet too small to finish peering never asks the source', function (
         policy: { refreshIntervalMs: 7 * 24 * 60 * 60 * 1000 },
       },
     });
-    await bootAndPeer(env);
+    await bootAndPeer(env, { registryBuilt: false });
   });
 
   afterTeardown(async function () {

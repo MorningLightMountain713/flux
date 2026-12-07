@@ -456,7 +456,11 @@ export async function electionIndexOf(env, appName, holderIndex, { timeout = 900
 // an object to forward bootstrapPricing overrides ({ priceFields, fluxUsdPriceE4,
 // timestamp }) for suites exercising specific policy values; suites needing full
 // control of the message sequence leave it off and drive price-helper directly.
-export async function bootAndPeer(env, { minOutbound, minInbound, pricing = false } = {}) {
+// registryBuilt: false for a fleet whose nodes never reach their peer threshold, so
+// never build their app registry; boot then waits for no registry.
+export async function bootAndPeer(env, {
+  minOutbound, minInbound, pricing = false, registryBuilt = true,
+} = {}) {
   // A stub peer holds an index with no client behind it. It is something for the
   // fleet to talk to, never a node this boots, confirms or reads a height from -
   // so the waits run over the real nodes while the peering ceiling below still
@@ -621,7 +625,7 @@ export async function bootAndPeer(env, { minOutbound, minInbound, pricing = fals
   const releaseImage = new Set(env.releaseImageNodes ?? []);
   await Promise.all(env.clients
     .map((client, index) => ({ client, index }))
-    .filter(({ client, index }) => client && !releaseImage.has(index))
+    .filter(({ client, index }) => registryBuilt && client && !releaseImage.has(index))
     .map(({ client }) => waitForCapabilityState(client, 'appRegistryConsistent', 'up', { timeout: 180000 })));
   if (pricing) {
     await bootstrapPricing(pricing === true ? {} : pricing);
