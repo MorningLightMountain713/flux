@@ -12,7 +12,7 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
-import { appContainerName } from '../framework/container.js';
+import { requireAppContainerName } from '../framework/container.js';
 import { waitForBootSettled } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { upgradeBase } from '../framework/upgrade-base.js';
@@ -91,7 +91,6 @@ describe('a node upgraded from the release keeps every app it holds', function (
   });
 
   it('keeps both apps\' containers', async function () {
-    const held = await Promise.all(names.map((name) => appContainerName(legacy().container, name, 'alpha')));
-    expect(held.map((name) => name !== null), 'each app\'s container on the node').to.deep.equal([true, true]);
+    await Promise.all(names.map((name) => requireAppContainerName(legacy().container, name, 'alpha')));
   });
 });
