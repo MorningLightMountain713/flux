@@ -216,16 +216,16 @@ describe('flux-telemetryd e2e: the real daemon against real FluxOS on an Arcane-
     await env?.teardown();
   });
 
-  it('passes the managed-storage capability and places app containers in flux-apps.slice', async function () {
+  it('passes the managed-storage capability and places app containers in the app\'s slice inside flux-apps.slice', async function () {
     this.timeout(60000);
     const cap = await X('journalctl -u fluxos -o cat --no-pager | grep -c "managed storage supported" || true');
     expect(Number(cap.stdout.trim()), 'capability probe verdict in the fluxos journal').to.be.greaterThan(0);
 
     const parent = await X(`docker inspect -f '{{.HostConfig.CgroupParent}}' ${webContainer}`);
-    expect(parent.stdout.trim()).to.equal('flux-apps.slice');
+    expect(parent.stdout.trim()).to.equal(`flux-apps-${APP}.slice`);
 
     const id = (await X(`docker inspect -f '{{.Id}}' ${webContainer}`)).stdout.trim();
-    const scope = await X(`test -d /sys/fs/cgroup/flux.slice/flux-apps.slice/docker-${id}.scope`);
+    const scope = await X(`test -d /sys/fs/cgroup/flux.slice/flux-apps.slice/flux-apps-${APP}.slice/docker-${id}.scope`);
     expect(scope.exitCode, 'container scope under the daemon-sampled path').to.equal(0);
   });
 
