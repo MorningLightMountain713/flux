@@ -247,7 +247,20 @@ describe('content lifecycle GC: manifest reaper, the kept list\'s tombstone, the
     // since an earlier registration of the name would have had to expire first.
     const displaced = `b${'c'.repeat(52)}`;
     await dbc.seedContentManifest({
-      appName, version: 5, hash: 'displaced-v5', signer: 'earlierowner', manifest: { appName, identity: displaced, version: 5, ownedFrom: 0, slots: {} },
+      appName,
+      version: 5,
+      hash: 'displaced-v5',
+      signer: 'earlierowner',
+      manifest: {
+        appName,
+        identity: displaced,
+        version: 5,
+        ownedFrom: 0,
+        slots: { 'app-config': { hash: `sha256:${'e'.repeat(64)}` } },
+        timestamp: Date.now(),
+        rollout: { strategy: 'immediate' },
+        ownerSignature: 'earlier-owner-signature',
+      },
     });
     expect(await dbc.getContentManifestsByIdentity(displaced)).to.have.length(1);
     const afterId = node.getLastEventId();
