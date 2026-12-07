@@ -140,11 +140,9 @@ function fakeManifests(overrides = {}) {
 // The standing derivation is a leaf the service reads; its own suite proves it.
 // Here it is a seam: by default nothing stands, and a test that needs a standing
 // manifest hands one in through deps or through load().
-// The real library, with assertValidContentManifest SPIED over the real
-// implementation (never replaced) so a test can still assert the manifest actually
-// went through flux-spec's validator.
+// The real library.
 function specLibNamespace() {
-  return { ...flux, assertValidContentManifest: sinon.spy(flux.assertValidContentManifest) };
+  return { ...flux };
 }
 
 // The app registry the service reads apps from: nothing is listed unless a
@@ -221,25 +219,29 @@ function fakeProvider() {
   // test below vacuous about the binding: a manifest whose cleartext half had
   // been rewritten would open cleanly here and fail only against a real daemon.
   const sealedUnder = new Map();
-  return {
-    encrypt: async (buf, aad) => {
-      const ciphertext = buf.toString('base64');
+  class FakeProvider extends flux.CryptoProvider {
+    async encrypt(plaintext, aad) {
+      const ciphertext = Buffer.from(plaintext).toString('base64');
       sealedUnder.set(ciphertext, aad === undefined ? null : Buffer.from(aad).toString('base64'));
       return { algorithm: 'fake', ciphertext, nonce: 'n', tag: 't' };
-    },
-    decrypt: async (env, aad) => {
+    }
+
+    async decrypt(env, aad) {
       const expected = sealedUnder.get(env.ciphertext);
       const given = aad === undefined ? null : Buffer.from(aad).toString('base64');
       if (expected !== undefined && expected !== given) {
         throw new Error('fakeProvider: AAD mismatch — this container was sealed against a different cleartext half');
       }
       return Buffer.from(env.ciphertext, 'base64');
-    },
-  };
+    }
+  }
+  return new FakeProvider();
 }
 
 const CFG = Buffer.from('slot content');
 const CFG_HASH = hashOf(CFG);
+// The slot a manifest stood on before the one a test submits replaced its content.
+const EARLIER_SLOTS = { 'app-config': { hash: hashOf(Buffer.from('earlier slot content')) } };
 
 function manifest(overrides = {}) {
   return {
@@ -293,9 +295,19 @@ describe('contentSlotService', () => {
 
   describe('verifyManifest', () => {
     it('accepts a valid, owner-signed manifest whose slots are all declared', async () => {
-      const { service, specLib } = load();
+      const { service } = load();
       await service.verifyManifest(manifest(), { owner: OWNER, spec: slotSpec, identity: IDENTITY, ownedFrom: 2_400_000 }, { verify: () => true });
-      sinon.assert.calledOnce(specLib.assertValidContentManifest);
+    });
+
+    it('refuses a manifest flux-spec refuses, before any signature is checked', async () => {
+      const { service } = load();
+      const verify = sinon.stub().returns(true);
+      let error;
+      try {
+        await service.verifyManifest(manifest({ version: 0 }), { owner: OWNER, spec: slotSpec, identity: IDENTITY, ownedFrom: 2_400_000 }, { verify });
+      } catch (e) { error = e; }
+      expect(error).to.be.instanceOf(flux.ValidationError);
+      sinon.assert.notCalled(verify);
     });
 
     // verifyManifest takes its spec from the CALLER, so all three readable shapes
@@ -359,7 +371,7 @@ describe('contentSlotService', () => {
     it('takes a manifest the spec names though the listed owner did not sign it, and refuses one it does not name', async () => {
       const { service } = load();
       const named = flux.FluxAppSpecV9.fromPrivateSubmission({
-        ...V9_SUBMISSION, name: APP, components: webWith(slotMount('app-config')), content: { manifest: flux.contentManifestHash(manifest()) },
+        ...V9_SUBMISSION, name: APP, components: webWith(slotMount('app-config')), content: { manifest: flux.ContentManifest.from(manifest()).hash },
       }, { chain: flux.Chain.MAIN });
       await service.verifyManifest(manifest(), { owner: OWNER, spec: named, identity: IDENTITY, ownedFrom: 2_400_000 }, { verify: () => false });
       await expectReject(
@@ -454,15 +466,14 @@ describe('contentSlotService', () => {
       }
     });
 
-    it('seals under the manifest apart from the payload, so both ends derive it alike', async () => {
-      const { service, specLib } = load();
+    it('seals so the same manifest opens again, slots and all, with every other field as it was', async () => {
+      const { service } = load();
       const provider = fakeProvider();
       const plaintext = manifest();
       const sealed = await service.sealManifestSlots(plaintext, { owner: OWNER, encrypted: true }, { provider });
 
-      // The two forms differ only in `slots`, which is exactly what the AAD drops.
-      expect(specLib.contentManifestSealAad(sealed))
-        .to.equal(specLib.contentManifestSealAad(plaintext));
+      expect(sealed.slots).to.not.deep.equal(plaintext.slots);
+      expect(await service.openManifestSlots(sealed, { owner: OWNER, encrypted: true }, { provider })).to.deep.equal(plaintext);
     });
 
     it('leaves a plaintext app\'s slots untouched', async () => {
@@ -495,9 +506,9 @@ describe('contentSlotService', () => {
         // One row stands, version 1 under this ownership and no slots, so the
         // fixture manifest (version 2) is its successor. refresh defaults inert — a
         // test that wants the catch-up path injects its own. Nothing waits in the pool.
-        getRows: async () => [storedRow(1, {})],
+        getRows: async () => [storedRow(1, EARLIER_SLOTS)],
         pendingRanks: async () => [],
-        standing: async () => ({ row: storedRow(1, {}) }),
+        standing: async () => ({ row: storedRow(1, EARLIER_SLOTS) }),
         refresh: async () => {},
         uploader: makeUploader(),
         benchmark: makeBenchmark(),
@@ -527,7 +538,7 @@ describe('contentSlotService', () => {
     it('requires the next version within the ownership: one above the highest this owner signed under it', async () => {
       const { service } = load();
       await expectReject(
-        service.processManifestSubmission(baseInput(), baseDeps({ getRows: async () => [storedRow(5, {})] })),
+        service.processManifestSubmission(baseInput(), baseDeps({ getRows: async () => [storedRow(5, EARLIER_SLOTS)] })),
         /must be 6 within this ownership/,
       );
     });
@@ -548,7 +559,7 @@ describe('contentSlotService', () => {
     it('counts the registration\'s list within the original ownership: the owner\'s first update is 2, and only for them', async () => {
       const { service } = load();
       const uploader = makeUploader();
-      const registered = storedRow(1, {}, { ownedFrom: 0 });
+      const registered = storedRow(1, EARLIER_SLOTS, { ownedFrom: 0 });
       const held = { getRows: async () => [registered], standing: async () => ({ row: registered }) };
       const out = await service.processManifestSubmission(
         baseInput({ original: true, manifest: manifest({ version: 2 }) }),
@@ -580,12 +591,12 @@ describe('contentSlotService', () => {
       // The seller's 7 and this owner's 3 from a first ownership rank below, and
       // the incoming owner's first manifest under the new ownership is 1.
       const getRows = async () => [
-        storedRow(7, {}, { signer: '1seller', ownedFrom: 100 }),
-        storedRow(3, {}, { ownedFrom: 100 }),
+        storedRow(7, EARLIER_SLOTS, { signer: '1seller', ownedFrom: 100 }),
+        storedRow(3, EARLIER_SLOTS, { ownedFrom: 100 }),
       ];
       const out = await service.processManifestSubmission(
         baseInput({ manifest: manifest({ version: 1 }) }),
-        baseDeps({ uploader, getRows, standing: async () => ({ row: storedRow(7, {}, { signer: '1seller', ownedFrom: 100 }) }) }),
+        baseDeps({ uploader, getRows, standing: async () => ({ row: storedRow(7, EARLIER_SLOTS, { signer: '1seller', ownedFrom: 100 }) }) }),
       );
       expect(out.version).to.equal(1);
       await expectReject(
@@ -628,7 +639,7 @@ describe('contentSlotService', () => {
       const uploader = makeUploader();
       let refreshed = false;
       const refresh = sinon.stub().callsFake(async () => { refreshed = true; });
-      const getRows = sinon.stub().callsFake(async () => (refreshed ? [storedRow(1, {}), storedRow(2, {})] : [storedRow(1, {})]));
+      const getRows = sinon.stub().callsFake(async () => (refreshed ? [storedRow(1, EARLIER_SLOTS), storedRow(2, EARLIER_SLOTS)] : [storedRow(1, EARLIER_SLOTS)]));
       const pendingRanks = sinon.stub().callsFake(async () => (refreshed ? [{ version: 3, ownedFrom: OWNED_FROM }] : []));
       const out = await service.processManifestSubmission(
         baseInput({ manifest: manifest({ version: 4 }) }),
@@ -764,7 +775,7 @@ describe('contentSlotService', () => {
   function storedRow(version, slots, {
     signer = OWNER, ownedFrom = 2_400_000, applied = false, hash = `h${version}`, expireAt = null,
   } = {}) {
-    return flux.ContentManifest.deserialize({
+    return flux.StoredContentManifest.deserialize({
       identity: IDENTITY, hash, version, ownedFrom, signer, applied, ...(expireAt === null ? {} : { expireAt }),
       data: { type: 'fluxappcontentmanifest', appName: APP, manifest: sealedGossip({ version, ownedFrom }, slots) },
     });
@@ -792,7 +803,7 @@ describe('contentSlotService', () => {
       const taken = await service.takeManifest(sealedGossip(), {}, deps);
       expect(taken.outcome).to.equal('stored');
       expect(taken.signer).to.equal(OWNER);
-      expect(taken.hash).to.equal(specLib.contentManifestHash(manifest()));
+      expect(taken.hash).to.equal(specLib.ContentManifest.from(manifest()).hash);
       const [row] = deps.put.firstCall.args;
       expect(row).to.include({
         identity: IDENTITY, hash: taken.hash, version: 2, ownedFrom: 2_400_000, signer: OWNER,
@@ -809,7 +820,7 @@ describe('contentSlotService', () => {
       delete deps.put;
       const taken = await service.takeManifest(sealedGossip(), {}, deps);
       expect(taken.outcome).to.equal('stored');
-      sinon.assert.calledOnceWithExactly(manifests.byHash, IDENTITY, specLib.contentManifestHash(manifest()));
+      sinon.assert.calledOnceWithExactly(manifests.byHash, IDENTITY, specLib.ContentManifest.from(manifest()).hash);
       sinon.assert.calledOnce(manifests.put);
       expect(manifests.put.firstCall.args[0]).to.include({ identity: IDENTITY, hash: taken.hash, signer: OWNER });
       expect(manifests.put.firstCall.args[1].now).to.be.instanceOf(Date);
@@ -868,7 +879,7 @@ describe('contentSlotService', () => {
 
     it('a second arrival of a resolved manifest is a duplicate that refreshes the row, and one of a held manifest stays held', async () => {
       const { service } = load();
-      const resolved = takeDeps({ getRow: async () => storedRow(1, {}) });
+      const resolved = takeDeps({ getRow: async () => storedRow(1, EARLIER_SLOTS) });
       expect((await service.takeManifest(sealedGossip(), {}, resolved)).outcome).to.equal('duplicate');
       sinon.assert.calledOnce(resolved.put);
       const held = takeDeps({ getApp: async () => null, put: sinon.stub().resolves({ inserted: false }) });
@@ -1031,7 +1042,7 @@ describe('contentSlotService', () => {
     const info = {
       name: APP, owner: OWNER, isEncrypted: true, spec: slotSpecSealed, identity: IDENTITY,
     };
-    const held = (version) => storedRow(version, {}, { signer: null, expireAt: new Date() });
+    const held = (version) => storedRow(version, EARLIER_SLOTS, { signer: null, expireAt: new Date() });
 
     it('resolves a held manifest to the owner who signed it once the app is listed, and drops one no owner signed', async () => {
       const { service, bus } = load();
@@ -1039,7 +1050,7 @@ describe('contentSlotService', () => {
       const drop = sinon.spy();
       const resolved = await service.resolveHeldManifests(IDENTITY, {
         getApp: async () => info,
-        getRows: async () => [held(1), held(2), storedRow(3, {})],
+        getRows: async () => [held(1), held(2), storedRow(3, EARLIER_SLOTS)],
         ownerships: async () => [{ owner: OWNER, from: 2_400_000 }],
         verify: async (signed) => !signed.includes('"version":2'),
         resolve,
@@ -1080,7 +1091,7 @@ describe('contentSlotService', () => {
       const resolveHeld = sinon.stub().resolves(1);
       const refresh = sinon.stub().resolves(0);
       const applyBehind = sinon.stub().resolves(true);
-      const standing = sinon.stub().resolves({ row: storedRow(2, {}) });
+      const standing = sinon.stub().resolves({ row: storedRow(2, EARLIER_SLOTS) });
       await service.rejudgeManifests({ name: APP, identity: IDENTITY }, { specChanged: true }, {
         resolveHeld, refresh, applyBehind, standing,
       });
@@ -1336,7 +1347,7 @@ describe('contentSlotService', () => {
     }
     // The register already stored this app's initial manifest (version 1) under
     // this ownership, so the fixture update (version 2) is its successor.
-    const loadSub = () => load(fakeRepo(), { manifests: fakeManifests({ byIdentity: sinon.stub().resolves([storedRow(1, {})]) }), standing: async () => ({ row: storedRow(1, {}) }) });
+    const loadSub = () => load(fakeRepo(), { manifests: fakeManifests({ byIdentity: sinon.stub().resolves([storedRow(1, EARLIER_SLOTS)]) }), standing: async () => ({ row: storedRow(1, EARLIER_SLOTS) }) });
 
     // R4: while a transfer of the app waits for payment on this node, its
     // content is not changed.
@@ -1576,7 +1587,7 @@ describe('contentSlotService', () => {
     const HCFG = `sha256:${'1'.repeat(64)}`;
     const HDATA = `sha256:${'2'.repeat(64)}`;
     const HBLOB = `sha256:${'9'.repeat(64)}`;
-    const manifestSlots = { appName: APP, slots: { cfg: { hash: HCFG }, data: { hash: HDATA } } };
+    const manifestSlots = manifest({ slots: { cfg: { hash: HCFG }, data: { hash: HDATA } } });
     const ctx = { appName: APP, owner: OWNER, peers: [] };
 
     // Real DeploymentSpecs projected from real v9 specs — the slot's host path,
@@ -1641,14 +1652,14 @@ describe('contentSlotService', () => {
     it('a failed reaction never throws (content stays on disk)', async () => {
       const { service } = load();
       const deps = applyDeps({ restart: sinon.stub().rejects(new Error('daemon busy')) });
-      await service.applyManifest(cfgRestart, { slots: { cfg: { hash: HCFG } } }, ctx, deps);
+      await service.applyManifest(cfgRestart, manifest({ slots: { cfg: { hash: HCFG } } }), ctx, deps);
       sinon.assert.calledWith(deps.writeFile, mountSource(cfgRestart, 'cfg'), Buffer.from(`bytes:${HCFG}`));
     });
 
     it('applies a manifest at most once (submitter apply vs its gossip echo)', async () => {
       const { service } = load();
       const deps = applyDeps();
-      const m = { appName: APP, version: 2, slots: { cfg: { hash: HCFG } } };
+      const m = manifest({ version: 2, slots: { cfg: { hash: HCFG } } });
       await service.applyManifest(cfgSignal, m, ctx, deps);
       await service.applyManifest(cfgSignal, m, ctx, deps);
       sinon.assert.calledOnce(deps.signal);
@@ -1657,8 +1668,8 @@ describe('contentSlotService', () => {
     it('applies a manifest that ranks below the one applied last: after a transfer the named one stands again', async () => {
       const { service } = load();
       const deps = applyDeps();
-      await service.applyManifest(cfgSignal, { appName: APP, version: 3, ownedFrom: 100, slots: { cfg: { hash: HCFG } } }, ctx, deps);
-      await service.applyManifest(cfgSignal, { appName: APP, version: 2, ownedFrom: 100, slots: { cfg: { hash: HCFG } } }, ctx, deps);
+      await service.applyManifest(cfgSignal, manifest({ version: 3, ownedFrom: 100, slots: { cfg: { hash: HCFG } } }), ctx, deps);
+      await service.applyManifest(cfgSignal, manifest({ version: 2, ownedFrom: 100, slots: { cfg: { hash: HCFG } } }), ctx, deps);
       sinon.assert.calledTwice(deps.signal);
     });
 
@@ -1668,7 +1679,7 @@ describe('contentSlotService', () => {
       resolve.onFirstCall().rejects(new Error('peer gone'));
       resolve.resolves(Buffer.from('bytes'));
       const deps = applyDeps({ resolve });
-      const m = { appName: APP, version: 2, slots: { cfg: { hash: HCFG } } };
+      const m = manifest({ version: 2, slots: { cfg: { hash: HCFG } } });
       await expectReject(service.applyManifest(cfgSignal, m, ctx, deps), /peer gone/);
       await service.applyManifest(cfgSignal, m, ctx, deps);
       sinon.assert.calledOnce(deps.signal);
@@ -1678,7 +1689,7 @@ describe('contentSlotService', () => {
       const { service } = load();
       const store = { retainOnly: sinon.stub().resolves() };
       const deps = applyDeps({ store });
-      await service.applyManifest(cfgSignalWithBlob, { appName: APP, version: 5, slots: { cfg: { hash: HCFG } } }, ctx, deps);
+      await service.applyManifest(cfgSignalWithBlob, manifest({ version: 5, slots: { cfg: { hash: HCFG } } }), ctx, deps);
       sinon.assert.calledOnce(store.retainOnly);
       const [identity, keep] = store.retainOnly.firstCall.args;
       expect(identity, 'the store is keyed by the installed app\'s identity').to.equal(IDENTITY);
@@ -1696,7 +1707,7 @@ describe('contentSlotService', () => {
         },
       });
       const deps = { resolve: async () => Buffer.from('bytes'), signal: sinon.spy(), restart: sinon.spy() };
-      await service.applyManifest(cfgSignal, { appName: APP, slots: { cfg: { hash: HCFG } } }, ctx, deps);
+      await service.applyManifest(cfgSignal, manifest({ slots: { cfg: { hash: HCFG } } }), ctx, deps);
       // flux-spec resolved the mount's perms (declared uid/gid/mode, else root 0644).
       const source = mountSource(cfgSignal, 'cfg');
       sinon.assert.calledWith(chown, source, 0, 0);
@@ -1722,9 +1733,9 @@ describe('contentSlotService', () => {
     });
     // The app stands on the manifest being scheduled, and this node runs it at
     // the spec the registry lists, unless a test says otherwise.
-    const standsOn = (m) => async () => ({ app: { hash: SPEC_HASH }, row: { hash: flux.contentManifestHash(m) } });
+    const standsOn = (m) => async () => ({ app: { hash: SPEC_HASH }, row: { hash: flux.ContentManifest.from(m).hash } });
     const adopted = async () => SPEC_HASH;
-    const ANY = { appName: APP, slots: {} };
+    const ANY = manifest();
 
     it('applies via the installed deployment and the app\'s running peers', async () => {
       const { service } = load();
@@ -1862,10 +1873,10 @@ describe('contentSlotService', () => {
       const { service } = load();
       const apply = sinon.spy();
       const sched = fakeScheduler(1000); // now = 1000ms
-      const m = manifest({ rollout: { strategy: 'scheduled', activateAt: 2000 } }); // activateAt = 2000ms
+      const m = manifest({ timestamp: 1000, rollout: { strategy: 'scheduled', activateAt: 62_000 } });
       await service.scheduleContentApplication(m, spec, schedDeps(sched, m, { apply }));
       expect(sched.timers.length).to.equal(1);
-      expect(sched.timers[0].ms).to.equal(1000); // activateAt - now
+      expect(sched.timers[0].ms).to.equal(61_000); // activateAt - now
       sinon.assert.notCalled(apply);
       await sched.run();
       sinon.assert.calledOnce(apply);
@@ -1874,8 +1885,8 @@ describe('contentSlotService', () => {
     it('scheduled rollout already past activateAt applies immediately (catch-up)', async () => {
       const { service } = load();
       const apply = sinon.spy();
-      const sched = fakeScheduler(5000); // well past activateAt
-      const m = manifest({ rollout: { strategy: 'scheduled', activateAt: 2000 } });
+      const sched = fakeScheduler(70_000); // well past activateAt
+      const m = manifest({ timestamp: 1000, rollout: { strategy: 'scheduled', activateAt: 62_000 } });
       await service.scheduleContentApplication(m, spec, schedDeps(sched, m, { apply }));
       sinon.assert.calledOnce(apply);
       expect(sched.timers.length).to.equal(0);
@@ -1886,14 +1897,14 @@ describe('contentSlotService', () => {
       const apply = sinon.spy();
       const computeDelay = sinon.stub().resolves(5000); // this node's slot is 5s into the window
       const sched = fakeScheduler(1000);
-      const m = manifest({ rollout: { strategy: 'staggered', activateAt: 2000, staggerSeconds: 30 } });
+      const m = manifest({ timestamp: 1000, rollout: { strategy: 'staggered', activateAt: 62_000, staggerSeconds: 60 } });
       await service.scheduleContentApplication(m, tenInstanceSpec, schedDeps(sched, m, { apply, computeDelay }));
       expect(sched.timers.length).to.equal(1); // first a timer to activateAt
       sinon.assert.notCalled(computeDelay); // slot is computed only when activateAt arrives (snapshot-at-activateAt)
       await sched.run();
       sinon.assert.calledOnce(computeDelay);
       // the fleet target comes off the spec's own public metadata, not a literal
-      expect(computeDelay.firstCall.args.slice(0, 3)).to.deep.equal([APP, 10, 30]);
+      expect(computeDelay.firstCall.args.slice(0, 3)).to.deep.equal([APP, 10, 60]);
       sinon.assert.calledOnce(apply);
     });
 
@@ -1901,8 +1912,8 @@ describe('contentSlotService', () => {
       const { service } = load();
       const apply = sinon.spy();
       const computeDelay = sinon.stub().resolves(5000);
-      const sched = fakeScheduler(40_000); // past activateAt + staggerSeconds
-      const m = manifest({ rollout: { strategy: 'staggered', activateAt: 2000, staggerSeconds: 30 } });
+      const sched = fakeScheduler(200_000); // past activateAt + staggerSeconds
+      const m = manifest({ timestamp: 1000, rollout: { strategy: 'staggered', activateAt: 62_000, staggerSeconds: 60 } });
       await service.scheduleContentApplication(m, tenInstanceSpec, schedDeps(sched, m, { apply, computeDelay }));
       sinon.assert.calledOnce(apply);
       sinon.assert.notCalled(computeDelay);
@@ -1915,7 +1926,7 @@ describe('contentSlotService', () => {
       const { service } = load();
       const apply = sinon.spy();
       const sched = fakeScheduler(1000);
-      const m = manifest({ rollout: { strategy: 'scheduled', activateAt: 2000 } });
+      const m = manifest({ timestamp: 1000, rollout: { strategy: 'scheduled', activateAt: 62_000 } });
       await service.scheduleContentApplication(m, spec, schedDeps(sched, m, {
         apply, inspect: async () => ({ State: { Running: false } }),
       }));
@@ -1957,7 +1968,7 @@ describe('contentSlotService', () => {
 
   describe('applyManifest records the delivered manifest', () => {
     const HCFG = `sha256:${'1'.repeat(64)}`;
-    const m = { appName: APP, version: 4, slots: { cfg: { hash: HCFG } } };
+    const m = manifest({ version: 4, slots: { cfg: { hash: HCFG } } });
     let dep;
 
     before(async () => { dep = await deploymentOf(webWith(slotMount('cfg'))); });
@@ -1968,7 +1979,7 @@ describe('contentSlotService', () => {
       await service.applyManifest(dep, m, { appName: APP, owner: OWNER, peers: [] }, {
         resolve: async () => Buffer.from('x'), writeFile: sinon.spy(), applyPerms: sinon.spy(), signal: sinon.spy(), recordApplied,
       });
-      sinon.assert.calledOnceWithExactly(recordApplied, IDENTITY, specLib.contentManifestHash(m));
+      sinon.assert.calledOnceWithExactly(recordApplied, IDENTITY, specLib.ContentManifest.from(m).hash);
     });
 
     it('marks the manifest delivered through the content manifests when no seam is given', async () => {
@@ -1976,7 +1987,7 @@ describe('contentSlotService', () => {
       await service.applyManifest(dep, m, { appName: APP, owner: OWNER, peers: [] }, {
         resolve: async () => Buffer.from('x'), writeFile: sinon.spy(), applyPerms: sinon.spy(), signal: sinon.spy(),
       });
-      sinon.assert.calledOnceWithExactly(manifests.markApplied, IDENTITY, specLib.contentManifestHash(m));
+      sinon.assert.calledOnceWithExactly(manifests.markApplied, IDENTITY, specLib.ContentManifest.from(m).hash);
     });
 
     it('does not record when the apply is skipped (already-applied guard)', async () => {
@@ -2062,7 +2073,7 @@ describe('contentSlotService', () => {
 
     it('is a no-op when the standing manifest is the one delivered', async () => {
       const { service } = load();
-      const deps = baseDeps({ standing: async () => ({ app: app(), row: storedRow(2, {}, { applied: true }) }) });
+      const deps = baseDeps({ standing: async () => ({ app: app(), row: storedRow(2, EARLIER_SLOTS, { applied: true }) }) });
       expect(await service.applyStoredIfBehind(APP, deps)).to.equal(false);
       sinon.assert.notCalled(deps.schedule);
     });
@@ -2146,7 +2157,7 @@ describe('contentSlotService', () => {
     });
     const standsOn = (m, extra = {}) => async () => ({
       app: app(),
-      row: flux.ContentManifest.deserialize({
+      row: flux.StoredContentManifest.deserialize({
         identity: IDENTITY, hash: `h${m.version}`, version: m.version, ownedFrom: m.ownedFrom, signer: OWNER, applied: false, data: { manifest: m }, ...extra,
       }),
     });
@@ -2838,12 +2849,12 @@ describe('contentSlotService', () => {
     });
 
     it('serves the manifest the app the registry lists under the name stands on, read by its identity', async () => {
-      const standing = sinon.stub().resolves({ row: storedRow(2, {}) });
+      const standing = sinon.stub().resolves({ row: storedRow(2, EARLIER_SLOTS) });
       const { service } = load(fakeRepo(), { registry: fakeRegistry({ byName: sinon.stub().resolves({ name: APP, identity: IDENTITY }) }), standing });
       const r = res();
       await service.getContentManifestApi({ inputs: { appname: APP } }, r);
       sinon.assert.calledOnceWithExactly(standing, IDENTITY);
-      expect(r.json.firstCall.args[0].data).to.deep.equal(storedRow(2, {}).data.manifest);
+      expect(r.json.firstCall.args[0].data).to.deep.equal(storedRow(2, EARLIER_SLOTS).data.manifest);
     });
 
     it('answers 404 when nothing stands', async () => {
@@ -2854,7 +2865,7 @@ describe('contentSlotService', () => {
     });
 
     it('numbers the original owner\'s next version after the registration\'s list, and a later owner\'s from 1', async () => {
-      const registered = storedRow(1, {}, { ownedFrom: 0 });
+      const registered = storedRow(1, EARLIER_SLOTS, { ownedFrom: 0 });
       const standing = sinon.stub().resolves({ row: registered, rows: [registered] });
       const repo = fakeRepo({ carriedManifestRanks: sinon.stub().resolves([]) });
       const manifests = fakeManifests({ byIdentity: sinon.stub().resolves([registered]) });
@@ -2874,7 +2885,7 @@ describe('contentSlotService', () => {
     });
 
     it('serves every resolved manifest held, the standing one, the listed ownership and the next version to sign', async () => {
-      const rows = [storedRow(1, {}), storedRow(2, {}), storedRow(3, {}, { signer: null })];
+      const rows = [storedRow(1, EARLIER_SLOTS), storedRow(2, EARLIER_SLOTS), storedRow(3, EARLIER_SLOTS, { signer: null })];
       const standing = sinon.stub().resolves({ row: rows[1], rows });
       const repo = fakeRepo({ carriedManifestRanks: sinon.stub().resolves([{ version: 3, ownedFrom: 2_400_000 }]) });
       const manifests = fakeManifests({ byIdentity: sinon.stub().resolves(rows) });
@@ -2893,7 +2904,7 @@ describe('contentSlotService', () => {
     });
 
     it('answers for an expired app from the state it last held: its ownership, the rows kept and the next version, standing on nothing', async () => {
-      const rows = [storedRow(1, {}), storedRow(2, {})];
+      const rows = [storedRow(1, EARLIER_SLOTS), storedRow(2, EARLIER_SLOTS)];
       const standing = sinon.stub().resolves({ app: null, row: null, aside: false, rows });
       const latestAppliedState = sinon.stub().resolves({ name: APP, identity: IDENTITY, owner: OWNER });
       const manifests = fakeManifests({ byIdentity: sinon.stub().resolves(rows) });

@@ -30,7 +30,7 @@ const manifestOf = (version, ownedFrom) => ({
 function row({
   hash, version, ownedFrom, signer = BUYER, applied = false, servable = true,
 }) {
-  return flux.ContentManifest.deserialize({
+  return flux.StoredContentManifest.deserialize({
     identity: IDENTITY, hash, version, ownedFrom, signer, applied, data: { manifest: manifestOf(version, ownedFrom) }, ...(servable ? { envelope: { v: 1 } } : {}),
   });
 }

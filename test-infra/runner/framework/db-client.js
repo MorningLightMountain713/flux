@@ -1048,8 +1048,8 @@ export function dbClient(nodeNum) {
     // Seed an appcontentmanifests row directly, in the stored shape, to stage a
     // stale, divergent or held manifest without the live path. For an encrypted app
     // the manifest slots must already be SEALED; an optional envelope enables
-    // boot-sync re-serve. `hash` is the manifest's library hash (contentManifestHash
-    // of the plaintext); a suite that only needs a distinct row may pass any string.
+    // boot-sync re-serve. `hash` is the plaintext manifest's hash (flux-spec's
+    // ContentManifest); a suite that only needs a distinct row may pass any string.
     async seedContentManifest({
       appName, version, manifest, hash, signer, envelope,
     }) {

@@ -61,16 +61,28 @@ function specSlotNames(spec) {
 }
 
 /**
- * The canonical signing string for a ContentManifest — delegated to flux-spec so
- * the frontend signer and every verifier compute identical bytes. Operates on the
- * PLAINTEXT manifest (slots = { name: { hash } }).
+ * The text the owner signs over a plain manifest (slots = { name: { hash } }),
+ * flux-spec's, so the frontend signer and every verifier compute identical bytes.
+ * Throws a ValidationError for a manifest flux-spec refuses.
  *
  * @param {object} manifest
  * @returns {Promise<string>}
  */
 async function canonicalManifest(manifest) {
-  const { canonicalContentManifest } = await getSpec();
-  return canonicalContentManifest(manifest);
+  const { ContentManifest } = await getSpec();
+  return ContentManifest.from(manifest).signedText;
+}
+
+/**
+ * A plain manifest's hash, the one a spec's `content` block names it by.
+ * Throws a ValidationError for a manifest flux-spec refuses.
+ *
+ * @param {object} manifest
+ * @returns {Promise<string>}
+ */
+async function manifestHash(manifest) {
+  const { ContentManifest } = await getSpec();
+  return ContentManifest.from(manifest).hash;
 }
 
 /**
@@ -85,25 +97,11 @@ async function canonicalManifest(manifest) {
  *   under the manifest's name, and that app's identity
  * @param {object} deps - { verify? }
  */
-/**
- * What a sealed slots payload is authenticated against — the manifest apart from
- * the payload itself. flux-spec owns the byte string so the seal and the open
- * cannot derive it differently; see contentManifestSealAad for what it binds and
- * what it does not replace.
- *
- * @param {object} manifest - either form
- * @returns {Promise<Buffer>}
- */
-async function sealAad(manifest) {
-  const { contentManifestSealAad } = await getSpec();
-  return Buffer.from(contentManifestSealAad(manifest), 'utf8');
-}
-
 async function verifyManifest(manifest, ctx, deps = {}) {
   const { owner } = ctx;
   let { spec } = ctx;
   const { verify = signatureVerifier.verifySignature } = deps;
-  const { assertValidContentManifest, contentManifestHash, ownerSignedIsValid } = await getSpec();
+  const { ContentManifest, ownerSignedIsValid } = await getSpec();
 
   // A spec read from the registry is the sealed SealedSpec for an encrypted app
   // (all content-slot apps are encrypted), whose declared slots aren't visible while
@@ -127,7 +125,7 @@ async function verifyManifest(manifest, ctx, deps = {}) {
     spec = await spec.decrypt(await spec.createProvider());
   }
 
-  assertValidContentManifest(manifest);
+  const read = ContentManifest.from(manifest);
 
   if (manifest.appName !== (spec.name || spec.appName)) {
     throw new Error('contentSlot: manifest appName does not match the spec');
@@ -144,11 +142,10 @@ async function verifyManifest(manifest, ctx, deps = {}) {
   // sign one. The slots it lists
   // are no part of its validity: one the spec does not declare maps to no
   // mount, and no blob is fetched for it.
-  const signed = await canonicalManifest(manifest);
-  const listedOwnerSigned = Boolean(await verify(signed, owner, manifest.ownerSignature));
+  const listedOwnerSigned = Boolean(await verify(read.signedText, owner, manifest.ownerSignature));
   const namedHash = (spec.content && spec.content.manifest) || null;
   const valid = ownerSignedIsValid(
-    { identity: manifest.identity, hash: contentManifestHash(manifest), ownedFrom: manifest.ownedFrom },
+    { identity: manifest.identity, hash: read.hash, ownedFrom: manifest.ownedFrom },
     {
       appIdentity: ctx.identity, listedOwnerSigned, ownedFrom: ctx.ownedFrom, namedHash,
     },
@@ -176,12 +173,9 @@ async function verifyManifest(manifest, ctx, deps = {}) {
  */
 async function sealManifestSlots(manifest, ctx, deps = {}) {
   if (!ctx.encrypted) return manifest;
+  const { ContentManifest } = await getSpec();
   const provider = deps.provider || (await cryptoProvider.forIdentity(manifest.identity));
-  const sealed = await provider.encrypt(
-    Buffer.from(JSON.stringify(manifest.slots)),
-    await sealAad(manifest),
-  );
-  return { ...manifest, slots: { sealed } };
+  return (await ContentManifest.from(manifest).seal(provider)).serialize();
 }
 
 /**
@@ -195,12 +189,9 @@ async function sealManifestSlots(manifest, ctx, deps = {}) {
  */
 async function openManifestSlots(manifest, ctx, deps = {}) {
   if (!ctx.encrypted) return manifest;
-  if (!manifest.slots || !manifest.slots.sealed) {
-    throw new Error('contentSlot: encrypted manifest is missing its sealed slots payload');
-  }
+  const { SealedContentManifest } = await getSpec();
   const provider = deps.provider || (await cryptoProvider.forIdentity(manifest.identity));
-  const plaintext = await provider.decrypt(manifest.slots.sealed, await sealAad(manifest));
-  return { ...manifest, slots: JSON.parse(plaintext.toString('utf8')) };
+  return (await SealedContentManifest.from(manifest).open(provider)).serialize();
 }
 
 /**
@@ -273,7 +264,7 @@ async function processManifestSubmission(input, deps) {
   let carriedOver = new Set();
   const { row: standingRow } = await standing(identity, deps);
   if (standingRow) {
-    const opened = await openManifestSlots(standingRow.manifest, { encrypted }, { provider });
+    const opened = await openManifestSlots(standingRow.manifest.serialize(), { encrypted }, { provider });
     carriedOver = new Set(Object.values(opened.slots).map((s) => s.hash));
   }
 
@@ -329,10 +320,13 @@ async function processManifestSubmission(input, deps) {
 // the TTL index reaps one whose row never comes.
 const HELD_TTL_MS = 2 * 60 * 60 * 1000;
 
-/** Whether a manifest's slots travel sealed: an encrypted app's. */
+/**
+ * Whether a manifest's slots travel sealed: an encrypted app's. Throws a
+ * ValidationError for a manifest flux-spec refuses in either form.
+ */
 async function isSealedForm(gossipManifest) {
-  const { sealedSlots } = await getSpec();
-  return sealedSlots(gossipManifest.slots);
+  const { contentManifestFrom, SealedContentManifest } = await getSpec();
+  return contentManifestFrom(gossipManifest) instanceof SealedContentManifest;
 }
 
 /**
@@ -396,16 +390,15 @@ async function takeManifest(gossipManifest, opts = {}, deps = {}) {
   }
   const { identity } = gossipManifest;
 
-  const { assertValidContentManifest, contentManifestHash } = await getSpec();
   let plaintext;
+  let hash;
   try {
     plaintext = await openManifestSlots(gossipManifest, { encrypted: await isSealedForm(gossipManifest) }, { provider });
-    assertValidContentManifest(plaintext);
+    hash = await manifestHash(plaintext);
   } catch (error) {
     log.warn(`contentSlot: dropping an unreadable manifest for ${appName} - ${error.message ?? error}`);
     return dropped('invalid');
   }
-  const hash = contentManifestHash(plaintext);
   const data = broadcast ? broadcast.data : { type: MANIFEST_GOSSIP_TYPE, appName, manifest: gossipManifest };
   const envelope = broadcast ? {
     version: broadcast.version, timestamp: broadcast.timestamp, pubKey: broadcast.pubKey, signature: broadcast.signature,
@@ -451,7 +444,7 @@ async function takeManifest(gossipManifest, opts = {}, deps = {}) {
 async function openStandingManifest(identity, deps = {}) {
   const { app, row } = await standingManifest(identity, deps);
   if (!row) return null;
-  const gossip = row.manifest;
+  const gossip = row.manifest.serialize();
   const plaintext = await openManifestSlots(gossip, { encrypted: await isSealedForm(gossip) }, { provider: deps.provider });
   return { app, row, plaintext };
 }
@@ -475,7 +468,7 @@ async function resolveHeldManifests(identity, deps = {}) {
   if (!app) return 0;
   let resolved = 0;
   for (const row of (await getRows(identity)).filter((held) => !held.isResolved)) {
-    const gossip = row.manifest;
+    const gossip = row.manifest.serialize();
     let signer = null;
     let reason = 'invalid';
     try {
@@ -766,7 +759,7 @@ async function getContentManifestApi(req, res) {
       res.status(404).json(messageHelper.createErrorMessage(`No content manifest for ${appname}`));
       return;
     }
-    res.json(messageHelper.createDataMessage(row.manifest));
+    res.json(messageHelper.createDataMessage(row.manifest.serialize()));
   } catch (error) {
     log.error(error);
     res.json(messageHelper.createErrorMessage(error.message || error, error.name, error.code));
@@ -801,7 +794,7 @@ async function getContentManifestsApi(req, res) {
       ownership: listed,
       standing: row ? { hash: row.hash, version: row.version, ownedFrom: row.ownedFrom } : null,
       nextVersion,
-      manifests: rows.filter((held) => held.isResolved).map((held) => held.manifest),
+      manifests: rows.filter((held) => held.isResolved).map((held) => held.manifest.serialize()),
     }));
   } catch (error) {
     log.error(error);
@@ -964,8 +957,7 @@ const lastAppliedHash = new Map();
  */
 async function applyManifest(deployment, manifest, ctx, deps = {}) {
   const { recordApplied = (id, h) => appRecords.manifests().markApplied(id, h) } = deps;
-  const { contentManifestHash } = await getSpec();
-  const hash = contentManifestHash(manifest);
+  const hash = await manifestHash(manifest);
 
   // Claim the manifest up front so a concurrent duplicate skips; roll back on a
   // failed apply so it stays retryable.
@@ -1115,8 +1107,7 @@ async function scheduleContentApplication(manifest, spec, deps = {}) {
   // content for a not-running app: the installer stages it once the volume exists and before
   // the container starts, and the steady-state catch-up sweep (applyBehindContentApps)
   // re-applies anything the standing manifest is ahead of.
-  const { contentManifestHash } = await getSpec();
-  const hash = contentManifestHash(manifest);
+  const hash = await manifestHash(manifest);
   const runApply = async () => {
     const deployment = await getDeployment(appName);
     if (!deployment) return;
@@ -1255,7 +1246,7 @@ async function applyStoredIfBehind(appName, deps = {}) {
   if (!(await runsListedSpec(appName, app, deps))) return false; // the adoption of the listed spec delivers it
   if (!(await componentsRunning(deployment, deps))) return false; // stopped — the start path provisions it
 
-  const plaintext = await openManifestSlots(row.manifest, { encrypted: app.isEncrypted }, { provider });
+  const plaintext = await openManifestSlots(row.manifest.serialize(), { encrypted: app.isEncrypted }, { provider });
   await schedule(plaintext, app.spec, deps);
   return true;
 }
@@ -1410,7 +1401,7 @@ async function coveringManifest(content, ctx, deps = {}) {
   const standingPlaintext = async () => {
     const { row } = await standing(identity, deps);
     if (!row) return null;
-    const plaintext = await openManifestSlots(row.manifest, { encrypted }, { provider });
+    const plaintext = await openManifestSlots(row.manifest.serialize(), { encrypted }, { provider });
     return covers(plaintext) ? { row, plaintext } : null;
   };
   let current = await standingPlaintext();
@@ -1966,6 +1957,7 @@ module.exports = {
   backstopManifest,
   keptSlotLocators,
   canonicalManifest,
+  manifestHash,
   verifyManifest,
   sealManifestSlots,
   openManifestSlots,

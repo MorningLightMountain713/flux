@@ -27,7 +27,7 @@ describe('appSubmission: an update names what it stands on', () => {
   };
   const APP = { name: 'myapp', identity: IDENTITY, owner: SELLER };
   const CARRIED_PLAIN = {
-    appName: 'myapp', identity: IDENTITY, version: 3, ownedFrom: 500, timestamp: 1_700_000_000_000, slots: { 'app-config': { hash: 'e'.repeat(64) } }, ownerSignature: 'sig',
+    appName: 'myapp', identity: IDENTITY, version: 3, ownedFrom: 500, timestamp: 1_700_000_000_000, slots: { 'app-config': { hash: `sha256:${'e'.repeat(64)}` } }, rollout: { strategy: 'immediate' }, ownerSignature: 'sig',
   };
   const CARRIED = { ...CARRIED_PLAIN, slots: { sealed: { ciphertext: 'x' } } };
   let flux;
@@ -51,7 +51,7 @@ describe('appSubmission: an update names what it stands on', () => {
 
   beforeEach(() => {
     standingRow = {
-      hash: STANDING_HASH, signer: SELLER, ownedFrom: 500, manifest: { sealed: 'standing' },
+      hash: STANDING_HASH, signer: SELLER, ownedFrom: 500, manifest: { serialize: () => ({ sealed: 'standing' }) },
     };
     records = {};
     sinon.stub(appHistory, 'ownerships').resolves([{ owner: SELLER, from: 500 }]);
@@ -89,7 +89,7 @@ describe('appSubmission: an update names what it stands on', () => {
   });
 
   it('a sale carrying a manifest stands on the carried one: naming the standing one is refused', async () => {
-    const carriedHash = flux.contentManifestHash(CARRIED_PLAIN);
+    const carriedHash = flux.ContentManifest.from(CARRIED_PLAIN).hash;
     expect(await refusalOf(await slotSpec({ owner: BUYER, content: { manifest: STANDING_HASH } }), { carriedManifest: CARRIED }))
       .to.match(/not the manifest the update stands on/);
     expect(await refusalOf(await slotSpec({ owner: BUYER, content: { manifest: carriedHash } }), { carriedManifest: CARRIED })).to.equal(null);

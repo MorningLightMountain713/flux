@@ -943,11 +943,10 @@ function slotNames(plaintext) {
  */
 async function manifestFacts(spec, app, carriedManifest) {
   if (declaredSlots(spec).length === 0) return null;
-  const { contentManifestHash } = await getSpec();
   if (carriedManifest) {
     const plaintext = await contentSlotService.openManifestSlots(carriedManifest, { encrypted: true });
     return {
-      hash: contentManifestHash(plaintext),
+      hash: await contentSlotService.manifestHash(plaintext),
       slots: slotNames(plaintext),
       ownedFrom: carriedManifest.ownedFrom,
       // the listed owner signs an update and the manifest it carries
@@ -961,7 +960,7 @@ async function manifestFacts(spec, app, carriedManifest) {
     ({ row } = await manifestStanding.standingManifest(app.identity, judgedAgainst));
   }
   if (!row) return null;
-  const plaintext = await contentSlotService.openManifestSlots(row.manifest, { encrypted: true });
+  const plaintext = await contentSlotService.openManifestSlots(row.manifest.serialize(), { encrypted: true });
   return {
     hash: row.hash, slots: slotNames(plaintext), ownedFrom: row.ownedFrom, specOwnerSigned: row.signer === spec.owner,
   };

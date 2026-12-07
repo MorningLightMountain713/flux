@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import {
   buildTransportAad, buildContentTransportAad, buildSignaturePayloadV2, CONTENT_LOCATOR_AAD_REF,
-  Chain, FluxAppSpecV9, canonicalContentManifest, TRANSPORT_INFO,
+  Chain, FluxAppSpecV9, UnsignedContentManifest, TRANSPORT_INFO,
   appUuid, appIdentityFromUuid, blobUploadDigest, manifestPutDigest, blobKeepDigest,
 } from '@runonflux/flux-spec';
 import { computeMessageHashV2 } from '@runonflux/flux-spec-backend';
@@ -229,8 +229,8 @@ export async function sealLocatorRequest({
 }
 
 // An owner-signed plaintext ContentManifest (gossip form for a plaintext app; the node
-// seals the slots for an encrypted app). The owner signs the canonical form flux-spec
-// derives, the same bytes every verifier recomputes. `ownedFrom` is the height the
+// seals the slots for an encrypted app). The owner signs the text flux-spec derives
+// from the unsigned manifest, the same bytes every verifier recomputes. `ownedFrom` is the height the
 // signer took the app, 0 for a registration's manifest, signed before its height exists.
 export async function buildOwnerSignedManifest({
   // rollout is mandatory on a manifest (contentManifest.js requires a strategy);
@@ -246,9 +246,9 @@ export async function buildOwnerSignedManifest({
     timestamp,
     rollout,
   };
-  const canonical = await canonicalContentManifest(manifest);
-  manifest.ownerSignature = await signBtcMessage(canonical, ownerKey.privkey);
-  return manifest;
+  const unsigned = UnsignedContentManifest.from(manifest);
+  const ownerSignature = await signBtcMessage(unsigned.signedText, ownerKey.privkey);
+  return unsigned.signed(ownerSignature).serialize();
 }
 
 // The FluxDrive manifest-PUT dual-sig owner half, over the library's text
