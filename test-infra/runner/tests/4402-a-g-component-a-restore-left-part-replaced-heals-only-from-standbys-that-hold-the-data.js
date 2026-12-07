@@ -296,11 +296,14 @@ describe('a g: component a restore left part replaced heals only from standbys t
     const p = client(primary);
     await waitFor(() => sending(primary, A), { timeout: 300000, interval: 2000, label: 'the primary\'s folder sends' });
     await writeAppdata(p, A.appName, A.appName, ORIGINAL);
-    // the standbys hold what was written before the primary is cut off: the copy a heal
-    // returns it to is theirs
+    // the standbys hold all the primary holds before it is cut off, what an earlier
+    // case's restore left beside what was just written: the copy a heal returns it to
+    // is theirs, and a part of the primary's not yet sent would reach them after
+    const paths = [...Object.keys(ORIGINAL), ...Object.keys(RESTORED)];
+    const held = JSON.stringify(await readAppdata(p, A.appName, A.appName, paths));
     await Promise.all(HOLDERS.filter((i) => i !== primary).map((i) => waitFor(
-      async () => JSON.stringify(await readAppdata(client(i), A.appName, A.appName, Object.keys(ORIGINAL))) === JSON.stringify(ORIGINAL),
-      { timeout: 300000, interval: 2000, label: `node ${i} holds what the primary wrote` },
+      async () => JSON.stringify(await readAppdata(client(i), A.appName, A.appName, paths)) === held,
+      { timeout: 300000, interval: 2000, label: `node ${i} holds all the primary holds` },
     )));
     await stageLocalArchive(p, A.appName, A.appName, RESTORED);
     // a node whose syncthing no peer reaches refuses logins, so the session comes first
