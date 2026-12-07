@@ -36,10 +36,15 @@ describe('appRegistry', () => {
     await loadSpecLibrary();
   });
 
-  // A stored legacy message whose spec is `spec`, carrying what `extra` says.
+  // A stored message whose spec is `spec`, carrying what `extra` says: a v9 spec
+  // travels in a version 2 message, a v1-v8 spec in a version 1 message.
   function message(hash, spec, extra = {}) {
+    const appSpecifications = spec.serialize();
+    const envelope = appSpecifications.version >= 9
+      ? { version: 2, contentHash: spec.contentHash(), extend: false }
+      : { version: 1 };
     return {
-      type: 'fluxappupdate', version: 1, appSpecifications: spec.serialize(), hash, timestamp: 1, signature: 's', txid: `tx-${hash}`, height: 1, valueSat: 1, ...extra,
+      type: 'fluxappupdate', ...envelope, appSpecifications, hash, timestamp: 1, signature: 's', txid: `tx-${hash}`, height: 1, valueSat: 1, ...extra,
     };
   }
 
