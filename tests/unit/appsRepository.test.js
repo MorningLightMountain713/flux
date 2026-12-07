@@ -53,9 +53,21 @@ describe('appsRepository', () => {
   // Contents the pool holds, unpaid.
   async function pool({ hash, ...contents }) {
     await messages.storeContents({
-      type: 'fluxappregister', version: 1, timestamp: 1000, signature: 'sig', ...contents, hash,
+      type: 'fluxappregister', version: 1, timestamp: 1000, signature: 'sig', appSpecifications: { name: 'carrierapp' }, ...contents, hash,
     }, { receivedAt: new Date(1000), payableUntil: new Date(2000) });
   }
+
+  // A content manifest as its owner signs it, ranked by its version and ownership.
+  const manifestOf = (identity, version, ownedFrom) => ({
+    appName: 'carrierapp',
+    identity,
+    version,
+    ownedFrom,
+    slots: { config: { hash: `sha256:${'c'.repeat(64)}` } },
+    rollout: { strategy: 'immediate' },
+    timestamp: 1_760_000_000_000,
+    ownerSignature: 'owner-sig',
+  });
 
   /**
    * The stored form of a legacy (v1–v8) app: the spec's wire form plus the chain
@@ -344,9 +356,9 @@ describe('appsRepository', () => {
 
   describe('carriedManifestRanks', () => {
     it('reads the rank of each manifest held in the pool for an identity', async () => {
-      await pool({ hash: 'm3', contentManifest: { identity: 'bident', version: 3, ownedFrom: 100 } });
-      await pool({ hash: 'm2', contentManifest: { identity: 'bident', version: 2, ownedFrom: 0 } });
-      await pool({ hash: 'other', contentManifest: { identity: 'cident', version: 9, ownedFrom: 0 } });
+      await pool({ hash: 'm3', contentManifest: manifestOf('bident', 3, 100) });
+      await pool({ hash: 'm2', contentManifest: manifestOf('bident', 2, 0) });
+      await pool({ hash: 'other', contentManifest: manifestOf('cident', 9, 0) });
 
       const ranks = await appsRepository.carriedManifestRanks('bident');
 

@@ -353,17 +353,8 @@ const harnessOverrides = {
       multiplier: 1, // multiplier in case we want to increase prices globaly
       minUSDPrice: 0.99, // min. usd price that can be paid with stripe/paypal.
     },
-    teamSupportAddress: [{
-      height: 1_851_659, // height from which address is valid
-      address: '16iJqiVbHptCx87q6XQwNpKdgEZnFtKcyP',
-    }],
-    // Addresses that may sign an expire-only update on behalf of an app's owner,
-    // by the height from which each list is in force. A later entry replaces
-    // the one before it, as teamSupportAddress's do.
-    usersToExtend: [{
-      height: 0,
-      addresses: ['1MCBJn6qsy3YRY2YasdYMYdJcdhy1ev8Rd'],
-    }],
+    teamSupportAddress: [],
+    usersToExtend: [],
     appSpecsEnforcementHeights: {
       1: 0, // blockheight v1 is deprecated. Not possible to use api to update to its specs
       2: 0, // blockheight

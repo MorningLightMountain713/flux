@@ -9,10 +9,7 @@ const proxyquire = require('proxyquire');
 const appDomain = require('./fixtures/appDomain');
 const legacyPricingRegime = require('../../ZelBack/src/services/pricing/legacyPricingRegime');
 const v9PricingRegime = require('../../ZelBack/src/services/pricing/v9PricingRegime');
-const appEventVerifier = require('../../ZelBack/src/services/appMessaging/appEventVerifier');
 const appsRepository = require('../../ZelBack/src/services/appDatabase/appsRepository');
-
-const RENEWER = '1MCBJn6qsy3YRY2YasdYMYdJcdhy1ev8Rd';
 
 function loadChain({ lookupBlockTime = sinon.stub().resolves(1_700_000_000) } = {}) {
   const { createChain } = proxyquire('../../ZelBack/src/services/appDecisions/decisionChain', {
@@ -72,15 +69,6 @@ describe('decisionChain', () => {
         expect(found[0] ?? { owner: 'o', componentName: 'c', secrets: 'a' }).to.have.all.keys('owner', 'componentName', 'secrets');
       });
     }
-  });
-
-  it('names the renewal signers in force at a height, and the update signers an event has there', async () => {
-    const chain = await loadChain().createChain();
-    expect(chain.renewalSignersAt(2_000_000)).to.include(RENEWER);
-    const event = await appDomain.confirmedLegacyEvent({ spec: await appDomain.v8Spec() });
-    const updateSigners = sinon.stub(appEventVerifier, 'updateSignersAt').returns([RENEWER]);
-    expect(chain.updateSignersAt(event, 2_000_000)).to.deep.equal([RENEWER]);
-    sinon.assert.calledOnceWithExactly(updateSigners, event, 2_000_000);
   });
 
   it('asks a spec\'s own regime whether it is priced at the moment', async () => {

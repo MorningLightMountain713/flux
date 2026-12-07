@@ -133,7 +133,8 @@ const V8_SUBMISSION = Object.freeze({
 async function v9Spec(overrides = {}, { encrypted = false } = {}) {
   const flux = await loadSpecLibrary();
   const blob = { ...V9_SUBMISSION, ...overrides };
-  return encrypted ? flux.OpenedSpec.fromSubmission(blob) : flux.FluxAppSpecV9.fromSubmission(blob);
+  const context = { chain: flux.Chain.MAIN };
+  return encrypted ? flux.FluxAppSpecV9.fromPrivateSubmission(blob, context) : flux.FluxAppSpecV9.fromSubmission(blob, context);
 }
 
 /** A real FluxAppSpecV8. `encrypted` as for v9Spec: a registry credential or a
@@ -146,7 +147,7 @@ async function v8Spec(overrides = {}, { encrypted = false } = {}) {
   const blob = { ...V8_SUBMISSION, ...overrides };
   if (encrypted) delete blob.enterprise;
   const context = { chain: flux.Chain.MAIN };
-  return encrypted ? flux.OpenedSpec.fromSubmission(blob, context) : flux.FluxAppSpecV8.fromSubmission(blob, context);
+  return encrypted ? flux.FluxAppSpecV8.fromPrivateSubmission(blob, context) : flux.FluxAppSpecV8.fromSubmission(blob, context);
 }
 
 /** A real FluxAppSpecV8 off the chain door rather than the submission door.
@@ -175,7 +176,7 @@ async function v8SpecFromChain(overrides = {}) {
 async function v1Spec(overrides = {}) {
   const flux = await loadSpecLibrary();
   const [component] = V8_SUBMISSION.compose;
-  return flux.FluxAppSpecBase.getVersionClass(1).fromSubmission({
+  return flux.versionClassFor(1).fromSubmission({
     version: 1,
     name: V8_SUBMISSION.name,
     description: V8_SUBMISSION.description,

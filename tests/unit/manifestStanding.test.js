@@ -14,12 +14,24 @@ let flux;
 // The ownerships the rows below were signed in: the seller's from 100, the buyer's from 200.
 const SOLD = [{ owner: SELLER, from: 100 }, { owner: BUYER, from: 200 }];
 
+// A manifest as an owner signs it, ranked by its version and the ownership it was signed in.
+const manifestOf = (version, ownedFrom) => ({
+  appName: 'standingapp',
+  identity: IDENTITY,
+  version,
+  ownedFrom,
+  slots: { config: { hash: `sha256:${'c'.repeat(64)}` } },
+  rollout: { strategy: 'immediate' },
+  timestamp: 1_760_000_000_000,
+  ownerSignature: 'owner-sig',
+});
+
 // A record the collection holds, as the rule reads it.
 function row({
   hash, version, ownedFrom, signer = BUYER, applied = false, servable = true,
 }) {
   return flux.ContentManifest.deserialize({
-    identity: IDENTITY, hash, version, ownedFrom, signer, applied, data: { manifest: { identity: IDENTITY, version, ownedFrom } }, ...(servable ? { envelope: { v: 1 } } : {}),
+    identity: IDENTITY, hash, version, ownedFrom, signer, applied, data: { manifest: manifestOf(version, ownedFrom) }, ...(servable ? { envelope: { v: 1 } } : {}),
   });
 }
 

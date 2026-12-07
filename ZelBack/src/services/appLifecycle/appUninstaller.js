@@ -322,7 +322,9 @@ async function denyPorts(ports, appName, options = {}) {
  * holding the component hostage.
  *
  * @param {{identifier: string, appId: string, appName: string, identity: string|null, label: string,
- *   ports: Array<{port: number, opened: string[]}>, volume: object|null, syncFolder: {id: string, path: string}|null}} c
+ *   ports: Array<{port: number, opened: string[]}>, volume: object|null, stateless?: boolean,
+ *   syncFolder: {id: string, path: string}|null}} c - `stateless` when the component holds no
+ *   volume; unknown, a component the resources name no volume for is taken as one
  * @param {object} [opts]
  * @param {boolean} [opts.forceKill=false] - docker kill + force-remove instead of stop + remove
  * @param {boolean} [opts.removeVolumes=false] - tear down volumes, syncthing, crontab (and release the grant)
@@ -433,10 +435,11 @@ async function teardownComponentCore(c, opts = {}) {
         const dataRemoved = await cleanupAppData(c.appId, { entityName: c.label, onStatus });
         await cleanupCrontab(c.appId, { onStatus });
         // The image file is where the resources say the node put it, and nowhere
-        // else is looked. A volume named with no file is one the node recorded
-        // no file for, and the one chance to say an image may be on disk.
+        // else is looked. A component with state whose resources name no image is
+        // one the node recorded none for, and the one chance to say an image may
+        // be on disk.
         const volumeRemoved = await cleanupVolumePath(c.volume?.file ?? null, {
-          entityName: c.label, onStatus, conclusive: !c.volume || Boolean(c.volume.file),
+          entityName: c.label, onStatus, conclusive: Boolean(c.volume?.file) || (c.stateless ?? !c.volume),
         });
         // Residue that did not throw is still residue: the record stays owed and retries it.
         if (!dataRemoved || !volumeRemoved) cleanupFailed = true;
@@ -500,6 +503,7 @@ async function uninstallComponent(component, options = {}) {
       label,
       ports: block?.hostPorts ?? [],
       volume: block?.volume ?? null,
+      stateless: component.isStateless,
       syncFolder: block?.syncFolder ?? null,
     },
     {

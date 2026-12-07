@@ -1,15 +1,14 @@
 'use strict';
 
 const pricingRegime = require('../pricing/pricingRegime');
-const appEventVerifier = require('../appMessaging/appEventVerifier');
 const { lookupBlockTime } = require('../daemonService/daemonServiceBlockchainRpcs');
 const appsRepository = require('../appDatabase/appsRepository');
 const { specActivationHeights } = require('../utils/nodeChain');
 
 /**
  * This node's chain state, as flux-spec's decideName asks it: activation
- * heights, fees, entitlement, who may sign, the secrets mined before a
- * payment, and block times. One chain serves one run of the decider; it
+ * heights, fees, entitlement, the secrets mined before a payment, and block
+ * times. One chain serves one run of the decider; it
  * remembers the block times it looks up, and reads the v7 secret uses once.
  *
  * @returns {Promise<import('@runonflux/flux-spec-backend').DecisionChain>}
@@ -47,14 +46,6 @@ async function createChain() {
 
     async entitlementRefusal(spec, height) {
       return (await pricingRegime.regimeFor(spec)).entitlementRefusal(spec, height);
-    },
-
-    updateSignersAt(event, height) {
-      return appEventVerifier.updateSignersAt(event, height);
-    },
-
-    renewalSignersAt(height) {
-      return appEventVerifier.renewalSignersAt(height);
     },
 
     async historicalV7SecretsBefore(record) {

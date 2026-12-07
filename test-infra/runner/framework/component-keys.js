@@ -7,7 +7,7 @@
  * data directory and Syncthing folder are named by its key.
  */
 import {
-  OpenedSpec, appIdentityFromUuid, appUuid, componentKeysFor,
+  Chain, FluxAppSpecV9, appIdentityFromUuid, appUuid, componentKeysFor,
 } from '@runonflux/flux-spec';
 
 const MESSAGE_HASH = /^[a-f0-9]{64}$/;
@@ -15,7 +15,7 @@ const MESSAGE_HASH = /^[a-f0-9]{64}$/;
 // Under the private rules, which hold every spec the harness registers, sealed
 // or in the clear.
 function specOf(submissionSpec) {
-  return OpenedSpec.fromSubmission(submissionSpec);
+  return FluxAppSpecV9.fromPrivateSubmission(submissionSpec, { chain: Chain.HARNESS });
 }
 
 function messageHashOf(hash, what) {

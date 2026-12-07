@@ -110,38 +110,13 @@ module.exports = {
         staticip: 0.4, // additional price per application for targetting nodes that have static ip address
       },
     ],
-    // Who the support team is, from which height. Only the latest fork at or below
-    // a message's own block is consulted, so entries are only ever appended: an
-    // edit to one below the tip changes which signatures the past accepts.
-    teamSupportAddress: [{
-      height: 1_851_659, // height from which address is valid
-      address: '16iJqiVbHptCx87q6XQwNpKdgEZnFtKcyP',
-    }, {
-      // From here a fork names a list rather than one address. The address above
-      // is carried forward - a fork replaces its predecessor rather than adding
-      // to it, so leaving it out would stop it signing.
-      //
-      // Dated about a week ahead of the tip it was written at (2931010, 7th
-      // September 2026, ~30s blocks) rather than at it: a node on an older FluxOS
-      // reads only the fork at 1851659 and rejects a message signed by any of the
-      // new addresses, so the fork has to fall after the network has had time to
-      // update.
-      height: 2_951_000, // ~14th September 2026
-      addresses: [
-        '16iJqiVbHptCx87q6XQwNpKdgEZnFtKcyP',
-        '16dNCFf7nR3nx5iwn2RQMBw6KcJXkE3JC1',
-        '15c3aH6y9Koq1Dg1rGXE9Ypn5nL2AbSJCu',
-        '1NGqYirE4T9wzd1ZcGrw3HjETiuCkt6Sgy',
-        '13hNSga7fSDRYiJ1GWvssxPfTStbqP5LWF',
-      ],
-    }],
-    // Addresses that may sign an expire-only update on behalf of an app's owner,
-    // by the height from which each list is in force. A later entry replaces
-    // the one before it, as teamSupportAddress's do.
-    usersToExtend: [{
-      height: 0,
-      addresses: ['1MCBJn6qsy3YRY2YasdYMYdJcdhy1ev8Rd'],
-    }],
+    // Who besides an app's owner may sign its updates (teamSupportAddress) and
+    // its renewals (usersToExtend), each list in force from its height and
+    // replacing the one before it: `{ height, address }` or `{ height, addresses }`,
+    // the first at height 0. Named only for a chain flux-spec gives none; the main
+    // chain's, and the harness chain's, are flux-spec's.
+    teamSupportAddress: [],
+    usersToExtend: [],
     appSpecsEnforcementHeights,
     // Flux storage is the only host a storage link may address. The node
     // dereferences F_S_ENV and F_S_CMD with its own signed identity before it

@@ -50,7 +50,7 @@ describe('appSubmission tests', () => {
 
   /** A real FluxAppSpecV9, with serialize spied so a test can assert it was never called. */
   function v9Spec(overrides = {}) {
-    const spec = flux.FluxAppSpecV9.fromSubmission({ ...V9_SUBMISSION, ...overrides });
+    const spec = flux.FluxAppSpecV9.fromSubmission({ ...V9_SUBMISSION, ...overrides }, { chain: flux.Chain.MAIN });
     sinon.spy(spec, 'serialize');
     return spec;
   }
@@ -109,10 +109,10 @@ describe('appSubmission tests', () => {
         // Real library behind FluxOS's own wrappers. assertVersionActivated stays
         // stubbed because it is FluxOS policy about fork heights, not spec shape.
         validateSubmissionSpec: sinon.stub().callsFake(async (blob) => (
-          flux.FluxAppSpecBase.getVersionClass(blob.version).fromSubmission(blob, { chain: flux.Chain.MAIN })
+          flux.versionClassFor(blob.version).fromSubmission(blob, { chain: flux.Chain.MAIN })
         )),
         validatePrivateSubmission: sinon.stub().callsFake(async (blob) => (
-          flux.OpenedSpec.fromSubmission(blob, { chain: flux.Chain.MAIN })
+          flux.versionClassFor(blob.version).fromPrivateSubmission(blob, { chain: flux.Chain.MAIN })
         )),
         getSpec: sinon.stub().callsFake(async () => flux),
         getSpecBackend: sinon.stub(),
@@ -122,7 +122,9 @@ describe('appSubmission tests', () => {
       imageArchitectureValidator: { verifyImageRegistryAndArchitectures: sinon.stub().resolves() },
       entitlementsState: { assertSpecEntitled: sinon.stub().resolves() },
       marketplaceTemplateCache: {
-        getTemplate: sinon.stub().resolves({ spec: TEMPLATE_BODY, userConfigurable: [] }),
+        getTemplate: sinon.stub().resolves({
+          uuid: TEMPLATE_ID, templateVersion: 2, spec: TEMPLATE_BODY, userConfigurable: [],
+        }),
       },
       registryManager: { checkApplicationRegistrationNameConflicts: sinon.stub().resolves() },
       daemonStatus: { daemonSyncState: sinon.stub().returns({ synced: true, height: 100 }) },
@@ -479,7 +481,7 @@ describe('appSubmission tests', () => {
       });
 
       const result = await appSubmission.resolveSubmission(submission, {
-        contentHash: flux.OpenedSpec.fromSubmission({ ...V9_SUBMISSION }).contentHash(),
+        contentHash: flux.FluxAppSpecV9.fromPrivateSubmission({ ...V9_SUBMISSION }, { chain: flux.Chain.MAIN }).contentHash(),
         timestamp: 1,
         type: 'fluxappregister',
         daemonHeight: 100,
@@ -763,7 +765,7 @@ describe('appSubmission tests', () => {
       const updateSpec = await v8Spec();
       const v7Blob = { ...V8_SUBMISSION, version: 7 };
       delete v7Blob.enterprise; // v8's field
-      const previousSpec = flux.FluxAppSpecBase.getVersionClass(7).fromSubmission(v7Blob, { chain: flux.Chain.MAIN });
+      const previousSpec = flux.versionClassFor(7).fromSubmission(v7Blob, { chain: flux.Chain.MAIN });
       stubs.transportHelper.openTransportEnvelope.resolves({ version: 8 });
       stubs.parseSpec.resolves({ isEncrypted: false });
       stubs.specLibs.validateSubmissionSpec.resolves(updateSpec);
@@ -785,11 +787,11 @@ describe('appSubmission tests', () => {
       const ofVersion = (version) => {
         const blob = { ...V8_SUBMISSION, version };
         delete blob.enterprise; // v8's field
-        return flux.FluxAppSpecBase.getVersionClass(version).fromSubmission(blob, { chain: flux.Chain.MAIN });
+        return flux.versionClassFor(version).fromSubmission(blob, { chain: flux.Chain.MAIN });
       };
       const v7 = ofVersion(7);
       const v8 = await v8Spec();
-      const v9 = flux.FluxAppSpecBase.getVersionClass(9).fromSubmission(V9_SUBMISSION, { chain: flux.Chain.MAIN });
+      const v9 = flux.versionClassFor(9).fromSubmission(V9_SUBMISSION, { chain: flux.Chain.MAIN });
       expect(() => flux.UpdatePolicy.assertVersionTransition(v7, v9, latest)).to.not.throw();
       expect(() => flux.UpdatePolicy.assertVersionTransition(v8, v9, latest)).to.not.throw();
       expect(() => flux.UpdatePolicy.assertVersionTransition(v7, v8, latest)).to.throw(/Version changes are only allowed/);
@@ -932,6 +934,17 @@ describe('appSubmission tests', () => {
       expect(err.message).to.match(/not available/);
     });
 
+    it('hard-rejects a template the marketplace served that is not one', async () => {
+      const spec = marketplaceSpec({ matches: true, mismatches: [], unresolved: [] });
+      stubs.marketplaceTemplateCache.getTemplate = sinon.stub().resolves({ spec: TEMPLATE_BODY, userConfigurable: [] });
+      let err;
+      try { await submit(spec); } catch (e) { err = e; }
+      expect(err).to.exist;
+      expect(err.code).to.equal('TEMPLATE_MISMATCH');
+      expect(err.message).to.include(`marketplace template ${TEMPLATE_ID} v2 is not a template this node can judge`);
+      sinon.assert.notCalled(spec.matchesTemplate);
+    });
+
     it('skips verification for a non-marketplace app', async () => {
       const spec = v9Spec();
       await submit(spec);
@@ -941,6 +954,8 @@ describe('appSubmission tests', () => {
     describe('tiered templates (configs)', () => {
       function tieredTemplate(extra = {}) {
         return {
+          uuid: TEMPLATE_ID,
+          templateVersion: 2,
           spec: TEMPLATE_BODY,
           useConfig: true,
           configs: [{ id: CONFIG_ID, overrides: { instances: 2 } }],
@@ -957,17 +972,14 @@ describe('appSubmission tests', () => {
         return spec;
       }
 
-      it('verifies against the merged base+override spec for the deployed tier', async () => {
-        const deepMerge = sinon.stub().returns({ version: 9, merged: true });
-        const fromSubmission = sinon.stub().returns({ templateSpec: true });
-        stubs.specLibs.getSpec = sinon.stub().resolves({ ...flux, FluxAppSpecV9: { fromSubmission }, deepMerge });
+      it('compares the spec with the deployed tier\'s spec', async () => {
         stubs.marketplaceTemplateCache.getTemplate = sinon.stub().resolves(tieredTemplate());
 
         const spec = configuredSpec(CONFIG_ID, { matches: true, mismatches: [], unresolved: [] });
         const result = await submit(spec);
 
-        sinon.assert.calledWith(deepMerge, TEMPLATE_BODY, { instances: 2 });
         sinon.assert.calledOnce(spec.matchesTemplate);
+        expect(spec.matchesTemplate.firstCall.args[0].instances, 'the tier\'s override').to.equal(2);
         expect(result.spec).to.equal(spec);
       });
 
@@ -992,7 +1004,9 @@ describe('appSubmission tests', () => {
       });
 
       it('hard-rejects a configId on a non-tiered template', async () => {
-        stubs.marketplaceTemplateCache.getTemplate = sinon.stub().resolves({ spec: { version: 9 }, useConfig: false, userConfigurable: [] });
+        stubs.marketplaceTemplateCache.getTemplate = sinon.stub().resolves({
+          uuid: TEMPLATE_ID, templateVersion: 2, spec: { version: 9 }, useConfig: false, userConfigurable: [],
+        });
         const spec = configuredSpec(CONFIG_ID, { matches: true, mismatches: [], unresolved: [] });
         let err;
         try { await submit(spec); } catch (e) { err = e; }
@@ -1288,7 +1302,7 @@ describe('appSubmission tests', () => {
 
     beforeEach(() => {
       calls = [];
-      const spec = flux.FluxAppSpecV9.fromSubmission({ ...V9_SUBMISSION });
+      const spec = flux.FluxAppSpecV9.fromSubmission({ ...V9_SUBMISSION }, { chain: flux.Chain.MAIN });
       stubs.parseSpec.resolves(spec);
       stubs.transportHelper.openTransportEnvelope.callsFake(async (blob) => blob);
       stubs.transportHelper.openContentEnvelope.callsFake(async () => {

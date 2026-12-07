@@ -132,6 +132,7 @@ describe('the early-update credit', () => {
       },
       resourceTotals: () => ({ cpu: 0, memoryMb: 0, storageGb: 30 }),
       componentEntries: () => [],
+      hostPorts: () => [],
     });
 
     const feeFor = async (registeredHeight, expire, atHeight) => {

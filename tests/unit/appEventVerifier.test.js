@@ -5,7 +5,6 @@ const chaiAsPromised = require('chai-as-promised');
 const sinon = require('sinon');
 const proxyquire = require('proxyquire').noCallThru();
 const domain = require('./fixtures/appDomain');
-const { asConfig } = require('./fixtures/config');
 const fluxSpecCjs = require('@runonflux/flux-spec-cjs');
 
 chai.use(chaiAsPromised);
@@ -16,8 +15,6 @@ const { nodeChain } = require('../../ZelBack/src/services/utils/nodeChain');
 describe('appEventVerifier', () => {
   let specLibsStub;
   let signatureVerifierStub;
-  let chainUtilitiesStub;
-  let configStub;
   let benchmarkServiceStub;
   let arcaneAttestationStub;
   let appEventVerifier;
@@ -25,6 +22,17 @@ describe('appEventVerifier', () => {
 
   before(async () => {
     realBackend = await fluxSpecCjs.load();
+  });
+
+  // Mainnet's support and renewal signers, as flux-spec names them.
+  const SUPPORT = '16iJqiVbHptCx87q6XQwNpKdgEZnFtKcyP';
+  const SUPPORT_LISTED_LATER = '16dNCFf7nR3nx5iwn2RQMBw6KcJXkE3JC1';
+  const EXTENDER = '1MCBJn6qsy3YRY2YasdYMYdJcdhy1ev8Rd';
+
+  // The members of a spec authorize() and flux-spec's signer rules read: a
+  // marketplace-named v1-v8 deployment lets support sign its updates.
+  const specOf = (owner, name) => ({
+    owner, name, chain: realBackend.Chain.MAIN, supportMaySignUpdates: () => /\d{13}/.test(name),
   });
 
   // Minimal AppEvent class double — just enough surface for authorize() to
@@ -66,27 +74,8 @@ describe('appEventVerifier', () => {
   }
 
 
-  // Minimal spec-backend registry double. Supports getVersionClass lookups.
-  const registeredVersionClasses = {};
-  class FakeFluxAppSpecBase {
-    static getVersionClass(v) { return registeredVersionClasses[v]; }
-  }
-  class FakeFluxAppSpecV8 {
-    static deserialize(blob) { return { ...blob, _kind: 'v8' }; }
-  }
-
-  const fakeUpdatePolicy = {
-    extensionSignerPermitted: (verdict) => verdict === 'unchanged' || verdict === 'unverifiable',
-  };
-
   beforeEach(() => {
-    registeredVersionClasses[8] = FakeFluxAppSpecV8;
-
     specLibsStub = {
-      getSpec: sinon.stub().resolves({
-        FluxAppSpecBase: FakeFluxAppSpecBase,
-        UpdatePolicy: fakeUpdatePolicy,
-      }),
       // The real event classes, because which one a message is dispatched to is
       // only worth asserting on a message that class would actually accept — a
       // marker double accepts anything, including documents neither class could
@@ -122,25 +111,13 @@ describe('appEventVerifier', () => {
       verifySignature: sinon.stub().returns(false),
     };
 
-    chainUtilitiesStub = {
-      getChainTeamSupportAddressUpdates: sinon.stub().returns([]),
-    };
-
-    configStub = {
-      fluxapps: {
-        usersToExtend: [{ height: 0, addresses: ['extender1'] }],
-      },
-    };
-
     appEventVerifier = proxyquire(
       '../../ZelBack/src/services/appMessaging/appEventVerifier',
       {
-        config: asConfig(configStub),
         '../utils/specLibs': specLibsStub,
         '../signatureVerifier': signatureVerifierStub,
         '../benchmarkService': benchmarkServiceStub,
         '../utils/arcaneAttestation': arcaneAttestationStub,
-        '../utils/chainUtilities': chainUtilitiesStub,
       },
     );
   });
@@ -193,78 +170,10 @@ describe('appEventVerifier', () => {
     });
   });
 
-  describe('resolveTeamSupportAddresses', () => {
-    it('returns nothing when no forks are active at the given height', () => {
-      chainUtilitiesStub.getChainTeamSupportAddressUpdates.returns([
-        { address: 'teamA', height: 2_000_000 },
-      ]);
-      const { resolveTeamSupportAddresses } = proxyquire(
-        '../../ZelBack/src/services/appMessaging/appEventVerifier',
-        {
-          config: asConfig(configStub),
-          '../utils/specLibs': specLibsStub,
-          '../signatureVerifier': signatureVerifierStub,
-          '../utils/chainUtilities': chainUtilitiesStub,
-        },
-      )._internal;
-      expect(resolveTeamSupportAddresses(1_000_000)).to.deep.equal([]);
-    });
-
-    it('returns the most recent fork at or below the given height', () => {
-      chainUtilitiesStub.getChainTeamSupportAddressUpdates.returns([
-        { address: 'teamA', height: 1_000_000 },
-        { address: 'teamB', height: 2_000_000 },
-      ]);
-      const { resolveTeamSupportAddresses } = proxyquire(
-        '../../ZelBack/src/services/appMessaging/appEventVerifier',
-        {
-          config: asConfig(configStub),
-          '../utils/specLibs': specLibsStub,
-          '../signatureVerifier': signatureVerifierStub,
-          '../utils/chainUtilities': chainUtilitiesStub,
-        },
-      )._internal;
-      expect(resolveTeamSupportAddresses(1_500_000)).to.deep.equal(['teamA']);
-      expect(resolveTeamSupportAddresses(2_500_000)).to.deep.equal(['teamB']);
-    });
-
-    it('reads a fork that names a list, and one that names a single address', () => {
-      chainUtilitiesStub.getChainTeamSupportAddressUpdates.returns([
-        { address: 'teamA', height: 1_000_000 },
-        { addresses: ['teamB', 'teamC'], height: 2_000_000 },
-      ]);
-      const { resolveTeamSupportAddresses } = proxyquire(
-        '../../ZelBack/src/services/appMessaging/appEventVerifier',
-        {
-          config: asConfig(configStub),
-          '../utils/specLibs': specLibsStub,
-          '../signatureVerifier': signatureVerifierStub,
-          '../utils/chainUtilities': chainUtilitiesStub,
-        },
-      )._internal;
-      // A fork replaces its predecessor, so past its height only the list signs.
-      expect(resolveTeamSupportAddresses(1_500_000)).to.deep.equal(['teamA']);
-      expect(resolveTeamSupportAddresses(2_500_000)).to.deep.equal(['teamB', 'teamC']);
-    });
-  });
-
-  describe('renewalSignersAt', () => {
-    it('answers the list in force at a height, each entry replacing the one before', () => {
-      configStub.fluxapps.usersToExtend = [
-        { height: 500, addresses: ['later'] },
-        { height: 100, addresses: ['earlier'] },
-      ];
-      expect(appEventVerifier.renewalSignersAt(99)).to.deep.equal([]);
-      expect(appEventVerifier.renewalSignersAt(100)).to.deep.equal(['earlier']);
-      expect(appEventVerifier.renewalSignersAt(499)).to.deep.equal(['earlier']);
-      expect(appEventVerifier.renewalSignersAt(500)).to.deep.equal(['later']);
-    });
-  });
-
   describe('authorize', () => {
     it('throws if verifyHash reports invalid', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
         hashValid: false,
       });
 
@@ -275,7 +184,7 @@ describe('appEventVerifier', () => {
 
     it('accepts a registration signed by the spec owner', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
         isUpdate: false,
         validSignersByIteration: [new Set(['ownerA'])],
       });
@@ -285,7 +194,7 @@ describe('appEventVerifier', () => {
 
     it('accepts an update signed by the previous owner (ownership transfer)', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'newOwner', name: 'myapp' },
+        spec: specOf('newOwner', 'myapp'),
         isUpdate: true,
         validSignersByIteration: [new Set(['oldOwner'])],
       });
@@ -301,7 +210,7 @@ describe('appEventVerifier', () => {
     // update and signing it with their own key.
     it('refuses an update signed by the owner it names rather than the owner it has', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'attacker', name: 'myapp' },
+        spec: specOf('attacker', 'myapp'),
         isUpdate: true,
         validSignersByIteration: [new Set(['attacker']), new Set(['attacker'])],
       });
@@ -315,7 +224,7 @@ describe('appEventVerifier', () => {
 
     it('refuses an update with no app to update, however it is signed', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'anyone', name: 'myapp' },
+        spec: specOf('anyone', 'myapp'),
         isUpdate: true,
         validSignersByIteration: [new Set(['anyone'])],
       });
@@ -325,110 +234,82 @@ describe('appEventVerifier', () => {
       })).to.be.rejectedWith(/no registration to update/);
     });
 
-    it('adds the team-support address as an allowed signer for marketplace apps', async () => {
-      chainUtilitiesStub.getChainTeamSupportAddressUpdates.returns([
-        { address: 'teamSupport', height: 1_000_000 },
-      ]);
-      appEventVerifier = proxyquire(
-        '../../ZelBack/src/services/appMessaging/appEventVerifier',
-        {
-          config: asConfig(configStub),
-          '../utils/specLibs': specLibsStub,
-          '../signatureVerifier': signatureVerifierStub,
-          '../utils/chainUtilities': chainUtilitiesStub,
-        },
-      );
-
+    it('lets the support address in force sign a marketplace update', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'wordpress1735018430692' },
+        spec: specOf('ownerA', 'wordpress1735018430692'),
         isUpdate: true,
-        validSignersByIteration: [new Set(['teamSupport'])],
+        validSignersByIteration: [new Set([SUPPORT])],
       });
       const result = await appEventVerifier.authorize({
         appEvent,
         previousState: { owner: 'ownerA' },
         daemonHeight: 2_000_000,
       });
-      expect(result.signer).to.equal('teamSupport');
+      expect(result.signer).to.equal(SUPPORT);
     });
 
-    it('lets any address a list fork names sign a marketplace update', async () => {
-      chainUtilitiesStub.getChainTeamSupportAddressUpdates.returns([
-        { address: 'teamSupport', height: 1_000_000 },
-        { addresses: ['teamOne', 'teamTwo'], height: 2_000_000 },
-      ]);
-      appEventVerifier = proxyquire(
-        '../../ZelBack/src/services/appMessaging/appEventVerifier',
-        {
-          config: asConfig(configStub),
-          '../utils/specLibs': specLibsStub,
-          '../signatureVerifier': signatureVerifierStub,
-          '../utils/chainUtilities': chainUtilitiesStub,
-        },
-      );
-
+    it('lets any support address a later list names sign a marketplace update from its height', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'wordpress1735018430692' },
+        spec: specOf('ownerA', 'wordpress1735018430692'),
         isUpdate: true,
-        validSignersByIteration: [new Set(['teamTwo'])],
+        validSignersByIteration: [new Set([SUPPORT_LISTED_LATER])],
       });
       const result = await appEventVerifier.authorize({
         appEvent,
         previousState: { owner: 'ownerA' },
-        daemonHeight: 2_500_000,
+        daemonHeight: 2_951_000,
       });
-      expect(result.signer).to.equal('teamTwo');
+      expect(result.signer).to.equal(SUPPORT_LISTED_LATER);
     });
 
-    it('does not offer team-support as a signer before its activation height', async () => {
-      chainUtilitiesStub.getChainTeamSupportAddressUpdates.returns([
-        { address: 'teamSupport', height: 2_000_000 },
-      ]);
-      appEventVerifier = proxyquire(
-        '../../ZelBack/src/services/appMessaging/appEventVerifier',
-        {
-          config: asConfig(configStub),
-          '../utils/specLibs': specLibsStub,
-          '../signatureVerifier': signatureVerifierStub,
-          '../utils/chainUtilities': chainUtilitiesStub,
-        },
-      );
-
+    it('lets no support address sign before the first list is in force', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'wordpress1735018430692' },
+        spec: specOf('ownerA', 'wordpress1735018430692'),
         isUpdate: true,
-        validSignersByIteration: [new Set(['teamSupport']), new Set()],
+        validSignersByIteration: [new Set([SUPPORT]), new Set()],
       });
       await expect(appEventVerifier.authorize({
         appEvent,
         previousState: { owner: 'ownerA' },
-        daemonHeight: 1_000_000,
+        daemonHeight: 1_851_658,
       })).to.be.rejectedWith(/does not correspond with Flux App owner/);
     });
 
-    it('accepts a usersToExtend signer for a content-unchanged renewal', async () => {
+    it('lets no support address sign an update to an app that is not a marketplace deployment', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
+        isUpdate: true,
+        validSignersByIteration: [new Set([SUPPORT]), new Set()],
+      });
+      await expect(appEventVerifier.authorize({
+        appEvent,
+        previousState: { owner: 'ownerA' },
+        daemonHeight: 2_000_000,
+      })).to.be.rejectedWith(/does not correspond with Flux App owner/);
+    });
+
+    it('accepts a renewal signer for a content-unchanged renewal', async () => {
+      const appEvent = new FakeAppEvent({
+        spec: specOf('ownerA', 'myapp'),
         isUpdate: true,
         renewalVerdict: 'unchanged',
-        // First pass (owner + previousOwner + teamSupport) fails; second
-        // pass (usersToExtend) succeeds.
-        validSignersByIteration: [new Set(), new Set(['extender1'])],
+        // First pass (the owner and support) fails; the renewal signers' pass succeeds.
+        validSignersByIteration: [new Set(), new Set([EXTENDER])],
       });
       const result = await appEventVerifier.authorize({
         appEvent,
         previousState: { owner: 'ownerA' },
         daemonHeight: 1000,
       });
-      expect(result.signer).to.equal('extender1');
+      expect(result.signer).to.equal(EXTENDER);
     });
 
-    it('rejects a usersToExtend signer when the renewal changes content', async () => {
+    it('rejects a renewal signer when the renewal changes content', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
         isUpdate: true,
         renewalVerdict: 'changed',
-        validSignersByIteration: [new Set(), new Set(['extender1'])],
+        validSignersByIteration: [new Set(), new Set([EXTENDER])],
       });
       await expect(appEventVerifier.authorize({
         appEvent,
@@ -439,7 +320,7 @@ describe('appEventVerifier', () => {
 
     it('throws on an unauthorized signature after all passes', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
         isUpdate: false,
         validSignersByIteration: [new Set()],
       });
@@ -469,7 +350,7 @@ describe('appEventVerifier', () => {
 
     it('asks the ingress door by default', async () => {
       const appEvent = new CallingAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
         validSignersByIteration: [new Set(['ownerA'])],
       });
       await appEventVerifier.authorize({ appEvent, daemonHeight: 1000 });
@@ -482,7 +363,7 @@ describe('appEventVerifier', () => {
 
     it('asks the replay door when the caller says the message is already on chain', async () => {
       const appEvent = new CallingAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
         validSignersByIteration: [new Set(['ownerA'])],
       });
       await appEventVerifier.authorize({
@@ -494,13 +375,13 @@ describe('appEventVerifier', () => {
     });
 
     it('carries the door into the extension-signer retry as well', async () => {
-      // The second verification pass — a renewal authorized by usersToExtend —
+      // The second verification pass — a renewal authorized by a renewal signer —
       // runs against the same message, so it is the same door.
       const appEvent = new CallingAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
         isUpdate: true,
         renewalVerdict: 'unchanged',
-        validSignersByIteration: [new Set(), new Set(['extender1'])],
+        validSignersByIteration: [new Set(), new Set([EXTENDER])],
       });
 
       await appEventVerifier.authorize({
@@ -520,7 +401,7 @@ describe('appEventVerifier', () => {
   describe('authorize (verifyHash option)', () => {
     it('skips the hash check when verifyHash: false is passed (origination path)', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
         hashValid: false, // would normally fail
         validSignersByIteration: [new Set(['ownerA'])],
       });
@@ -532,7 +413,7 @@ describe('appEventVerifier', () => {
 
     it('still runs the hash check by default (receiving path)', async () => {
       const appEvent = new FakeAppEvent({
-        spec: { owner: 'ownerA', name: 'myapp' },
+        spec: specOf('ownerA', 'myapp'),
         hashValid: false,
       });
       await expect(
@@ -661,61 +542,6 @@ describe('appEventVerifier', () => {
       expect(unawaited).to.be.a('promise');
       expect(Boolean(unawaited), 'a refusal read as truthy before awaiting').to.equal(true);
       expect(await unawaited).to.be.false;
-    });
-  });
-
-  describe('the one update that predates update re-verification', () => {
-    const RACE_HASH = '70b2d8a546f003b906055e168d3e7921bfedfe9c83b5bd8fc79b84d979977b76';
-    const RACE_SIGNER = '1GTMhsaa55GaH7sGYif9d5dEzkGrGXYW4N';
-
-    it('accepts the named message from the signer the entry names', async () => {
-      // wordpress1735018430692: the transfer confirmed at h=1880959 and this
-      // update, mined two blocks later, was already signed by the owner that
-      // transfer replaced. The network accepted it, so resync must too.
-      const appEvent = new FakeAppEvent({
-        spec: { owner: '1GygtXKccaXPbJfB5ZZg2Xu9ukCG7tkrUs', name: 'wordpress1735018430692' },
-        isUpdate: true,
-        hash: RACE_HASH,
-        validSignersByIteration: [new Set([RACE_SIGNER])],
-      });
-      const result = await appEventVerifier.authorize({
-        appEvent,
-        previousState: { owner: '1GygtXKccaXPbJfB5ZZg2Xu9ukCG7tkrUs' },
-        daemonHeight: 1_880_961,
-      });
-      expect(result.signer).to.equal(RACE_SIGNER);
-    });
-
-    it('refuses a former owner on every other message', async () => {
-      // The takeover a general relaxation would grant: a former owner of a name
-      // signs an update to the app holding it now and pays the fee. Nothing
-      // about the message can put it in the set — the set is keyed by hash, and
-      // a hash commits to the content it authorizes.
-      const appEvent = new FakeAppEvent({
-        spec: { owner: 'currentOwner', name: 'myapp' },
-        isUpdate: true,
-        hash: 'attacker-message-hash',
-        validSignersByIteration: [new Set(['formerOwner'])],
-      });
-      await expect(appEventVerifier.authorize({
-        appEvent,
-        previousState: { owner: 'currentOwner' },
-        daemonHeight: 2_831_782,
-      })).to.be.rejectedWith(/does not correspond with Flux App owner/);
-    });
-
-    it('does not let the named signer authorize a different message', async () => {
-      const appEvent = new FakeAppEvent({
-        spec: { owner: 'currentOwner', name: 'wordpress1735018430692' },
-        isUpdate: true,
-        hash: 'some-other-hash-for-the-same-app',
-        validSignersByIteration: [new Set([RACE_SIGNER])],
-      });
-      await expect(appEventVerifier.authorize({
-        appEvent,
-        previousState: { owner: 'currentOwner' },
-        daemonHeight: 2_831_782,
-      })).to.be.rejectedWith(/does not correspond with Flux App owner/);
     });
   });
 

@@ -69,8 +69,8 @@ async function deploymentOfSize(size) {
  * cannot drift into a document the library would refuse.
  */
 function legacyRow(submission) {
-  return flux.FluxAppSpecBase.getVersionClass(submission.version)
-    .fromSubmission(submission, { chain: flux.Chain.MAIN }).serialize();
+  const spec = flux.versionClassFor(submission.version).fromSubmission(submission, { chain: flux.Chain.MAIN });
+  return { ...spec.serialize(), hash: `${submission.name}hash`, height: 1_000_000 };
 }
 
 /**
@@ -81,8 +81,9 @@ function legacyRow(submission) {
  * row the library refuses fails LOUDLY at the fixture.
  */
 function storedRow(doc) {
-  flux.RegisteredSpec.deserialize(doc, { chain: flux.Chain.MAIN });
-  return doc;
+  const row = { hash: `${doc.name}hash`, height: 1_000_000, ...doc };
+  flux.RegisteredSpec.deserialize(row, { chain: flux.Chain.MAIN });
+  return row;
 }
 
 describe('resourceQueryService tests', () => {

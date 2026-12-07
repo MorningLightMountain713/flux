@@ -92,7 +92,7 @@ async function confirmedEvent(contents, record) {
       registeredAt,
       arcaneAttestation: contents.arcaneAttestation || null,
       contentManifest: contents.contentManifest ?? null,
-    });
+    }, { chain: nodeChain() });
   }
 
   return ConfirmedAppEventLegacy.deserialize({

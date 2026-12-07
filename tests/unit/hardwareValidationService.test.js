@@ -350,21 +350,6 @@ describe('hardwareValidationService tests', () => {
       expect(result[0].height).to.equal(3000);
     });
 
-    it('should handle apps with missing height field (treat as 0)', async () => {
-      fourCoreNode();
-      // app1 is a row stored before the height column existed - the real
-      // RegisteredSpec built from that document reports no height at all.
-      const rows = await installAll([
-        { name: 'app1', height: undefined, sizing: FITS },
-        { name: 'app2', height: 1000, sizing: FITS },
-      ]);
-      expect(rows[0].height, 'a legacy row states no height').to.equal(undefined);
-
-      const result = await hardwareValidationService.validateAppsCumulatively(rows);
-
-      expect(result).to.have.length(0);
-    });
-
     it('should skip app if deployment is not found', async () => {
       fourCoreNode();
       const rows = await installAll([

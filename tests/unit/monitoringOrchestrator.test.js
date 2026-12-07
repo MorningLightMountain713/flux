@@ -38,7 +38,7 @@ const LEGACY_OWNER = '19z6SjrVrWqBTLiCXWLRjcu9ydnzWNz3UD';
  * rather than asserted into existence.
  */
 function legacySpec(name) {
-  return flux.FluxAppSpecBase.getVersionClass(3).fromSubmission({
+  return flux.versionClassFor(3).fromSubmission({
     version: 3,
     name,
     description: `${name} under test`,

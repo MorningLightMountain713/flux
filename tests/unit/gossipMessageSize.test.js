@@ -125,9 +125,9 @@ async function refusal(spec) {
     if (spec.enterprise) {
       const contents = { ...spec };
       delete contents.enterprise;
-      await flux.OpenedSpec.fromSubmission(contents, context);
+      await flux.versionClassFor(contents.version).fromPrivateSubmission(contents, context);
     } else {
-      await flux.FluxAppSpecBase.getVersionClass(spec.version).fromSubmission(spec, context);
+      await flux.versionClassFor(spec.version).fromSubmission(spec, context);
     }
   } catch (error) {
     return error;

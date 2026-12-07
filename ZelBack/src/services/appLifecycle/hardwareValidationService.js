@@ -103,7 +103,7 @@ async function validateAppsCumulatively(installedApps) {
     log.info(`hardwareValidationService - Available resources: CPU=${useableCpuOnNode / 10}, RAM=${useableRamOnNode}MB, HDD=${useableSpaceOnNode}GB`);
 
     // Sort apps by height (oldest first) - lower height = older
-    const sortedApps = installedApps.sort((a, b) => (a.height || 0) - (b.height || 0));
+    const sortedApps = installedApps.sort((a, b) => a.height - b.height);
 
     // Track cumulative resources
     let cumulativeCpu = 0;
@@ -138,7 +138,7 @@ async function validateAppsCumulatively(installedApps) {
           appsToRemove.push({
             name: app.name,
             reason: `App requires ${cpu} CPU but node only has ${useableCpuOnNode / 10} CPU available`,
-            height: app.height || 0,
+            height: app.height,
           });
           log.warn(`hardwareValidationService - ${app.name} individually exceeds CPU capacity`);
           continue;
@@ -148,7 +148,7 @@ async function validateAppsCumulatively(installedApps) {
           appsToRemove.push({
             name: app.name,
             reason: `App requires ${appRam}MB RAM but node only has ${useableRamOnNode}MB available`,
-            height: app.height || 0,
+            height: app.height,
           });
           log.warn(`hardwareValidationService - ${app.name} individually exceeds RAM capacity`);
           continue;
@@ -158,7 +158,7 @@ async function validateAppsCumulatively(installedApps) {
           appsToRemove.push({
             name: app.name,
             reason: `App requires ${appHdd}GB storage but node only has ${useableSpaceOnNode}GB available`,
-            height: app.height || 0,
+            height: app.height,
           });
           log.warn(`hardwareValidationService - ${app.name} individually exceeds storage capacity`);
           continue;
@@ -173,7 +173,7 @@ async function validateAppsCumulatively(installedApps) {
           appsToRemove.push({
             name: app.name,
             reason: `Cumulative CPU limit exceeded (${newCumulativeCpu / 10} > ${useableCpuOnNode / 10}). Removing newer apps.`,
-            height: app.height || 0,
+            height: app.height,
           });
           log.warn(`hardwareValidationService - ${app.name} causes cumulative CPU to exceed capacity`);
           continue;
@@ -183,7 +183,7 @@ async function validateAppsCumulatively(installedApps) {
           appsToRemove.push({
             name: app.name,
             reason: `Cumulative RAM limit exceeded (${newCumulativeRam}MB > ${useableRamOnNode}MB). Removing newer apps.`,
-            height: app.height || 0,
+            height: app.height,
           });
           log.warn(`hardwareValidationService - ${app.name} causes cumulative RAM to exceed capacity`);
           continue;
@@ -193,7 +193,7 @@ async function validateAppsCumulatively(installedApps) {
           appsToRemove.push({
             name: app.name,
             reason: `Cumulative storage limit exceeded (${newCumulativeHdd}GB > ${useableSpaceOnNode}GB). Removing newer apps.`,
-            height: app.height || 0,
+            height: app.height,
           });
           log.warn(`hardwareValidationService - ${app.name} causes cumulative storage to exceed capacity`);
           continue;

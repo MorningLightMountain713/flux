@@ -77,9 +77,8 @@ function assertVersionActivated(version, height) {
  *   private spec is validated by validatePrivateSubmission)
  */
 async function validateSubmissionSpec(spec, { height, purpose } = {}) {
-  await getSpecBackend();
-  const { FluxAppSpecBase } = await getSpec();
-  const VersionClass = spec && FluxAppSpecBase.getVersionClass(spec.version);
+  const { versionClassFor } = await getSpecBackend();
+  const VersionClass = spec && versionClassFor(spec.version);
   if (!VersionClass) {
     throw new Error(`Unsupported Flux App specification version: ${spec && spec.version}`);
   }
@@ -115,13 +114,18 @@ async function assertUpdateInvariants(priorSpec, newSpec) {
  * @param {object} spec - the opened submission blob
  * @param {{height?: number}} [options] - the height the submission is judged at
  * @returns {Promise<object>} an OpenedSpec
+ * @throws {Error} for a version flux-spec does not define, or one with no private form
  */
 async function validatePrivateSubmission(spec, { height } = {}) {
-  const { OpenedSpec } = await getSpecBackend();
-  assertVersionActivated(spec && spec.version, height);
+  const { versionClassFor } = await getSpecBackend();
+  const VersionClass = spec && versionClassFor(spec.version);
+  if (!VersionClass) {
+    throw new Error(`Unsupported Flux App specification version: ${spec && spec.version}`);
+  }
+  assertVersionActivated(spec.version, height);
   const context = { chain: nodeChain() };
   if (height !== undefined) context.height = height;
-  return OpenedSpec.fromSubmission(spec, context);
+  return VersionClass.fromPrivateSubmission(spec, context);
 }
 
 module.exports = {

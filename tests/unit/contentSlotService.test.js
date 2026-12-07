@@ -84,7 +84,7 @@ const webWith = (...mounts) => ({ web: component('web', mounts) });
  * verifyManifest reads it directly rather than decrypting.
  */
 function privateSpec(components) {
-  return flux.OpenedSpec.fromSubmission({ ...V9_SUBMISSION, name: APP, components });
+  return flux.FluxAppSpecV9.fromPrivateSubmission({ ...V9_SUBMISSION, name: APP, components }, { chain: flux.Chain.MAIN });
 }
 
 /**
@@ -358,9 +358,9 @@ describe('contentSlotService', () => {
 
     it('takes a manifest the spec names though the listed owner did not sign it, and refuses one it does not name', async () => {
       const { service } = load();
-      const named = flux.OpenedSpec.fromSubmission({
+      const named = flux.FluxAppSpecV9.fromPrivateSubmission({
         ...V9_SUBMISSION, name: APP, components: webWith(slotMount('app-config')), content: { manifest: flux.contentManifestHash(manifest()) },
-      });
+      }, { chain: flux.Chain.MAIN });
       await service.verifyManifest(manifest(), { owner: OWNER, spec: named, identity: IDENTITY, ownedFrom: 2_400_000 }, { verify: () => false });
       await expectReject(
         service.verifyManifest(manifest({ version: 3 }), { owner: OWNER, spec: named, identity: IDENTITY, ownedFrom: 2_400_000 }, { verify: () => false }),
@@ -765,7 +765,7 @@ describe('contentSlotService', () => {
     signer = OWNER, ownedFrom = 2_400_000, applied = false, hash = `h${version}`, expireAt = null,
   } = {}) {
     return flux.ContentManifest.deserialize({
-      identity: IDENTITY, hash, version, ownedFrom, signer, applied, expireAt,
+      identity: IDENTITY, hash, version, ownedFrom, signer, applied, ...(expireAt === null ? {} : { expireAt }),
       data: { type: 'fluxappcontentmanifest', appName: APP, manifest: sealedGossip({ version, ownedFrom }, slots) },
     });
   }
@@ -2223,13 +2223,13 @@ describe('contentSlotService', () => {
       const { service } = load();
       const provision = sinon.spy();
       const schedule = sinon.spy();
-      const future = manifest({ rollout: { strategy: 'scheduled', activateAt: 1_000_000 } }); // far future (ms), well ahead of now=0
+      const future = manifest({ rollout: { strategy: 'scheduled', activateAt: NOW_MS + 3_600_000 } }); // an hour after it was signed
       await service.reconcileBootContent(APP, {
         getDeployment: async () => slotDeployment,
         standing: standsOn(future),
         provision,
         schedule,
-        now: () => 0,
+        now: () => NOW_MS,
       });
       sinon.assert.notCalled(provision); // not applied early
       sinon.assert.calledOnce(schedule); // re-armed to land at activateAt
@@ -2258,7 +2258,7 @@ describe('contentSlotService', () => {
       const { service } = load();
       const provision = sinon.spy();
       const schedule = sinon.spy();
-      const past = manifest({ rollout: { strategy: 'scheduled', activateAt: 1000 } }); // 1000ms, past (now=5000)
+      const past = manifest({ rollout: { strategy: 'scheduled', activateAt: NOW_MS + 3_600_000 } });
       await service.reconcileBootContent(APP, {
         getDeployment: async () => slotDeployment,
         standing: standsOn(past),
@@ -2266,7 +2266,7 @@ describe('contentSlotService', () => {
         provision,
         ensureMounted: async () => ({ mounted: true }),
         schedule,
-        now: () => 5000, // past activateAt
+        now: () => NOW_MS + 3_604_000, // past activateAt
       });
       sinon.assert.calledOnce(provision);
       sinon.assert.notCalled(schedule);
@@ -2276,13 +2276,13 @@ describe('contentSlotService', () => {
       const { service } = load();
       const provision = sinon.spy();
       const schedule = sinon.spy();
-      const future = manifest({ rollout: { strategy: 'scheduled', activateAt: 1_000_000 } });
+      const future = manifest({ rollout: { strategy: 'scheduled', activateAt: NOW_MS + 3_600_000 } });
       await service.reconcileBootContent(APP, {
         getDeployment: async () => slotDeployment,
         standing: standsOn(future),
         provision,
         schedule,
-        now: () => 0,
+        now: () => NOW_MS,
         restarting: false, // FluxOS process restart, container survived
       });
       sinon.assert.calledOnce(schedule); // re-armed (its in-memory timer died with the process)

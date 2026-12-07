@@ -214,7 +214,7 @@ describe('deploymentProvider tests', () => {
     const WEB_KEY = `c${'k'.repeat(52)}`;
 
     async function specFixture() {
-      const { FluxAppSpecV9 } = await specLibs.getSpec();
+      const { FluxAppSpecV9, Chain } = await specLibs.getSpec();
       return FluxAppSpecV9.fromSubmission({
         version: 9,
         name: 'myapp',
@@ -235,7 +235,7 @@ describe('deploymentProvider tests', () => {
             ports: { tcp_80: { containerPort: 80, hostPort: 31_000, protocol: 'tcp' } },
           },
         },
-      });
+      }, { chain: Chain.MAIN });
     }
 
     const registered = (identity = 'a1b2c3d4e5f6') => appDomain.registeredSpec({ event: null, spec: resolved, identity });

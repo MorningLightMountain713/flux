@@ -69,7 +69,7 @@ function submissionV8(overrides = {}) {
     geolocation: [],
     nodes: [],
     staticip: false,
-    enterprise: null,
+    enterprise: '',
     compose: compose ?? [{
       name: 'web',
       description: 'c',
@@ -162,8 +162,8 @@ async function confirmedLegacyEvent(overrides = {}) {
 
 /** The real FluxAppSpecV9. */
 async function v9Spec(overrides = {}) {
-  const { FluxAppSpecV9 } = await load();
-  return FluxAppSpecV9.fromSubmission(submission(overrides));
+  const { FluxAppSpecV9, Chain } = await load();
+  return FluxAppSpecV9.fromSubmission(submission(overrides), { chain: Chain.MAIN });
 }
 
 /**
@@ -172,7 +172,7 @@ async function v9Spec(overrides = {}) {
  * problem to remember here.
  */
 async function confirmedEvent(overrides = {}) {
-  const { ConfirmedAppEvent } = await load();
+  const { ConfirmedAppEvent, Chain } = await load();
   const { spec, ...rest } = overrides;
   const type = rest.type ?? 'fluxappregister';
   const built = spec ?? await v9Spec();
@@ -194,7 +194,7 @@ async function confirmedEvent(overrides = {}) {
     registeredAt: 1_760_000_000,
     arcaneAttestation: null,
     ...rest,
-  });
+  }, { chain: Chain.MAIN });
 }
 
 /** The real RegisteredSpec, projected from a real event the way production does. */

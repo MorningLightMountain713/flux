@@ -557,12 +557,24 @@ describe('appUninstaller tests', () => {
       expect(imageRemovals().map((c) => c.args[1].params)).to.deep.equal([['-rf', '/mnt/data2/fluxweb_myappFLUXFSVOL']]);
     });
 
-    it('says the image is left on disk when the resources name a volume with no file', async () => {
-      await teardown({
-        file: null, disk: null, fsUuid: null, mountDir: '/x/web_myapp',
+    describe('a component the resources name no image for', () => {
+      const component = (isStateless) => ({
+        identifier: 'web_myapp', appName: 'myapp', identity: null, name: 'web', componentKey: 'web', isStateless,
       });
-      expect(imageRemovals()).to.deep.equal([]);
-      sinon.assert.calledWithMatch(logStub.warn, /could not be located and is left on disk/);
+      beforeEach(() => {
+        instanceResourcesStub.byInstance.resolves({ component: () => ({ hostPorts: [], volume: null, syncFolder: null }) });
+      });
+
+      it('says the image is left on disk for a component with state', async () => {
+        await appUninstaller.uninstallComponent(component(false), { removeVolumes: true });
+        expect(imageRemovals()).to.deep.equal([]);
+        sinon.assert.calledWithMatch(logStub.warn, /could not be located and is left on disk/);
+      });
+
+      it('says nothing of an image for a stateless one', async () => {
+        await appUninstaller.uninstallComponent(component(true), { removeVolumes: true });
+        sinon.assert.neverCalledWithMatch(logStub.warn, /could not be located/);
+      });
     });
 
     it('looks for no image for a stateless component', async () => {

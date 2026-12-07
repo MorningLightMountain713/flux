@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import {
   buildTransportAad, buildContentTransportAad, buildSignaturePayloadV2, CONTENT_LOCATOR_AAD_REF,
-  FluxAppSpecV9, OpenedSpec, canonicalContentManifest, TRANSPORT_INFO,
+  Chain, FluxAppSpecV9, canonicalContentManifest, TRANSPORT_INFO,
   appUuid, appIdentityFromUuid, blobUploadDigest, manifestPutDigest, blobKeepDigest,
 } from '@runonflux/flux-spec';
 import { computeMessageHashV2 } from '@runonflux/flux-spec-backend';
@@ -103,7 +103,7 @@ export function buildV9ContentSpec({
 // Declared as a spec that will be broadcast sealed: fields that must never travel
 // in the clear (a contentSlot) are refused on a cleartext registration.
 export function contentHashOf(submissionSpec) {
-  return OpenedSpec.fromSubmission(submissionSpec).contentHash();
+  return FluxAppSpecV9.fromPrivateSubmission(submissionSpec, { chain: Chain.HARNESS }).contentHash();
 }
 
 // Sign the AppEventV2 payload (type + "2" + contentHash + timestamp + extend) with
@@ -145,7 +145,7 @@ export async function buildSignedRegistration({
 export async function buildSignedCleartextSubmission({
   submissionSpec, ownerKey, timestamp = harnessNow(), type = 'fluxappregister', extend = type === 'fluxappregister',
 }) {
-  const contentHash = FluxAppSpecV9.fromSubmission(submissionSpec, { encrypted: false }).contentHash();
+  const contentHash = FluxAppSpecV9.fromSubmission(submissionSpec, { encrypted: false, chain: Chain.HARNESS }).contentHash();
   const signature = await signV9Event({
     type, contentHash, timestamp, extend, ownerPrivkey: ownerKey.privkey,
   });

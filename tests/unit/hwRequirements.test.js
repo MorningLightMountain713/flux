@@ -86,7 +86,7 @@ async function deploymentOfSize(size) {
  * Placement targets by the library.
  */
 async function v7Spec(overrides = {}) {
-  return flux.FluxAppSpecBase.getVersionClass(7).fromSubmission({
+  return flux.versionClassFor(7).fromSubmission({
     version: 7,
     name: V8_SUBMISSION.name,
     description: V8_SUBMISSION.description,

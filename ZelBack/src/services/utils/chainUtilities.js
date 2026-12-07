@@ -1,7 +1,6 @@
 'use strict';
 
 const config = require('config');
-const log = require('../../lib/log');
 const priceOracleState = require('../pricing/priceOracleState');
 const { loaded } = require('./specLibrary');
 const { nodeChain } = require('./nodeChain');
@@ -14,41 +13,6 @@ const { nodeChain } = require('./nodeChain');
  */
 async function getChainParamsPriceUpdates() {
   return [...await priceOracleState.getLegacyPriceSchedule()];
-}
-
-/**
- * To get array of team support address updates
- * @returns {(object|object[])} Returns an array of team support addresses with height.
- */
-function getChainTeamSupportAddressUpdates() {
-  try {
-    /* to be adjusted in the future to check database
-    const db = dbHelper.databaseConnection();
-    const database = db.db(config.get('database.chainparams.database'));
-    const chainParamsMessagesCollection = config.get('database.chainparams.collections.chainMessages');
-    const query = { version: 'p' };
-    const projection = {
-      projection: {
-        _id: 0,
-      },
-    };
-    const priceMessages = await dbHelper.findInDatabase(database, chainParamsMessagesCollection, query, projection);
-    */
-    const addressForks = [];
-    config.get('fluxapps.teamSupportAddress').forEach((address) => {
-      addressForks.push(address);
-    });
-    // sort priceForks depending on height
-    addressForks.sort((a, b) => {
-      if (a.height > b.height) return 1;
-      if (a.height < b.height) return -1;
-      return 0;
-    });
-    return addressForks;
-  } catch (error) {
-    log.error(error);
-    return [];
-  }
 }
 
 /**
@@ -89,7 +53,6 @@ function legacyMessageAuthorities() {
 
 module.exports = {
   getChainParamsPriceUpdates,
-  getChainTeamSupportAddressUpdates,
   appPaymentsFrom,
   appPaymentAddresses,
   currentAppPaymentAddress,

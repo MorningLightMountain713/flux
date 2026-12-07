@@ -38,7 +38,21 @@ describe('temporaryMessageRecord tests', () => {
 
   it('holds a v9 message with its signed fields and attestation', async () => {
     const v9 = {
-      ...V1, version: 2, contentHash: 'c'.repeat(64), extend: false, arcaneAttestation: { a: 1 }, contentManifest: { m: 1 },
+      ...V1,
+      version: 2,
+      contentHash: 'c'.repeat(64),
+      extend: false,
+      arcaneAttestation: 'YXR0ZXN0YXRpb24=',
+      contentManifest: {
+        appName: V1.appSpecifications.name,
+        identity: `b${'a'.repeat(52)}`,
+        version: 1,
+        ownedFrom: 0,
+        slots: { config: { hash: `sha256:${'d'.repeat(64)}` } },
+        rollout: { strategy: 'immediate' },
+        timestamp: 1_760_000_000_000,
+        ownerSignature: 'owner-sig',
+      },
     };
 
     await insertTemporaryMessage(v9);
@@ -46,8 +60,8 @@ describe('temporaryMessageRecord tests', () => {
     const { contents } = await messages.byHash(HASH);
     expect(contents.contentHash).to.equal(v9.contentHash);
     expect(contents.extend).to.equal(false);
-    expect(contents.arcaneAttestation).to.eql({ a: 1 });
-    expect(contents.contentManifest).to.eql({ m: 1 });
+    expect(contents.arcaneAttestation).to.equal(v9.arcaneAttestation);
+    expect(contents.contentManifest).to.eql(v9.contentManifest);
   });
 
   it('answers false for a copy stored first', async () => {

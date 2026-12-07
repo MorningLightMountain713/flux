@@ -780,7 +780,7 @@ describe('fluxCommunicationMessagesSender tests', () => {
     it('serves a v9 registration with its event-v2 fields intact (contentHash, extend)', async () => {
       // A real spec through the real library: the fixture is schema-validated on
       // every run, so it tracks the canonical v9 shape instead of drifting.
-      const { FluxAppSpecV9 } = await getSpec();
+      const { FluxAppSpecV9, Chain } = await getSpec();
       const spec = FluxAppSpecV9.fromSubmission({
         version: 9,
         name: 'v9serveapp',
@@ -801,7 +801,7 @@ describe('fluxCommunicationMessagesSender tests', () => {
             ports: { http: { containerPort: 80, hostPort: 31_000 } },
           },
         },
-      });
+      }, { chain: Chain.MAIN });
       const v9Message = {
         type: 'fluxappregister',
         version: 2,

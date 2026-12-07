@@ -254,7 +254,7 @@ describe('shutdownPlan', () => {
       const flux = await loadSpecLibrary();
       const asCleartext = flux.FluxAppSpecV9.fromSubmission(
         { ...V9_SUBMISSION, components: componentsFor({ web: secretsOnly }) },
-        { purpose: flux.ValidationPurpose.INSPECTION },
+        { chain: flux.Chain.MAIN, purpose: flux.ValidationPurpose.INSPECTION },
       );
       const refusals = asCleartext.validateSemantics({ encrypted: false });
       expect(refusals.map((e) => e.code), 'secretEnvironment must force encryption')

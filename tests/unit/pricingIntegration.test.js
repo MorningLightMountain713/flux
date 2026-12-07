@@ -67,7 +67,7 @@ describe('pricing integration — chain messages through PricingEngine', () => {
   };
 
   function specOf(submission) {
-    return FluxAppSpecV9.fromSubmission(structuredClone(submission));
+    return FluxAppSpecV9.fromSubmission(structuredClone(submission), { chain: nodeChain() });
   }
 
   let testSpec;
@@ -443,7 +443,7 @@ describe('pricing integration — chain messages through PricingEngine', () => {
             ports: { tcp_80: { containerPort: 80, hostPort: 31_000, protocol: 'tcp' } },
           },
         },
-      });
+      }, { chain: nodeChain() });
     }
 
     async function priceUpdateThroughStack(newIsEncrypted) {
@@ -516,7 +516,7 @@ describe('pricing integration — chain messages through PricingEngine', () => {
             ports: { tcp_80: { containerPort: 80, hostPort: 31_000, protocol: 'tcp' } },
           },
         },
-      });
+      }, { chain: nodeChain() });
     }
 
     async function v8Spec() {
@@ -612,7 +612,7 @@ describe('pricing integration — chain messages through PricingEngine', () => {
             ...overrides,
           },
         },
-      });
+      }, { chain: nodeChain() });
     }
 
     // By default the predecessor's term is fully spent, so no unused-time

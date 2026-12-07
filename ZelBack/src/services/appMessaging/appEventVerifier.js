@@ -1,19 +1,15 @@
 'use strict';
 
-const config = require('config');
 const { getSpecBackend } = require('../utils/specLibs');
 const signatureVerifier = require('../signatureVerifier');
 const benchmarkService = require('../benchmarkService');
 const { verifyEd25519OpenSsl } = require('../utils/arcaneAttestation');
-const { getChainTeamSupportAddressUpdates } = require('../utils/chainUtilities');
-const { isMarketplaceApp } = require('../utils/marketplaceApps');
-const { ownerChangeRaceSigner } = require('./ownerChangeRaces');
 const { nodeChain } = require('../utils/nodeChain');
 
 async function deserializeMessage(message) {
   const { ConfirmedAppEventLegacy, ConfirmedAppEvent } = await getSpecBackend();
   if (message.version === 2) {
-    return ConfirmedAppEvent.deserialize(message);
+    return ConfirmedAppEvent.deserialize(message, { chain: nodeChain() });
   }
   return ConfirmedAppEventLegacy.deserialize(message, { chain: nodeChain() });
 }
@@ -21,7 +17,7 @@ async function deserializeMessage(message) {
 async function deserializeTempMessage(message) {
   const { SignedAppEventLegacy, SignedAppEvent } = await getSpecBackend();
   if (message.version === 2) {
-    return SignedAppEvent.deserialize(message);
+    return SignedAppEvent.deserialize(message, { chain: nodeChain() });
   }
   return SignedAppEventLegacy.deserialize(message, { chain: nodeChain() });
 }
@@ -50,71 +46,13 @@ function verifierFor(allowLegacyEncoding) {
 }
 
 /**
- * The support team addresses entitled to sign at a given height.
- *
- * A fork REPLACES its predecessor rather than adding to it, so only the latest
- * one active at this height names signers.
- *
- * A fork used to name one address and now names a list, and both shapes have to
- * be read: the forks already in force were written under the old one, and an
- * event is judged against the fork in force at its own block. Rewriting those
- * entries to the new shape would change which signatures the past accepts, so
- * they stay as they are and this reads either.
- *
- * @param {number} daemonHeight
- * @returns {string[]} Empty when no fork is active yet.
- */
-function resolveTeamSupportAddresses(daemonHeight) {
-  const intervals = getChainTeamSupportAddressUpdates().filter(
-    (entry) => entry.height <= daemonHeight,
-  );
-  if (intervals.length === 0) return [];
-  const fork = intervals[intervals.length - 1];
-  if (Array.isArray(fork.addresses)) return fork.addresses.filter(Boolean);
-  return fork.address ? [fork.address] : [];
-}
-
-/**
- * The addresses that may sign an expire-only update on an owner's behalf at a
- * height: the latest `usersToExtend` entry in force there, which replaces the
- * ones before it.
- *
- * @param {number} height
- * @returns {string[]}
- */
-function renewalSignersAt(height) {
-  const inForce = config.get('fluxapps.usersToExtend').filter((entry) => entry.height <= height);
-  if (inForce.length === 0) return [];
-  return inForce.reduce((latest, entry) => (entry.height >= latest.height ? entry : latest)).addresses;
-}
-
-/**
- * The addresses besides the app's owner that may sign an update at a height:
- * the signer a mined owner-change race names for this message, and the support
- * team for a marketplace app.
- *
- * @param {object} appEvent
- * @param {number} height
- * @returns {string[]}
- */
-function updateSignersAt(appEvent, height) {
-  const signers = [];
-  const raceSigner = ownerChangeRaceSigner(appEvent.hash);
-  if (raceSigner) signers.push(raceSigner);
-  const teamSupport = resolveTeamSupportAddresses(height);
-  if (teamSupport.length > 0 && isMarketplaceApp(appEvent.spec.name)) signers.push(...teamSupport);
-  return signers;
-}
-
-/**
  * Authorize an app event against the party entitled to make it.
  *
  * Who that is — the owner a registration names, the owner an update's app
- * already has — is flux-spec's authorizeAppEvent. This supplies what only chain
- * state answers: the app as it stands (previousState, which the caller resolves
- * from the app's active registry row), the support team addresses for a
- * marketplace app, the one mined message named in ownerChangeRaces, and the
- * usersToExtend addresses that may sign a renewal.
+ * already has, and the signers the chain names at the height — is flux-spec's
+ * authorizeAppEvent. This supplies what only chain state answers: the app as it
+ * stands (previousState, which the caller resolves from the app's active
+ * registry row) and the height.
  *
  * @param {{appEvent: object, previousState: object|null, daemonHeight: number,
  *   verifyHash?: boolean, extraSigners?: string[],
@@ -137,9 +75,8 @@ async function authorize({
   const result = await authorizeAppEvent(appEvent, {
     verifyFn: verifierFor(allowLegacyEncoding),
     previousState,
+    height: daemonHeight,
     extraSigners,
-    updateSigners: appEvent.isUpdate ? updateSignersAt(appEvent, daemonHeight) : [],
-    renewalSigners: appEvent.isUpdate ? renewalSignersAt(daemonHeight) : [],
   });
   if (result.valid) return { valid: true, signer: result.signer };
 
@@ -233,10 +170,7 @@ module.exports = {
   requestAttestation,
   verifyAttestation,
   computeOutboundHash,
-  renewalSignersAt,
-  updateSignersAt,
   _internal: {
-    resolveTeamSupportAddresses,
     verifyFn,
     verifierFor,
   },
