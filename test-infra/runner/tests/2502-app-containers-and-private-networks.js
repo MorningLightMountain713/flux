@@ -587,80 +587,6 @@ describe('2502 app containers are kept off private networks and off each other\'
     });
   });
 
-  describe('an app FluxOS installs', () => {
-    let appName;
-    let appPorts;
-    let appBridge;
-    const container = (component) => requireAppContainerName(node.container, appName, component);
-
-    before(async function install() {
-      this.timeout(300000);
-      await pushBusybox(APP_IMAGE_REPO, 'v1', 'busybox', {
-        entrypoint: ['/bin/busybox', 'nc', '-lk', '-p', String(TCP_PORT), '-e', '/bin/busybox', 'echo', 'ok'],
-      });
-      appName = `e2enet${Date.now()}`;
-      const component = (name) => ({
-        name,
-        description: 'listens on its published port',
-        repotag: `${REGISTRY_REPO_HOST}/${APP_IMAGE_REPO}:v1`,
-        ports: [],
-        domains: [''],
-        environmentParameters: [],
-        commands: [],
-        containerPorts: [TCP_PORT],
-        containerData: '/tmp',
-        cpu: 0.1,
-        ram: 100,
-        hdd: 1,
-        repoauth: '',
-      });
-      const app = await buildSeedableApp({
-        name: appName, env, nodes: pinnedTo([NODE]), compose: [component('front'), component('back')],
-      });
-      appPorts = app.spec.compose.map((c) => c.ports[0]);
-      const mark = node.getLastEventId();
-      // The node's own spawner installs it, as apps land in production: seeded to this node alone, it is the only one that can select it.
-      await seedSpawnerApp(env, app, [NODE]);
-      await waitForAppInstalled(node, appName, 240000, { afterId: mark });
-      appBridge = await bridgeOf(await fluxAppNetworkName(node.container, appName));
-    });
-
-    it('applies the chain with its network\'s bridge as FluxOS creates the network', async () => {
-      const rules = (await chain()).split('\n');
-      expect(rules).to.include(`-A DOCKER-USER -i ${appBridge} -o ${appBridge} -j RETURN`);
-      expect(rules).to.include(`-A DOCKER-USER -o ${appBridge} -m conntrack --ctstate DNAT -j RETURN`);
-      expect(rules).to.include(`-A DOCKER-USER -o ${appBridge} -j DROP`);
-    });
-
-    it('connects its components to each other', async () => {
-      const front = await container('front');
-      const back = await containerIp(await container('back'));
-      expect(await tcpAnswer(front, back, TCP_PORT)).to.equal('ok');
-    });
-
-    it('answers another app on its published ports, and not on its containers', async () => {
-      expect(await tcpAnswer(PROBE, node.ip, appPorts[0])).to.equal('ok');
-      const front = await container('front');
-      await expectTcpBlocked(PROBE, await containerIp(front), TCP_PORT);
-      await expectTcpBlocked(front, await containerIp(PEER), TCP_PORT);
-    });
-
-    it('keeps its containers off the owner\'s LANs', async () => {
-      const front = await container('front');
-      await expectTcpBlocked(front, BRIDGE_LAN.host, TCP_PORT);
-      await expectTcpBlocked(front, UPLINK_LAN.privateHost, TCP_PORT);
-    });
-
-    it('drops its network\'s rules when FluxOS removes the app', async function removal() {
-      this.timeout(180000);
-      const auth = await authenticate(node.url, fluxTeamKey());
-      const res = await fetch(`${node.url}/apps/appremove/${appName}`, { headers: { zelidauth: auth.zelidauth } });
-      await res.text();
-      await waitForAppRemoved(node, appName, 120000);
-      await waitFor(async () => !(await chain()).includes(appBridge), { timeout: 60000, label: `the chain to drop ${appBridge}` });
-    });
-  });
-
   describe('the chain stays', () => {
     it('is left untouched by a FluxOS restart when it already matches', async () => {
       const rules = await chain();
@@ -735,11 +661,7 @@ describe('2502 app containers are kept off private networks and off each other\'
       await expectTcpBlocked(PROBE, other, 53);
       await expectUdpBlocked(PROBE, other, UDP_PORT);
       await expectPingBlocked(PROBE, other);
-      const after = await outHits('DROP', otherBridge);
-      if (after <= before) {
-        const { stdout: state } = await inNode(`iptables -L DOCKER-USER -v -x -n; iptables -t raw -S; iptables -S FORWARD; docker inspect -f '{{json .NetworkSettings.Networks}}' ${OTHERPUB} ${PROBE}`);
-        expect.fail(`no drop counted out to ${otherBridge} for ${PROBE} -> ${other} (${before} -> ${after}):\n${state}`);
-      }
+      expect(await outHits('DROP', otherBridge)).to.be.above(before);
     });
 
     // Where Docker's NAT table skips traffic that comes from a container bridge
@@ -786,6 +708,80 @@ describe('2502 app containers are kept off private networks and off each other\'
       await expectTcpBlocked(PROBE, UPLINK_LAN.host, TCP_PORT);
       expect(await tcpAnswer(PROBE, await containerIp(PEER), TCP_PORT)).to.equal('ok');
       expect(await tcpConnects(PROBE, subnet.registry, REGISTRY_PORT)).to.equal(true);
+    });
+  });
+
+  describe('an app FluxOS installs', () => {
+    let appName;
+    let appPorts;
+    let appBridge;
+    const container = (component) => requireAppContainerName(node.container, appName, component);
+
+    before(async function install() {
+      this.timeout(300000);
+      await pushBusybox(APP_IMAGE_REPO, 'v1', 'busybox', {
+        entrypoint: ['/bin/busybox', 'nc', '-lk', '-p', String(TCP_PORT), '-e', '/bin/busybox', 'echo', 'ok'],
+      });
+      appName = `e2enet${Date.now()}`;
+      const component = (name) => ({
+        name,
+        description: 'listens on its published port',
+        repotag: `${REGISTRY_REPO_HOST}/${APP_IMAGE_REPO}:v1`,
+        ports: [],
+        domains: [''],
+        environmentParameters: [],
+        commands: [],
+        containerPorts: [TCP_PORT],
+        containerData: '/tmp',
+        cpu: 0.1,
+        ram: 100,
+        hdd: 1,
+        repoauth: '',
+      });
+      const app = await buildSeedableApp({
+        name: appName, env, nodes: pinnedTo([NODE]), compose: [component('front'), component('back')],
+      });
+      appPorts = app.spec.compose.map((c) => c.ports[0]);
+      const mark = node.getLastEventId();
+      // The node's own spawner installs it, as apps land in production: seeded to this node alone, it is the only one that can select it.
+      await seedSpawnerApp(env, app, [NODE]);
+      await waitForAppInstalled(node, appName, 240000, { afterId: mark });
+      appBridge = await bridgeOf(await fluxAppNetworkName(node.container, appName));
+    });
+
+    it('applies the chain with its network\'s bridge as FluxOS creates the network', async () => {
+      const rules = (await chain()).split('\n');
+      expect(rules).to.include(`-A DOCKER-USER -i ${appBridge} -o ${appBridge} -j RETURN`);
+      expect(rules).to.include(`-A DOCKER-USER -o ${appBridge} -m conntrack --ctstate DNAT -j RETURN`);
+      expect(rules).to.include(`-A DOCKER-USER -o ${appBridge} -j DROP`);
+    });
+
+    it('connects its components to each other', async () => {
+      const front = await container('front');
+      const back = await containerIp(await container('back'));
+      expect(await tcpAnswer(front, back, TCP_PORT)).to.equal('ok');
+    });
+
+    it('answers another app on its published ports, and not on its containers', async () => {
+      expect(await tcpAnswer(PROBE, node.ip, appPorts[0])).to.equal('ok');
+      const front = await container('front');
+      await expectTcpBlocked(PROBE, await containerIp(front), TCP_PORT);
+      await expectTcpBlocked(front, await containerIp(PEER), TCP_PORT);
+    });
+
+    it('keeps its containers off the owner\'s LANs', async () => {
+      const front = await container('front');
+      await expectTcpBlocked(front, BRIDGE_LAN.host, TCP_PORT);
+      await expectTcpBlocked(front, UPLINK_LAN.privateHost, TCP_PORT);
+    });
+
+    it('drops its network\'s rules when FluxOS removes the app', async function removal() {
+      this.timeout(180000);
+      const auth = await authenticate(node.url, fluxTeamKey());
+      const res = await fetch(`${node.url}/apps/appremove/${appName}`, { headers: { zelidauth: auth.zelidauth } });
+      await res.text();
+      await waitForAppRemoved(node, appName, 120000);
+      await waitFor(async () => !(await chain()).includes(appBridge), { timeout: 60000, label: `the chain to drop ${appBridge}` });
     });
   });
 });
