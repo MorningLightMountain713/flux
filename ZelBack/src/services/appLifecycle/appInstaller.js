@@ -110,8 +110,6 @@ async function attemptInstallApplication(registered, options = {}) {
   const onStatus = options.onStatus || null;
   const sendRemovalMessage = options.sendRemovalMessage || false;
   const appName = registered.name;
-  // A spawner attempt deciding on this app acted on a decision this install ends.
-  spawnerControl.stopAttemptFor(appName).catch((error) => log.error(error));
   // What the provisioning settles, for the convergence after it: the identity it
   // provisioned and its deployment.
   const state = { replica: 'replica' in options ? options.replica : undefined, deployment: null };
@@ -364,6 +362,9 @@ async function provisionInstance(registered, options, op, state) {
       name: appName, replica: replica ?? null, placedAt: placedAt.toISOString(), source: 'install',
     });
     if (options.onRecorded) options.onRecorded();
+    // A spawner attempt deciding on this app acted on a decision this install has
+    // now ended. An install that ends before here takes nothing from it.
+    spawnerControl.stopAttemptFor(appName).catch((error) => log.error(error));
     log.info(`Database entry created for ${appName} BEFORE Docker container creation`);
     // Installed from here: a peer deciding a cold-start seed waits on this node
     // until its monitor has measured what it holds.

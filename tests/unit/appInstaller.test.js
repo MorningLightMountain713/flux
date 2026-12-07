@@ -6,6 +6,7 @@ const proxyquire = require('proxyquire').noCallThru();
 const { Checkpoint } = require('../../ZelBack/src/services/utils/fluxEventBus');
 const routeTable = require('../../ZelBack/src/routeTableV1');
 const portClaims = require('../../ZelBack/src/services/appNetwork/portClaims');
+const spawnerControl = require('../../ZelBack/src/services/utils/spawnerControl');
 // Real registry singleton - un-stubbed in proxyquire, so the installer and the test share it.
 const operationRegistry = require('../../ZelBack/src/services/utils/operationRegistry');
 const { asConfig } = require('./fixtures/config');
@@ -656,6 +657,35 @@ describe('appInstaller tests', () => {
           expect(portClaims.holderOf(deployment.allHostPorts())).to.equal(other);
         } finally {
           portClaims.release(other);
+        }
+      });
+
+      it('leaves a spawner attempt on the app alone when another installation holds its port', async () => {
+        const { installer, deployment } = loadFresh();
+        const stopAttempt = sinon.stub(spawnerControl, 'stopAttemptFor').resolves();
+        const other = portClaims.claim(deployment.allHostPorts(), portClaims.ClaimKind.INSTALL, 'newapp');
+        try {
+          const result = await installer.installApplication(newappRegistered, {});
+
+          expect(result.status).to.equal(installer.InstallStatus.DEFERRED);
+          sinon.assert.notCalled(stopAttempt);
+        } finally {
+          portClaims.release(other);
+          stopAttempt.restore();
+        }
+      });
+
+      it('stops a spawner attempt on the app once it records the app', async () => {
+        const { installer, installedStub } = loadFresh();
+        const stopAttempt = sinon.stub(spawnerControl, 'stopAttemptFor').resolves();
+        try {
+          const result = await installer.installApplication(newappRegistered, {});
+
+          expect(result.status).to.equal(installer.InstallStatus.INSTALLED);
+          sinon.assert.calledOnceWithExactly(stopAttempt, 'newapp');
+          sinon.assert.callOrder(installedStub.put, stopAttempt);
+        } finally {
+          stopAttempt.restore();
         }
       });
 
