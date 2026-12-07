@@ -196,7 +196,7 @@ describe('appUninstaller tombstoning teardown', () => {
         getTeardown: sinon.stub().resolves(null),
         bumpAttempts: sinon.stub().resolves(),
       },
-      instanceResourceObserver: { discoverVolumeImage: sinon.stub().resolves(null) },
+      instanceResourceObserver: { discoverVolumeImage: sinon.stub().resolves(null), diskOf: (file) => file.slice(0, file.lastIndexOf('/')) || '/' },
       // Hands back the REAL DeploymentSpec built for the installed app — the same
       // class the real provider projects. Identifiers, host ports, images, the
       // network name and the shutdown budget are all the library's answers.

@@ -143,11 +143,13 @@ describe('instanceResourceObserver', () => {
       sinon.assert.calledOnceWithExactly(volumeOf, `web_${IDENTITY}`);
     });
 
-    it('records no volume for an image whose filesystem it cannot name', async () => {
+    it('records an image whose filesystem stamp it cannot read, with no stamp', async () => {
       const deployment = flux.DeploymentSpec.fromSpec(await v9Spec({ name: 'unstamped' }), APPS_FOLDER, { replica: null, identity: IDENTITY });
       volumeOf.resolves({ path: `/dat/appvolumes/web_${IDENTITY}FLUXFSVOL`, fsUuid: null });
       const { web } = (await instanceResourceObserver.observeResources(deployment, volumeOf)).components;
-      expect(web.volume).to.equal(null);
+      expect(web.volume).to.deep.equal({
+        file: `/dat/appvolumes/web_${IDENTITY}FLUXFSVOL`, disk: '/', fsUuid: null, mountDir: `${APPS_FOLDER}web_${IDENTITY}`,
+      });
     });
 
     it('records the folder the deployment names, the mesh name the container runs as, the TLS mount, and a volume on another disk', async () => {

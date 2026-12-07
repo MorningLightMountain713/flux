@@ -103,11 +103,11 @@ async function observeResources(deployment, volumeOf) {
       // eslint-disable-next-line no-await-in-loop
       image: { reference: component.image, digest: await dockerService.appDockerImageDigest(component.image) },
       hostPorts: (component.hostPorts ?? []).map((port) => ({ port, opened: [...opened] })),
-      // a volume image the host holds and stamps; none recorded otherwise
-      volume: recorded?.path && recorded.fsUuid ? {
+      // the volume image the host holds, with its stamp when one can be read; none found, none recorded
+      volume: recorded?.path ? {
         file: recorded.path,
         disk: diskOf(recorded.path),
-        fsUuid: recorded.fsUuid,
+        fsUuid: recorded.fsUuid ?? null,
         mountDir: compDir,
       } : null,
       mountSources: (component.mounts ?? []).map((mount) => ({ path: mount.Source, kind: mount.sourceType === 'file' ? 'file' : 'dir' })),

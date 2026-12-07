@@ -1104,7 +1104,7 @@ async function legacyTarget(doc) {
       image: { reference: c.image ?? null, digest: null },
       hostPorts: (c.ports || []).map((port) => ({ port, opened })),
       volume: image ? {
-        file: image.path, disk: null, fsUuid: image.fsUuid, mountDir: appsFolder + c.identifier,
+        file: image.path, disk: instanceResourceObserver.diskOf(image.path), fsUuid: image.fsUuid, mountDir: appsFolder + c.identifier,
       } : null,
       syncFolder: { id: c.identifier, path: appsFolder + c.identifier },
       aliases: [],
