@@ -782,6 +782,7 @@ async function uninstallApplication(appName, options = {}) {
   } else if (inFlight && options.broadcastRemoval) {
     inFlight.announce = true;
   }
+  if (!first && !parent) fluxEventBus.publish('app:operationWaiting', { appName, operation: 'remove', for: 'remove' });
 
   let answerPrelude = null;
   const prelude = new Promise((resolve) => { answerPrelude = resolve; });

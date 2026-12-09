@@ -209,8 +209,11 @@ describe('per-app graceful stop routes through flux-shutdownd on Arcane (v8)', f
     const draining = client.removeApp(name, { zelidauth: auth.zelidauth });
     await waitForShutdowndCall(control, (c) => c.method === 'begin_app_stop' && c.app === name);
 
-    // a second NON-operator (non-force) removal must defer, never escalate
-    await client.removeApp(name, { zelidauth: auth.zelidauth }).catch(() => {});
+    // a second NON-operator (non-force) removal joins the drain, answered with its
+    // outcome once it ends, and never escalates it
+    const mark = client.getLastEventId();
+    const joined = client.removeApp(name, { zelidauth: auth.zelidauth }).catch(() => {});
+    await client.waitForEvent('app:operationWaiting', (d) => d.appName === name && d.operation === 'remove', 60000, { afterId: mark });
     await assertNoShutdowndCall(control, (c) => c.method === 'force_app_stop' && c.identity === app.identity, 4000);
 
     // the operator force-remove escalates the in-flight drain via force_app_stop
@@ -219,6 +222,7 @@ describe('per-app graceful stop routes through flux-shutdownd on Arcane (v8)', f
     expect(forced.replica).to.equal(null);
 
     await draining.catch(() => {}); // the hung begin_app_stop resolves 'forced'
+    await joined;
     expect(await isRemoved(name)).to.equal(true);
   });
 
