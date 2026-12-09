@@ -7,7 +7,7 @@ import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { registerEncryptedV9App, updateEncryptedV9App } from '../framework/content-helper.js';
 import { queueAppTx, advanceBlock, advanceBlocks } from '../framework/daemon-control.js';
-import { waitForAppInstalled, waitForCapabilityUp } from '../framework/wait.js';
+import { waitForAppInstalled, waitFor, waitForCapabilityUp } from '../framework/wait.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
@@ -313,19 +313,16 @@ describe('otlp telemetry: the identity socket carries the resolved agent endpoin
     const announcedAtNewPort = (events, comp) => forApp(announcedIdentities(events), APP)
       .some((a) => a.identity.tags?.component === comp && endpointRe.test(a.identity.sink?.endpoint || ''));
 
-    let converged = false;
-    for (let round = 0; round < 40 && !converged; round += 1) {
-      // eslint-disable-next-line no-await-in-loop
+    // A node schedules the adoption seconds after the block that decides it, so
+    // the wait is bounded in time, not in blocks.
+    await waitFor(async () => {
       const { currentHeight } = await advanceBlock();
-      // eslint-disable-next-line no-await-in-loop
       await Promise.all(env.clients.map((c) => c.waitForEvent(
         'block:processed', (d) => d.height >= currentHeight, 60000,
       )));
-      // eslint-disable-next-line no-await-in-loop
       const events = await control.getEvents();
-      converged = announcedAtNewPort(events, 'web') && announcedAtNewPort(events, AGENT);
-    }
-    expect(converged, 'both components announced at the updated port').to.equal(true);
+      return announcedAtNewPort(events, 'web') && announcedAtNewPort(events, AGENT);
+    }, { timeout: 240000, interval: 2000, label: 'both components announced at the updated port' });
 
     // Ground truth and shape: every new-port announce carries exactly the
     // recreated agent's live address, and only {provider, endpoint} ever

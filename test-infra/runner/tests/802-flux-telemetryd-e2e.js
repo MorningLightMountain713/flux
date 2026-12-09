@@ -758,21 +758,18 @@ describe('flux-telemetryd e2e: the real daemon against real FluxOS on an Arcane-
 
     // Update convergence runs at blocks processed at the tip (suite 68's
     // sizing note): advance one block per round and let every node catch up.
+    // A node schedules the adoption seconds after the block that decides it, so
+    // the wait is bounded in time, not in blocks.
     // Adoption redeploys the components, so the receiver is a NEW container
     // with an empty log — any OTLP-RECV line in it is post-update traffic.
-    let converged = false;
-    for (let round = 0; round < 40 && !converged; round += 1) {
-      // eslint-disable-next-line no-await-in-loop
+    await waitFor(async () => {
       const { currentHeight } = await advanceBlock();
-      // eslint-disable-next-line no-await-in-loop
       await Promise.all(env.clients.map((c) => c.waitForEvent(
         'block:processed', (d) => d.height >= currentHeight, 60000,
       )));
-      // eslint-disable-next-line no-await-in-loop
       const env0 = await X(`docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' ${collectorContainer} 2>/dev/null || true`);
-      converged = env0.stdout.includes(`RECEIVER_PORT=${UPDATED_PORT}`);
-    }
-    expect(converged, 'the collector was redeployed listening on the updated port').to.equal(true);
+      return env0.stdout.includes(`RECEIVER_PORT=${UPDATED_PORT}`);
+    }, { timeout: 240000, interval: 2000, label: 'the collector was redeployed listening on the updated port' });
 
     await waitFor(async () => (await receiverLogGrep('OTLP-RECV path=/v1/metrics')).stdout.trim() !== '',
       { timeout: 180000, interval: 3000, label: 'metrics arriving at the rotated endpoint' });
