@@ -15,6 +15,10 @@
  * decides to remove it, and that removal is held at removalQueue:beforeRemoval, so Alice's files
  * stay while Bob registers the name afresh.
  *
+ * For 30 days after a term ends only the app's last owner may take its name again
+ * (NAME_HOLD_SECONDS, judged at block time), so the fleet runs on the harness clock and the case
+ * moves it past that hold before Bob registers the expired name.
+ *
  * A node with a name installed refuses another owner's registration of it at its door, relayed or
  * requested; a node behind catches up in batches from its peers, which stores the message log as
  * the network holds it. So the other app's holder has its hash sync held (hashSync:beforeSelect)
@@ -26,7 +30,9 @@
  */
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
+import { NAME_HOLD_SECONDS } from '@runonflux/flux-spec-backend';
 import { createTestEnv } from '../framework/test-env.js';
+import { advanceHarnessClock } from '../framework/harness-clock.js';
 import { appOwnerKey, otherOwnerKeys, nodeKey, fluxTeamKey } from '../framework/keys.js';
 import { authenticate } from '../auth.js';
 import { buildAppSpec, registerApp } from '../framework/app-helper.js';
@@ -144,6 +150,7 @@ describe('a name past its installed term is kept for a buyer and removed for a n
       hookCtx: this,
       nodes: 5,
       tickerAutostart: false,
+      harnessClock: true,
       initialHeight: slice.manifest.scannedHeight + 1,
       // A sold app adopts its buyer's spec inside the test's window.
       configOverrides: { fluxapps: { adoptionStaggerStepMs: 15000, adoptionStaggerWindowMs: 15000 } },
@@ -221,6 +228,8 @@ describe('a name past its installed term is kept for a buyer and removed for a n
     // Canary: Alice's file is on the holder until the removal.
     expect(await exists(takenHolder.container, aliceFilePath(takenName)), 'Alice\'s file before the registration').to.equal(true);
 
+    // Past the hold on Alice's name.
+    await advanceHarnessClock(NAME_HOLD_SECONDS + 60);
     // The holder's hash sync waits until its peers have stored Bob's registration.
     await takenHolder.holdCheckpoint(BEFORE_HASH_SELECT);
     // Refused by the holder at its door, with the name installed there.
