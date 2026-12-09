@@ -11,7 +11,9 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
   bootAndPeer, installOnNodes, holdPlacement,
 } from '../framework/reconciler-suite.js';
-import { waitFor, waitHolding, waitForUp, waitForDown } from '../framework/wait.js';
+import {
+  waitFor, waitHolding, waitForUp, waitForDown, electionDecisionCount,
+} from '../framework/wait.js';
 import {
   isDaemonUp, isFolderSynced, getFolderConfig, getDeviceId, getDeviceStats, getConfigDevices,
   statPath, readPath, scanFolder, stopDaemon, startDaemon, getDaemonEvents, holdsValidVersion,
@@ -63,6 +65,8 @@ describe('single-writer election on real syncthing', function () {
   const LATE = 2;
   const HOLDERS = [FIRST, SECOND, LATE];
   let app;
+  // The standby that takes the app over when the primary dies.
+  let taker;
 
   const client = (i) => env.clients[i];
   const runners = async () => {
@@ -162,19 +166,29 @@ describe('single-writer election on real syncthing', function () {
     // Every one of these is a pass in which the late holder reached the primary
     // in the election order and found it silent. The primary is the only peer
     // silent to it, so each is a verdict on the primary.
-    const gone = await silenceVerdicts(LATE, 'gone');
-    const from = await silenceVerdicts(LATE, 'noEvidence');
-    await waitHolding(async () => {
-      await oneWriterAtMost();
-      return await silenceVerdicts(LATE, 'noEvidence') >= from + 3;
-    }, { timeout: 300000, interval: 3000, label: 'three election passes on the late holder that found no evidence of the primary\'s death' });
-    expect(await silenceVerdicts(LATE, 'gone') - gone, 'passes that read the silence as death').to.equal(0);
+    // Each node's own election judges the silence; the grant plane rests on the term
+    // the primary still holds.
+    if (env.mastership === 'grant') {
+      const evaluated = await electionDecisionCount(client(LATE), identifier, 'evaluated');
+      await waitHolding(async () => {
+        await oneWriterAtMost();
+        return await electionDecisionCount(client(LATE), identifier, 'evaluated') >= evaluated + 3;
+      }, { timeout: 300000, interval: 3000, label: 'three election passes on the late holder' });
+    } else {
+      const gone = await silenceVerdicts(LATE, 'gone');
+      const from = await silenceVerdicts(LATE, 'noEvidence');
+      await waitHolding(async () => {
+        await oneWriterAtMost();
+        return await silenceVerdicts(LATE, 'noEvidence') >= from + 3;
+      }, { timeout: 300000, interval: 3000, label: 'three election passes on the late holder that found no evidence of the primary\'s death' });
+      expect(await silenceVerdicts(LATE, 'gone') - gone, 'passes that read the silence as death').to.equal(0);
+    }
 
     expect(await runners(), 'the writer after those passes').to.deep.equal([FIRST]);
     expect((await getFolderConfig(client(LATE), folder)).type, 'the late holder\'s folder').to.equal('receiveonly');
   });
 
-  it('replaces a primary that dies with the standby that was connected to it', async function () {
+  it('replaces a primary that dies with a standby that holds its data', async function () {
     this.timeout(420000);
     // The whole machine: the process, the container and the daemon.
     const container = await requireAppContainerName(client(FIRST).container, appName);
@@ -182,13 +196,24 @@ describe('single-writer election on real syncthing', function () {
     await execInContainer(client(FIRST).container, `docker kill ${container}`);
     await stopDaemon(client(FIRST));
 
-    await waitHolding(async () => (await oneWriterAtMost()).includes(SECOND), {
-      timeout: 300000, interval: 3000, label: 'the second holder takes over',
+    // Each node's own election hands it to the standby that was connected to the
+    // primary; the grant plane to whichever standby asks first, which starts once its
+    // copy is synced.
+    await waitHolding(async () => (await oneWriterAtMost()).length === 1, {
+      timeout: 300000, interval: 3000, label: 'a standby takes over',
     });
-    await waitFor(async () => (await getFolderConfig(client(SECOND), folder))?.type === 'sendreceive', {
+    [taker] = await runners();
+    if (env.mastership === 'grant') {
+      expect([SECOND, LATE], 'the holder that took over').to.include(taker);
+    } else {
+      expect(taker, 'the holder that took over').to.equal(SECOND);
+    }
+    await waitFor(async () => (await getFolderConfig(client(taker), folder))?.type === 'sendreceive', {
       timeout: 120000, interval: 2000, label: 'the new primary\'s folder sends',
     });
-    expect((await getFolderConfig(client(LATE), folder)).type, 'the late holder\'s folder').to.equal('receiveonly');
+    const passedOver = taker === SECOND ? LATE : SECOND;
+    expect((await getFolderConfig(client(passedOver), folder)).type, 'the other standby\'s folder').to.equal('receiveonly');
+    expect(await isFolderSynced(client(taker), folder), 'the new primary\'s copy is synced').to.equal(true);
   });
 
   it('brings the old primary back as a standby, sending nothing it wrote while it was down', async function () {
@@ -231,14 +256,14 @@ describe('single-writer election on real syncthing', function () {
       // eslint-disable-next-line no-await-in-loop
       expect(await holdsValidVersion(client(i), folder, 'appdata/written-while-down.txt'), `a version of the unsent write on node ${i}`).to.equal(false);
     }
-    expect(await runners(), 'the writer').to.deep.equal([SECOND]);
+    expect(await runners(), 'the writer').to.deep.equal([taker]);
   });
 
   it('keeps a primary its owner stopped sending, and carries the owner\'s edits to every standby', async function () {
     this.timeout(420000);
-    const stopped = await client(SECOND).getAuthed(`/apps/appstop/${appName}`, await ownerAuth(SECOND));
+    const stopped = await client(taker).getAuthed(`/apps/appstop/${appName}`, await ownerAuth(taker));
     expect(stopped.status, JSON.stringify(stopped)).to.equal('success');
-    await waitForDown(client(SECOND), appName, 'the owner stopped the primary', { timeout: 120000 });
+    await waitForDown(client(taker), appName, 'the owner stopped the primary', { timeout: 120000 });
 
     // Held over several election and monitor passes: nobody takes over a copy
     // its owner is working on, and it does not stop sending.
@@ -247,18 +272,18 @@ describe('single-writer election on real syncthing', function () {
       // eslint-disable-next-line no-await-in-loop
       expect(await oneWriterAtMost(), 'a node started while the owner had the primary stopped').to.deep.equal([]);
       // eslint-disable-next-line no-await-in-loop
-      expect((await getFolderConfig(client(SECOND), folder)).type, 'the stopped primary\'s folder').to.equal('sendreceive');
+      expect((await getFolderConfig(client(taker), folder)).type, 'the stopped primary\'s folder').to.equal('sendreceive');
       // eslint-disable-next-line no-await-in-loop
       await sleepUnlessInfraDead(3000);
     }
 
     // The owner's edit, made as the app's own user.
     const edit = `${root}/appdata/edited-while-stopped.txt`;
-    const wrote = await execInContainer(client(SECOND).container,
+    const wrote = await execInContainer(client(taker).container,
       `printf 'edited while stopped' > ${edit} && chown ${APP_UID}:${APP_UID} ${edit}`);
     expect(wrote.exitCode, `fixture: ${wrote.output}`).to.equal(0);
-    await scanFolder(client(SECOND), folder);
-    for (const i of [FIRST, LATE]) {
+    await scanFolder(client(taker), folder);
+    for (const i of HOLDERS.filter((h) => h !== taker)) {
       // eslint-disable-next-line no-await-in-loop
       await waitFor(async () => (await readPath(client(i), edit)) === 'edited while stopped', {
         timeout: 240000, interval: 3000, label: `the edit reached node ${i}`,
@@ -267,7 +292,7 @@ describe('single-writer election on real syncthing', function () {
       expect(await statPath(client(i), edit), `owner of the edit on node ${i}`).to.include({ uid: APP_UID, gid: APP_UID });
     }
 
-    const started = await client(SECOND).getAuthed(`/apps/appstart/${appName}`, await ownerAuth(SECOND));
+    const started = await client(taker).getAuthed(`/apps/appstart/${appName}`, await ownerAuth(taker));
     expect(started.status, JSON.stringify(started)).to.equal('success');
     await waitHolding(async () => (await oneWriterAtMost()).length === 1, {
       timeout: 300000, interval: 3000, label: 'one node runs the app again',
