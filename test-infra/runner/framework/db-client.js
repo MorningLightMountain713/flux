@@ -963,8 +963,9 @@ export function dbClient(nodeNum) {
     },
 
     // A message as a release before v9 holds one it received and has not yet seen paid for.
+    // A node that has the message from a peer already holds it so, and is left as it is.
     async seedReleaseTemporaryMessage(msg) {
-      await (await this.releaseTemporaryMessages()).insertOne({ ...msg });
+      await (await this.releaseTemporaryMessages()).updateOne({ hash: msg.hash }, { $setOnInsert: { ...msg } }, { upsert: true });
     },
 
     // One deduplicated tampering incident, as appTamperingRepository.upsertIncident writes it.
