@@ -18,6 +18,8 @@ The two halves of a pair need not live in the same layer: `explorerIdlePollMs` i
 | a departure is visible before the next holder decides | give-up pass : `DEPARTURE_ANNOUNCE_MS` | - | `assertTurnPacing(fluxapps)` |
 | a holder's own announcement outlasts the turn it acts in | `handbackTurnMs` : `locationTtlS` less the announce interval | 0.92 | `assertTurnPacing(fluxapps)` |
 | a standby looks at the candidate ahead as often as production before its turn | `activeStandbyStaggerMs` : `masterSlaveIntervalMs` | 6 | `assertStaggerSpansElectionPasses(fluxapps)` |
+| a primary taken over by its standby comes back inside the node-down grace | `nodeDownGraceS` : `activeStandbyStaggerMs` | 2.33 | `assertGraceOutlivesTakeover(fluxapps)` |
+| a certified node's location row stands for the whole node-down grace | `locationTtlS` less the announce interval : `nodeDownGraceS` plus a peer death | 8.13 | `assertRowOutlivesGrace(fluxapps, peers)` |
 | the node list refreshes on every block | `networkState.minFetchIntervalMs` : block interval | 0.83 | `assertListRefreshesEveryBlock(networkState)` |
 
 A holder acts only on the second pass of a turn it owns, so one whole pass separates two holders acting; the second pair is what makes that pass long enough for the first departure to reach the second holder. The third is bounded by what it must stay under rather than by a ratio: a holder refuses a turn its own announcement lapses inside, so a turn at or above what a renewed announcement has left is one no holder ever acts in.
@@ -79,9 +81,10 @@ loses the property, so the factor is pinned by a unit test.
 | `fluxapps.imageUpdateInitialDelayMinMs` | 600000 | 1000 | 600.0x |
 | `fluxapps.installation.delay` | 120 | 5 | 24.0x |
 | `fluxapps.installCollisionWaitMs` | 90000 | 5000 | 18.0x |
-| `fluxapps.locationTtlS` | 7500 | 63 | 119.0x |
+| `fluxapps.locationTtlS` | 7500 | 220 | 34.1x |
+| `fluxapps.nodeDownGraceS` | 420 | 105 | 4.0x |
 | `fluxapps.masterSlaveIntervalMs` | 30000 | 3000 | 10.0x |
-| `fluxapps.activeStandbyStaggerMs` | 180000 | 18000 | 10.0x |
+| `fluxapps.activeStandbyStaggerMs` | 180000 | 45000 | 4.0x |
 | `fluxapps.minHashSyncPeers` | 12 | 1 | 12.0x |
 | `fluxapps.minIncoming` | 4 | 2 | 2.0x |
 | `fluxapps.minOutgoing` | 8 | 4 | 2.0x |

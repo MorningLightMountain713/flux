@@ -226,16 +226,17 @@ module.exports = {
     // pairing this file has to hold. The floor is the node-down grace below:
     // a certified node's row must stand for the whole grace, and it stands
     // for one lifetime minus one announce (coupled-knobs
-    // assertRowOutlivesGrace, checked at every fleet boot). 180s gives an 86s
-    // announce and a row that stands 94s, past the 70s grace plus a peer death.
-    locationTtlS: 180,
-    // The node-down graces at the block cadence's factor: the stub ticks a
-    // block every 5 s against production's 30 s, and the graces are written
-    // in blocks (the off-list grace is two blocks of fork plus a capped
-    // fetch; the courtesy and verdict windows are counted in blocks), so
-    // they carry that factor of six. The row a certificate negates must
-    // outlive the grace: locationTtlS above stays well past nodeDownGraceS.
-    nodeDownGraceS: 70,
+    // assertRowOutlivesGrace, checked at every fleet boot). 220s gives a 105s
+    // announce and a row that stands 115s, past the 105s grace plus a peer death.
+    locationTtlS: 220,
+    // The grace a stopped node gets before the fleet replaces it, and a node
+    // down longer removes its apps at boot. A primary whose machine dies is
+    // taken over a standby stagger after it is seen gone, and comes back as a
+    // standby only inside this grace: the grace stands to the stagger as
+    // production's does (coupled-knobs assertGraceOutlivesTakeover), so the
+    // room a returning primary has is production's, scaled. The row a
+    // certificate negates must outlive the grace: locationTtlS above.
+    nodeDownGraceS: 105,
     // Not compressed: a juror honours a RESTARTING close for as long as a
     // FluxOS restart takes, and a restart is a boot, an absolute duration the
     // block cadence does not scale. Under a gate's load the close-to-accepting

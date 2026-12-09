@@ -205,6 +205,19 @@ describe('coupled harness knobs track production', () => {
     expect(() => knobs.assertStaggerSpansElectionPasses(knobs.loadSharedConfig().fluxapps)).to.not.throw();
   });
 
+  it('holds the node-down grace to the stagger as production does, in production and on the shared fleet', () => {
+    const { fluxapps } = productionConfig();
+
+    expect(knobs.PRODUCTION.nodeDownGraceS).to.equal(fluxapps.nodeDownGraceS);
+    expect(() => knobs.assertGraceOutlivesTakeover(fluxapps)).to.not.throw();
+    expect(() => knobs.assertGraceOutlivesTakeover(knobs.loadSharedConfig().fluxapps)).to.not.throw();
+  });
+
+  it('rejects a grace a primary taken over by its standby cannot come back inside', () => {
+    expect(() => knobs.assertCoupledRatios({ nodeDownGraceS: 70, activeStandbyStaggerMs: 45_000 }))
+      .to.throw(/too little of the node-down grace/);
+  });
+
   it('leaves a turn longer than production needs alone', () => {
     // A suite that does not compress this at all is slow, not wrong, and the
     // check must not push anyone toward a tighter number than they wanted.

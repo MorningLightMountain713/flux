@@ -109,6 +109,28 @@ export function assertStaggerSpansElectionPasses(fluxapps) {
 }
 
 /**
+ * A primary whose machine dies is taken over one standby stagger after it is seen
+ * gone, and comes back as a standby only inside the node-down grace: past it, it
+ * removes its apps at boot. The grace stands to the stagger at least as production's
+ * does, so a returning primary has production's room, scaled.
+ * @param {object} fluxapps Effective fluxapps config for the fleet.
+ * @throws {Error} When the grace is a smaller multiple of the stagger than production's.
+ */
+export function assertGraceOutlivesTakeover(fluxapps) {
+  const graceMs = fluxapps.nodeDownGraceS * 1000;
+  const stagger = fluxapps.activeStandbyStaggerMs;
+  if (!Number.isFinite(graceMs) || typeof stagger !== 'number') return;
+  const required = (PRODUCTION.nodeDownGraceS * 1000) / PRODUCTION.activeStandbyStaggerMs;
+  if (graceMs / stagger >= required) return;
+  throw new Error(
+    'coupled-knobs: a primary that dies leaves too little of the node-down grace to come back in.\n'
+    + `  grace ${graceMs}ms, standby stagger ${stagger}ms  -> ${(graceMs / stagger).toFixed(2)}x\n`
+    + `  needed  ${required.toFixed(2)}x, production's ${PRODUCTION.nodeDownGraceS}s over ${PRODUCTION.activeStandbyStaggerMs}ms\n`
+    + '  A primary taken over by its standby would come back past the grace and remove its apps.',
+  );
+}
+
+/**
  * How long before a node notices a peer that was UNPLUGGED rather than
  * disconnected - the wait behind every DEGRADED and every partition.
  *
@@ -403,6 +425,7 @@ export function assertRenewalUndercutsTtl(fluxapps) {
 export function assertCoupledRatios(fluxapps, peers = null) {
   if (!fluxapps) return;
   assertStaggerSpansElectionPasses(fluxapps);
+  assertGraceOutlivesTakeover(fluxapps);
   assertTurnPacing(fluxapps);
   assertRenewalUndercutsTtl(fluxapps);
   if (peers && fluxapps.locationTtlS && fluxapps.nodeDownGraceS) assertRowOutlivesGrace(fluxapps, peers);
