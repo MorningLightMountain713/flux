@@ -49,14 +49,14 @@ fi
 # "failed" appears on passing lines too, as "failed:[ ]", so it is not the thing
 # to match on.
 done_n=$(grep -cE 'DONE +suite' "$LOG")
-fail_n=$(grep -cE 'DONE +suite [0-9]+ rc=[1-9]' "$LOG")
+fail_n=$(grep -cE 'DONE +suite [0-9]+(-[a-z]+)? rc=[1-9]' "$LOG")
 launched_n=$(grep -cE 'LAUNCH +suite' "$LOG")
 inflight=$(grep -oE 'inflight=[0-9]+' "$LOG" | tail -1)
 
 if [ "$fail_n" -gt 0 ]; then
   # Named as they land rather than at the end, so a red gate is not a surprise
   # an hour in.
-  names=$(grep -E 'DONE +suite [0-9]+ rc=[1-9]' "$LOG" | grep -oE 'suite [0-9]+' | awk '{print $2}' | tr '\n' ' ')
+  names=$(grep -E 'DONE +suite [0-9]+(-[a-z]+)? rc=[1-9]' "$LOG" | grep -oE 'suite [0-9]+(-[a-z]+)?' | awk '{print $2}' | tr '\n' ' ')
   echo "RUNNING :: launched=${launched_n} done=${done_n} FAILED-SO-FAR=[ ${names}] :: ${inflight:-inflight=?}"
 else
   echo "RUNNING :: launched=${launched_n} done=${done_n} no-failures-yet :: ${inflight:-inflight=?}"

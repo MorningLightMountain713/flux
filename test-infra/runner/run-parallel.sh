@@ -184,11 +184,25 @@ for n in $(ls tests/[0-9]*-*.js 2>/dev/null | sed -E 's#.*/([0-9]+)-.*#\1#' | so
   FLEET[$n]=$(grep -h '^// fleet: [0-9]*$' tests/${n}-*.js 2>/dev/null | awk '{print $3}' | sort -n | tail -1)
 done
 
+# A suite about an app's primary marks itself `// mastership: each` in its first five
+# lines: it runs once under each node's own election (slot <n>) and once under the
+# quorum grant plane (slot <n>-grant, E2E_MASTERSHIP=grant, read by createTestEnv).
+declare -A GRANT_SLOT
+for n in "${!FLEET[@]}"; do
+  for f in tests/${n}-*.js; do
+    if head -5 "$f" | grep -q '^// mastership: each$'; then GRANT_SLOT[$n]=1; FLEET[$n-grant]=${FLEET[$n]}; fi
+  done
+done
+slot_suite(){ echo "${1%%-*}"; }
+
 # Default order: the biggest fleets first so the long pole starts ASAP, then by
 # number. Derived from tests/ so new suites are picked up; SUITES='..' (space-
 # separated numeric prefixes) runs exactly that list in the order given.
+# A suite marked `// mastership: each` named by its number runs in both slots.
 if [ -z "${SUITES:-}" ]; then
   SUITES=$(for n in "${!FLEET[@]}"; do echo "${FLEET[$n]:-0} $n"; done | sort -k1,1nr -k2,2n | awk '{print $2}' | tr '\n' ' ')
+else
+  SUITES=$(for s in $SUITES; do echo "$s"; if [ "$s" = "$(slot_suite "$s")" ] && [ -n "${GRANT_SLOT[$s]:-}" ]; then echo "$s-grant"; fi; done | tr '\n' ' ')
 fi
 
 # A suite that upgrades a node declares the release it starts it on, on its first line
@@ -198,7 +212,7 @@ fi
 # the suite fail inside the run.
 chosen_files=()
 for s in $SUITES; do
-  for f in tests/${s}-*.js; do [ -e "$f" ] && chosen_files+=("$f"); done
+  for f in tests/$(slot_suite "$s")-*.js; do [ -e "$f" ] && chosen_files+=("$f"); done
 done
 if [ ${#chosen_files[@]} -gt 0 ] && ! ./ensure-upgrade-bases.sh "${chosen_files[@]}" 2>&1 | tee -a "$DLOG"; then
   abort 91 "###ABORT a suite's upgrade base could not be built - see above."
@@ -414,8 +428,9 @@ declare -A PID2FLEET
 nodes_in_flight(){ local t=0 p; for p in "${!PID2FLEET[@]}"; do t=$((t + PID2FLEET[$p])); done; echo "$t"; }
 
 launch(){
-  local s=$1
-  SUITE_GLOB="tests/${s}-*.js" E2E_RUN_LABEL="par-${s}-$$" E2E_LOG_DIR="$LOGROOT/$s" \
+  local s=$1 mastership=election
+  case "$s" in *-grant) mastership=grant;; esac
+  SUITE_GLOB="tests/$(slot_suite "$s")-*.js" E2E_RUN_LABEL="par-${s}-$$" E2E_LOG_DIR="$LOGROOT/$s" E2E_MASTERSHIP=$mastership \
     bash "$RUNNER" > "$LOGROOT/$s.out" 2>&1 {CAPTURE_HOLD}>&- &
   PID2SUITE[$!]=$s
   PID2FLEET[$!]=${FLEET[$s]:-0}

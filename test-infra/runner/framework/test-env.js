@@ -79,6 +79,7 @@ import {
 import {
   renderFluxdConf, DEFAULT_ZMQ_TOPICS, ZMQ_NODE_PORT_BASE, zmqNodePort,
 } from './fluxd-conf.js';
+import { grantPlaneDaemon, grantPlaneOverrides } from './grant-record.js';
 
 // How long after a re-attach the collector goes on treating an exact repeat as docker
 // replaying a line it already has. Docker's `since` is whole-second, so the replay is over
@@ -1672,7 +1673,13 @@ export async function createTestEnv({
   const mixedFleetOverrides = releaseImageNodes(nodeImageTags).length
     ? { fluxapps: { appRunningV3From: PRODUCT_FLUXAPPS.appRunningV3From } }
     : {};
-  const mergedOverrides = mergeConfigs(mergeConfigs(mixedFleetOverrides, timingOverrides), configOverrides);
+  // A suite marked `// mastership: each` runs a second time with E2E_MASTERSHIP=grant
+  // (run-parallel.sh): the grant plane governs from boot, under the suite's own settings.
+  const mastership = process.env.E2E_MASTERSHIP === 'grant' ? 'grant' : 'election';
+  const mastershipOverrides = mastership === 'grant'
+    ? { daemon: grantPlaneDaemon(), fluxapps: grantPlaneOverrides() }
+    : {};
+  const mergedOverrides = mergeConfigs(mergeConfigs(mergeConfigs(mixedFleetOverrides, timingOverrides), mastershipOverrides), configOverrides);
   validateTiming(timing, mergedOverrides, { initialHeight });
   // The boot-lock queue wait must not count against the suite's hook budget.
   // Mocha enforces a hook's timeout twice: the watchdog timer (which would fire
@@ -1722,6 +1729,7 @@ export async function createTestEnv({
   // The nodes that boot authoritative, on a zero readiness budget: the seed the
   // rest sync from. A suite proving a readiness gate keeps its subject off them.
   env.establishedNodes = [...establishedNodes];
+  env.mastership = mastership;
   activeEnvs.add(env);
   // A previous env's death must not fail this one's waits.
   clearInfraDeath();
