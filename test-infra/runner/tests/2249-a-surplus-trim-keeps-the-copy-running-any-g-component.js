@@ -11,10 +11,7 @@ import {
 import {
   waitFor, waitHolding, waitForGiveUpConsidered, waitForStartedGiveUpPasses,
 } from '../framework/wait.js';
-import {
-  advanceBlock, driveUntil, getState, startTicker, stopTicker,
-} from '../framework/daemon-control.js';
-import { loadSharedConfig } from '../framework/coupled-knobs.js';
+import { advanceBlock, startTicker, stopTicker } from '../framework/daemon-control.js';
 import {
   isDaemonUp, isFolderSynced, getFolderConfig, stopDaemon, startDaemon,
 } from '../framework/syncthing-real.js';
@@ -46,10 +43,15 @@ const NEWEST = 1;
 const RING = 2;
 const STUB_INDEX = 3;
 const HOLDERS = [OLDER, NEWEST];
+// Every surplus judgement a node makes passes this checkpoint, whatever started
+// it: each tip block, or a change to the app's holders.
+const GIVEUP_BEFORE_PASS = 'giveUp:beforePass';
 
 describe('a surplus trim keeps the copy running any g: component', function () {
   let env;
   let held;
+  let seenOlder;
+  let seenNewest;
   dumpLogsOnFailure(() => env);
 
   const appName = `e2egsurplus${Date.now()}`;
@@ -146,10 +148,9 @@ describe('a surplus trim keeps the copy running any g: component', function () {
       timeout: 180000, interval: 3000, label: 'the newest copy answers heldcomponents with web, asked from the next copy',
     });
 
-    // The surplus has to survive until the test drives the trim pass, which runs
-    // on block heights: every node is brought level with a frozen tip first, so
-    // none processes its way onto one while the fixture is assembling, and a pass
-    // a holder started on its way up has decided before the stub joins.
+    // Every node is brought level with a frozen tip, and a pass a holder started on
+    // its way up has decided, before the stub joins. From then the next copy's
+    // judgement is held, so the newest copy decides with all three copies there.
     await stopTicker();
     const real = [OLDER, NEWEST, RING];
     const seen = real.map((i) => client(i).getLastEventId());
@@ -159,6 +160,9 @@ describe('a surplus trim keeps the copy running any g: component', function () {
     )));
     await waitForStartedGiveUpPasses(HOLDERS.map(client));
 
+    await client(OLDER).holdCheckpoint(GIVEUP_BEFORE_PASS);
+    seenOlder = client(OLDER).getLastEventId();
+    seenNewest = client(NEWEST).getLastEventId();
     const stub = env.stubPeerClients.get(STUB_INDEX);
     await waitFor(async () => (await stub.connectedNodes()) > 0, {
       timeout: 120000, interval: 2000, label: 'the fleet has connected to the stub peer',
@@ -176,40 +180,22 @@ describe('a surplus trim keeps the copy running any g: component', function () {
 
   afterTeardown(async function () {
     held?.stop();
+    await env?.clients[OLDER]?.releaseCheckpoint(GIVEUP_BEFORE_PASS).catch(() => {});
     await startTicker().catch(() => {});
     await env?.teardown();
   });
 
   it('keeps the newest copy, which runs the second g: component with the first stopped, and trims the next copy instead', async function () {
     this.timeout(900000);
-    // Each holder judges the pass's block on its own, and the next copy's trim
-    // reaches the newest as soon as it is made. The newest therefore decides
-    // first, with all three copies there: the next copy's explorer is held before
-    // the pass's block until the newest copy has declined to stand aside.
-    // The stub's tip: the drive has both holders process each block it mines.
-    const { fluxapps } = loadSharedConfig();
-    const tip = async () => (await getState()).currentHeight;
-    const startedAt = await tip();
-    const period = fluxapps.removeFluxAppsPeriod * (startedAt >= fluxapps.daemonPONFork ? 4 : 1);
-    const passHeight = (Math.floor(startedAt / period) + 1) * period;
-    await driveUntil(HOLDERS.map(client), async () => (await tip()) === passHeight - 1, {
-      blocks: period, label: 'both holders are a block below the trim pass',
-    });
-
-    const seenOlder = client(OLDER).getLastEventId();
-    const seenNewest = client(NEWEST).getLastEventId();
-    await client(OLDER).holdCheckpoint('explorer:beforeBlock');
-    await waitFor(newestAnswersHeld, {
-      timeout: 120000, interval: 3000, label: 'the newest copy answers heldcomponents before the pass\'s block',
-    });
+    // A tip block has every node judge its apps; the newest may already have
+    // judged on the stub's arrival.
     await advanceBlock();
-    await client(OLDER).waitForEvent('checkpoint:held', (d) => d.name === 'explorer:beforeBlock', 60000, { afterId: seenOlder });
     const kept = (await waitForGiveUpConsidered(
       client(NEWEST), appName, (d) => d.giveUp === false && d.reason === 'SURPLUS', 120000, { afterId: seenNewest },
     )).data;
     expect(await installedOn(OLDER), 'the next copy had not trimmed when the newest decided').to.equal(true);
 
-    await client(OLDER).releaseCheckpoint('explorer:beforeBlock');
+    await client(OLDER).releaseCheckpoint(GIVEUP_BEFORE_PASS);
     await waitForGiveUpConsidered(
       client(OLDER), appName, (d) => d.giveUp === true && d.reason === 'SURPLUS', 120000, { afterId: seenOlder },
     );
