@@ -146,8 +146,11 @@ export async function seedSpecUpdate(env, updated, indices) {
  */
 export async function holdSpawnerExcept(env, appName, indices) {
   const free = new Set(indices);
+  // A node whose FluxOS refuses the connection runs no spawner to hold.
   await Promise.all(spawnerNodes(env).filter((i) => !free.has(i))
-    .map((i) => env.clients[i].holdCheckpoint('spawner:beforeAttempt', appName)));
+    .map((i) => env.clients[i].holdCheckpoint('spawner:beforeAttempt', appName).catch((error) => {
+      if (!/ECONNREFUSED/.test(error.message)) throw error;
+    })));
 }
 
 /**
