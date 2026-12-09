@@ -70,7 +70,8 @@ describe('owners travel by number on real syncthing', function () {
   // Placed in this order, so the election ranks them in it: a legacy primary, an
   // Arcane standby, and a legacy standby whose FluxOS runs as an unprivileged
   // user. The fourth node holds nothing and keeps the ring whole while the
-  // primary is down.
+  // primary is down. Each node's own election only: the takeover goes to the
+  // senior standby by that ranking, and the grant plane takes no ranking.
   const PRIMARY = 0;
   const ARCANE = 1;
   const UNPRIVILEGED = 2;

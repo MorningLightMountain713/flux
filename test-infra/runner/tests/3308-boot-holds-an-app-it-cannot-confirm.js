@@ -1,4 +1,5 @@
 // fleet: 3
+// mastership: each
 /*
  * At boot a node asks one question of its location rows: whether the network still
  * places it. Placed, its apps are kept and started; not placed - no live row of its
