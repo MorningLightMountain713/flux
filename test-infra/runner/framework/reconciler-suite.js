@@ -140,12 +140,23 @@ export async function seedSpecUpdate(env, updated, indices) {
   await deliverApp(env, updated, indices);
 }
 
+// env -> app name -> the nodes whose spawner a hold of this module holds off it.
+const spawnerHolds = new WeakMap();
+function heldNodes(env, appName) {
+  if (!spawnerHolds.has(env)) spawnerHolds.set(env, new Map());
+  const byApp = spawnerHolds.get(env);
+  if (!byApp.has(appName)) byApp.set(appName, new Set());
+  return byApp.get(appName);
+}
+
 /**
  * Hold every running node's spawner at its attempt on this app, except the nodes
  * named: a held node chooses the app and then waits, so the nodes left free place
  * it. Release with releaseSpawnerHolds. A paused node, or one whose FluxOS refuses
- * the connection, runs no spawner and is passed over.
- * @returns {Promise<number[]>} the nodes held
+ * the connection, runs no spawner and is passed over. Holds nest: the nodes
+ * returned are those no hold held before this call, so an inner caller that
+ * releases exactly them leaves an outer caller's holds in place.
+ * @returns {Promise<number[]>} the nodes this call newly held
  */
 export async function holdSpawnerExcept(env, appName, indices) {
   const free = new Set(indices);
@@ -153,11 +164,13 @@ export async function holdSpawnerExcept(env, appName, indices) {
   await Promise.all(spawnerNodes(env).filter((i) => !free.has(i)).map(async (i) => {
     if (!await isHostContainerPaused(env.clients[i].container)) candidates.push(i);
   }));
+  const already = heldNodes(env, appName);
   const held = [];
   await Promise.all(candidates.map((i) => env.clients[i].holdCheckpoint('spawner:beforeAttempt', appName)
-    .then(() => held.push(i), (error) => {
+    .then(() => { if (!already.has(i)) held.push(i); }, (error) => {
       if (!/ECONNREFUSED/.test(error.message)) throw error;
     })));
+  held.forEach((i) => already.add(i));
   return held.sort((a, b) => a - b);
 }
 
@@ -167,6 +180,8 @@ export async function holdSpawnerExcept(env, appName, indices) {
  */
 export async function releaseSpawnerHolds(env, appName, indices = spawnerNodes(env)) {
   const holdable = new Set(spawnerNodes(env));
+  const held = heldNodes(env, appName);
+  indices.forEach((i) => held.delete(i));
   // A hold lives in the FluxOS process, so a node whose FluxOS refuses the
   // connection holds nothing, and starts without it.
   await Promise.all(indices.filter((i) => holdable.has(i))
@@ -297,16 +312,11 @@ async function waitForListedAt(env, appName, indices, online) {
  * @returns {Promise<() => Promise<void>>} the release
  */
 export async function holdPlacement(env, app) {
-  placementHeld.add(app.spec.name);
   await holdSpawnerExcept(env, app.spec.name, []);
   return async () => {
-    placementHeld.delete(app.spec.name);
     await releaseSpawnerHolds(env, app.spec.name);
   };
 }
-
-// The apps a holdPlacement holds; installOnNodes leaves their holds to it.
-const placementHeld = new Set();
 
 // TARGETED deployment: install a pre-built app on exactly the given node indices
 // via each node's installapplocally endpoint (real install: pull + create + start
@@ -321,7 +331,7 @@ export async function installOnNodes(env, app, indices, { timeout = 120000 } = {
   // Every node is handed the app, and until the nodes named hold it the app is
   // short of instances: every other node's spawner is held off it meanwhile, so
   // none fills a seat meant for them. The fleet places any instances left after.
-  const held = placementHeld.has(app.spec.name) ? [] : await holdSpawnerExcept(env, app.spec.name, indices);
+  const held = await holdSpawnerExcept(env, app.spec.name, indices);
   try {
     await deliverApp(env, app, indices);
     return await installSeededOnNodes(env, app, indices, { timeout });
