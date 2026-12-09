@@ -236,6 +236,13 @@ describe('2010: a node behind NAT whose address just moved hands back an app who
     await bootAndPeer(env);
     app = await seedApp(env, appName, { instances: NODES });
     await waitForInstanceCount(env, appName, NODES, { timeout: 300000 });
+    // A move carries the rows the network holds for the node; until its install is
+    // announced there are none, and at its new address it finds nothing placing it.
+    const movingIp = env.clients[BEHIND_NAT].ip;
+    await Promise.all(env.clients.map((client, i) => (i === BEHIND_NAT ? null : waitFor(
+      async () => (await client.appLocationRows(appName)).some((row) => String(row.ip).split(':')[0] === movingIp),
+      { timeout: 120000, interval: 2000, label: `node ${i} lists ${appName} at the node that moves` },
+    ))));
   });
 
   afterTeardown(async function () {
