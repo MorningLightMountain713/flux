@@ -1,4 +1,5 @@
 // fleet: 10
+// mastership: each
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -22,6 +23,7 @@ import { getSubnetConfig } from '../framework/subnet-config.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
 import { dbClient } from '../framework/db-client.js';
+import { describeOwnElection } from '../framework/mastership.js';
 
 const subnet = getSubnetConfig();
 
@@ -255,105 +257,109 @@ describe('masterSlave recovery after an operator stop', function () {
     expect(await runningCount(), 'the restart must not hand the app to a second holder').to.equal(1);
   });
 
-  // FDM stops naming a primary whose app stops answering its health check, which
-  // is when an owner reaches for a restart. The holder is still the node running
-  // it, so its verdict is adopted with no primary named as well.
-  it('restarts the holder when its owner asks, after a FluxOS restart, with no primary named', async function () {
-    this.timeout(240000);
+  // A holder with no primary named, and a standby that probes the primary, are each
+  // node's own election's; under the grant plane an owner's stop is 1209's.
+  describeOwnElection('FDM names no primary', function () {
+    // FDM stops naming a primary whose app stops answering its health check, which
+    // is when an owner reaches for a restart. The holder is still the node running
+    // it, so its verdict is adopted with no primary named as well.
+    it('restarts the holder when its owner asks, after a FluxOS restart, with no primary named', async function () {
+      this.timeout(240000);
 
-    const flags = await runningFlags();
-    const holder = holders[flags.indexOf(true)];
-    const client = env.clients[holder];
+      const flags = await runningFlags();
+      const holder = holders[flags.indexOf(true)];
+      const client = env.clients[holder];
 
-    await clearMaster(appName);
+      await clearMaster(appName);
 
-    const beforeFluxosRestart = client.getLastEventId();
-    await restartFluxos(client.container, { readyTimeoutMs: 45000 });
-    const adopted = await waitForReconcilerDesiredChanged(client, identifier, 'running', 120000, { afterId: beforeFluxosRestart });
-    expect(adopted.data.adopted, 'the verdict is recorded without a start, the holder being up already').to.equal(true);
-    expect(adopted.data.reason, 'and it is the no-primary branch that recorded it').to.equal('masterSlave holder, no primary named');
+      const beforeFluxosRestart = client.getLastEventId();
+      await restartFluxos(client.container, { readyTimeoutMs: 45000 });
+      const adopted = await waitForReconcilerDesiredChanged(client, identifier, 'running', 120000, { afterId: beforeFluxosRestart });
+      expect(adopted.data.adopted, 'the verdict is recorded without a start, the holder being up already').to.equal(true);
+      expect(adopted.data.reason, 'and it is the no-primary branch that recorded it').to.equal('masterSlave holder, no primary named');
 
-    const auth = await authenticate(client.url, appOwnerKey());
-    const beforeRequest = client.getLastEventId();
-    const res = await client.getAuthed(`/apps/apprestart/${appName}`, auth.zelidauth);
+      const auth = await authenticate(client.url, appOwnerKey());
+      const beforeRequest = client.getLastEventId();
+      const res = await client.getAuthed(`/apps/apprestart/${appName}`, auth.zelidauth);
 
-    const bounced = await waitForReconcileActuated(client, identifier, 'restarted', 60000, { afterId: beforeRequest });
-    expect(bounced.data.reason).to.equal('operatorRequested');
-    expect(res.data, 'and it is reported only once it has happened').to.equal(`Application ${appName} restarted`);
+      const bounced = await waitForReconcileActuated(client, identifier, 'restarted', 60000, { afterId: beforeRequest });
+      expect(bounced.data.reason).to.equal('operatorRequested');
+      expect(res.data, 'and it is reported only once it has happened').to.equal(`Application ${appName} restarted`);
 
-    await waitFor(async () => isUp(client, appName), {
-      timeout: 45000, interval: 2000, label: 'the holder is running again after the restart',
-    });
-    expect(await runningCount(), 'with no primary named, the restart must not let a peer start a second writer').to.equal(1);
-  });
-
-  it('keeps the primary with its owner across a FluxOS restart, instead of letting a peer elect over it', async function () {
-    this.timeout(210000);
-
-    const flags = await runningFlags();
-    const primary = holders[flags.indexOf(true)];
-    const standby = holders.find((i) => i !== primary);
-    const primaryClient = env.clients[primary];
-    const standbyClient = env.clients[standby];
-
-    // Name the primary on FDM and let the standby see it. This is not scene
-    // dressing: observing a primary is what clears any staggered start the standby
-    // is still carrying from the recovery above and records who the primary was, so
-    // that when FDM drops it the standby reaches the previous-primary branch - the
-    // one that probes - rather than a scheduled start that never asks anyone.
-    const observedBefore = await electionDecisionCount(standbyClient, identifier, 'primaryObserved');
-    await electMaster(appName, subnet.nodeIp(primary + 1));
-    // Wait for the standby to have actually read the new primary off FDM, rather
-    // than for a stretch of clock that assumes it did.
-    await waitForElectionDecisions(standbyClient, identifier, 'primaryObserved', 2, {
-      from: observedBefore, timeout: 45000,
+      await waitFor(async () => isUp(client, appName), {
+        timeout: 45000, interval: 2000, label: 'the holder is running again after the restart',
+      });
+      expect(await runningCount(), 'with no primary named, the restart must not let a peer start a second writer').to.equal(1);
     });
 
-    // Decisions the standby has already taken. The assertion below is that NEW
-    // ones appear, not that any ever have.
-    const heldBefore = await electionDecisionCount(standbyClient, identifier, 'heldOnPeer');
+    it('keeps the primary with its owner across a FluxOS restart, instead of letting a peer elect over it', async function () {
+      this.timeout(210000);
 
-    // The owner stops their master to work on its files. This is the whole of what
-    // pause used to be for, and the only lever left now pause is retired.
-    const auth = await authenticate(primaryClient.url, appOwnerKey());
-    const stopRes = await primaryClient.getAuthed(`/apps/appstop/${appName}`, auth.zelidauth);
-    expect(stopRes.status).to.equal('success');
-    await waitFor(async () => !(await isUp(primaryClient, appName)), {
-      timeout: 30000, interval: 2000, label: 'the owner-stopped master goes down',
+      const flags = await runningFlags();
+      const primary = holders[flags.indexOf(true)];
+      const standby = holders.find((i) => i !== primary);
+      const primaryClient = env.clients[primary];
+      const standbyClient = env.clients[standby];
+
+      // Name the primary on FDM and let the standby see it. This is not scene
+      // dressing: observing a primary is what clears any staggered start the standby
+      // is still carrying from the recovery above and records who the primary was, so
+      // that when FDM drops it the standby reaches the previous-primary branch - the
+      // one that probes - rather than a scheduled start that never asks anyone.
+      const observedBefore = await electionDecisionCount(standbyClient, identifier, 'primaryObserved');
+      await electMaster(appName, subnet.nodeIp(primary + 1));
+      // Wait for the standby to have actually read the new primary off FDM, rather
+      // than for a stretch of clock that assumes it did.
+      await waitForElectionDecisions(standbyClient, identifier, 'primaryObserved', 2, {
+        from: observedBefore, timeout: 45000,
+      });
+
+      // Decisions the standby has already taken. The assertion below is that NEW
+      // ones appear, not that any ever have.
+      const heldBefore = await electionDecisionCount(standbyClient, identifier, 'heldOnPeer');
+
+      // The owner stops their master to work on its files. This is the whole of what
+      // pause used to be for, and the only lever left now pause is retired.
+      const auth = await authenticate(primaryClient.url, appOwnerKey());
+      const stopRes = await primaryClient.getAuthed(`/apps/appstop/${appName}`, auth.zelidauth);
+      expect(stopRes.status).to.equal('success');
+      await waitFor(async () => !(await isUp(primaryClient, appName)), {
+        timeout: 30000, interval: 2000, label: 'the owner-stopped master goes down',
+      });
+
+      // The process only - dockerd and every other container survive. This is what
+      // empties controllerDesired, and it is routine in production: an update, a
+      // reboot, a crash.
+      // 45s, not the 120s default: this kills and revives one node process on a
+      // host whose docker, mongo and every other container stay up, in a harness
+      // that compresses boot delays 100x. Restarting the whole docker daemon -
+      // strictly heavier - is budgeted at 40s by restartDockerd.
+      await restartFluxos(primaryClient.container, { readyTimeoutMs: 45000 });
+
+      // FDM now has no primary to name, so the standby's election opens on its next
+      // pass rather than after the health-check grace. The takeover is brought
+      // forward so the suite asserts a decision and not a delay.
+      await clearMaster(appName);
+
+      // The durable lock is the only thing left that can answer, and it survived the
+      // restart. Polled rather than read once: the node has to reconnect to its own
+      // database first, and until it can it refuses to answer at all - which is also
+      // the safe answer, because a peer reads a refusal as "cannot be ruled out".
+      await waitFor(async () => {
+        const res = await primaryClient.get('/apps/heldcomponents').catch(() => null);
+        const held = await requireAppContainerName(primaryClient.container, appName, appName);
+        return Array.isArray(res?.data) && res.data.includes(held);
+      }, { timeout: 45000, interval: 2000, label: 'the restarted node still reports the stopped component as held' });
+
+      // And the standby acts on it. Asserted on the standby's own recorded decision
+      // rather than on time passing: a standby that is merely waiting out a stagger
+      // is indistinguishable from one correctly holding off, if all you check is that
+      // nothing started.
+      await waitForElectionDecisions(standbyClient, identifier, 'heldOnPeer', 1, {
+        from: heldBefore, timeout: 45000,
+      });
+
+      expect(await runningCount(), 'a peer elected itself over a master its owner had stopped').to.equal(0);
     });
-
-    // The process only - dockerd and every other container survive. This is what
-    // empties controllerDesired, and it is routine in production: an update, a
-    // reboot, a crash.
-    // 45s, not the 120s default: this kills and revives one node process on a
-    // host whose docker, mongo and every other container stay up, in a harness
-    // that compresses boot delays 100x. Restarting the whole docker daemon -
-    // strictly heavier - is budgeted at 40s by restartDockerd.
-    await restartFluxos(primaryClient.container, { readyTimeoutMs: 45000 });
-
-    // FDM now has no primary to name, so the standby's election opens on its next
-    // pass rather than after the health-check grace. The takeover is brought
-    // forward so the suite asserts a decision and not a delay.
-    await clearMaster(appName);
-
-    // The durable lock is the only thing left that can answer, and it survived the
-    // restart. Polled rather than read once: the node has to reconnect to its own
-    // database first, and until it can it refuses to answer at all - which is also
-    // the safe answer, because a peer reads a refusal as "cannot be ruled out".
-    await waitFor(async () => {
-      const res = await primaryClient.get('/apps/heldcomponents').catch(() => null);
-      const held = await requireAppContainerName(primaryClient.container, appName, appName);
-      return Array.isArray(res?.data) && res.data.includes(held);
-    }, { timeout: 45000, interval: 2000, label: 'the restarted node still reports the stopped component as held' });
-
-    // And the standby acts on it. Asserted on the standby's own recorded decision
-    // rather than on time passing: a standby that is merely waiting out a stagger
-    // is indistinguishable from one correctly holding off, if all you check is that
-    // nothing started.
-    await waitForElectionDecisions(standbyClient, identifier, 'heldOnPeer', 1, {
-      from: heldBefore, timeout: 45000,
-    });
-
-    expect(await runningCount(), 'a peer elected itself over a master its owner had stopped').to.equal(0);
   });
 });
