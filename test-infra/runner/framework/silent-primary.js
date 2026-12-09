@@ -96,7 +96,8 @@ export async function placeSilentPrimaryApp({
   // The two holders are placed one after the other. Until both run, every
   // node's spawner sees one instance of two and would place one too, A's
   // included while B waits for its election; each is held at its attempt until
-  // it sees both.
+  // it sees both. C's stays held: a holder the suites take down leaves the app
+  // an instance short, and C holds nothing unless a suite installs it there.
   const others = env.clients.map((c, i) => (c && i !== A && i !== B ? i : -1)).filter((i) => i >= 0);
   await holdSpawnerExcept(env, appName, []);
 
@@ -120,7 +121,7 @@ export async function placeSilentPrimaryApp({
   await Promise.all(others.map((i) => waitFor(async () => (await runningAt(i)) >= 2, {
     timeout: 120000, interval: 3000, label: `node ${i} sees both holders run the app`,
   })));
-  await releaseSpawnerHolds(env, appName);
+  await releaseSpawnerHolds(env, appName, [A, B]);
 
   const twoRan = [];
   const sampler = setInterval(() => {
