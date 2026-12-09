@@ -46,9 +46,9 @@ describe('an owner stop and start keeps every g: component on the primary', func
   // nothing and keeps the discovery ring whole.
   const FIRST = 0;
   const HOLDERS = [0, 1, 2];
-  // The holder the app is moved to from the first; it ranks below the first.
-  const PRIMARY = 1;
-  const STANDBYS = HOLDERS.filter((i) => i !== PRIMARY);
+  // Whichever holder the app moves to from the first; it ranks below the first.
+  let PRIMARY;
+  let STANDBYS;
 
   const client = (i) => env.clients[i];
   const { folderOf, oneHolderAtMost, holdsFor } = watchGComponents(() => env, {
@@ -116,17 +116,17 @@ describe('an owner stop and start keeps every g: component on the primary', func
     }
     await releasePlacement();
 
-    // The fleet's election moves the app to the second holder, and the first is back
-    // as a standby still ranked ahead of the primary.
-    await movePrimary(env, {
+    // The fleet's election moves the app to another holder, and the first is back as
+    // a standby still ranked ahead of the primary.
+    PRIMARY = await movePrimary(env, {
       appName,
       from: FIRST,
-      to: PRIMARY,
-      moved: async () => {
+      primaryOf: async () => {
         const running = await oneHolderAtMost();
-        return running[PRIMARY].length === COMPONENTS.length && running[FIRST].length === 0;
+        return HOLDERS.find((i) => running[i].length === COMPONENTS.length) ?? null;
       },
     });
+    STANDBYS = HOLDERS.filter((i) => i !== PRIMARY);
     await waitHolding(async () => {
       await oneHolderAtMost();
       return (await folderTypes(FIRST)).every((type) => type === 'receiveonly');

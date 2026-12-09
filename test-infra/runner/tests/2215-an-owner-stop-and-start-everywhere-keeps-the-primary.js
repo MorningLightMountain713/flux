@@ -30,7 +30,7 @@ import { movePrimary } from '../framework/primary-move.js';
 // not on whichever node the election order would pick.
 //
 // The primary is put below index 0 first, so the two are different nodes: the
-// app runs on the first holder, the fleet's election moves it to the second
+// app runs on the first holder, the fleet's election moves it to another
 // (movePrimary), and the first is back as a standby still ranked ahead of it.
 //
 // Every wait asserts, on every poll, that at most one node runs the app.
@@ -50,11 +50,11 @@ describe('an owner stop and start everywhere keeps the primary', function () {
   // holds nothing and keeps the discovery ring whole.
   const FIRST = 0;
   const HOLDERS = [0, 1, 2];
-  // The holder the app is moved to from the first, and the one it is not: both rank
-  // below the first.
-  const PRIMARY = 1;
-  const THIRD = 2;
-  const STANDBYS = [FIRST, THIRD];
+  // Whichever of the other two holders the app moves to from the first, and the one
+  // it does not: both rank below the first.
+  let PRIMARY;
+  let THIRD;
+  let STANDBYS;
   let app;
 
   const client = (i) => env.clients[i];
@@ -170,12 +170,16 @@ describe('an owner stop and start everywhere keeps the primary', function () {
     }
     await releasePlacement();
 
-    await movePrimary(env, {
+    PRIMARY = await movePrimary(env, {
       appName,
       from: FIRST,
-      to: PRIMARY,
-      moved: async () => JSON.stringify(await oneWriterAtMost()) === JSON.stringify([PRIMARY]),
+      primaryOf: async () => {
+        const running = await oneWriterAtMost();
+        return running.length === 1 ? running[0] : null;
+      },
     });
+    [THIRD] = HOLDERS.filter((i) => i !== FIRST && i !== PRIMARY);
+    STANDBYS = [FIRST, THIRD];
     await waitHolding(async () => {
       await oneWriterAtMost();
       return (await getFolderConfig(client(FIRST), folder))?.type === 'receiveonly';

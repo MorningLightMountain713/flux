@@ -124,15 +124,15 @@ describe('a surplus trim keeps the copy running any g: component', function () {
       timeout: 300000, interval: 3000, label: `the second holder has the first holder's ${name} data`,
     })));
 
-    await movePrimary(env, {
+    const moved = await movePrimary(env, {
       appName,
       from: OLDER,
-      to: NEWEST,
-      moved: async () => {
+      primaryOf: async () => {
         const running = await oneHolderAtMost();
-        return running[NEWEST].length === COMPONENTS.length && running[OLDER].length === 0;
+        return HOLDERS.find((i) => running[i].length === COMPONENTS.length) ?? null;
       },
     });
+    expect(moved, 'the primary moved to the app\'s other holder').to.equal(NEWEST);
     await waitHolding(async () => {
       await oneHolderAtMost();
       return (await folderTypes(OLDER)).every((type) => type === 'receiveonly');
