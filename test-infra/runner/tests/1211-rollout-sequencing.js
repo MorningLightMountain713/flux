@@ -2,6 +2,7 @@
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { grantPlaneOverrides } from '../framework/grant-record.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
@@ -46,16 +47,7 @@ describe('rollout sequencing: the plane stays inert below the activation height'
       tickerAutostart: false,
       zmqTopics: ALL_ZMQ_TOPICS,
       configOverrides: {
-        fluxapps: {
-          quorumGrantHeldTtlMs: 90000,
-          quorumGrantRenewIntervalMs: 10000,
-          quorumGrantLockDelayMs: 15000,
-          quorumGrantDemotionSlackMs: 5000,
-          quorumGrantMaxTtlMs: 120000,
-          quorumGrantDrainMs: 90000,
-          quorumGrantMinHolderAgeMs: 0,
-          quorumGrantPursuitIntervalMs: 10000,
-        },
+        fluxapps: grantPlaneOverrides(),
         // The plane scheduled for a block this chain never reaches.
         daemon: { harnessQuorumGrantActivationHeight: 99_000_000 },
       },

@@ -18,7 +18,9 @@ import {
   restartFluxos,
 } from '../framework/container.js';
 import { advanceBlocks, stopTicker, getState } from '../framework/daemon-control.js';
-import { readGrantRecord, waitForCellsRefereeing, waitForCellsServing } from '../framework/grant-record.js';
+import {
+  grantPlaneOverrides, readGrantRecord, waitForCellsRefereeing, waitForCellsServing,
+} from '../framework/grant-record.js';
 import {
   waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn,
 } from '../framework/wait.js';
@@ -70,17 +72,10 @@ async function bringUpFleet(hookCtx) {
     tickerAutostart: false,
     zmqTopics: ALL_ZMQ_TOPICS,
     configOverrides: {
-      fluxapps: {
-        quorumGrantHeldTtlMs: 90000,
-        quorumGrantRenewIntervalMs: 10000,
-        quorumGrantLockDelayMs: 15000,
-        quorumGrantDemotionSlackMs: 5000,
-        quorumGrantMaxTtlMs: 120000,
+      fluxapps: grantPlaneOverrides({
         quorumGrantDrainMs: REFEREE_DRAIN_MS,
-        quorumGrantMinHolderAgeMs: 0,
-        quorumGrantPursuitIntervalMs: 10000,
         quorumGrantPreWindowBlocks: PRE_WINDOW,
-      },
+      }),
       // The plane starts ahead of the chain's start, so
       // the fleet boots and settles under the legacy election exactly as
       // production does today, and the crossing is something this suite
