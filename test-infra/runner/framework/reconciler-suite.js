@@ -156,8 +156,12 @@ export async function holdSpawnerExcept(env, appName, indices) {
  */
 export async function releaseSpawnerHolds(env, appName, indices = spawnerNodes(env)) {
   const holdable = new Set(spawnerNodes(env));
+  // A hold lives in the FluxOS process, so a node whose FluxOS refuses the
+  // connection holds nothing, and starts without it.
   await Promise.all(indices.filter((i) => holdable.has(i))
-    .map((i) => env.clients[i].releaseCheckpoint('spawner:beforeAttempt', appName)));
+    .map((i) => env.clients[i].releaseCheckpoint('spawner:beforeAttempt', appName).catch((error) => {
+      if (!/ECONNREFUSED/.test(error.message)) throw error;
+    })));
 }
 
 // The nodes whose spawner a suite can hold: those with a client (a stub peer or a
