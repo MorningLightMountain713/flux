@@ -125,7 +125,13 @@ describe('a surplus trim keeps the copy running any g: component', function () {
     })));
 
     await movePrimary(env, {
-      appName, from: OLDER, to: NEWEST, components: COMPONENTS, runs: oneHolderAtMost,
+      appName,
+      from: OLDER,
+      to: NEWEST,
+      moved: async () => {
+        const running = await oneHolderAtMost();
+        return running[NEWEST].length === COMPONENTS.length && running[OLDER].length === 0;
+      },
     });
     await waitHolding(async () => {
       await oneHolderAtMost();
