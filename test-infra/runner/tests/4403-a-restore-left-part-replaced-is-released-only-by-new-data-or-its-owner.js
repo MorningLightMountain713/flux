@@ -20,7 +20,7 @@ import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import { driveUntil, stopTicker } from '../framework/daemon-control.js';
-import { loadSharedConfig } from '../framework/coupled-knobs.js';
+import { announceMs, loadSharedConfig } from '../framework/coupled-knobs.js';
 import { waitFor, waitHolding, waitForUp } from '../framework/wait.js';
 import {
   ORIGINAL, DELETED_BY_CLEAR, writeAppdata, readAppdata, lockPart, unlockPart, stageLocalArchive,
@@ -34,6 +34,11 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 const RESTORED = Object.freeze({ 'restored.txt': 'restored' });
 // reconciler passes a held component is watched through
 const PASSES = 3;
+// A held component is passed over by the reconciler's sweep, which runs with each
+// announcement of the node's apps; the first may come one sweep after the wait starts.
+const HOLD_MS = (PASSES + 1) * announceMs(loadSharedConfig().fluxapps.locationTtlS);
+// What a case does besides its holds: installs, restores, restarts, starts.
+const CASE_MS = 600000;
 // a hard reinstall: the component removed and installed again
 const REINSTALL_MS = 180000;
 
@@ -56,7 +61,7 @@ describe('a restore left part replaced is released only by new data or its owner
       expect(await restoreRecord(SUBJECT, identifier), 'the record').to.equal(true);
       expect(await isUp(appName), 'the held component runs').to.equal(false);
       return (await heldPasses(identifier)) >= from + PASSES;
-    }, { timeout: 300000, interval: 2000, label });
+    }, { timeout: HOLD_MS, interval: 2000, label });
   }
 
   // An app of the case's own, running on the subject with its data in place, then held
@@ -104,7 +109,7 @@ describe('a restore left part replaced is released only by new data or its owner
   });
 
   it('holds it across a FluxOS restart until its owner starts it', async function () {
-    this.timeout(900000);
+    this.timeout(2 * HOLD_MS + CASE_MS);
     const held = await heldApp('rsnone');
     await crashFluxos(client().container, { hold: true });
     await releaseFluxos(client().container);
@@ -121,7 +126,7 @@ describe('a restore left part replaced is released only by new data or its owner
   });
 
   it('keeps it held, and does not start it, through a soft redeploy', async function () {
-    this.timeout(900000);
+    this.timeout(2 * HOLD_MS + CASE_MS);
     const held = await heldApp('rssoft');
     const mark = client().getLastEventId();
     await client().redeployApp(held.appName, await ownerAuth(), { force: false });
@@ -131,7 +136,7 @@ describe('a restore left part replaced is released only by new data or its owner
   });
 
   it('releases it with the new volume of a hard redeploy', async function () {
-    this.timeout(900000);
+    this.timeout(HOLD_MS + CASE_MS);
     const held = await heldApp('rshard');
     await unlockPart(client(), held.appName);
     const mark = client().getLastEventId();
@@ -140,7 +145,7 @@ describe('a restore left part replaced is released only by new data or its owner
   });
 
   it('releases it with the new volume of a hard update reinstall', async function () {
-    this.timeout(1800000);
+    this.timeout(HOLD_MS + CASE_MS + REINSTALL_MS);
     const held = await heldApp('rsupd');
     await unlockPart(client(), held.appName);
     const updated = await buildSeedableUpdate(held.app, (spec) => {
