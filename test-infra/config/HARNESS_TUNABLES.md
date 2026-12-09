@@ -49,6 +49,8 @@ loses the property, so the factor is pinned by a unit test.
 | `dosRecurrence.quarantineBlocks` | 120 | 5 | 24.0x |
 | `dosRecurrence.shortHoldBlocks` | 720 | 30 | 24.0x |
 | `dosRecurrence.windowBlocks` | 2880 | 120 | 24.0x |
+| `fluxapps.adoptionStaggerStepMs` | 60000 | 5000 | 12.0x |
+| `fluxapps.adoptionStaggerWindowMs` | 300000 | 10000 | 30.0x |
 | `fluxapps.appSyncDegradedThreshold` | 4 | 1 | 4.0x |
 | `fluxapps.appSyncMinCompletions` | 3 | 1 | 3.0x |
 | `fluxapps.appSyncMinPeerUptime` | 7500 | 0 | n/a |

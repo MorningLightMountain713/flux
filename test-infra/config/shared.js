@@ -206,6 +206,11 @@ module.exports = {
     bootDelayMultiplier: 0.01,
     spawnDelayMs: 10000,
     removalSpacingMs: 1000,
+    // When a node adopts a stored spec update: a loose instance at
+    // hash(address|name) % window, a named replica at its ordinal x step. A suite
+    // whose subject is the stagger sets its own.
+    adoptionStaggerWindowMs: 10000,
+    adoptionStaggerStepMs: 5000,
     // Per-document expiry for the ephemeral app collections, in seconds. These
     // three also serve as GOSSIP ACCEPTANCE WINDOWS - messageStore drops an
     // incoming broadcast whose broadcastedAt is older than the window - so a

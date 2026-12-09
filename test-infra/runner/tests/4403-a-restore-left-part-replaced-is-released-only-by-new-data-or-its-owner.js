@@ -20,6 +20,7 @@ import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import { driveUntil, stopTicker } from '../framework/daemon-control.js';
+import { loadSharedConfig } from '../framework/coupled-knobs.js';
 import { waitFor, waitHolding, waitForUp } from '../framework/wait.js';
 import {
   ORIGINAL, DELETED_BY_CLEAR, writeAppdata, readAppdata, lockPart, unlockPart, stageLocalArchive,
@@ -33,6 +34,8 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 const RESTORED = Object.freeze({ 'restored.txt': 'restored' });
 // reconciler passes a held component is watched through
 const PASSES = 3;
+// a hard reinstall: the component removed and installed again
+const REINSTALL_MS = 180000;
 
 describe('a restore left part replaced is released only by new data or its owner', function () {
   let env;
@@ -148,8 +151,10 @@ describe('a restore left part replaced is released only by new data or its owner
     const mark = client().getLastEventId();
     await deliverApp(env, updated, [SUBJECT]);
     await stopTicker();
+    // adopted inside the fleet's stagger window, then reinstalled
     await driveUntil(client(), () => recordWrites(client(), held.identifier, mark).includes(false), {
-      blocks: 216, label: 'the hard update reinstall clears the record',
+      timeoutMs: loadSharedConfig().fluxapps.adoptionStaggerWindowMs + REINSTALL_MS,
+      label: 'the hard update reinstall clears the record',
     });
     await released(held, mark, 'a hard update reinstall');
   });
