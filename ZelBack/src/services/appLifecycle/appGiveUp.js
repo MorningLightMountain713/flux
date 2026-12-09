@@ -419,20 +419,20 @@ async function removalSafety(appName, reason, { isElectedPrimary, isComponentRun
 }
 
 /**
- * An app's activeStandby component, or null when it has none: the one component that
- * runs on a single node at a time and writes to the volume, as its identifier
- * and its syncthing folder id.
+ * An app's activeStandby components: the ones that run on a single node at a time,
+ * its primary, and write to the volume, each as its identifier and its syncthing
+ * folder id. A primary runs them all; its owner may stop any of them alone.
  *
  * Read from the deployment this node runs, through appEvacuationSafety, so the
- * identifier is the one the container and the election carry.
+ * identifiers are the ones the containers and the election carry.
  *
  * @param {?object} deployment the DeploymentSpec installed on this node
- * @returns {?{identifier: string, folderId: string}}
+ * @returns {Array<{identifier: string, folderId: string}>}
  */
-function writerComponent(deployment) {
-  if (!deployment) return null;
-  const writer = appEvacuationSafety.syncedComponents(deployment).find((c) => c.activeStandby);
-  return writer ? { identifier: writer.identifier, folderId: writer.folderId } : null;
+function writerComponents(deployment) {
+  if (!deployment) return [];
+  return appEvacuationSafety.syncedComponents(deployment).filter((c) => c.activeStandby)
+    .map((c) => ({ identifier: c.identifier, folderId: c.folderId }));
 }
 
 /**
@@ -463,8 +463,8 @@ async function surplusVerdict(app, locations, localSocketAddr, deps) {
   // shared ordering so every node names the same surplus.
   const ordered = [...locations].sort((a, b) => compareInstanceSeniority(b, a));
   const index = ordered.findIndex((x) => socketAddressesMatch(x.ip, localSocketAddr));
-  const writerComp = writerComponent(app.deployment);
-  const writer = writerComp ? writerComp.identifier : null;
+  const writers = writerComponents(app.deployment);
+  const writer = writers.map((each) => each.identifier).join(', ');
   const detail = `running on ${locations.length} instances (max: ${minInstances}) and this node is the newest`;
 
   // "THE NEWEST STANDS ASIDE" IS A STAND-IN FOR "THE LEAST VALUABLE COPY STANDS
@@ -479,7 +479,7 @@ async function surplusVerdict(app, locations, localSocketAddr, deps) {
   // and interrupting the one node serving it to tidy up the count is a worse
   // outcome than the count being wrong for another pass.
   if (index === 0) {
-    const runsWriter = Boolean(writer) && await runningLocally(writer);
+    const runsWriter = (await Promise.all(writers.map((each) => runningLocally(each.identifier)))).includes(true);
     if (!runsWriter) return { giveUp: true, code: 'NEWEST', detail };
     return {
       giveUp: false,
@@ -496,12 +496,11 @@ async function surplusVerdict(app, locations, localSocketAddr, deps) {
   //
   // Silence, a timeout, a refusal, "not running": all mean this node does
   // nothing. The rule can only ever fail towards no trim, never towards two.
-  if (index === 1 && writer && liveness) {
-    const { folderId } = writerComp;
+  if (index === 1 && writers.length && liveness) {
     const newestState = await peerComponent.peerComponentState(ordered[0].ip, {
-      appIds: [...new Set([writer, folderId])],
-      folderIds: [folderId],
-      identifier: writer,
+      appIds: [...new Set(writers.flatMap((each) => [each.identifier, each.folderId]))],
+      folderIds: writers.map((each) => each.folderId),
+      identifier: writers[0].identifier,
       appName: app.name,
       liveness,
       label: 'the newest copy',
@@ -860,7 +859,7 @@ module.exports = {
   clearRefusals,
   isStandingDown,
   forgetStandDowns,
-  checkAndGiveUpAnApp, surplusVerdict, evacuationVerdict, writerComponent,
+  checkAndGiveUpAnApp, surplusVerdict, evacuationVerdict, writerComponents,
   isComponentRunningLocally, departingDevices, answeringSyncedPeer, copyHoldsNothing, removalSafety, GiveUpReason,
   repairIfStrandedOnRefusal,
 };

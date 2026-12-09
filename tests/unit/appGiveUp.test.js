@@ -906,6 +906,31 @@ describe('appGiveUp - handing an app back', () => {
       expect(verdict.code).to.equal('NEWEST_HOLDS_WRITER');
     });
 
+    // A primary runs every g: component of its app; an owner can stop one of them
+    // alone, and the copy still writes through the others.
+    const withWriters = (identifiers) => sinon.stub(appEvacuationSafety, 'syncedComponents')
+      .returns(identifiers.map((identifier) => ({ activeStandby: true, identifier, folderId: `flux${identifier}` })));
+
+    it('the newest copy STAYS when it runs any g: component of the app', async () => {
+      withWriters(['db_gapp', 'web_gapp']);
+      const verdict = await appGiveUp.surplusVerdict(
+        app, twoCopies, NEWEST, { runningLocally: async (id) => id === 'web_gapp' },
+      );
+      expect(verdict.giveUp).to.equal(false);
+      expect(verdict.code).to.equal('NEWEST_HOLDS_WRITER');
+    });
+
+    it('the next copy asks the newest about every g: component of the app', async () => {
+      withWriters(['db_gapp', 'web_gapp']);
+      const probe = sinon.stub(peerComponent, 'peerComponentState').resolves(peerComponent.PeerComponent.RUNNING);
+
+      await appGiveUp.surplusVerdict(app, twoCopies, OLDEST, { runningLocally: async () => false, liveness: {} });
+
+      const { appIds, folderIds } = probe.firstCall.args[1];
+      expect(appIds).to.include.members(['db_gapp', 'web_gapp', 'fluxdb_gapp', 'fluxweb_gapp']);
+      expect(folderIds).to.have.members(['fluxdb_gapp', 'fluxweb_gapp']);
+    });
+
     it('the next copy trims instead, but only on a confirmed writer', async () => {
       withWriter('web_gapp');
       sinon.stub(peerComponent, 'peerComponentState').resolves(peerComponent.PeerComponent.RUNNING);
