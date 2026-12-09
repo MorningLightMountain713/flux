@@ -10,7 +10,8 @@
  * is invisible to it only if every name it stored keeps reaching the same
  * member. Then `db` is renamed `database`:
  *   - the nodes recreate their member one at a time (named replicas roll by the
- *     adoption step), and every write the clients make meanwhile succeeds;
+ *     adoption step), each then restarting the app, its client among it, and
+ *     every write the clients make meanwhile succeeds;
  *   - the cluster keeps the peers it stored, by the names it stored them, and
  *     the data it held;
  *   - a client connecting by the old names reaches every member;
@@ -126,7 +127,7 @@ describe('an etcd cluster through a component rename', function () {
     return found;
   }
 
-  // The client's record on a node: [{at: epoch seconds, ok: boolean, n}].
+  // The client's record on a node: [{at: epoch seconds the write began, ok: boolean, n}].
   async function probeLog(index) {
     const r = await inComponent(index, 'client', '/bin/busybox cat /data/probe.log');
     return r.out.split('\n').filter(Boolean).map((line) => {
@@ -194,6 +195,9 @@ describe('an etcd cluster through a component rename', function () {
       // eslint-disable-next-line no-await-in-loop
       const feed = await execInContainer(container, 'cat /var/lib/flux-mesh/resolver/membership.json').catch(() => null);
       console.log(`--- node ${index} membership.json ---\n${feed?.stdout ?? '(none)'}`);
+      // eslint-disable-next-line no-await-in-loop
+      const errors = await inComponent(index, 'client', '/bin/busybox cat /data/errors.log').catch(() => null);
+      console.log(`--- node ${index} client errors.log ---\n${errors?.out || '(none)'}`);
       // eslint-disable-next-line no-restricted-syntax
       for (const component of ['db', 'database', 'client']) {
         // eslint-disable-next-line no-await-in-loop
@@ -256,9 +260,11 @@ describe('an etcd cluster through a component rename', function () {
     await waitFor(() => healthy(0, 'database', byFormedNames), {
       timeout: CONVERGE_MS, interval: 5000, label: 'every member answers by the name it formed under',
     });
-    // The window closes after the last member has rejoined and the clients have
-    // written through it.
-    await new Promise((resolve) => { setTimeout(resolve, 20000); });
+    // The window closes once every client has written through the rejoined cluster.
+    const rejoined = Math.floor(Date.now() / 1000) + 1;
+    await waitFor(async () => (await Promise.all([0, 1, 2].map(probeLog))).every((log) => log.some((e) => e.ok && e.at >= rejoined)), {
+      timeout: 120000, interval: 2000, label: 'every client writes through the rejoined cluster',
+    });
     const to = Math.floor(Date.now() / 1000);
 
     // eslint-disable-next-line no-restricted-syntax
