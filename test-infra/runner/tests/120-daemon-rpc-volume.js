@@ -12,6 +12,7 @@ import {
   waitForDaemonReady, waitForListAnchored, waitForSubscriptionMode, waitFor,
 } from '../framework/wait.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
+import { waitForCapabilityState } from '../framework/capability-state.js';
 
 const subnet = getSubnetConfig();
 
@@ -34,6 +35,9 @@ describe('Daemon RPC: nothing is cached', function () {
     [client] = env.clients;
     nodeIp = subnet.nodeIp(1);
     await waitForDaemonReady(client);
+    // Until the explorer is synced it reads the fluxnode address record's blocks from
+    // the daemon, and those requests would count below.
+    await waitForCapabilityState(client, 'explorerSynced', 'up', { timeout: 120000 });
     // createfluxnodekey is operator-only and returns before it reaches the daemon
     // without this, which counts as zero wire calls and reads exactly like a cache hit.
     adminAuth = await authenticate(client.url, nodeKey(1));
