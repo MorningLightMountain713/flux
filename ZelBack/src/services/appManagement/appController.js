@@ -197,6 +197,8 @@ const NOT_RUNNING_REASONS = {
   awaitingController: 'waiting for the election',
   startAwaitsElection: 'waiting for the election',
   controllerDesired: 'the election has not made this node the writer',
+  peerHoldsGrant: 'the election has not made this node the writer',
+  grantNotHeld: 'waiting for the election',
   awaitingAppDependency: 'waiting for an app it depends on',
   boundToDependencyDown: 'the component it is bound to is not running',
   condemned: 'it is being removed from this node',

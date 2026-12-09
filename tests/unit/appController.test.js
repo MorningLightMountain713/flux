@@ -269,6 +269,22 @@ describe('appController tests', () => {
       sinon.assert.notCalled(requestOperatorStart);
     });
 
+    it('says the grant plane\'s election holds a standby, as each node\'s own does', async () => {
+      const ids = await identifiersOf(await electedApp('twin'));
+      runningOnly(ids.cache);
+      const verdict = sinon.stub(appReconciler, 'desiredRunState');
+
+      verdict.resolves({ desired: false, reason: 'peerHoldsGrant' });
+      const elsewhere = res();
+      await appController.appStart(req('twin'), elsewhere);
+      expect(elsewhere.json.firstCall.args[0].data).to.equal('Application twin will be started: the election has not made this node the writer');
+
+      verdict.resolves({ desired: false, reason: 'grantNotHeld' });
+      const pending = res();
+      await appController.appStart(req('twin'), pending);
+      expect(pending.json.firstCall.args[0].data).to.equal('Application twin will be started: waiting for the election');
+    });
+
     it('says a start waits on the election', async () => {
       const ids = await identifiersOf(await electedApp('twin'));
       runningOnly(ids.cache);
