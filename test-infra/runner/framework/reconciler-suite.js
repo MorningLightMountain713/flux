@@ -282,9 +282,16 @@ async function waitForListedAt(env, appName, indices, online) {
  * @returns {Promise<() => Promise<void>>} the release
  */
 export async function holdPlacement(env, app) {
+  placementHeld.add(app.spec.name);
   await holdSpawnerExcept(env, app.spec.name, []);
-  return () => releaseSpawnerHolds(env, app.spec.name);
+  return async () => {
+    placementHeld.delete(app.spec.name);
+    await releaseSpawnerHolds(env, app.spec.name);
+  };
 }
+
+// The apps a holdPlacement holds; installOnNodes leaves their holds to it.
+const placementHeld = new Set();
 
 // TARGETED deployment: install a pre-built app on exactly the given node indices
 // via each node's installapplocally endpoint (real install: pull + create + start
@@ -296,8 +303,17 @@ export async function installOnNodes(env, app, indices, { timeout = 120000 } = {
   // messages. hashSync:complete is published when that rebuild is done;
   // boot:settled says nothing about it.
   await Promise.all(indices.map((i) => waitForHashSyncComplete(env.clients[i])));
-  await deliverApp(env, app, indices);
-  return installSeededOnNodes(env, app, indices, { timeout });
+  // Every node is handed the app, and until the nodes named hold it the app is
+  // short of instances: every other node's spawner is held off it meanwhile, so
+  // none fills a seat meant for them. The fleet places any instances left after.
+  const holding = !placementHeld.has(app.spec.name);
+  if (holding) await holdSpawnerExcept(env, app.spec.name, indices);
+  try {
+    await deliverApp(env, app, indices);
+    return await installSeededOnNodes(env, app, indices, { timeout });
+  } finally {
+    if (holding) await releaseSpawnerHolds(env, app.spec.name);
+  }
 }
 
 // installOnNodes for an app whose chain records the nodes already hold: an app
