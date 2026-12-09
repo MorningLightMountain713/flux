@@ -10,7 +10,10 @@ import { execInContainer } from './container.js';
 // false). A volume a suite has put data on itself is left as it is.
 //
 // A volume is written only at the moments a sync would write it: when a declaration
-// changes, and when FluxOS builds the volume (app:installed, a hard component redeploy).
+// changes, when FluxOS builds the volume (app:installed, a hard component redeploy),
+// and when FluxOS configures the volume's folder (a syncthing pass that wrote it) -
+// the folder may be configured after the install is announced, and until then the
+// keeper has no directory for it.
 // A restore empties a volume for the owner's archive, not for a sync, so nothing
 // here writes into it. A node whose event stream opens or reports a gap may have
 // missed one of those moments, and is brought to every declaration at once.
@@ -78,6 +81,23 @@ function script(entries, sweep) {
 }
 
 /**
+ * Which folders one of a node's events puts the declared bytes in, as a `pick` for
+ * apply; null when the event writes none.
+ * @param {string} event
+ * @param {object} data
+ * @returns {((folder: string, dir: string) => boolean)|null}
+ */
+export function pickFor(event, data) {
+  if (event === 'app:installed') return (folder) => belongsTo(folder, data?.name);
+  if (event === 'app:componentRedeployed') return data?.hard ? (folder, dir) => dir.endsWith(`/${data.identifier}`) : null;
+  if (event === 'syncthing:passComplete') {
+    const wrote = new Set(Array.isArray(data?.wrote) ? data.wrote : []);
+    return wrote.size ? (folder) => wrote.has(folder) : null;
+  }
+  return null;
+}
+
+/**
  * Keeps every node's volumes holding what the syncthing stub reports they hold in
  * sync, until stopped.
  * @param {object} env The test environment; each of its clients is watched from the
@@ -116,10 +136,10 @@ export function startSyncedDataKeeper(env) {
     unsubscribes.push(
       client.subscribe('stream:open', everything),
       client.subscribe('stream:gap', everything),
-      client.subscribe('app:installed', ({ data }) => { apply(client, (folder) => belongsTo(folder, data.name)); }),
-      client.subscribe('app:componentRedeployed', ({ data }) => {
-        if (data.hard) apply(client, (folder, dir) => dir.endsWith(`/${data.identifier}`));
-      }),
+      ...['app:installed', 'app:componentRedeployed', 'syncthing:passComplete'].map((event) => client.subscribe(event, ({ data }) => {
+        const pick = pickFor(event, data);
+        if (pick) apply(client, pick);
+      })),
     );
     everything();
   };

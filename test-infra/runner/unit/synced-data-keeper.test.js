@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { folderDirectories } from '../framework/synced-data-keeper.js';
+import { folderDirectories, pickFor } from '../framework/synced-data-keeper.js';
 
 const state = {
   nodes: [
@@ -39,5 +39,26 @@ describe('folderDirectories', () => {
   it('holds nothing for a node or a state it cannot read', () => {
     assert.equal(folderDirectories(null, '10.0.0.1').size, 0);
     assert.equal(folderDirectories(state, '10.0.0.9').size, 0);
+  });
+});
+
+describe('pickFor', () => {
+  it('writes the folders a syncthing pass configured, and only those', () => {
+    const pick = pickFor('syncthing:passComplete', { wrote: ['fluxweb_app', 'fluxdb_app'] });
+    assert.equal(pick('fluxweb_app', '/d'), true);
+    assert.equal(pick('fluxother_app', '/d'), false);
+  });
+  it('writes nothing for a pass that configured no folder', () => {
+    assert.equal(pickFor('syncthing:passComplete', { wrote: [] }), null);
+  });
+  it('writes every folder of an installed app', () => {
+    const pick = pickFor('app:installed', { name: 'app' });
+    assert.equal(pick('fluxapp', '/d'), true);
+    assert.equal(pick('fluxweb_app', '/d'), true);
+    assert.equal(pick('fluxweb_other', '/d'), false);
+  });
+  it('writes a hard redeploy\'s component only', () => {
+    assert.equal(pickFor('app:componentRedeployed', { hard: false, identifier: 'web_x' }), null);
+    assert.equal(pickFor('app:componentRedeployed', { hard: true, identifier: 'web_x' })('fluxweb_x', '/m/web_x'), true);
   });
 });
