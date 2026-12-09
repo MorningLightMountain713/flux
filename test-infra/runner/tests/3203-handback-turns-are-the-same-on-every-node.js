@@ -335,11 +335,13 @@ describe('handback turns are the same on every node', function () {
     const one = env.clients[TARGET - 1];
     await seedAndEvacuate(env, 'lapseapp', [TARGET]);
     const now = Date.now();
-    // Its newest announcement, and one that lapses a turn after its departure gap could end.
-    await dbClient(TARGET).updateAppStateEvents(
+    // Its newest announcement, standing when its next pass reads it and lapsing within
+    // that pass's turn: a pass comes every PASS_MS, inside one turn.
+    const rewritten = await dbClient(TARGET).updateAppStateEvents(
       { type: 'apprunning', dedupKey: 'v2', ip: `${subnet.nodeIp(TARGET)}:16127` },
-      { broadcastedAt: new Date(now + 3600000), expireAt: new Date(now + RESIDENTIAL_PACING.residentialEvacuationIntervalMs + TURN_MS) },
+      { broadcastedAt: new Date(now + 3600000), expireAt: new Date(now + TURN_MS) },
     );
+    expect(rewritten.modifiedCount, 'the holder\'s announcements rewritten').to.be.above(0);
     const anchor = one.getLastEventId();
     const lapsing = () => eventsOf(one, 'giveUp:considered',
       (d) => d.appName === 'lapseapp' && d.code === 'ANNOUNCEMENT_LAPSING', anchor);
