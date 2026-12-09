@@ -1,6 +1,8 @@
 'use strict';
 
 const { expect } = require('chai');
+const proxyquire = require('proxyquire');
+const specLibrary = require('../../ZelBack/src/services/utils/specLibrary');
 
 const { validateSubmissionSpec, validatePrivateSubmission, getSpec } = require('../../ZelBack/src/services/utils/specLibs');
 
@@ -172,6 +174,14 @@ describe('specLibs — how a spec validation failure reaches the caller', () => 
         });
       });
     }
+
+    it('refuses v9 at every height on a chain the library gives v9 no height on', async () => {
+      const nodeChain = proxyquire('../../ZelBack/src/services/utils/nodeChain', {
+        './specLibrary': { loaded: () => ({ ...specLibrary.loaded(), V9_ACTIVATION: { heightOn: () => null } }) },
+      });
+      const unscheduled = proxyquire('../../ZelBack/src/services/utils/specLibs', { './nodeChain': nodeChain });
+      expect(() => unscheduled.assertVersionActivated(9, 5_000_000)).to.throw(/version: 9/);
+    });
   });
 
   // The height reaches the class. A legacy version gates some of its rules by

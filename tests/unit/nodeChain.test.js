@@ -45,6 +45,14 @@ describe('the chain this node runs on', () => {
       const main = withDaemon({ chain: 'main', harnessV9ActivationHeight: 2_000_000 });
       expect(() => main.nodeChain()).to.throw(/follows its own rule heights/);
     });
+
+    it('is unscheduled on a chain the library gives v9 no height on, and the version table has no v9 entry', () => {
+      const unscheduled = proxyquire('../../ZelBack/src/services/utils/nodeChain', {
+        './specLibrary': { loaded: () => ({ ...specLibrary.loaded(), V9_ACTIVATION: { heightOn: () => null } }) },
+      });
+      expect(unscheduled.v9ActivationHeight()).to.equal(null);
+      expect(unscheduled.specActivationHeights()).to.deep.equal({ ...config.get('fluxapps.appSpecsEnforcementHeights') });
+    });
   });
 
   describe('the height the grant plane starts at', () => {

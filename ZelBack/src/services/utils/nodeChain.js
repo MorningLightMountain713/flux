@@ -47,8 +47,9 @@ function nodeChain() {
 }
 
 /**
- * The height every v9 rule starts at on this node's chain.
- * @returns {number}
+ * The height every v9 rule starts at on this node's chain, or null while v9 is
+ * not scheduled there.
+ * @returns {?number}
  */
 function v9ActivationHeight() {
   return loaded().V9_ACTIVATION.heightOn(nodeChain());
@@ -64,11 +65,14 @@ function quorumGrantActivationHeight() {
 }
 
 /**
- * The height each spec version is accepted from on this node's chain.
+ * The height each spec version is accepted from on this node's chain. A version
+ * with no entry is not accepted at any height.
  * @returns {Object<number, number>}
  */
 function specActivationHeights() {
-  return { ...config.get('fluxapps.appSpecsEnforcementHeights'), 9: v9ActivationHeight() };
+  const v9Height = v9ActivationHeight();
+  const legacy = config.get('fluxapps.appSpecsEnforcementHeights');
+  return v9Height === null ? { ...legacy } : { ...legacy, 9: v9Height };
 }
 
 module.exports = {
