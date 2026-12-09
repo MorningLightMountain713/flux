@@ -199,7 +199,10 @@ export function nodeClient(nodeNum) {
       }, timeout);
 
       connectedAtId = highestSeenId;
-      eventSource = new EventSource(`${url}/flux/eventstream`, { fetch: fetchWithConnectTimeout });
+      // An event already queued on a stream is still delivered after the stream
+      // is closed; only the client's current stream may record one.
+      const source = new EventSource(`${url}/flux/eventstream`, { fetch: fetchWithConnectTimeout });
+      eventSource = source;
 
       eventSource.onopen = () => {
         clearTimeout(timer);
@@ -219,6 +222,7 @@ export function nodeClient(nodeNum) {
       // cause - otherwise each one runs out its own budget waiting for an event
       // that already came and went, and reports as a product bug.
       eventSource.addEventListener('stream:gap', (e) => {
+        if (eventSource !== source) return;
         let dropped = 'an unknown number of';
         try { ({ dropped } = JSON.parse(e.data)); } catch { /* keep the default */ }
         streamGapError = new Error(
@@ -548,6 +552,7 @@ export function nodeClient(nodeNum) {
         'activeStandby:decided',
       ]) {
         eventSource.addEventListener(name, (e) => {
+          if (eventSource !== source) return;
           const id = parseInt(e.lastEventId, 10) || 0;
           const entry = {
             event: e.type,
