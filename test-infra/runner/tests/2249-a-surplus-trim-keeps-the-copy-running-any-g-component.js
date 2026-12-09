@@ -1,8 +1,9 @@
 // fleet: 4
+// mastership: each
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { crashFluxos, execInContainer, releaseFluxos, requireAppContainerName } from '../framework/container.js';
+import { execInContainer } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
@@ -13,7 +14,7 @@ import {
 } from '../framework/wait.js';
 import { advanceBlock, startTicker, stopTicker } from '../framework/daemon-control.js';
 import {
-  isDaemonUp, isFolderSynced, getFolderConfig, stopDaemon, startDaemon,
+  isDaemonUp, isFolderSynced, getFolderConfig,
 } from '../framework/syncthing-real.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -21,6 +22,7 @@ import { gComponent, watchGComponents } from '../framework/g-components.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { NotPresentError } from '../framework/errors.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
+import { movePrimary } from '../framework/primary-move.js';
 
 // Trimming a surplus copy of an app with two single-writer (g:) components, when
 // the copy the surplus rule picks - the newest - is the app's primary, running its
@@ -32,9 +34,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // stays while it runs ANY of them, and the next copy trims instead, on the
 // newest's own word that it holds the app (suite 96).
 //
-// THE SHAPE: the first holder places and seeds the app, the second takes it over
-// when the first dies, and the first comes back as a standby - so the primary is
-// the newest copy. A stub peer then announces the app, backdated so it is the most
+// THE SHAPE: the first holder places and seeds the app, and the fleet's election
+// moves the primary to the second while the first stays on as its standby - so the
+// primary is the newest copy. A stub peer then announces the app, backdated so it is the most
 // senior holder: three holders against an instance count of two.
 
 const APP_UID = 1000;
@@ -122,16 +124,9 @@ describe('a surplus trim keeps the copy running any g: component', function () {
       timeout: 300000, interval: 3000, label: `the second holder has the first holder's ${name} data`,
     })));
 
-    // The first holder dies whole, the second takes the app over, and the first
-    // comes back as its standby.
-    await crashFluxos(client(OLDER).container, { hold: true });
-    await Promise.all(COMPONENTS.map((name) => requireAppContainerName(client(OLDER).container, appName, name).then((name) => execInContainer(client(OLDER).container, `docker kill ${name}`))));
-    await stopDaemon(client(OLDER));
-    await waitHolding(async () => (await oneHolderAtMost())[NEWEST].length === COMPONENTS.length, {
-      timeout: 300000, interval: 3000, label: 'the second holder runs every g: component',
+    await movePrimary(env, {
+      appName, from: OLDER, to: NEWEST, components: COMPONENTS, runs: oneHolderAtMost,
     });
-    await startDaemon(client(OLDER), { paused: true });
-    await releaseFluxos(client(OLDER).container);
     await waitHolding(async () => {
       await oneHolderAtMost();
       return (await folderTypes(OLDER)).every((type) => type === 'receiveonly');
