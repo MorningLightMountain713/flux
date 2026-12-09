@@ -80,6 +80,11 @@ describe('an owner stop and start everywhere keeps the primary', function () {
     .filter((e) => e.id > from && e.event === 'masterSlave:operatorStartSettled' && e.data?.identifier === identifier)
     .map((e) => e.data.outcome);
   const marks = () => Object.fromEntries(HOLDERS.map((i) => [i, client(i).getLastEventId()]));
+  // Why a standby leaves the start to the primary: each node's own election asks its
+  // peers, the grant plane reads the grant.
+  const standsAside = () => (env.mastership === 'grant'
+    ? `the grant names ${client(PRIMARY).ip} its primary`
+    : 'a peer holds it');
   const evaluated = (nodes) => Promise.all(nodes.map((i) => electionDecisionCount(client(i), identifier, 'evaluated')));
 
   // Nothing runs the app, asserted on every poll, until each of `nodes` has run
@@ -197,16 +202,20 @@ describe('an owner stop and start everywhere keeps the primary', function () {
     await nothingRunsThroughPasses(STANDBYS, 'stopped everywhere');
 
     const from = marks();
+    // Each node's own election resumes the app from the primary's stop lock; the grant
+    // plane starts it where the grant names.
     const resumed = await electionDecisionCount(client(PRIMARY), identifier, 'primaryResumed');
     await globally('appstart', PRIMARY);
     await runsAgainOn(PRIMARY, 'started everywhere');
 
-    expect(await electionDecisionCount(client(PRIMARY), identifier, 'primaryResumed'), 'the primary resumed it').to.be.above(resumed);
+    if (env.mastership !== 'grant') {
+      expect(await electionDecisionCount(client(PRIMARY), identifier, 'primaryResumed'), 'the primary resumed it').to.be.above(resumed);
+    }
     await waitFor(async () => STANDBYS.every((i) => settled(i, from[i]).length > 0), {
       timeout: 180000, interval: 2000, label: 'every standby\'s election decided the start',
     });
     expect(settled(PRIMARY, from[PRIMARY]), 'what the primary decided').to.deep.equal(['it starts here']);
-    STANDBYS.forEach((i) => expect(settled(i, from[i]), `what node ${i} decided`).to.deep.equal(['a peer holds it']));
+    STANDBYS.forEach((i) => expect(settled(i, from[i]), `what node ${i} decided`).to.deep.equal([standsAside()]));
   });
 
   it('brings it back on its primary after a second stop everywhere, given while nothing ran', async function () {
@@ -228,7 +237,7 @@ describe('an owner stop and start everywhere keeps the primary', function () {
     await waitFor(async () => settled(FIRST, from[FIRST]).length > 0, {
       timeout: 180000, interval: 2000, label: 'the standby\'s election decided its start',
     });
-    expect(settled(FIRST, from[FIRST]), 'what the standby decided').to.deep.equal(['a peer holds it']);
+    expect(settled(FIRST, from[FIRST]), 'what the standby decided').to.deep.equal([standsAside()]);
     await nothingRunsThroughPasses(STANDBYS, 'started on one standby');
 
     await globally('appstart', PRIMARY);
@@ -255,7 +264,7 @@ describe('an owner stop and start everywhere keeps the primary', function () {
       await waitFor(async () => STANDBYS.every((i) => settled(i, from[i]).length > 0), {
         timeout: 300000, interval: 2000, label: 'every standby\'s election decided the start once the primary was back',
       });
-      STANDBYS.forEach((i) => expect(settled(i, from[i]), `what node ${i} decided`).to.deep.equal(['a peer holds it']));
+      STANDBYS.forEach((i) => expect(settled(i, from[i]), `what node ${i} decided`).to.deep.equal([standsAside()]));
       await nothingRunsThroughPasses(HOLDERS, 'the primary back, without the start');
     } finally {
       if (!released) await releaseFluxos(client(PRIMARY).container).catch(() => {});
