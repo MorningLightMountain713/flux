@@ -85,7 +85,7 @@ describe('a primary dropped from the node list hands its app over', function () 
 
     await resetFdm();
     await pushImage(appName, 'v1');
-    const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby' });
+    const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby', instances: 2 });
     identifier = componentIdentifier(app);
 
     await electMaster(appName, env.clients[B].ip);

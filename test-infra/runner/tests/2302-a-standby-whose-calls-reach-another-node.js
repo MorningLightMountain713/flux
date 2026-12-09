@@ -118,7 +118,7 @@ describe('a standby whose calls to its primary reach another node', function () 
 
     await resetFdm();
     await pushImage(appName, 'v1');
-    const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby' });
+    const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby', instances: 2 });
     identifier = componentIdentifier(app);
 
     // The primary first, holding the world.

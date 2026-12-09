@@ -89,7 +89,7 @@ describe('a verified peer whose calls are redirected between the question and th
 
     await resetFdm();
     await pushImage(appName, 'v1');
-    const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby' });
+    const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby', instances: 2 });
     identifier = componentIdentifier(app);
 
     await electMaster(appName, env.clients[B].ip);
