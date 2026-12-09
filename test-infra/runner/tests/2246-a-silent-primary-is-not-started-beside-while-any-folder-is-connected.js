@@ -129,7 +129,7 @@ describe('a silent primary is not started beside while any of its folders is con
       await stopDaemon(client(PRIMARY));
 
       await waitHolding(async () => (await oneHolderAtMost())[STANDBY].length === COMPONENTS.length, {
-        timeout: 300000, interval: 3000, label: 'the standby runs every g: component',
+        timeout: 300000, interval: 3000, label: 'the standby runs every activeStandby component',
       });
       if (!UNDER_GRANT_PLANE) expect(await silenceVerdicts('gone') - gone, 'passes that read the primary as gone').to.be.above(0);
       await waitFor(async () => (await Promise.all(COMPONENTS.map(async (name) => (await getFolderConfig(client(STANDBY), folderOf(name)))?.type)))

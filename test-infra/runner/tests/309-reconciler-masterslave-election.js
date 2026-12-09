@@ -126,7 +126,7 @@ describe('reconciler enforces masterSlave g: election', function () {
       }
     });
 
-    it('does not resurrect an operator-stopped g: component', async function () {
+    it('does not resurrect an operator-stopped activeStandby component', async function () {
       this.timeout(90000);
       const b = env.clients[holders[1]]; // currently the elected primary, running
 
