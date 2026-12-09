@@ -54,6 +54,14 @@ describe('coupled harness knobs track production', () => {
       .to.throw(/dies before its grace ends/);
   });
 
+  it('derives the shortest location lifetime whose row stands past the grace', () => {
+    const peers = { wsPingIntervalMs: 8500, wsMaxMissedPongs: 3 };
+    const ttlS = knobs.locationTtlOutlivingGraceS(105, knobs.peerDeathMs(peers));
+    expect(() => knobs.assertRowOutlivesGrace({ locationTtlS: ttlS, nodeDownGraceS: 105 }, peers)).to.not.throw();
+    expect(() => knobs.assertRowOutlivesGrace({ locationTtlS: ttlS - 1, nodeDownGraceS: 105 }, peers))
+      .to.throw(/dies before its grace ends/);
+  });
+
   it('gives a partitioning suite production\'s miss count, not the compressed one', () => {
     const { peers } = productionConfig();
 

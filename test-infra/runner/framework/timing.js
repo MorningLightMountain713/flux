@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { loadSharedConfig, locationTtlOutlivingGraceS, peerDeathMs } from './coupled-knobs.js';
 
 // The harness's coupled cadences, derived once instead of restated per suite.
 //
@@ -143,6 +144,13 @@ export function deriveTiming(timing, { initialHeight }) {
       admissionTimeoutMs: admission,
       admissionHoldMs: Math.max(admissionHoldMs, Math.ceil((admission * admissionHoldMs) / admissionTimeoutMs)),
     };
+    // A slower peer death delays the jurors' notice of a dropped node, so the row
+    // a certificate negates has to stand that much longer past the grace.
+    const shared = loadSharedConfig().fluxapps;
+    overrides.fluxapps.locationTtlS = Math.max(
+      shared.locationTtlS,
+      locationTtlOutlivingGraceS(shared.nodeDownGraceS, peerDeathMs(overrides.peers)),
+    );
   }
 
   if (partitions) {

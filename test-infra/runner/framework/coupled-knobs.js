@@ -194,6 +194,20 @@ export function announceMs(locationTtlS) {
 }
 
 /**
+ * The shortest location lifetime whose row stands past the node-down grace plus a
+ * peer death: the floor assertRowOutlivesGrace holds a fleet to.
+ * @param {number} nodeDownGraceS the fleet's node-down grace
+ * @param {number} peerDeath the fleet's peerDeathMs
+ * @returns {number} seconds
+ */
+export function locationTtlOutlivingGraceS(nodeDownGraceS, peerDeath) {
+  const neededMs = nodeDownGraceS * 1000 + peerDeath;
+  let ttlS = Math.ceil(neededMs / 1000);
+  while (ttlS * 1000 - announceMs(ttlS) < neededMs) ttlS += 1;
+  return ttlS;
+}
+
+/**
  * The row a certificate negates must outlive the grace. A node that goes dark
  * announced last up to one announce interval before its drop, its jurors notice
  * the drop one peer death later, and the row has to stand when that grace

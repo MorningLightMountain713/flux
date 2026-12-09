@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 import {
   confirmationOffsetBlocks, wireRttMs, deriveTiming, validateTiming,
 } from '../framework/timing.js';
+import { assertRowOutlivesGrace, loadSharedConfig } from '../framework/coupled-knobs.js';
 
 const { DEFAULT_INITIAL_HEIGHT } = createRequire(import.meta.url)('../framework/chain-start.cjs');
 
@@ -87,7 +88,17 @@ describe('framework timing derivation', () => {
 
     it('keeps production\'s admission window for a wire it already covers', () => {
       const { fluxapps } = deriveTiming({ wireLatency: { delay: '80ms 20ms' } }, CTX).overrides;
-      assert.deepEqual(fluxapps, { admissionTimeoutMs: 10000, admissionHoldMs: 25000 });
+      const { admissionTimeoutMs, admissionHoldMs } = fluxapps;
+      assert.deepEqual({ admissionTimeoutMs, admissionHoldMs }, { admissionTimeoutMs: 10000, admissionHoldMs: 25000 });
+    });
+
+    it('stands a certified node\'s row past the grace plus the wire\'s peer death', () => {
+      const { fluxapps: shared } = loadSharedConfig();
+      for (const delay of ['80ms 20ms', '4000ms 200ms']) {
+        const { overrides } = deriveTiming({ wireLatency: { delay } }, CTX);
+        assert.doesNotThrow(() => assertRowOutlivesGrace({ ...shared, ...overrides.fluxapps }, overrides.peers), delay);
+        assert.ok(overrides.fluxapps.locationTtlS >= shared.locationTtlS, `${delay} keeps at least the shared lifetime`);
+      }
     });
 
     it('compresses the budget for a partitioning suite instead of raising it', () => {

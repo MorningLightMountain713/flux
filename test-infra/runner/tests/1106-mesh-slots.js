@@ -53,7 +53,6 @@ const { gateway: GATEWAY } = getSubnetConfig();
 // mass-departure guard, and the refresh is ignored.)
 //
 const RESOLVER_ADDR = '169.254.43.53';
-const LOCATION_TTL_S = 150;
 
 describe('mesh ordinals — granted identity, replacement inheritance', function () {
   let env;
@@ -149,9 +148,6 @@ describe('mesh ordinals — granted identity, replacement inheritance', function
           quorumGrantAskTimeoutMs: 3000,
           minOutgoing: 1,
           minIncoming: 1,
-          // The lifecycle phase rides row expiry, so the TTL comes down from
-          // its production value (125 min) to suite scale.
-          locationTtlS: LOCATION_TTL_S,
           peerNotifyIntervalMs: 20000,
         },
       },
