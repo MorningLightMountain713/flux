@@ -47,6 +47,7 @@ export async function confirmTwoUpdatesInOneBlock(env, name) {
   }, { timeout: 60000, interval: 2000, label: 'both updates held by every node' });
 
   // Position 0: the update signed last. Position 1: the update signed first.
+  const marks = env.clients.map((c) => c.getLastEventId());
   await queueAppTx(signedLast.hash);
   await queueAppTx(signedFirst.hash);
   await advanceBlock();
@@ -61,6 +62,14 @@ export async function confirmTwoUpdatesInOneBlock(env, name) {
     const all = await Promise.all(env.clients.flatMap((c) => [promoted(c, signedFirst.hash), promoted(c, signedLast.hash)]));
     return all.every(Boolean);
   }, { timeout: 180000, interval: 3000, label: 'both updates promoted on every node' });
+  // A node decides the app's spec from its promoted messages after promoting them;
+  // whichever it decided, it has stored it.
+  await Promise.all(env.clients.map((c, i) => c.waitForEvent(
+    'app:specStored',
+    (d) => d.name === name && (d.hash === signedFirst.hash || d.hash === signedLast.hash),
+    180000,
+    { afterId: marks[i] },
+  )));
 
   return { standing: signedFirst, superseded: signedLast };
 }
