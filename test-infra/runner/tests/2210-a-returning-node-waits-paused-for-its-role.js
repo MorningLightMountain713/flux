@@ -1,3 +1,4 @@
+// mastership: each
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
 import {
   describe, it, before, after, beforeEach, afterEach,
