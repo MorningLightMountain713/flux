@@ -40,6 +40,8 @@ const NOBODY = 4;
 
 describe('single-writer apps of different owners on shared holders', function () {
   let env;
+  // The standby A failed over to (the moves-only-A test).
+  let taker;
   dumpLogsOnFailure(() => env);
 
   const stamp = Date.now();
@@ -318,7 +320,7 @@ describe('single-writer apps of different owners on shared holders', function ()
     await othersStill(A, before, from, NODES);
   });
 
-  it('moves only A when A\'s primary is lost, to its senior standby, while that node\'s other app stays put', async function () {
+  it('moves only A when A\'s primary is lost, to one of its standbys, while that node\'s other app stays put', async function () {
     this.timeout(900000);
     const before = await placements();
     const from = lastIds();
@@ -336,11 +338,19 @@ describe('single-writer apps of different owners on shared holders', function ()
         const [running] = await oneWriterEach();
         return running.length === 1;
       }, { timeout: 480000, interval: 3000, label: 'A runs again after its primary is lost' });
-      expect(await runners(A), `A moved to its senior standby, not past it to node ${junior} (which runs B)`).to.deep.equal([senior]);
-      await waitFor(async () => (await folderType(senior, A)) === 'sendreceive', {
+      // Each node's own election hands a lost primary's app to its senior standby; the
+      // grant plane to whichever standby asks first.
+      [taker] = await runners(A);
+      if (env.mastership === 'grant') {
+        expect([senior, junior], 'A moved to one of its standbys').to.include(taker);
+      } else {
+        expect(taker, `A moved to its senior standby, not past it to node ${junior} (which runs B)`).to.equal(senior);
+      }
+      const passedOver = taker === senior ? junior : senior;
+      await waitFor(async () => (await folderType(taker, A)) === 'sendreceive', {
         timeout: 120000, interval: 2000, label: 'A\'s new primary sends',
       });
-      expect(await folderType(junior, A), 'A\'s junior standby still receives').to.equal('receiveonly');
+      expect(await folderType(passedOver, A), 'A\'s other standby still receives').to.equal('receiveonly');
 
       // C's standby on the lost node is not C's business: C runs where it ran.
       for (const app of others(A)) {
@@ -361,17 +371,20 @@ describe('single-writer apps of different owners on shared holders', function ()
     await passesFromNow(C, [lost]);
     expect(await container(lost, A), 'the returned node runs A').to.equal(null);
     expect(await container(lost, C), 'the returned node runs C').to.equal(null);
-    expect(await runners(A)).to.deep.equal([senior]);
+    expect(await runners(A)).to.deep.equal([taker]);
     expect(await placement(C)).to.deep.equal(before.C);
   });
 
-  it('keeps every role on a node whose FluxOS restarts while it is primary for two apps and standby for a third', async function () {
+  it('keeps every role on a node whose FluxOS restarts while it holds all three apps, as primary of some and standby of the rest', async function () {
     this.timeout(600000);
-    // After the failover A and C both run on node 2, which also holds B as a
-    // standby. FluxOS restarts there and the containers do not.
+    // Node 2 holds all three: C's primary, and A's primary too if A failed over to it.
+    // FluxOS restarts there and the containers do not.
     const node = 2;
-    const primaryHere = apps.filter((app) => app === C || app === A);
-    expect(await Promise.all(primaryHere.map(runners)), 'fixture: node 2 runs A and C').to.deep.equal([[node], [node]]);
+    const runs = await Promise.all(apps.map(runners));
+    const primaryHere = apps.filter((app, k) => runs[k].includes(node));
+    const standbyHere = apps.filter((app) => !primaryHere.includes(app));
+    expect(primaryHere, 'fixture: node 2 is C\'s primary').to.include(C);
+    expect(standbyHere, 'fixture: node 2 is B\'s standby').to.include(B);
     const before = await placements();
     const others2 = NODES.filter((i) => i !== node);
     const from = lastIds();
@@ -382,7 +395,10 @@ describe('single-writer apps of different owners on shared holders', function ()
         // eslint-disable-next-line no-await-in-loop
         expect(await folderType(node, app), `node ${node}'s copy of ${app.tag} stopped sending`).to.equal('sendreceive');
       }
-      expect(await folderType(node, B), `node ${node}'s copy of B sends`).to.equal('receiveonly');
+      for (const app of standbyHere) {
+        // eslint-disable-next-line no-await-in-loop
+        expect(await folderType(node, app), `node ${node}'s copy of ${app.tag} sends`).to.equal('receiveonly');
+      }
     };
 
     await crashFluxos(client(node).container, { hold: true });
