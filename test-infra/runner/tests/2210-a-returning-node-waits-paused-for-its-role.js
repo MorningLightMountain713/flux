@@ -14,7 +14,7 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
   bootAndPeer, installOnNodes, holdPlacement,
 } from '../framework/reconciler-suite.js';
-import { waitFor, waitForUp } from '../framework/wait.js';
+import { waitFor, waitForUp, electionDecisionCount } from '../framework/wait.js';
 import {
   isDaemonUp, getFolderConfig, getConfigDevices, getDeviceId, readPath, scanFolder,
   stopDaemon, startDaemon, getDaemonEvents, lastDaemonEventId, syncthingCommandLines, holdsValidVersion,
@@ -313,12 +313,22 @@ describe('a returning node waits paused until its role is decided', function () 
     this.timeout(600000);
     const standbyMark = client(LEGACY).getLastEventId();
     const notCertifiedFrom = await client(LEGACY).getDecisionCount('peer:silenceVerdict', identifier, 'notCertified');
+    const evaluatedFrom = await electionDecisionCount(client(LEGACY), identifier, 'evaluated');
     // The syncthing the next boot starts has no --paused, as on the fleet before
     // the ISO carries it: the pause the shutdown left is all that holds it.
     await shutdownFluxosGracefully(client(ARCANE).container, { hold: true, stopSyncthingAfter: true });
-    await waitFor(async () => await client(LEGACY).getDecisionCount('peer:silenceVerdict', identifier, 'notCertified') > notCertifiedFrom, {
-      timeout: 60000, interval: 2000, label: 'the other holder waiting for the node that shut down',
-    });
+    // The other holder judges the app while the node is down: each node's own
+    // election reads the silence as a node not yet certified down, the grant plane
+    // rests on the term the node still holds.
+    if (env.mastership === 'grant') {
+      await waitFor(async () => await electionDecisionCount(client(LEGACY), identifier, 'evaluated') >= evaluatedFrom + 3, {
+        timeout: 60000, interval: 2000, label: 'the other holder judging the app while the node is down',
+      });
+    } else {
+      await waitFor(async () => await client(LEGACY).getDecisionCount('peer:silenceVerdict', identifier, 'notCertified') > notCertifiedFrom, {
+        timeout: 60000, interval: 2000, label: 'the other holder waiting for the node that shut down',
+      });
+    }
 
     await startDaemon(client(ARCANE), { paused: false });
     expect(await folderIs(ARCANE, { type: 'sendreceive', paused: true }), 'the folder the shutdown paused').to.equal(true);
