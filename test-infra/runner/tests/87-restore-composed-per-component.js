@@ -111,17 +111,17 @@ describe('a restore acts on the components it was asked for, by their own folder
     await Promise.all([compA, compB].map((comp, i) => waitForReconcileActuated(
       env.clients[0], componentIdentifier(app, comp), START_ACTIONS, 90000, { afterId: takenOn[i].id },
     )));
-    // A folder is held paused until its clear is done and resumed by the next
-    // pass. A restore finding it paused leaves that pause to its owner, so each
-    // case starts from folders that pass has resumed.
-    await waitFor(async () => (await Promise.all([compA, compB].map(async (comp) => (await getFolderConfig(nodeIp, folderOf(comp)))?.paused === false)))
-      .every(Boolean), { timeout: 120000, interval: 1000, label: 'both folders resumed after their clear' });
     for (const comp of [compA, compB]) {
       // eslint-disable-next-line no-await-in-loop
       folders.set(comp, await appSyncthingFolderId(env.clients[0], appName, comp));
       // eslint-disable-next-line no-await-in-loop
       dirs.set(comp, await appDataRoot(env.clients[0].container, appName, comp));
     }
+    // A folder is held paused until its clear is done and resumed by the next
+    // pass. A restore finding it paused leaves that pause to its owner, so each
+    // case starts from folders that pass has resumed.
+    await waitFor(async () => (await Promise.all([compA, compB].map(async (comp) => (await getFolderConfig(nodeIp, folderOf(comp)))?.paused === false)))
+      .every(Boolean), { timeout: 120000, interval: 1000, label: 'both folders resumed after their clear' });
     for (const comp of [compA, compB]) {
       // eslint-disable-next-line no-await-in-loop
       const r = await execInContainer(env.clients[0].container,
