@@ -1,10 +1,9 @@
 // fleet: 4
+// mastership: each
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import {
-  componentIdentifier, crashFluxos, execInContainer, releaseFluxos, requireAppContainerName,
-} from '../framework/container.js';
+import { componentIdentifier } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
@@ -12,13 +11,14 @@ import {
 } from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding, electionDecisionCount } from '../framework/wait.js';
 import {
-  isDaemonUp, isFolderSynced, getFolderConfig, stopDaemon, startDaemon,
+  isDaemonUp, isFolderSynced, getFolderConfig,
 } from '../framework/syncthing-real.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { gComponent, watchGComponents } from '../framework/g-components.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
+import { movePrimary } from '../framework/primary-move.js';
 
 // An owner stops and starts an app with two single-writer (g:) components, on real
 // syncthing daemons: the whole app on every node at once, and one component alone
@@ -46,8 +46,9 @@ describe('an owner stop and start keeps every g: component on the primary', func
   // nothing and keeps the discovery ring whole.
   const FIRST = 0;
   const HOLDERS = [0, 1, 2];
-  let PRIMARY;
-  let STANDBYS;
+  // The holder the app is moved to from the first; it ranks below the first.
+  const PRIMARY = 1;
+  const STANDBYS = HOLDERS.filter((i) => i !== PRIMARY);
 
   const client = (i) => env.clients[i];
   const { folderOf, oneHolderAtMost, holdsFor } = watchGComponents(() => env, {
@@ -115,21 +116,17 @@ describe('an owner stop and start keeps every g: component on the primary', func
     }
     await releasePlacement();
 
-    // The first holder dies whole - process, containers and daemon - and another
-    // takes the app over; then it comes back, as a standby still ranked ahead of
-    // the primary.
-    await crashFluxos(client(FIRST).container, { hold: true });
-    await Promise.all(COMPONENTS.map((name) => requireAppContainerName(client(FIRST).container, appName, name).then((name) => execInContainer(client(FIRST).container, `docker kill ${name}`))));
-    await stopDaemon(client(FIRST));
-    await waitHolding(async () => {
-      const running = await oneHolderAtMost();
-      return HOLDERS.some((i) => i !== FIRST && running[i].length === COMPONENTS.length);
-    }, { timeout: 300000, interval: 3000, label: 'another holder runs every g: component' });
-    [PRIMARY] = await runners();
-    STANDBYS = HOLDERS.filter((i) => i !== PRIMARY);
-
-    await startDaemon(client(FIRST));
-    await releaseFluxos(client(FIRST).container);
+    // The fleet's election moves the app to the second holder, and the first stays on
+    // as a standby still ranked ahead of the primary.
+    await movePrimary(env, {
+      appName,
+      from: FIRST,
+      to: PRIMARY,
+      moved: async () => {
+        const running = await oneHolderAtMost();
+        return running[PRIMARY].length === COMPONENTS.length && running[FIRST].length === 0;
+      },
+    });
     await waitHolding(async () => {
       await oneHolderAtMost();
       return (await folderTypes(FIRST)).every((type) => type === 'receiveonly');
