@@ -30,8 +30,8 @@ import { movePrimary } from '../framework/primary-move.js';
 // not on whichever node the election order would pick.
 //
 // The primary is put below index 0 first, so the two are different nodes: the
-// app runs on the first holder, the fleet's election moves it to the second, and
-// the first stays on as a standby still ranked ahead of it.
+// app runs on the first holder, the fleet's election moves it to the second
+// (movePrimary), and the first is back as a standby still ranked ahead of it.
 //
 // Every wait asserts, on every poll, that at most one node runs the app.
 

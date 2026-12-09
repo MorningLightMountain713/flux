@@ -116,7 +116,7 @@ describe('an owner stop and start keeps every g: component on the primary', func
     }
     await releasePlacement();
 
-    // The fleet's election moves the app to the second holder, and the first stays on
+    // The fleet's election moves the app to the second holder, and the first is back
     // as a standby still ranked ahead of the primary.
     await movePrimary(env, {
       appName,

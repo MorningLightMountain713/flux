@@ -34,9 +34,9 @@ import { movePrimary } from '../framework/primary-move.js';
 // stays while it runs ANY of them, and the next copy trims instead, on the
 // newest's own word that it holds the app (suite 96).
 //
-// THE SHAPE: the first holder places and seeds the app, and the fleet's election
-// moves the primary to the second while the first stays on as its standby - so the
-// primary is the newest copy. A stub peer then announces the app, backdated so it is the most
+// THE SHAPE: the first holder places and seeds the app, the fleet's election moves
+// the primary to the second (movePrimary), and the first is back as its standby - so
+// the primary is the newest copy. A stub peer then announces the app, backdated so it is the most
 // senior holder: three holders against an instance count of two.
 
 const APP_UID = 1000;
