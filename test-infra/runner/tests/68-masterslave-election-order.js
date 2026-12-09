@@ -41,6 +41,10 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // install rather than a fleet boot, so they cost a minute each and cannot disturb one
 // another. Scenarios that need their own fleet topology (partition) or a wiped volume
 // live in their own files, where the gate can run them in parallel.
+//
+// Each node's own election only: the election order, the seed's stagger and FDM's
+// named primary are its mechanisms. Under the grant plane the grant names the seed
+// and the writer (12xx).
 
 const subnet = getSubnetConfig();
 

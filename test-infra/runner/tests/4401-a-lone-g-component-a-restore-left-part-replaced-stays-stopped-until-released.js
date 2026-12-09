@@ -1,4 +1,5 @@
 // fleet: 3
+// mastership: each
 /*
  * A g: component with one holder, whose restore stopped part way through, is held:
  * its container stays stopped and its folder never sends, through election passes,
@@ -136,7 +137,7 @@ describe('a lone g: component a restore left part replaced stays stopped until a
     await holdThroughPasses('the held component through election and folder passes');
   });
 
-  it('records no running opinion while FDM names this node the primary', async function () {
+  it('records no running opinion while the election names this node the primary', async function () {
     this.timeout(360000);
     const mark = client().getLastEventId();
     await electMaster(appName, client().ip);
