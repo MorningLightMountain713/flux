@@ -94,10 +94,11 @@ export async function placeSilentPrimaryApp({
   const root = `/mnt/appdata/flux-apps/${identifier}`;
 
   // The two holders are placed one after the other. Until both run, every
-  // other node's spawner sees one instance of two and would place one too;
-  // each is held at its attempt until it sees both.
+  // node's spawner sees one instance of two and would place one too, A's
+  // included while B waits for its election; each is held at its attempt until
+  // it sees both.
   const others = env.clients.map((c, i) => (c && i !== A && i !== B ? i : -1)).filter((i) => i >= 0);
-  await holdSpawnerExcept(env, appName, [A, B]);
+  await holdSpawnerExcept(env, appName, []);
 
   await electMaster(appName, client(B).ip);
   const primaryAfter = client(B).getLastEventId();
@@ -119,7 +120,7 @@ export async function placeSilentPrimaryApp({
   await Promise.all(others.map((i) => waitFor(async () => (await runningAt(i)) >= 2, {
     timeout: 120000, interval: 3000, label: `node ${i} sees both holders run the app`,
   })));
-  await releaseSpawnerHolds(env, appName, others);
+  await releaseSpawnerHolds(env, appName);
 
   const twoRan = [];
   const sampler = setInterval(() => {
