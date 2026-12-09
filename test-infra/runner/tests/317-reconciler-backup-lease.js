@@ -10,7 +10,7 @@ import { getSubnetConfig } from '../framework/subnet-config.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { bootAndPeer, seedSyncthingApp } from '../framework/reconciler-suite.js';
-import { waitForUp, assertNoEvent, waitFor, waitForReconcileActuated } from '../framework/wait.js';
+import { waitForUp, assertNoEvent, waitFor } from '../framework/wait.js';
 
 // B1 end-to-end: backup holds a lease on the WHOLE app under its bare main
 // name. While the lease is held, no reconcile of any component may actuate -
@@ -26,6 +26,7 @@ async function isUp(client, appName) {
 }
 
 const subnet = getSubnetConfig();
+const BEFORE_ARCHIVE = 'backup:beforeArchive';
 
 describe('backup leases the whole app against the reconciler', function () {
   let env;
@@ -73,21 +74,26 @@ describe('backup leases the whole app against the reconciler', function () {
     const client = env.clients[0];
     const auth = await authenticate(client.url, appOwnerKey());
 
-    // start the backup but do NOT await: the unresolved promise IS the lease window
+    const heldBefore = await client.getDecisionCount('reconciler:held', app.identifier, 'operationHold');
+    const afterId = client.getLastEventId();
+    // the window: the backup has stopped the app and waits here before archiving
+    await client.holdCheckpoint(BEFORE_ARCHIVE, appName);
+    // not awaited: the unresolved promise IS the lease window
     const backupDone = client.appendBackupTask(appName, [appName], auth.zelidauth);
+    const held = await client.waitForEvent('checkpoint:held', (d) => d.name === BEFORE_ARCHIVE && d.key === appName, 120000, { afterId });
 
-    // appendBackupTask only QUEUES the task - the lease opens when the backup
-    // worker drives the app stopped. Wait for that stop actuation before firing
-    // the sweep, or the sweep can legitimately restart the (dockerd-killed)
-    // container before any hold exists and the assert below misreads it as a
-    // lease violation.
-    await waitForReconcileActuated(client, app.identifier, 'stopped', 60000);
-
-    // fire the reconnect sweep inside the window
-    await restartDockerd(client.container);
-
-    // while leased, the reconciler must not start/stop/recreate any component
-    await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === app.identifier && (d.action === 'firstStart' || d.action === 'restart' || d.action === 'stopped' || d.action === 'recreated'), 10000);
+    try {
+      // fire the reconnect sweep inside the window
+      await restartDockerd(client.container);
+      // canary: with docker back, the sweep met the leased component and kept it down
+      await waitFor(async () => await client.getDecisionCount('reconciler:held', app.identifier, 'operationHold') > heldBefore, {
+        timeout: 120000, interval: 2000, label: 'the reconnect sweep kept the leased component down',
+      });
+      // while leased, the reconciler must not start/stop/recreate any component
+      await assertNoEvent(client, 'reconciler:actuated', (d) => d.identifier === app.identifier && ['firstStart', 'restart', 'stopped', 'recreated'].includes(d.action), 10000, { afterId: held.id });
+    } finally {
+      await client.releaseCheckpoint(BEFORE_ARCHIVE, appName);
+    }
 
     const body = await backupDone;
     // the success path ends with 'Finalizing...' - anything else (ENOSPC on the
