@@ -122,7 +122,7 @@ describe('a name past its installed term is kept for a buyer and removed for a n
   // Signed by the key given, relayed to the nodes named (every node by default); paid in the next
   // block this suite mines.
   const submit = async (spec, type, ownerKey, { indices = liveIndices(env) } = {}) => {
-    const result = await registerApp(env.clients[SUBMITTER].url, nodeKey(1), spec, type, { ownerKey });
+    const result = await registerApp(env.clients[SUBMITTER].url, nodeKey(1), spec, type, { signerKey: ownerKey });
     expect(result.status, `${type} of ${spec.name}: ${JSON.stringify(result.data)}`).to.equal('success');
     await waitFor(() => relayedToFleet(env, result.data, { indices }), { timeout: 30000, interval: 2000, label: `${spec.name} ${type} relayed to nodes ${indices}` });
     return result.data;

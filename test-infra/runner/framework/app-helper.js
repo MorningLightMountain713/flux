@@ -160,7 +160,9 @@ export async function submitSignedApp(nodeUrl, adminKeypair, signed, { headers =
   return { ...data, auth };
 }
 
-export async function registerApp(nodeUrl, adminKeypair, spec, type = 'fluxappregister', { signerKey, headers = {} } = {}) {
+export async function registerApp(nodeUrl, adminKeypair, spec, type = 'fluxappregister', { signerKey, headers = {}, ...unknown } = {}) {
+  // An unknown option would otherwise be dropped, and the message signed by the default owner.
+  if (Object.keys(unknown).length) throw new Error(`registerApp: unknown option(s) ${Object.keys(unknown).join(', ')}`);
   const signed = await signAppSpec(spec, type, signerKey);
   return submitSignedApp(nodeUrl, adminKeypair, signed, { headers });
 }
