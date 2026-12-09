@@ -702,9 +702,24 @@ async function storeAppRemovedMessage(message) {
     return false;
   }
 
-  // Nothing to delete: the removal is recorded in the app state event log by
-  // storeAppStateEvent, and the derivation excludes the app from the node's running
-  // set from that moment.
+  // The removal is recorded in the app state event log by storeAppStateEvent, and
+  // the derivation excludes the app from the node's running set from that moment.
+  // A node that removed an app no longer installs it: its claims on the app are
+  // released, none newer than the removal, as a running announcement releases them.
+  const db = dbHelper.databaseConnection();
+  const database = db.db(config.get('database.appsglobal.database'));
+  const notNewer = { broadcastedAt: { $lte: new Date(message.broadcastedAt) } };
+  // eslint-disable-next-line no-restricted-syntax
+  for (const appName of appNames) {
+    // eslint-disable-next-line no-await-in-loop
+    await dbHelper.removeDocumentsFromCollection(
+      database, globalAppsInstallingLocations, { name: appName, ip: message.ip, ...notNewer },
+    );
+    // eslint-disable-next-line no-await-in-loop
+    await dbHelper.removeDocumentsFromCollection(
+      database, appsInstallingBroadcasts, { 'data.name': appName, 'data.ip': message.ip, ...notNewer },
+    );
+  }
   return true;
 }
 

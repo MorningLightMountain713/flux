@@ -433,11 +433,10 @@ describe('replica placement (v9): assignment + placement, overrides, platform en
   });
 
   it('mode-switches pinned -> candidate: candidate semantics return, replica identity drops', async function () {
-    // Churn from the earlier phases used to strand appsinstallinglocations rows
-    // until their TTL — this test's old 1200s budget existed only to outwait
-    // them. Aborted attempts and election losers now broadcast cleared claims,
-    // and the compressed harness TTL (installingTtlS, 60s) is honored as the
-    // crash backstop, so normal convergence pace bounds the respawn.
+    // Every claim from the earlier phases is released by the node that made it:
+    // an aborted attempt or an election loser clears it, a running announcement
+    // or a removal releases it. installingTtlS (900 s, as in production) is only
+    // the crash backstop, so normal convergence pace bounds the respawn.
     this.timeout(300000);
     await updateApp(nameCandidate, {
       placement: { targetIps: [nodeIp(1), nodeIp(2), nodeIp(5)] },

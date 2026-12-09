@@ -1966,24 +1966,32 @@ describe('messageStore tests', () => {
       expect(result.message).to.include('no app named');
     });
 
-    it('accepts a removal for relay without deleting any row', async () => {
+    it('releases the remover\'s claims on each app it names, none newer than the removal', async () => {
+      const broadcastedAt = Date.now();
       const message = {
         type: 'fluxappremoved',
-        version: 1,
-        appName: 'testapp',
-        broadcastedAt: Date.now(),
+        version: 2,
+        apps: ['testapp', 'otherapp'],
+        broadcastedAt,
         ip: '192.168.1.1',
       };
 
       const mockDb = { db: sinon.stub().returns('database') };
       dbHelperStub.databaseConnection.returns(mockDb);
+      dbHelperStub.removeDocumentsFromCollection.resolves();
 
       const result = await messageStore.storeAppRemovedMessage(message);
 
       expect(result).to.be.true;
-      // The removal is recorded in the event log; the derivation drops the app from
-      // the node's running set off that event, so there is nothing to delete here.
-      expect(dbHelperStub.removeDocumentsFromCollection.called).to.be.false;
+      const notNewer = { broadcastedAt: { $lte: new Date(broadcastedAt) } };
+      const calls = dbHelperStub.removeDocumentsFromCollection.args;
+      expect(calls.map((args) => args[2])).to.deep.equal([
+        { name: 'testapp', ip: '192.168.1.1', ...notNewer },
+        { 'data.name': 'testapp', 'data.ip': '192.168.1.1', ...notNewer },
+        { name: 'otherapp', ip: '192.168.1.1', ...notNewer },
+        { 'data.name': 'otherapp', 'data.ip': '192.168.1.1', ...notNewer },
+      ]);
+      expect(calls[0][1]).to.equal('appsInstallingLocations');
     });
   });
 
