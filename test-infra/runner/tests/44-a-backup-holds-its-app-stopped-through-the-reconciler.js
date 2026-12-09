@@ -183,26 +183,29 @@ describe('a backup holds its app stopped through the reconciler', function () {
     });
     const webId = componentIdentifier(app, 'web');
     const sideId = componentIdentifier(app, 'side');
-    const up = async (identifier) => (await listAppContainers(client.container))
-      .find((c) => c.identifier === identifier)?.status?.startsWith('Up') === true;
+    const containerOf = async (identifier) => (await listAppContainers(client.container, { all: true }))
+      .find((c) => c.identifier === identifier);
+    const up = async (identifier) => (await containerOf(identifier))?.status?.startsWith('Up') === true;
     await installOnNodes(env, app, [subject]);
     await waitFor(async () => (await up(webId)) && (await up(sideId)), { timeout: 180000, interval: 2000, label: 'both components run' });
 
     const owner = await authenticate(client.url, appOwnerKey());
     await client.getAuthed(`/apps/appstop/${side}`, owner.zelidauth);
     await waitFor(async () => !(await up(sideId)), { timeout: 120000, interval: 2000, label: 'the operator stopped one component' });
-    const sideStartedAt = await containerStartedAt(client.container, `flux${sideId}`);
+    const webName = (await containerOf(webId)).name;
+    const sideName = (await containerOf(sideId)).name;
+    const sideStartedAt = await containerStartedAt(client.container, sideName);
 
     const backupDone = client.appendBackupTask(pair, ['web'], owner.zelidauth);
     await waitFor(async () => !(await up(webId)), { timeout: 120000, interval: 1000, label: 'the backup took the running component down' });
     const routed = (await client.get(`/apps/listrunningapps?_=${Date.now()}`)).data.map((c) => c.Names[0]);
-    expect(routed, 'FDM is told the component the backup took down still runs').to.include(`/flux${webId}`);
-    expect(routed, 'FDM is told an operator-stopped component runs').to.not.include(`/flux${sideId}`);
+    expect(routed, 'FDM is told the component the backup took down still runs').to.include(`/${webName}`);
+    expect(routed, 'FDM is told an operator-stopped component runs').to.not.include(`/${sideName}`);
 
     const body = await backupDone;
     expect(body).to.not.match(/Unauthorized|Refused/i);
     await waitFor(async () => up(webId), { timeout: 120000, interval: 2000, label: 'the component the backup took down runs again' });
-    expect(await containerStartedAt(client.container, `flux${sideId}`), 'the backup started a component its operator stopped')
+    expect(await containerStartedAt(client.container, sideName), 'the backup started a component its operator stopped')
       .to.equal(sideStartedAt);
     // canary: the reconciler decided about the operator-stopped one after the backup
     await waitFor(async () => (await client.getDecisionCount('reconciler:held', sideId, 'operatorStopped')) >= 1, {
