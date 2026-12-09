@@ -902,6 +902,7 @@ async function removeHolding(appName, options, op, onPrelude, inFlight = null) {
   // only its own mark.
   let departing = null;
   try {
+    await fluxEventBus.checkpoint(fluxEventBus.Checkpoint.REMOVAL_QUEUE_BEFORE_REMOVAL, appName);
     // The node stops claiming what it is handing back here, at the decision, and not
     // when the row happens to go: an announcement reading the table in between would
     // claim it again. Only the identity this removal names.

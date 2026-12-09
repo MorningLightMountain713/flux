@@ -164,17 +164,26 @@ async function fireAdoption(appName) {
 
 /**
  * The per-app decision ladder. Returns the action taken ('removed' |
- * 'adoption-scheduled' | 'converged' | 'skipped').
+ * 'adoption-scheduled' | 'converged' | 'skipped'), counted under
+ * specReconciler:installedApp beside the registry's reason for a removal it
+ * decides ('notInRegistry' | 'anotherApp').
  * @param {object} installed - hydrated installed spec
  * @param {object} registrySpec - hydrated desired spec, or null
  * @param {object} ctx - { localSocketAddr }
  */
 async function convergeApp(installed, registrySpec, ctx) {
+  const action = await decideApp(installed, registrySpec, ctx);
+  fluxEventBus.count('specReconciler:installedApp', installed.name, action);
+  return action;
+}
+
+async function decideApp(installed, registrySpec, ctx) {
   // The registry lists every app this node may run while it is alive, and this
   // runs only while it is consistent: an installed app it does not list was
   // refused, has expired or was never registered. The installed copy's own
   // expiry decides nothing.
   if (!registrySpec) {
+    fluxEventBus.count('specReconciler:installedApp', installed.name, 'notInRegistry');
     log.warn(`REMOVAL REASON: not in the app registry - ${installed.name} (specReconciler)`);
     await appUninstaller.uninstallApplication(installed.name, {
       forceKill: false, broadcastRemoval: true, background: true,
@@ -182,6 +191,7 @@ async function convergeApp(installed, registrySpec, ctx) {
     return 'removed';
   }
   if (!await isInstalledApp(installed, registrySpec)) {
+    fluxEventBus.count('specReconciler:installedApp', installed.name, 'anotherApp');
     log.warn(`REMOVAL REASON: the app registry lists another app under this name - ${installed.name} (specReconciler)`);
     await appUninstaller.uninstallApplication(installed.name, {
       forceKill: false, broadcastRemoval: true, background: true,
