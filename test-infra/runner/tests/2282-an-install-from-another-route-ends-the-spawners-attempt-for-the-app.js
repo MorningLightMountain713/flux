@@ -16,7 +16,9 @@
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { bootAndPeer, seedSpawnerApp, installSeededOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, seedSpawnerApp, installSeededOnNodes, pinnedTo,
+} from '../framework/reconciler-suite.js';
 import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { assertNoEvent } from '../framework/wait.js';
@@ -49,7 +51,7 @@ describe('an install from another route ends the spawner\'s attempt', function (
 
     const from = subject().getLastEventId();
     await subject().holdCheckpoint(BEFORE_INSTALL, appName);
-    app = await buildSeedableTestApp({ name: appName, instances: 1 });
+    app = await buildSeedableTestApp({ name: appName, instances: 1, nodes: pinnedTo([SUBJECT], env) });
     await seedSpawnerApp(env, app, [SUBJECT]);
     // the fixture: an attempt that has chosen the app and not yet taken the lock for its install
     await subject().waitForEvent(
