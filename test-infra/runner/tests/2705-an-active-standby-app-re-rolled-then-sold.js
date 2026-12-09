@@ -272,8 +272,12 @@ describe('an activeStandby app re-rolled, then sold', function () {
   it('installs the app as a standby on a node that boots afterwards, which holds the named record and takes the term when the others stand down', async function () {
     this.timeout(CONVERGE_MS * 3);
     const fresh = await env.startNode(FRESH);
+    const booted = fresh.getLastEventId();
     await waitForDaemonReady(fresh);
     await env.startDiscovery([FRESH]);
+    // its record is written before its container is created; the install has
+    // settled once the container is there to hold the data
+    await waitForInstallSettled(fresh, name, CONVERGE_MS, { afterId: booted });
     await view.installedEverywhere(sold.spec.hash, [FRESH], 'the fresh node installs the app as sold');
     await seedData(FRESH);
     expect((await view.containerOn(FRESH)).running, 'the fresh node holds it as a standby').to.equal(false);
