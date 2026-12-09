@@ -4,29 +4,25 @@
  * another owner by a sale, and removes it with its data, telling the network, when another owner
  * registered the name afresh.
  *
- * In a block a node processes at the tip, the passes run before the block's own messages are
- * stored and before its height is recorded: the expiry pass in block h judges terms at h - 1, and
- * a message paid in block h is seen by the passes of later blocks. The expiry pass runs on
- * multiples of the expiry period, the reinstall pass on multiples of four times its period, and
- * a block's expiry pass runs before its reinstall pass.
+ * The app registry decides (specReconciler): an install the registry lists under the same
+ * registration is kept and adopts the registry's spec; one it does not list, or lists under
+ * another registration, is removed. Each decision is counted (specReconciler:installedApp).
  *
- * Alice registers two apps with a 24-block term in block R, one short of a multiple of the expiry
- * period, and each is installed on a holder of its own with a file of hers in its volume. Both
- * terms end at E = R + 24. One app is sold to Bob in block E - 2 and updated by Bob in block E.
- * The expiry pass in block E + 1 judges both at E: each installed record has lapsed, and the
- * network holds the sold one in force under Bob and the other not at all. Neither block between
- * the sale and that pass runs a reinstall pass, so the sold app's record is still Alice's when it
- * is judged. The pass's decision about each installed app is read from its counter.
+ * Alice registers two apps with a 24-block term, each installed on a holder of its own with a file
+ * of hers in its volume. One is sold to Bob two blocks before the term ends and updated by Bob in
+ * the block it ends at: its registration carries on under Bob, so its holder keeps the install
+ * and rebuilds it at Bob's spec with Alice's files. The other ends with its term: its holder
+ * decides to remove it, and that removal is held at removalQueue:beforeRemoval, so Alice's files
+ * stay while Bob registers the name afresh.
  *
  * A node with a name installed refuses another owner's registration of it at its door, relayed or
  * requested; a node behind catches up in batches from its peers, which stores the message log as
- * the network holds it. A batch takes from its peers only what they have stored. So the other
- * app's holder has its hash sync held (hashSync:beforeSelect) while Bob registers the expired name
- * again and every other node stores the registration; it is then put behind - the payment records
- * of the mainnet message slice, the messages held by its peers - and released, and its next sync
- * fetches them in batches with Bob's registration among them. Its removal of Alice's install is held at removalQueue:beforeRemoval, as a node with
- * removals queued ahead of it would hold it. Its reinstall pass then finds Alice's install under a
- * name Bob registered afresh.
+ * the network holds it. So the other app's holder has its hash sync held (hashSync:beforeSelect)
+ * while Bob registers the expired name again and every other node stores the registration; it is
+ * then put behind - the payment records of the mainnet message slice, the messages held by its
+ * peers - and released, and its next sync fetches them in batches with Bob's registration among
+ * them. It then decides its install is under another registration's name, and the held removal,
+ * released, removes Alice's install and tells the network.
  */
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
@@ -42,7 +38,6 @@ import { getState, queueAppTx, stopTicker } from '../framework/daemon-control.js
 import {
   driveFleetUntil, mineFleetBlock, relayedToFleet, liveIndices,
 } from '../framework/fleet-chain.js';
-import { PON_SPEED_MULTIPLIER } from '../framework/coupled-knobs.js';
 import { loadMessageSlice } from '../framework/message-slice.js';
 import { dbClient } from '../framework/db-client.js';
 import {
@@ -63,13 +58,9 @@ const TAKEN_HOLDER = 4; // holds the app whose name is registered again
 
 const CHECKPOINT = 'removalQueue:beforeRemoval';
 const BEFORE_HASH_SELECT = 'hashSync:beforeSelect';
-const DECISION = 'expiry:installedApp';
+const DECISION = 'specReconciler:installedApp';
 const TERM = 24;
 const RENEWED_TERM = 88000;
-// explorerService: the expiry pass every 2 blocks, the reinstall pass every 4-9, both times the
-// PON speed multiplier.
-const EXPIRY_PERIOD = 2 * PON_SPEED_MULTIPLIER;
-const REINSTALL_BUDGET = 9 * PON_SPEED_MULTIPLIER + EXPIRY_PERIOD;
 
 describe('a name past its installed term is kept for a buyer and removed for a new registrant', function () {
   let env;
@@ -110,7 +101,7 @@ describe('a name past its installed term is kept for a buyer and removed for a n
   let soldHolder;
   let takenHolder;
   let termEnd;
-  let takenBeforeDecidingPass;
+  let beforeTermEnd;
   let bobUpdate;
 
   const height = async () => (await getState()).currentHeight;
@@ -150,7 +141,12 @@ describe('a name past its installed term is kept for a buyer and removed for a n
     this.timeout(1200000);
     // The chain starts above the slice, so its payments are in every node's past.
     env = await createTestEnv({
-      hookCtx: this, nodes: 5, tickerAutostart: false, initialHeight: slice.manifest.scannedHeight + 1,
+      hookCtx: this,
+      nodes: 5,
+      tickerAutostart: false,
+      initialHeight: slice.manifest.scannedHeight + 1,
+      // A sold app adopts its buyer's spec inside the test's window.
+      configOverrides: { fluxapps: { adoptionStaggerStepMs: 15000, adoptionStaggerWindowMs: 15000 } },
     });
     await bootAndPeer(env);
     await stopTicker();
@@ -165,15 +161,10 @@ describe('a name past its installed term is kept for a buyer and removed for a n
 
     const soldRegistration = await submit(soldSpec, 'fluxappregister', alice);
     const takenRegistration = await submit(takenSpec, 'fluxappregister', alice);
-    await driveFleetUntil(env, async () => (await height()) % EXPIRY_PERIOD === EXPIRY_PERIOD - 2, {
-      blocks: EXPIRY_PERIOD, label: 'the next block is one short of an expiry-pass block',
-    });
     await queueAppTx(soldRegistration);
     await queueAppTx(takenRegistration);
     await mineFleetBlock(env, { label: 'both registrations' });
-    const registeredAt = await height();
-    expect(registeredAt % EXPIRY_PERIOD, 'registered one block short of an expiry-pass block').to.equal(EXPIRY_PERIOD - 1);
-    termEnd = registeredAt + TERM;
+    termEnd = (await height()) + TERM;
     await onEveryNode(soldName, soldRegistration, `${soldName} registered on every node`);
     await onEveryNode(takenName, takenRegistration, `${takenName} registered on every node`);
 
@@ -195,13 +186,10 @@ describe('a name past its installed term is kept for a buyer and removed for a n
       ...soldSpec, owner: bob.zelid, expire: RENEWED_TERM, description: `${soldSpec.description}, updated by its buyer`,
     }, 'fluxappupdate', bob);
     await queueAppTx(bobUpdate);
+    beforeTermEnd = takenHolder.getLastEventId();
     await mineFleetBlock(env, { label: 'the block the terms end at' });
     expect(await height(), 'the block the terms end at').to.equal(termEnd);
     await onEveryNode(soldName, bobUpdate, `${soldName} at Bob's update on every node`);
-    // The expiry pass that judges both apps at E.
-    takenBeforeDecidingPass = takenHolder.getLastEventId();
-    await mineFleetBlock(env, { label: 'the expiry pass that judges the terms' });
-    expect((await height()) % EXPIRY_PERIOD, 'an expiry-pass block').to.equal(0);
   });
 
   afterTeardown(async function () {
@@ -211,16 +199,18 @@ describe('a name past its installed term is kept for a buyer and removed for a n
 
   it('keeps the sold app at the end of its term, and removes the expired one', async function () {
     this.timeout(120000);
-    expect(await soldHolder.getDecisionCount(DECISION, soldName, 'kept'), `${soldName} kept`).to.be.at.least(1);
+    await waitFor(async () => await soldHolder.getDecisionCount(DECISION, soldName, 'adoption-scheduled') >= 1, {
+      timeout: 60000, interval: 1000, label: `${soldName} kept, its buyer's spec adopted`,
+    });
     expect(await soldHolder.getDecisionCount(DECISION, soldName, 'removed'), `${soldName} removed`).to.equal(0);
-    expect(await takenHolder.getDecisionCount(DECISION, takenName, 'removed'), `${takenName} removed`).to.be.at.least(1);
-    await takenHolder.waitForEvent('checkpoint:held', (d) => d.name === CHECKPOINT && d.key === takenName, 60000, { afterId: takenBeforeDecidingPass });
+    await takenHolder.waitForEvent('checkpoint:held', (d) => d.name === CHECKPOINT && d.key === takenName, 60000, { afterId: beforeTermEnd });
+    expect(await takenHolder.getDecisionCount(DECISION, takenName, 'notInRegistry'), `${takenName} removed with its term`).to.be.at.least(1);
   });
 
   it('rebuilds the sold app at Bob\'s spec, with Alice\'s files', async function () {
     this.timeout(1500000);
     await driveFleetUntil(env, async () => (await installedRecord(soldHolder, soldName))?.hash === bobUpdate, {
-      blocks: REINSTALL_BUDGET, label: `the holder runs ${soldName} at Bob's update`,
+      timeoutMs: 300000, label: `the holder runs ${soldName} at Bob's update`,
     });
     expect(await installedRecord(soldHolder, soldName)).to.include({ owner: bob.zelid });
     expect(await contentOf(soldHolder.container, aliceFilePath(soldName))).to.equal('alice');
@@ -251,8 +241,12 @@ describe('a name past its installed term is kept for a buyer and removed for a n
     const removal = waitForAppRemoved(takenHolder, takenName, 1500000, { afterId: mark }).then(() => { removed = true; });
     await takenHolder.releaseCheckpoint(BEFORE_HASH_SELECT);
     // Hash sync runs on a timer, so the budget is time; the drive keeps the chain moving.
+    await driveFleetUntil(env, async () => await takenHolder.getDecisionCount(DECISION, takenName, 'anotherApp') >= 1, {
+      timeoutMs: 1200000, label: `the holder takes ${takenName}'s registration in bulk and finds Alice's install under Bob's name`,
+    });
+    await takenHolder.releaseCheckpoint(CHECKPOINT, takenName);
     await driveFleetUntil(env, async () => removed, {
-      timeoutMs: 1200000, label: `the holder takes ${takenName}'s registration in bulk and removes Alice's install`,
+      timeoutMs: 300000, label: `the holder removes Alice's install of ${takenName}`,
     });
     await removal;
     await bulk;
