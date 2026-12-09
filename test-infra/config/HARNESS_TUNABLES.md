@@ -81,7 +81,7 @@ loses the property, so the factor is pinned by a unit test.
 | `fluxapps.imageUpdateInitialDelayMinMs` | 600000 | 1000 | 600.0x |
 | `fluxapps.installation.delay` | 120 | 5 | 24.0x |
 | `fluxapps.installCollisionWaitMs` | 90000 | 5000 | 18.0x |
-| `fluxapps.locationTtlS` | 7500 | 220 | 34.1x |
+| `fluxapps.locationTtlS` | 7500 | 230 | 32.6x |
 | `fluxapps.nodeDownGraceS` | 420 | 105 | 4.0x |
 | `fluxapps.masterSlaveIntervalMs` | 30000 | 3000 | 10.0x |
 | `fluxapps.activeStandbyStaggerMs` | 180000 | 45000 | 4.0x |

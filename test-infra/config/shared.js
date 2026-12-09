@@ -226,9 +226,10 @@ module.exports = {
     // pairing this file has to hold. The floor is the node-down grace below:
     // a certified node's row must stand for the whole grace, and it stands
     // for one lifetime minus one announce (coupled-knobs
-    // assertRowOutlivesGrace, checked at every fleet boot). 220s gives a 105s
-    // announce and a row that stands 115s, past the 105s grace plus a peer death.
-    locationTtlS: 220,
+    // assertRowOutlivesGrace, checked at every fleet boot). 230s gives a 110s
+    // announce and a row that stands 120s, past the 105s grace plus a peer death,
+    // a partitioning suite's (PARTITION_PEERS) included.
+    locationTtlS: 230,
     // The grace a stopped node gets before the fleet replaces it, and a node
     // down longer removes its apps at boot. A primary whose machine dies is
     // taken over a standby stagger after it is seen gone, and comes back as a
