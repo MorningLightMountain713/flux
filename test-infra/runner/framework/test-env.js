@@ -2555,6 +2555,7 @@ async function _buildEnv(env, nodes, deferredNodes, legacyNodes, unprivilegedNod
     assertCoupledRatios(
       { ...sharedFluxapps, ...(nodeConfig.fluxapps ?? {}) },
       { ...sharedPeers, ...(nodeConfig.peers ?? {}) },
+      { grantPlane: nodeConfig.daemon?.harnessQuorumGrantActivationHeight != null },
     );
     assertListRefreshesEveryBlock({ ...sharedNetworkState, ...(nodeConfig.networkState ?? {}) });
     // Handed over as a file rather than as NODE_CONFIG. The config package merges

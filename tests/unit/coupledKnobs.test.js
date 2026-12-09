@@ -218,6 +218,28 @@ describe('coupled harness knobs track production', () => {
       .to.throw(/too little of the node-down grace/);
   });
 
+  it('holds a grant plane fleet\'s grace to its term as production does', async () => {
+    const { fluxapps } = productionConfig();
+    const { grantPlaneOverrides } = await moduleLoader.importModule(path.join(__dirname, '../../test-infra/runner/framework/grant-record.js'));
+    const shared = knobs.loadSharedConfig();
+
+    expect(knobs.PRODUCTION.quorumGrantHeldTtlMs).to.equal(fluxapps.quorumGrantHeldTtlMs);
+    expect(() => knobs.assertGraceOutlivesTakeover(fluxapps, { grantPlane: true })).to.not.throw();
+    expect(() => knobs.assertCoupledRatios({ ...shared.fluxapps, ...grantPlaneOverrides() }, shared.peers, { grantPlane: true }))
+      .to.not.throw();
+    expect(() => knobs.assertCoupledRatios({ ...shared.fluxapps, ...grantPlaneOverrides() }, knobs.PARTITION_PEERS, { grantPlane: true }))
+      .to.not.throw();
+  });
+
+  it('rejects a grant plane fleet on the shared grace, which a dead primary\'s term outlasts', async () => {
+    const { grantPlaneOverrides } = await moduleLoader.importModule(path.join(__dirname, '../../test-infra/runner/framework/grant-record.js'));
+    const shared = knobs.loadSharedConfig();
+    const onSharedGrace = { ...shared.fluxapps, ...grantPlaneOverrides(), nodeDownGraceS: shared.fluxapps.nodeDownGraceS };
+
+    expect(() => knobs.assertCoupledRatios(onSharedGrace, shared.peers, { grantPlane: true }))
+      .to.throw(/too little of the node-down grace/);
+  });
+
   it('leaves a turn longer than production needs alone', () => {
     // A suite that does not compress this at all is slow, not wrong, and the
     // check must not push anyone toward a tighter number than they wanted.

@@ -7,7 +7,7 @@
 // arithmetic already tolerates missing cells.
 
 import { waitFor } from './wait.js';
-import { loadSharedConfig } from './coupled-knobs.js';
+import { loadSharedConfig, grantFleetTimings } from './coupled-knobs.js';
 
 /**
  * @param {string} nodeUrl The node's API base URL.
@@ -102,14 +102,17 @@ export function grantPlaneDaemon(extra = {}) {
 
 /**
  * The grant plane at harness timescales: a held term outlives two failed pass
- * cycles (about 35 s each under a partition). A suite running the plane passes
- * these with `daemon: grantPlaneDaemon()`.
+ * cycles (about 35 s each under a partition), and the location lifetime and the
+ * node-down grace stand to the term as production's do (grantFleetTimings). A
+ * suite running the plane passes these with `daemon: grantPlaneDaemon()`.
  * @param {object} [extra] - fluxapps settings the suite adds or overrides
  * @returns {object} fluxapps config overrides
  */
 export function grantPlaneOverrides(extra = {}) {
+  const heldTtlMs = extra.quorumGrantHeldTtlMs ?? 90000;
   return {
-    quorumGrantHeldTtlMs: 90000,
+    ...grantFleetTimings(heldTtlMs),
+    quorumGrantHeldTtlMs: heldTtlMs,
     quorumGrantRenewIntervalMs: 10000,
     quorumGrantLockDelayMs: 15000,
     quorumGrantDemotionSlackMs: 5000,

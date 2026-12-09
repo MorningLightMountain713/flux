@@ -61,8 +61,25 @@ export const PRODUCTION = Object.freeze({
   // may take a primary FDM names nobody for.
   masterSlaveIntervalMs: 30000,
   activeStandbyStaggerMs: 180000,
+  // The term a grant plane's primary holds, renewed while it lives.
+  quorumGrantHeldTtlMs: 150000,
   installingTtlS: 900,
 });
+
+/**
+ * A grant plane fleet's location lifetime and node-down grace for its term, at
+ * production's ratios to the term. A dead primary's grant is handed on once its
+ * term lapses, and it comes back as a standby only inside the grace: past it, it
+ * removes its apps at boot.
+ * @param {number} heldTtlMs the fleet's quorumGrantHeldTtlMs
+ * @returns {{locationTtlS: number, nodeDownGraceS: number}}
+ */
+export function grantFleetTimings(heldTtlMs) {
+  return {
+    locationTtlS: Math.ceil((PRODUCTION.locationTtlS * heldTtlMs) / PRODUCTION.quorumGrantHeldTtlMs),
+    nodeDownGraceS: Math.ceil((PRODUCTION.nodeDownGraceS * heldTtlMs) / PRODUCTION.quorumGrantHeldTtlMs),
+  };
+}
 
 /**
  * The location expiries of a fleet whose node is judged across its own restart:
@@ -109,24 +126,30 @@ export function assertStaggerSpansElectionPasses(fluxapps) {
 }
 
 /**
- * A primary whose machine dies is taken over one standby stagger after it is seen
- * gone, and comes back as a standby only inside the node-down grace: past it, it
- * removes its apps at boot. The grace stands to the stagger at least as production's
- * does, so a returning primary has production's room, scaled.
+ * A primary whose machine dies is taken over - one standby stagger after it is seen
+ * gone under each node's own election, once its term lapses under the grant plane -
+ * and comes back as a standby only inside the node-down grace: past it, it removes
+ * its apps at boot. The grace stands to that wait at least as production's does, so
+ * a returning primary has production's room, scaled.
  * @param {object} fluxapps Effective fluxapps config for the fleet.
- * @throws {Error} When the grace is a smaller multiple of the stagger than production's.
+ * @param {{grantPlane?: boolean}} [plane] whether the grant plane governs the fleet
+ * @throws {Error} When the grace is a smaller multiple of the takeover wait than production's.
  */
-export function assertGraceOutlivesTakeover(fluxapps) {
+export function assertGraceOutlivesTakeover(fluxapps, { grantPlane = false } = {}) {
   const graceMs = fluxapps.nodeDownGraceS * 1000;
-  const stagger = fluxapps.activeStandbyStaggerMs;
-  if (!Number.isFinite(graceMs) || typeof stagger !== 'number') return;
-  const required = (PRODUCTION.nodeDownGraceS * 1000) / PRODUCTION.activeStandbyStaggerMs;
-  if (graceMs / stagger >= required) return;
+  if (!Number.isFinite(graceMs)) return;
+  const [name, wait, productionWait] = grantPlane
+    ? ['grant term', fluxapps.quorumGrantHeldTtlMs ?? PRODUCTION.quorumGrantHeldTtlMs, PRODUCTION.quorumGrantHeldTtlMs]
+    : ['standby stagger', fluxapps.activeStandbyStaggerMs, PRODUCTION.activeStandbyStaggerMs];
+  if (typeof wait !== 'number') return;
+  const required = (PRODUCTION.nodeDownGraceS * 1000) / productionWait;
+  if (graceMs / wait >= required) return;
   throw new Error(
     'coupled-knobs: a primary that dies leaves too little of the node-down grace to come back in.\n'
-    + `  grace ${graceMs}ms, standby stagger ${stagger}ms  -> ${(graceMs / stagger).toFixed(2)}x\n`
-    + `  needed  ${required.toFixed(2)}x, production's ${PRODUCTION.nodeDownGraceS}s over ${PRODUCTION.activeStandbyStaggerMs}ms\n`
-    + '  A primary taken over by its standby would come back past the grace and remove its apps.',
+    + `  grace ${graceMs}ms, ${name} ${wait}ms  -> ${(graceMs / wait).toFixed(2)}x\n`
+    + `  needed  ${required.toFixed(2)}x, production's ${PRODUCTION.nodeDownGraceS}s over ${productionWait}ms\n`
+    + '  A primary taken over after its death would come back past the grace and remove its apps.'
+    + (grantPlane ? '\n  A grant plane fleet takes grantFleetTimings(quorumGrantHeldTtlMs) (grantPlaneOverrides does).' : ''),
   );
 }
 
@@ -420,12 +443,14 @@ export function assertRenewalUndercutsTtl(fluxapps) {
 /**
  * Every coupled-knob rule this harness enforces, in one call.
  * @param {object} fluxapps Effective fluxapps config for the fleet.
+ * @param {object} [peers] Effective peers config for the fleet.
+ * @param {{grantPlane?: boolean}} [plane] whether the grant plane governs the fleet
  * @throws {Error} When any relationship does not hold.
  */
-export function assertCoupledRatios(fluxapps, peers = null) {
+export function assertCoupledRatios(fluxapps, peers = null, { grantPlane = false } = {}) {
   if (!fluxapps) return;
   assertStaggerSpansElectionPasses(fluxapps);
-  assertGraceOutlivesTakeover(fluxapps);
+  assertGraceOutlivesTakeover(fluxapps, { grantPlane });
   assertTurnPacing(fluxapps);
   assertRenewalUndercutsTtl(fluxapps);
   if (peers && fluxapps.locationTtlS && fluxapps.nodeDownGraceS) assertRowOutlivesGrace(fluxapps, peers);
