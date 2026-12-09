@@ -1,4 +1,5 @@
 // fleet: 3
+// mastership: each
 import crypto from 'node:crypto';
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';

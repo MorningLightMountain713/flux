@@ -1,5 +1,6 @@
 // upgrades-from: release
 // fleet: 3
+// mastership: each
 import { fileURLToPath } from 'node:url';
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';

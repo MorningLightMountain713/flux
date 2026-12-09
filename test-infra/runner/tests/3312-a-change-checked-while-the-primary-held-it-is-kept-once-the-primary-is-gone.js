@@ -1,4 +1,5 @@
 // fleet: 3
+// mastership: each
 /*
  * A standby's copy of a file the primary wrote changes while the primary still holds
  * it. Whether the standby's changes hold the only copy of anything is checked off the

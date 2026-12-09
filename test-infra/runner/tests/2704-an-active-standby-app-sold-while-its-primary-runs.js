@@ -1,4 +1,5 @@
 // fleet: 12
+// mastership: each
 /*
  * An activeStandby app sold while its primary holds the term.
  *

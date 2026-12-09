@@ -1,4 +1,5 @@
 // fleet: 10
+// mastership: each
 import { describe, it, before } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';

@@ -1,4 +1,5 @@
 // fleet: 3
+// mastership: each
 /*
  * Syncthing drops a deleted device from every folder that lists it, outside
  * FluxOS's writes to those folders. A revert of a standby's changes holds the

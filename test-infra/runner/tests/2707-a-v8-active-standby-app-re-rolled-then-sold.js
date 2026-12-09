@@ -1,4 +1,5 @@
 // fleet: 12
+// mastership: each
 /*
  * A v8 activeStandby app whose owner re-rolled it, then sold it.
  *
