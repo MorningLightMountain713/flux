@@ -223,8 +223,8 @@ describe('a slot added by a spec update, on the real FluxDrive', function () {
       { slot: MORE, entry: { bytes: bytes.more } },
     ], { slot: MORE, content: bytes.more }, 'the second update');
 
-    await fluxDrivePending(harnessNow());
-    expect(await servedVersions(), 'FluxDrive serves the registration\'s manifest and both updates\'')
+    const pass = await fluxDrivePending(harnessNow());
+    expect(await servedVersions(), `FluxDrive serves the registration's manifest and both updates': ${JSON.stringify(pass)}`)
       .to.deep.equal([1, first.manifest.version, second.manifest.version]);
     locators.extra = await locatorOf(bytes.extra);
     locators.more = await locatorOf(bytes.more);
