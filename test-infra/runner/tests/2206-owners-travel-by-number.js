@@ -6,7 +6,9 @@ import {
 } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdSpawnerExcept, releaseSpawnerHolds,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding, waitForUp } from '../framework/wait.js';
 import {
   isDaemonUp, isFolderSynced, getFolderConfig, getFolderStatus, scanFolder, statPath,
@@ -175,15 +177,23 @@ describe('owners travel by number on real syncthing', function () {
     root = `/mnt/appdata/flux-apps/${componentIdentifier(app)}`;
     data = `${root}/appdata`;
 
-    await installOnNodes(env, app, [PRIMARY]);
-    await waitForUp(client(PRIMARY), appName, 'the legacy primary runs the app', { timeout: 300000, interval: 3000 });
-    for (const i of [ARCANE, UNPRIVILEGED]) {
-      // eslint-disable-next-line no-await-in-loop
-      await installOnNodes(env, app, [i]);
-      // eslint-disable-next-line no-await-in-loop
-      await waitFor(() => isFolderSynced(client(i), folder), {
-        timeout: 300000, interval: 3000, label: `node ${i} has the primary's data`,
-      });
+    // Placed one at a time, and every spawner held off the app until its last
+    // holder is placed: short of instances in between, a node outside its holders
+    // would fill a seat and the next placement would be trimmed as surplus.
+    await holdSpawnerExcept(env, appName, []);
+    try {
+      await installOnNodes(env, app, [PRIMARY]);
+      await waitForUp(client(PRIMARY), appName, 'the legacy primary runs the app', { timeout: 300000, interval: 3000 });
+      for (const i of [ARCANE, UNPRIVILEGED]) {
+        // eslint-disable-next-line no-await-in-loop
+        await installOnNodes(env, app, [i]);
+        // eslint-disable-next-line no-await-in-loop
+        await waitFor(() => isFolderSynced(client(i), folder), {
+          timeout: 300000, interval: 3000, label: `node ${i} has the primary's data`,
+        });
+      }
+    } finally {
+      await releaseSpawnerHolds(env, appName);
     }
   });
 
