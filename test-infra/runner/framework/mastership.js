@@ -16,11 +16,13 @@ export const describeOwnElection = UNDER_GRANT_PLANE ? describe.skip : describe;
  * the lock delay and two pursuit passes besides - no grant is given while the
  * referees drain.
  * @param {number} ownElectionMs the suite's bound under each node's own election
- * @param {object} [fluxapps] the fleet's grant plane settings
+ * @param {object} [plane]
+ * @param {boolean} [plane.grantPlane] whether the grant plane governs the fleet; the slot's by default
+ * @param {object} [plane.fluxapps] the fleet's grant plane settings
  * @returns {number} milliseconds
  */
-export function firstSeatMs(ownElectionMs, fluxapps = grantPlaneOverrides()) {
-  if (!UNDER_GRANT_PLANE) return ownElectionMs;
+export function firstSeatMs(ownElectionMs, { grantPlane = UNDER_GRANT_PLANE, fluxapps = grantPlaneOverrides() } = {}) {
+  if (!grantPlane) return ownElectionMs;
   return ownElectionMs + fluxapps.quorumGrantDrainMs + fluxapps.quorumGrantLockDelayMs
     + 2 * fluxapps.quorumGrantPursuitIntervalMs;
 }
