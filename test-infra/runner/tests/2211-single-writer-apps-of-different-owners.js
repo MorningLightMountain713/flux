@@ -6,7 +6,9 @@ import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer, crashFluxos, releaseFluxos, componentIdentifier } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdSpawnerExcept, releaseSpawnerHolds,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding, electionDecisionCount } from '../framework/wait.js';
 import {
   isDaemonUp, isFolderSynced, getFolderConfig, getFolderStatus, getDaemonEvents, scanFolder, statPath, stopDaemon, startDaemon,
@@ -186,22 +188,32 @@ describe('single-writer apps of different owners on shared holders', function ()
       app.identifier = componentIdentifier(app.spec);
       app.data = `/mnt/appdata/flux-apps/${app.identifier}/appdata`;
       // Placed one holder at a time, so each app's election order is its order.
+      // Until its last holder is placed the app is short of instances, so every
+      // spawner is held off it: a node outside its order filling a seat makes the
+      // next placement a surplus, and the newest copy is trimmed.
       const [primary, ...standbys] = app.order;
       // eslint-disable-next-line no-await-in-loop
-      await installOnNodes(env, app.spec, [primary]);
-      // eslint-disable-next-line no-await-in-loop
-      await waitFor(async () => (await container(primary, app)) !== null, {
-        timeout: 300000, interval: 3000, label: `node ${primary} runs ${app.tag}`,
-      });
-      for (const i of standbys) {
+      await holdSpawnerExcept(env, app.name, []);
+      try {
         // eslint-disable-next-line no-await-in-loop
-        await installOnNodes(env, app.spec, [i]);
+        await installOnNodes(env, app.spec, [primary]);
         // eslint-disable-next-line no-await-in-loop
-        await waitFor(() => isFolderSynced(client(i), app.folder), {
-          timeout: 300000, interval: 3000, label: `node ${i} has ${app.tag}'s data`,
-        }).catch(async (error) => {
-          throw new Error(`${error.message}\n${await primaryState(app)}`);
+        await waitFor(async () => (await container(primary, app)) !== null, {
+          timeout: 300000, interval: 3000, label: `node ${primary} runs ${app.tag}`,
         });
+        for (const i of standbys) {
+          // eslint-disable-next-line no-await-in-loop
+          await installOnNodes(env, app.spec, [i]);
+          // eslint-disable-next-line no-await-in-loop
+          await waitFor(() => isFolderSynced(client(i), app.folder), {
+            timeout: 300000, interval: 3000, label: `node ${i} has ${app.tag}'s data`,
+          }).catch(async (error) => {
+            throw new Error(`${error.message}\n${await primaryState(app)}`);
+          });
+        }
+      } finally {
+        // eslint-disable-next-line no-await-in-loop
+        await releaseSpawnerHolds(env, app.name);
       }
     }
   });
