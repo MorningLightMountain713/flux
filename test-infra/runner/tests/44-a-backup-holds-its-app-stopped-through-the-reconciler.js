@@ -3,7 +3,8 @@ import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
-  getAppContainerStatus, restartDockerd, execInContainer, containerStartedAt, appDataRoot,
+  getAppContainerStatus, listAppContainers, restartDockerd, execInContainer, containerStartedAt, appDataRoot,
+  componentIdentifier,
 } from '../framework/container.js';
 import {
   setSynced, resetSyncState, resetFolderWrites, getPauseWrites,
@@ -30,6 +31,7 @@ async function isUp(client, appName) {
 }
 
 const subnet = getSubnetConfig();
+const BEFORE_ARCHIVE = 'backup:beforeArchive';
 
 describe('a backup holds its app stopped through the reconciler', function () {
   let env;
@@ -71,16 +73,24 @@ describe('a backup holds its app stopped through the reconciler', function () {
 
     const heldBefore = await client.getDecisionCount('reconciler:held', app.identifier, 'operationHold');
     const afterId = client.getLastEventId();
+    // the window: the backup has stopped the app and waits here before archiving
+    await client.holdCheckpoint(BEFORE_ARCHIVE, appName);
     // not awaited: the unresolved promise is the backup's window
     const backupDone = client.appendBackupTask(appName, [appName], auth.zelidauth);
     const hold = await client.waitForEvent('reconciler:operationHold',
       (d) => d.identifier === app.identifier && d.held === true, 120000, { afterId });
-    // the backup goes on once the hold's own pass has stopped the app
-    await client.waitForEvent('reconciler:actuated',
-      (d) => d.identifier === app.identifier && d.action === 'stopped', 120000, { afterId: hold.id });
+    await client.waitForEvent('checkpoint:held', (d) => d.name === BEFORE_ARCHIVE && d.key === appName, 120000, { afterId });
 
-    // the reconnect sweep, inside the window
-    await restartDockerd(client.container);
+    // the reconnect sweep, inside the window: with docker back it meets the stopped
+    // component and leaves it down for the hold
+    try {
+      await restartDockerd(client.container);
+      await waitFor(async () => await client.getDecisionCount('reconciler:held', app.identifier, 'operationHold') > heldBefore, {
+        timeout: 120000, interval: 2000, label: 'the reconnect sweep kept the component down for the backup',
+      });
+    } finally {
+      await client.releaseCheckpoint(BEFORE_ARCHIVE, appName);
+    }
 
     const body = await backupDone;
     expect(body).to.not.match(/Unauthorized|Refused/i);
@@ -92,10 +102,6 @@ describe('a backup holds its app stopped through the reconciler', function () {
       && e.event === 'reconciler:actuated' && e.data?.identifier === app.identifier
       && ['started', 'recreated', 'restarted'].includes(e.data?.action));
     expect(startedWhileHeld, 'the reconciler started what the backup held').to.deep.equal([]);
-    // canary: with docker back, the reconciler met the stopped component and left
-    // it down for the hold
-    expect(await client.getDecisionCount('reconciler:held', app.identifier, 'operationHold'),
-      'the reconciler kept it down for the backup').to.be.above(heldBefore);
 
     await waitFor(async () => isUp(client, appName), { timeout: 120000, interval: 3000, label: 'app running again once the backup lifted its hold' });
   });
@@ -156,7 +162,6 @@ describe('a backup holds its app stopped through the reconciler', function () {
     const subject = 4;
     const client = env.clients[subject];
     const pair = `e2ebpair${Date.now()}`;
-    const web = `web_${pair}`;
     const side = `side_${pair}`;
     const component = (name) => ({
       name,
@@ -173,30 +178,34 @@ describe('a backup holds its app stopped through the reconciler', function () {
       hdd: 1,
       repoauth: '',
     });
-    const up = async (name) => (await getAppContainerStatus(client.container, name))?.status?.startsWith('Up') === true;
-    await installOnNodes(env, await buildSeedableApp({
+    const app = await buildSeedableApp({
       name: pair, env, instances: 1, compose: [component('web'), component('side')],
-    }), [subject]);
-    await waitFor(async () => (await up(web)) && (await up(side)), { timeout: 180000, interval: 2000, label: 'both components run' });
+    });
+    const webId = componentIdentifier(app, 'web');
+    const sideId = componentIdentifier(app, 'side');
+    const up = async (identifier) => (await listAppContainers(client.container))
+      .find((c) => c.identifier === identifier)?.status?.startsWith('Up') === true;
+    await installOnNodes(env, app, [subject]);
+    await waitFor(async () => (await up(webId)) && (await up(sideId)), { timeout: 180000, interval: 2000, label: 'both components run' });
 
     const owner = await authenticate(client.url, appOwnerKey());
     await client.getAuthed(`/apps/appstop/${side}`, owner.zelidauth);
-    await waitFor(async () => !(await up(side)), { timeout: 120000, interval: 2000, label: 'the operator stopped one component' });
-    const sideStartedAt = await containerStartedAt(client.container, `flux${side}`);
+    await waitFor(async () => !(await up(sideId)), { timeout: 120000, interval: 2000, label: 'the operator stopped one component' });
+    const sideStartedAt = await containerStartedAt(client.container, `flux${sideId}`);
 
     const backupDone = client.appendBackupTask(pair, ['web'], owner.zelidauth);
-    await waitFor(async () => !(await up(web)), { timeout: 120000, interval: 1000, label: 'the backup took the running component down' });
+    await waitFor(async () => !(await up(webId)), { timeout: 120000, interval: 1000, label: 'the backup took the running component down' });
     const routed = (await client.get(`/apps/listrunningapps?_=${Date.now()}`)).data.map((c) => c.Names[0]);
-    expect(routed, 'FDM is told the component the backup took down still runs').to.include(`/flux${web}`);
-    expect(routed, 'FDM is told an operator-stopped component runs').to.not.include(`/flux${side}`);
+    expect(routed, 'FDM is told the component the backup took down still runs').to.include(`/flux${webId}`);
+    expect(routed, 'FDM is told an operator-stopped component runs').to.not.include(`/flux${sideId}`);
 
     const body = await backupDone;
     expect(body).to.not.match(/Unauthorized|Refused/i);
-    await waitFor(async () => up(web), { timeout: 120000, interval: 2000, label: 'the component the backup took down runs again' });
-    expect(await containerStartedAt(client.container, `flux${side}`), 'the backup started a component its operator stopped')
+    await waitFor(async () => up(webId), { timeout: 120000, interval: 2000, label: 'the component the backup took down runs again' });
+    expect(await containerStartedAt(client.container, `flux${sideId}`), 'the backup started a component its operator stopped')
       .to.equal(sideStartedAt);
     // canary: the reconciler decided about the operator-stopped one after the backup
-    await waitFor(async () => (await client.getDecisionCount('reconciler:held', side, 'operatorStopped')) >= 1, {
+    await waitFor(async () => (await client.getDecisionCount('reconciler:held', sideId, 'operatorStopped')) >= 1, {
       timeout: 120000, interval: 2000, label: 'the reconciler kept the operator-stopped component down',
     });
   });
