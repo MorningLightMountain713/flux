@@ -1,4 +1,5 @@
 // mastership: each
+import { describeOwnElection } from '../framework/mastership.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
 import {
   describe, it, before, after, beforeEach, afterEach,
@@ -383,7 +384,8 @@ describe('a returning node waits paused until its role is decided', function () 
     expect(await runners(), 'the writer').to.deep.equal([LEGACY]);
   });
 
-  describe('a primary returning while the other holder cannot be judged', () => {
+  // Peer probes each node's own election makes; the grant plane decides by the grant.
+  describeOwnElection('a primary returning while the other holder cannot be judged', () => {
     // Each holder's calls to the other's API land on the node that holds nothing,
     // which answers as itself: neither can rule the other out. The returning
     // primary cannot judge the Arcane node, and the Arcane node cannot take over
@@ -516,7 +518,8 @@ describe('a returning node waits paused until its role is decided', function () 
     });
   });
 
-  describe('a returning primary FDM names while another holder is becoming the primary', () => {
+  // FDM's named primary, which the grant plane does not consult.
+  describeOwnElection('a returning primary FDM names while another holder is becoming the primary', () => {
     // The node that takes over is held after its folder sends and before it asks
     // for the container, and the returning node's monitor is held before it
     // decides its folder: FDM names the returning node in that window, as it does
@@ -608,7 +611,8 @@ describe('a returning node waits paused until its role is decided', function () 
     });
   });
 
-  describe('a returning primary whose boot cannot finish', () => {
+  // The other holder's peer probe of the returned primary, which the grant plane does not make.
+  describeOwnElection('a returning primary whose boot cannot finish', () => {
     let primary;
     let other;
 
