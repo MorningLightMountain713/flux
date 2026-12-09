@@ -9,7 +9,7 @@ import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
   bootAndPeer, installOnNodes, holdPlacement,
 } from '../framework/reconciler-suite.js';
-import { waitFor, waitHolding } from '../framework/wait.js';
+import { waitFor, waitHolding, waitForBootSettled } from '../framework/wait.js';
 import { isDaemonUp, isFolderSynced, getFolderConfig } from '../framework/syncthing-real.js';
 import { gComponent, watchGComponents } from '../framework/g-components.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -45,6 +45,13 @@ describe('a rolling upgrade, primary first, keeps every g: component on the prim
   const { folderOf, oneHolderAtMost, holdsFor } = watchGComponents(() => env, {
     appName, components: COMPONENTS, holders: HOLDERS,
   });
+  // A node upgraded from the release moves its apps onto their identities at boot,
+  // recreating their containers, so what it runs is read once its boot has settled.
+  const upgrade = async (i) => {
+    const afterId = client(i).getLastEventId();
+    await env.upgradeNode(i, { tag: env.nodeImageTag(RING) });
+    await waitForBootSettled(client(i), 420000, { afterId });
+  };
 
   before(async function () {
     this.timeout(900000);
@@ -91,7 +98,7 @@ describe('a rolling upgrade, primary first, keeps every g: component on the prim
 
   it('runs every g: component on the upgraded primary, with the standby on the release running none', async function () {
     this.timeout(600000);
-    await env.upgradeNode(PRIMARY, { tag: env.nodeImageTag(RING) });
+    await upgrade(PRIMARY);
     await waitHolding(async () => (await oneHolderAtMost())[PRIMARY].length === COMPONENTS.length, {
       timeout: 420000, interval: 3000, label: 'the upgraded primary runs db and web',
     });
@@ -101,7 +108,7 @@ describe('a rolling upgrade, primary first, keeps every g: component on the prim
 
   it('changes nothing when the standby is upgraded', async function () {
     this.timeout(420000);
-    await env.upgradeNode(STANDBY, { tag: env.nodeImageTag(RING) });
+    await upgrade(STANDBY);
     await holdsFor(90000, { [STANDBY]: [], [PRIMARY]: COMPONENTS });
     expect((await getFolderConfig(client(STANDBY), folderOf('web')))?.type, 'the standby\'s web folder').to.equal('receiveonly');
   });
