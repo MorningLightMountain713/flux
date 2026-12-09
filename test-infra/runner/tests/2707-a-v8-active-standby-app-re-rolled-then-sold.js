@@ -22,7 +22,6 @@ import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
-import { loadSharedConfig } from '../framework/coupled-knobs.js';
 import { appOwnerKey, nodeKey } from '../framework/keys.js';
 import { buyerKey, transferApp } from '../framework/transfer-helper.js';
 import {
@@ -57,7 +56,7 @@ const QUORUM = 5;
 // production's value.
 const DRAIN_BLOCKS = 20;
 const CONVERGE_MS = 300000;
-const OUTAGE_LIMIT_MS = (loadSharedConfig().fluxapps.nodeDownGraceS - 20) * 1000;
+const OUTAGE_LIMIT_MS = (grantPlaneOverrides().nodeDownGraceS - 20) * 1000;
 
 describe('a v8 activeStandby app re-rolled, then sold', function () {
   let env;

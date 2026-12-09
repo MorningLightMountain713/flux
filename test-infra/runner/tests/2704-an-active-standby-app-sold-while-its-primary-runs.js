@@ -22,7 +22,6 @@ import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
-import { loadSharedConfig } from '../framework/coupled-knobs.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { buyerKey, transferApp } from '../framework/transfer-helper.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -49,7 +48,7 @@ const QUORUM = 5;
 const DRAIN_BLOCKS = 20;
 const CONVERGE_MS = 300000;
 const DOOR_REFUSAL = /does not correspond with Flux App owner/;
-const OUTAGE_LIMIT_MS = (loadSharedConfig().fluxapps.nodeDownGraceS - 20) * 1000;
+const OUTAGE_LIMIT_MS = (grantPlaneOverrides().nodeDownGraceS - 20) * 1000;
 
 describe('an activeStandby app sold while its primary runs', function () {
   let env;

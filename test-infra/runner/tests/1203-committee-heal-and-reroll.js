@@ -20,7 +20,7 @@ import { getSubnetConfig } from '../framework/subnet-config.js';
 import { authenticate } from '../auth.js';
 import { ownerCommandOn, postGenerationRecord } from '../framework/generation-record.js';
 import { appOwnerKey } from '../framework/keys.js';
-import { readGrantRecord, grantPlaneDaemon } from '../framework/grant-record.js';
+import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
 
 // Tier one and tier two against a real fleet. A referee that answers
 // nobody for a full term is voted off by the committee itself: the holder
@@ -94,7 +94,7 @@ describe('the committee heals its dark seat, and the owner re-deals the walk', f
       zmqTopics: ALL_ZMQ_TOPICS,
       configOverrides: {
         daemon: grantPlaneDaemon(),
-        fluxapps: {
+        fluxapps: grantPlaneOverrides({
           // The term must outlive a full FAILED pass cycle: direct round,
           // relay carriers and the witness poll each burn a whole ask
           // timeout serially under a partition (~35s at the 5s default), and
@@ -103,13 +103,6 @@ describe('the committee heals its dark seat, and the owner re-deals the walk', f
           // timeout instead starves healthy-load tails into the same
           // spurious demotions - so the term carries the compression.
           quorumGrantHeldTtlMs: 90000,
-          quorumGrantRenewIntervalMs: 10000,
-          quorumGrantLockDelayMs: 15000,
-          quorumGrantDemotionSlackMs: 5000,
-          quorumGrantMaxTtlMs: 120000,
-          quorumGrantDrainMs: 90000,
-          quorumGrantMinHolderAgeMs: 0,
-          quorumGrantPursuitIntervalMs: 10000,
           // Small but real: the re-roll test asserts the retirement drain
           // HOLDS while blocks stand still and lifts when they pass — a
           // zero here would turn the only re-roll suite into one that never
@@ -119,7 +112,7 @@ describe('the committee heals its dark seat, and the owner re-deals the walk', f
           // every node carries it. The harness pins the requirement to the floor
           // already in force so the gate is live under test; production pins it
           // to the release that actually ships the plane.
-        },
+        }),
       },
     });
     await bootAndPeer(env);

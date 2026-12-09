@@ -16,7 +16,7 @@ import {
   unpauseHostContainer,
 } from '../framework/container.js';
 import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } from '../framework/wait.js';
-import { readGrantRecord, grantPlaneDaemon } from '../framework/grant-record.js';
+import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
 
 // A chain stall must coast every master, never demote one. When no node's
 // daemon has seen a block past chainStaleAfterMs — a chain halt, a fleet
@@ -83,20 +83,12 @@ describe('a chain stall coasts every master and demotes none', function () {
             chainStaleAfterMs: CHAIN_STALE_AFTER_MS,
           },
         }),
-        fluxapps: {
-          quorumGrantHeldTtlMs: 90000,
+        fluxapps: grantPlaneOverrides({
           locationTtlS: LOCATION_TTL_S,
-          quorumGrantRenewIntervalMs: 10000,
-          quorumGrantLockDelayMs: 15000,
-          quorumGrantDemotionSlackMs: 5000,
-          quorumGrantMaxTtlMs: 120000,
-          quorumGrantDrainMs: 90000,
-          quorumGrantMinHolderAgeMs: 0,
-          quorumGrantPursuitIntervalMs: 10000,
           // Recovery latency after the stall lifts is one poll: the next
           // successful getBlockchainInfo refreshes the staleness stamp.
           daemonInfoIntervalMs: 10000,
-        },
+        }),
       },
     });
     await bootAndPeer(env);

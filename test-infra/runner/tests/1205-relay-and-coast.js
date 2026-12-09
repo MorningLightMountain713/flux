@@ -9,7 +9,7 @@ import { pushImage } from '../framework/registry-helper.js';
 import { setSynced } from '../framework/syncthing-control.js';
 import { appSyncthingFolderId, componentIdentifier, getAppContainerStatus } from '../framework/container.js';
 import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } from '../framework/wait.js';
-import { grantPlaneDaemon } from '../framework/grant-record.js';
+import { grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
 
 // The two rules that keep a master's safety independent of its own network
 // path, on a real partitioned fleet:
@@ -96,7 +96,7 @@ describe('relay renewal and the partitioned app island', function () {
       timing: { partitions: true },
       configOverrides: {
         daemon: grantPlaneDaemon(),
-        fluxapps: {
+        fluxapps: grantPlaneOverrides({
           // The term must outlive a full FAILED pass cycle: direct round,
           // relay carriers and the witness poll each burn a whole ask
           // timeout serially under a partition (~35s at the 5s default), and
@@ -105,18 +105,11 @@ describe('relay renewal and the partitioned app island', function () {
           // timeout instead starves healthy-load tails into the same
           // spurious demotions - so the term carries the compression.
           quorumGrantHeldTtlMs: 90000,
-          quorumGrantRenewIntervalMs: 10000,
-          quorumGrantLockDelayMs: 15000,
-          quorumGrantDemotionSlackMs: 5000,
-          quorumGrantMaxTtlMs: 120000,
-          quorumGrantDrainMs: 90000,
-          quorumGrantMinHolderAgeMs: 0,
-          quorumGrantPursuitIntervalMs: 10000,
           // The plane governs only once the network's enforced floor guarantees
           // every node carries it. The harness pins the requirement to the floor
           // already in force so the gate is live under test; production pins it
           // to the release that actually ships the plane.
-        },
+        }),
       },
     });
     await bootAndPeer(env);

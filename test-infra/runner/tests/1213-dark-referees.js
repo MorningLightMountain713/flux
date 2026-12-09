@@ -17,7 +17,7 @@ import {
 import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } from '../framework/wait.js';
 import { removeFromNodeList, resetNodeList, advanceBlock } from '../framework/daemon-control.js';
 import { committeeFor } from '../framework/committee.js';
-import { grantPlaneDaemon } from '../framework/grant-record.js';
+import { grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
 
 // Dark referees: nodes the chain still lists as valid while they answer
 // nothing — the confirmation gap means the list stays polluted for hours, and
@@ -152,16 +152,7 @@ describe('dark referees: the list lies, the plane must not', function () {
       zmqTopics: ALL_ZMQ_TOPICS,
       configOverrides: {
         daemon: grantPlaneDaemon(),
-        fluxapps: {
-          quorumGrantHeldTtlMs: 90000,
-          quorumGrantRenewIntervalMs: 10000,
-          quorumGrantLockDelayMs: 15000,
-          quorumGrantDemotionSlackMs: 5000,
-          quorumGrantMaxTtlMs: 120000,
-          quorumGrantDrainMs: 90000,
-          quorumGrantMinHolderAgeMs: 0,
-          quorumGrantPursuitIntervalMs: 10000,
-        },
+        fluxapps: grantPlaneOverrides(),
       },
     });
     await bootAndPeer(env);

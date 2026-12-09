@@ -26,7 +26,7 @@ import { appOwnerKey } from '../framework/keys.js';
 
 // The walk the nodes run, so the suite deals the same committees they do.
 import { committeeFor } from '../framework/committee.js';
-import { readGrantRecord, grantPlaneDaemon } from '../framework/grant-record.js';
+import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
 
 // A re-roll under a running master (STEP_ACROSS_DESIGN.md). Every referee
 // that accepts or renews a term signs it; the holder keeps a quorum of those
@@ -158,20 +158,13 @@ describe('step-across: the owner re-rolls the committee under a running master, 
       zmqTopics: ALL_ZMQ_TOPICS,
       configOverrides: {
         daemon: grantPlaneDaemon(),
-        fluxapps: {
+        fluxapps: grantPlaneOverrides({
           quorumGrantHeldCommitteeSize: COMMITTEE_SIZE,
           quorumGrantHeldTtlMs: HELD_TTL_MS,
-          quorumGrantRenewIntervalMs: 10000,
-          quorumGrantLockDelayMs: 15000,
-          quorumGrantDemotionSlackMs: 5000,
-          quorumGrantMaxTtlMs: 120000,
-          quorumGrantDrainMs: 90000,
-          quorumGrantMinHolderAgeMs: 0,
-          quorumGrantPursuitIntervalMs: 10000,
           // the master coasts through the drain and steps across at its lift
           quorumGrantGenerationDrainBlocks: DRAIN_BLOCKS,
           // the plane governs from the fleet's first block
-        },
+        }),
       },
     });
     await bootAndPeer(env);

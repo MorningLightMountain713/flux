@@ -1,7 +1,6 @@
 // fleet: 16
 import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
-import { createRequire } from 'node:module';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
 import {
@@ -25,9 +24,8 @@ import { postGenerationRecord } from '../framework/generation-record.js';
 import { appOwnerKey } from '../framework/keys.js';
 
 // The walk the nodes run, so the suite deals the same committees they do.
-const require = createRequire(import.meta.url);
 import { committeeFor } from '../framework/committee.js';
-import { readGrantRecord, grantPlaneDaemon } from '../framework/grant-record.js';
+import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
 
 // A re-roll under a running master whose whole side MISSED the record. The
 // master's node and every cell of its granting committee are partitioned from
@@ -59,13 +57,6 @@ const HOLDERS = [0, 1, 2];
 const NODES = 16;
 const COMMITTEE_SIZE = 9;
 const HELD_TTL_MS = 90000;
-// The master's location row must outlive its term, as it does in production:
-// the partition keeps its running announcements from the far side, where the
-// re-rolled cells judge its step-across against the row they last heard, and
-// a row that lapses first refuses the incumbent as not a holder of the app.
-// Production's ratio of the two, applied to this suite's term.
-const PRODUCTION = require('../../../ZelBack/config/default.js').fluxapps;
-const LOCATION_TTL_S = Math.ceil((PRODUCTION.locationTtlS * HELD_TTL_MS) / PRODUCTION.quorumGrantHeldTtlMs);
 const DRAIN_BLOCKS = 3;
 const RENEW_MS = 10000;
 
@@ -176,19 +167,12 @@ describe('record-deaf master: after the heal every certificate the partition for
       timing: { partitions: true },
       configOverrides: {
         daemon: grantPlaneDaemon(),
-        fluxapps: {
+        fluxapps: grantPlaneOverrides({
           quorumGrantHeldCommitteeSize: COMMITTEE_SIZE,
           quorumGrantHeldTtlMs: HELD_TTL_MS,
-          locationTtlS: LOCATION_TTL_S,
           quorumGrantRenewIntervalMs: RENEW_MS,
-          quorumGrantLockDelayMs: 15000,
-          quorumGrantDemotionSlackMs: 5000,
-          quorumGrantMaxTtlMs: 120000,
-          quorumGrantDrainMs: 90000,
-          quorumGrantMinHolderAgeMs: 0,
-          quorumGrantPursuitIntervalMs: 10000,
           quorumGrantGenerationDrainBlocks: DRAIN_BLOCKS,
-        },
+        }),
       },
     });
     await bootAndPeer(env);

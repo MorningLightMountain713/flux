@@ -28,7 +28,6 @@ import { describe, it, before, after } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
-import { loadSharedConfig } from '../framework/coupled-knobs.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { buyerKey, transferApp } from '../framework/transfer-helper.js';
@@ -59,7 +58,7 @@ const FRESH = 10; // boots after the sale
 const QUORUM = 5;
 const DRAIN_BLOCKS = 3;
 const CONVERGE_MS = 300000;
-const OUTAGE_LIMIT_MS = (loadSharedConfig().fluxapps.nodeDownGraceS - 20) * 1000;
+const OUTAGE_LIMIT_MS = (grantPlaneOverrides().nodeDownGraceS - 20) * 1000;
 
 describe('an activeStandby app re-rolled, then sold', function () {
   let env;
