@@ -3,6 +3,7 @@ import {
   describe, it, before, after,
 } from 'mocha';
 import { expect } from 'chai';
+import { untilWithBlocks } from '../framework/block-rounds.js';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
 import { registerEncryptedV9App, updateEncryptedV9App } from '../framework/content-helper.js';
@@ -313,16 +314,12 @@ describe('otlp telemetry: the identity socket carries the resolved agent endpoin
     const announcedAtNewPort = (events, comp) => forApp(announcedIdentities(events), APP)
       .some((a) => a.identity.tags?.component === comp && endpointRe.test(a.identity.sink?.endpoint || ''));
 
-    // A node schedules the adoption seconds after the block that decides it, so
-    // the wait is bounded in time, not in blocks.
-    await waitFor(async () => {
-      const { currentHeight } = await advanceBlock();
-      await Promise.all(env.clients.map((c) => c.waitForEvent(
-        'block:processed', (d) => d.height >= currentHeight, 60000,
-      )));
+    // A node schedules the adoption seconds after the block that decides it;
+    // each round lasts at least a second, so the budget is one of time.
+    await untilWithBlocks(env, async () => {
       const events = await control.getEvents();
       return announcedAtNewPort(events, 'web') && announcedAtNewPort(events, AGENT);
-    }, { timeout: 240000, interval: 2000, label: 'both components announced at the updated port' });
+    }, { rounds: 240, label: 'both components announced at the updated port' });
 
     // Ground truth and shape: every new-port announce carries exactly the
     // recreated agent's live address, and only {provider, endpoint} ever
