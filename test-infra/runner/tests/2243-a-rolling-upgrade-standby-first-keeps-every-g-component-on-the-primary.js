@@ -1,5 +1,6 @@
 // upgrades-from: release
 // fleet: 3
+// mastership: each
 import { fileURLToPath } from 'node:url';
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
@@ -15,6 +16,7 @@ import { gComponent, watchGComponents } from '../framework/g-components.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { upgradeBase } from '../framework/upgrade-base.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
+import { UNDER_GRANT_PLANE } from '../framework/mastership.js';
 
 // An app with two single-writer (g:) components, held by two nodes on the release,
 // upgraded to this tree one node at a time: the standby first, then the primary. Real
@@ -104,14 +106,21 @@ describe('a rolling upgrade, standby first, keeps every g: component on the prim
     await holdsFor(90000, { [STANDBY]: [], [PRIMARY]: COMPONENTS });
   });
 
-  it('runs every g: component on the primary once it is upgraded, and none on the standby', async function () {
+  // Under each node's own election the upgraded primary takes its components back.
+  // Under the grant plane the primary's upgrade takes it down, and the standby may be
+  // granted the app meanwhile: whichever holder the grant seats runs them all.
+  it('runs every activeStandby component on one holder once the primary is upgraded, and none on the other', async function () {
     this.timeout(600000);
     await upgrade(PRIMARY);
-    await waitHolding(async () => (await oneHolderAtMost())[PRIMARY].length === COMPONENTS.length, {
-      timeout: 420000, interval: 3000, label: 'the upgraded primary runs db and web',
-    });
-    await holdsFor(60000, { [STANDBY]: [], [PRIMARY]: COMPONENTS });
-    expect((await getFolderConfig(client(PRIMARY), folderOf('web')))?.type, 'the primary\'s web folder').to.equal('sendreceive');
-    expect((await getFolderConfig(client(STANDBY), folderOf('web')))?.type, 'the standby\'s web folder').to.equal('receiveonly');
+    let runner = PRIMARY;
+    await waitHolding(async () => {
+      const running = await oneHolderAtMost();
+      if (UNDER_GRANT_PLANE) runner = HOLDERS.find((i) => running[i].length === COMPONENTS.length) ?? PRIMARY;
+      return running[runner].length === COMPONENTS.length;
+    }, { timeout: 420000, interval: 3000, label: 'one upgraded holder runs db and web' });
+    const other = HOLDERS.find((i) => i !== runner);
+    await holdsFor(60000, { [other]: [], [runner]: COMPONENTS });
+    expect((await getFolderConfig(client(runner), folderOf('web')))?.type, 'the running holder\'s web folder').to.equal('sendreceive');
+    expect((await getFolderConfig(client(other), folderOf('web')))?.type, 'the other holder\'s web folder').to.equal('receiveonly');
   });
 });
