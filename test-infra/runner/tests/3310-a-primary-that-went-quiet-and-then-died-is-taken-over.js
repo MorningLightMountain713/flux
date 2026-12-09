@@ -16,6 +16,10 @@
  * due. The standby keeps the changes, takes the app over with the primary's data
  * intact, and a new standby syncs that copy.
  *
+ * Each node's own election only: under the grant plane a primary whose FluxOS is
+ * gone loses its term and the standby is granted, so no standby waits on FDM naming
+ * a silent primary (1223 covers that master).
+ *
  * A = the standby, B = the primary, C = the new standby. Five nodes put three peers
  * of A's on the ring besides B: a node restarting below the peer floor removes its
  * apps when boot times out.

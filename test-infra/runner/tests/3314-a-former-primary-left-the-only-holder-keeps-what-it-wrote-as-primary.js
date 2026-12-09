@@ -1,4 +1,5 @@
 // fleet: 3
+// mastership: each
 /*
  * A node that was a single-writer app's primary, and later its standby, is left the
  * only holder. What it wrote as the primary carries no other device's history, which

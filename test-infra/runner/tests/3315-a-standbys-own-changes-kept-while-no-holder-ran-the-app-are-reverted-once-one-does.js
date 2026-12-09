@@ -6,6 +6,9 @@
  * again, and the standby, asking again on every pass, reverts the change: the
  * primary is authoritative and does not have it.
  *
+ * Each node's own election only: under the grant plane the dead primary's term
+ * lapses and the standby is granted, so no time passes with no holder running the app.
+ *
  * A = the standby, B = the primary, C = holds nothing.
  */
 import {
