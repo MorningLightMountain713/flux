@@ -7,7 +7,7 @@ import {
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
-  bootAndPeer, installOnNodes, holdSpawnerExcept, releaseSpawnerHolds,
+  bootAndPeer, installOnNodes, holdPlacement,
 } from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding, waitForUp } from '../framework/wait.js';
 import {
@@ -180,7 +180,7 @@ describe('owners travel by number on real syncthing', function () {
     // Placed one at a time, and every spawner held off the app until its last
     // holder is placed: short of instances in between, a node outside its holders
     // would fill a seat and the next placement would be trimmed as surplus.
-    await holdSpawnerExcept(env, appName, []);
+    const releasePlacement = await holdPlacement(env, app);
     try {
       await installOnNodes(env, app, [PRIMARY]);
       await waitForUp(client(PRIMARY), appName, 'the legacy primary runs the app', { timeout: 300000, interval: 3000 });
@@ -193,7 +193,7 @@ describe('owners travel by number on real syncthing', function () {
         });
       }
     } finally {
-      await releaseSpawnerHolds(env, appName);
+      await releasePlacement();
     }
   });
 

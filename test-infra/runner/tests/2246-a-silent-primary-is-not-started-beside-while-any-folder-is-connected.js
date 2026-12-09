@@ -7,7 +7,9 @@ import {
 } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding } from '../framework/wait.js';
 import {
   isDaemonUp, isFolderSynced, getFolderConfig, getDeviceId, getRemoteState, setFolderPaused, stopDaemon,
@@ -68,11 +70,13 @@ describe('a silent primary is not started beside while any of its folders is con
       env, name: appName, instances: HOLDERS.length, compose: COMPONENTS.map((name) => gComponent(appName, name)),
     });
     identifier = componentIdentifier(app, 'db');
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [PRIMARY]);
     await waitHolding(async () => (await oneHolderAtMost())[PRIMARY].length === COMPONENTS.length, {
       timeout: 300000, interval: 3000, label: 'the primary runs every g: component',
     });
     await installOnNodes(env, app, [STANDBY]);
+    await releasePlacement();
     await Promise.all(COMPONENTS.map((name) => waitFor(() => isFolderSynced(client(STANDBY), folderOf(name)), {
       timeout: 300000, interval: 3000, label: `the standby has the primary's ${name} data`,
     })));

@@ -6,7 +6,9 @@ import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer, isAppContainerRunning, crashFluxos, releaseFluxos, componentIdentifier } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes, electionIndexOf } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, electionIndexOf, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import {
   waitFor, waitHolding, waitForUp, electionDecisionCount, waitForOperatorIntent,
 } from '../framework/wait.js';
@@ -146,8 +148,9 @@ describe('an owner stop and start everywhere keeps the primary', function () {
     });
     identifier = componentIdentifier(app);
 
-    // One at a time: a node learns of the app only when it is installed, so the
-    // order is the placement order.
+    // One at a time, every spawner held off the app until the last holder is
+    // placed, so the order is the placement order.
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [FIRST]);
     await waitForUp(client(FIRST), appName, 'the first holder runs the app', { timeout: 300000, interval: 3000 });
     for (const i of HOLDERS.filter((h) => h !== FIRST)) {
@@ -158,6 +161,7 @@ describe('an owner stop and start everywhere keeps the primary', function () {
         timeout: 300000, interval: 3000, label: `holder ${i} has the first holder's data`,
       });
     }
+    await releasePlacement();
 
     // The first holder dies whole - process, container and daemon - and another
     // takes the app over. Which one is the first to see the first holder's

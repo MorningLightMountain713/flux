@@ -8,7 +8,7 @@ import {
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
-  bootAndPeer, installOnNodes, holdSpawnerExcept, releaseSpawnerHolds,
+  bootAndPeer, installOnNodes, holdPlacement,
 } from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding, waitForUp, waitForDown } from '../framework/wait.js';
 import {
@@ -122,7 +122,7 @@ describe('single-writer election on real syncthing', function () {
     // Placed one at a time, and every spawner held off the app until its last
     // holder is placed: short of instances in between, it would otherwise be
     // placed out of order, or on a node outside its holders.
-    await holdSpawnerExcept(env, appName, []);
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [FIRST]);
     await waitForUp(client(FIRST), appName, 'the first holder runs the app', { timeout: 300000, interval: 3000 });
     await installOnNodes(env, app, [SECOND]);
@@ -143,7 +143,7 @@ describe('single-writer election on real syncthing', function () {
       timeout: 120000, interval: 2000, label: 'the late holder has configured the primary\'s device',
     });
     await blockPeerAccess(client(FIRST).container, [client(LATE).ip], API_PORT);
-    await releaseSpawnerHolds(env, appName);
+    await releasePlacement();
   });
 
   afterTeardown(async function () {

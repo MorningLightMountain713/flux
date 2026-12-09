@@ -7,7 +7,9 @@ import {
 } from '../framework/container.js';
 import { pushTestApp, mirrorExecutorImage, executorImageReference } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitForUp } from '../framework/wait.js';
 import {
   isDaemonUp, getFolderConfig, getFolderStatus, scanFolder, statPath, readPath,
@@ -123,12 +125,14 @@ describe('single-writer copies on real syncthing', function () {
     // One holder first, so it is the only candidate and seeds the folder; the
     // second is placed once the first is writing, and follows it.
     [primary, standby] = HOLDERS.map((i) => env.clients[i]);
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [HOLDERS[0]]);
     await waitForUp(primary, appName, 'the first holder runs the app', { timeout: 300000, interval: 3000 });
     await waitFor(async () => (await readPath(primary, `${root}/appdata/${WRITTEN}`)) === WRITTEN_CONTENT, {
       timeout: 120000, interval: 2000, label: 'the app wrote its file on the primary',
     });
     await installOnNodes(env, app, [HOLDERS[1]]);
+    await releasePlacement();
 
     auth = await authenticate(primary.url, appOwnerKey());
   });

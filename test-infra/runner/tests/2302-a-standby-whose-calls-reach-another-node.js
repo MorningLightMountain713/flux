@@ -12,7 +12,9 @@ import {
   waitFor, waitForUp, waitForElectionDecisions, electionDecisionCount,
   waitForFolderTakenOn,
 } from '../framework/wait.js';
-import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, seedSyncScopedData, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import {
   isDaemonUp, getDeviceId, getFolders, getConfiguredDevices, addDevice, listFolderFiles,
 } from '../framework/syncthing-real.js';
@@ -122,6 +124,7 @@ describe('a standby whose calls to its primary reach another node', function () 
     // The primary first, holding the world.
     await electMaster(appName, env.clients[B].ip);
     const primaryAfter = env.clients[B].getLastEventId();
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [B]);
     await waitForFolderTakenOn(env.clients[B], identifier, 120000, { afterId: primaryAfter });
     await seedSyncScopedData(env, appName, B);
@@ -130,6 +133,7 @@ describe('a standby whose calls to its primary reach another node', function () 
     // Then the standby.
     standbyInstalledFrom = env.clients[A].getLastEventId();
     await installOnNodes(env, app, [A]);
+    await releasePlacement();
     await waitForFolderTakenOn(env.clients[A], identifier, 120000, { afterId: standbyInstalledFrom });
   });
 

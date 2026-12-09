@@ -10,7 +10,9 @@ import {
 } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitForUp } from '../framework/wait.js';
 import {
   isDaemonUp, getFolderConfig, getConfigDevices, getDeviceId, readPath, scanFolder,
@@ -191,10 +193,12 @@ describe('a returning node waits paused until its role is decided', function () 
     data = `/mnt/appdata/flux-apps/${identifier}/appdata`;
 
     // Placed one at a time, so the election ranks the Arcane node first.
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [ARCANE]);
     await waitForUp(client(ARCANE), appName, 'the Arcane node runs the app', { timeout: 300000, interval: 3000 });
     const legacyFrom = await lastDaemonEventId(client(LEGACY));
     await installOnNodes(env, app, [LEGACY]);
+    await releasePlacement();
     await waitForDaemonEvent(client(LEGACY), itemFinished(folder, 'appdata/placed.txt', 'update'), {
       since: legacyFrom, timeout: 300000, label: 'the legacy standby receiving the primary\'s data',
     });

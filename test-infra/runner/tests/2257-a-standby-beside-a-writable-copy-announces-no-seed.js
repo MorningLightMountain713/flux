@@ -12,7 +12,9 @@ import { electMaster, resetFdm } from '../framework/fdm-control.js';
 import {
   waitFor, waitHolding, waitForFolderTakenOn, waitForUp, waitForElectionDecisions,
 } from '../framework/wait.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { isDaemonUp, listFolderFiles, getFolderConfig } from '../framework/syncthing-real.js';
 import { syncthingSeedIndex } from '../framework/g-app-placement.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -69,12 +71,14 @@ describe('a standby beside a writable copy announces no seed', function () {
 
     await electMaster(appName, client(B).ip);
     const primaryAfter = client(B).getLastEventId();
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [B]);
     await waitForFolderTakenOn(client(B), identifier, 120000, { afterId: primaryAfter });
     await waitForUp(client(B), appName, 'the primary is running', { timeout: 180000, interval: 3000 });
 
     const standbyAfter = client(A).getLastEventId();
     await installOnNodes(env, app, [A]);
+    await releasePlacement();
     await waitForFolderTakenOn(client(A), identifier, 120000, { afterId: standbyAfter });
     await waitForElectionDecisions(client(A), identifier, 'primaryObserved', 1, { timeout: 120000 });
   });

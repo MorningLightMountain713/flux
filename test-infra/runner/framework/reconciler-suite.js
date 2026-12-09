@@ -272,6 +272,20 @@ async function waitForListedAt(env, appName, indices, online) {
   }, { timeout: 180000, interval: 2000, label: `node ${j} lists ${appName} at nodes ${indices.join(', ')}` })));
 }
 
+/**
+ * Holds every node's spawner off an app a suite places itself, one node at a time.
+ * Every node is handed the app, and while it is short of instances a node outside
+ * the suite's choice can fill a seat; the next placement is then a surplus. Call
+ * before the first placement and the returned release after the last.
+ * @param {object} env
+ * @param {object} app A built app.
+ * @returns {Promise<() => Promise<void>>} the release
+ */
+export async function holdPlacement(env, app) {
+  await holdSpawnerExcept(env, app.spec.name, []);
+  return () => releaseSpawnerHolds(env, app.spec.name);
+}
+
 // TARGETED deployment: install a pre-built app on exactly the given node indices
 // via each node's installapplocally endpoint (real install: pull + create + start
 // + syncthing config). Deterministic and fast — no spawner-placement timing. Auth

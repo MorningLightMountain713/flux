@@ -5,7 +5,9 @@ import { createTestEnv } from '../framework/test-env.js';
 import { crashFluxos, execInContainer, releaseFluxos, requireAppContainerName } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding } from '../framework/wait.js';
 import {
   isDaemonUp, isFolderSynced, getFolderConfig, stopDaemon, startDaemon,
@@ -62,11 +64,13 @@ describe('an app\'s g: components run together on its primary', function () {
       compose: COMPONENTS.map((name) => gComponent(appName, name)),
     });
 
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [FIRST]);
     await waitHolding(async () => (await oneHolderAtMost())[FIRST].length === COMPONENTS.length, {
       timeout: 300000, interval: 3000, label: 'the first holder runs every g: component',
     });
     await installOnNodes(env, app, [SECOND]);
+    await releasePlacement();
     await Promise.all(COMPONENTS.map((component) => waitFor(() => isFolderSynced(client(SECOND), folderOf(component)), {
       timeout: 300000, interval: 3000, label: `the second holder has the primary's ${component} data`,
     })));

@@ -14,7 +14,9 @@ import { electMaster, resetFdm } from '../framework/fdm-control.js';
 import {
   waitFor, waitHolding, waitForFolderTakenOn, waitForUp,
 } from '../framework/wait.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { isDaemonUp, listFolderFiles, getFolderConfig } from '../framework/syncthing-real.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
@@ -35,6 +37,8 @@ const FILE = 'held-by-the-primary.txt';
 
 describe('a fresh install receives the primary\'s data and keeps it', function () {
   let env;
+  // Releases the spawner hold placing the app's holders, after the last of them.
+  let releasePlacement = async () => {};
   dumpLogsOnFailure(() => env);
   const appName = `e2efreshkeeps${Date.now()}`;
   // Named by the identity the registration mints, once the app is built.
@@ -66,6 +70,7 @@ describe('a fresh install receives the primary\'s data and keeps it', function (
 
     await electMaster(appName, client(B).ip);
     const primaryAfter = client(B).getLastEventId();
+    releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [B]);
     await waitForFolderTakenOn(client(B), identifier, 120000, { afterId: primaryAfter });
     await waitForUp(client(B), appName, 'the primary is running', { timeout: 180000, interval: 3000 });
@@ -86,6 +91,7 @@ describe('a fresh install receives the primary\'s data and keeps it', function (
 
     const from = client(A).getLastEventId();
     await installOnNodes(env, app, [A]);
+    await releasePlacement();
     await waitForFolderTakenOn(client(A), identifier, 120000, { afterId: from });
 
     await waitFor(async () => {

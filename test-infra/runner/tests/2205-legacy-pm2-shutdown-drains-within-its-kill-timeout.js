@@ -5,7 +5,9 @@ import { createTestEnv } from '../framework/test-env.js';
 import { componentIdentifier, pm2Registration, shutdownFluxosUnderPm2 } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitForUp } from '../framework/wait.js';
 import { isDaemonUp, isFolderSynced, readPath } from '../framework/syncthing-real.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
@@ -108,11 +110,13 @@ describe('a legacy node under pm2 drains within its kill timeout', function () {
       const app = await buildApp(name);
       built[primary] = app;
       // eslint-disable-next-line no-await-in-loop
+      const releasePlacement = await holdPlacement(env, app);
       await installOnNodes(env, app, [primary]);
       // eslint-disable-next-line no-await-in-loop
       await waitForUp(client(primary), name, `node ${primary} runs ${name}`, { timeout: 300000, interval: 3000 });
       // eslint-disable-next-line no-await-in-loop
       await installOnNodes(env, app, [STANDBY]);
+      await releasePlacement();
       // eslint-disable-next-line no-await-in-loop
       await waitFor(() => isFolderSynced(client(STANDBY), `flux${name}_${name}`), {
         timeout: 300000, interval: 3000, label: `the standby holds ${name}`,

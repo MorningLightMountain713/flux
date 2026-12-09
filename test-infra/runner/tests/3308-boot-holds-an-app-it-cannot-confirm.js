@@ -36,7 +36,7 @@ import { pushImage, pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import {
-  bootAndPeer, installOnNodes, installedInstanceIndices,
+  bootAndPeer, installOnNodes, installedInstanceIndices, holdPlacement,
 } from '../framework/reconciler-suite.js';
 import {
   crashFluxos, listAppContainers, releaseFluxos, stopAppContainer, componentIdentifier,
@@ -193,6 +193,9 @@ describe('boot holds an app whose location it cannot read', function () {
     [[plain, plainApp], [lapsed, lapsedApp]].forEach(([identifier, appName]) => {
       components.set(identifier, { appName, component: appName });
     });
+    // The holder first: every spawner is held off the apps until every node holds
+    // them, or a peer could install the mixed app first and run its db as primary.
+    const releases = await Promise.all(apps.map((app) => holdPlacement(env, app)));
     for (const app of apps) {
       // eslint-disable-next-line no-await-in-loop
       await installOnNodes(env, app, [HOLDER]);
@@ -205,6 +208,7 @@ describe('boot holds an app whose location it cannot read', function () {
       // eslint-disable-next-line no-await-in-loop
       await installOnNodes(env, app, peers);
     }
+    await Promise.all(releases.map((release) => release()));
     await waitFor(async () => (await Promise.all([mixedApp, plainApp, lapsedApp].map((appName) => installedInstanceIndices(env, appName))))
       .every((holders) => holders.length === NODES), {
       timeout: 300000, interval: 5000, label: 'every app is on every node',

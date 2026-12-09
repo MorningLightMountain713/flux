@@ -5,7 +5,9 @@ import { createTestEnv } from '../framework/test-env.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.js';
 import { allocatePortFor } from '../framework/port-allocator.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import { waitFor, waitHolding } from '../framework/wait.js';
 import { driveUntil, stopTicker } from '../framework/daemon-control.js';
@@ -70,11 +72,13 @@ describe('an update that adds a g: component runs the app on one node', function
     app = await buildSeedableApp({
       env, name: appName, instances: HOLDERS.length, compose: [gComponent(appName, 'db')],
     });
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [HOLDERS[0]]);
     await waitHolding(async () => (await oneHolderAtMost())[HOLDERS[0]].includes('db'), {
       timeout: 300000, interval: 3000, label: 'the first holder runs db',
     });
     await installOnNodes(env, app, [HOLDERS[1]]);
+    await releasePlacement();
     await waitFor(() => isFolderSynced(client(HOLDERS[1]), folderOf('db')), {
       timeout: 300000, interval: 3000, label: 'the second holder has the primary\'s db data',
     });

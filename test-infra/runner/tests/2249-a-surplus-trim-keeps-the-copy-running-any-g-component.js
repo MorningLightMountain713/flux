@@ -5,7 +5,9 @@ import { createTestEnv } from '../framework/test-env.js';
 import { crashFluxos, execInContainer, releaseFluxos, requireAppContainerName } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes, electionOrder } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, electionOrder, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import {
   waitFor, waitHolding, waitForGiveUpConsidered, waitForStartedGiveUpPasses,
 } from '../framework/wait.js';
@@ -107,11 +109,13 @@ describe('a surplus trim keeps the copy running any g: component', function () {
     const app = await buildSeedableApp({
       env, name: appName, instances: HOLDERS.length, compose: COMPONENTS.map((name) => gComponent(appName, name)),
     });
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [OLDER]);
     await waitHolding(async () => (await oneHolderAtMost())[OLDER].length === COMPONENTS.length, {
       timeout: 300000, interval: 3000, label: 'the first holder runs every g: component',
     });
     await installOnNodes(env, app, [NEWEST]);
+    await releasePlacement();
     await Promise.all(COMPONENTS.map((name) => waitFor(() => isFolderSynced(client(NEWEST), folderOf(name)), {
       timeout: 300000, interval: 3000, label: `the second holder has the first holder's ${name} data`,
     })));

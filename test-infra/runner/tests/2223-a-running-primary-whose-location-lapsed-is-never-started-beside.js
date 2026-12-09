@@ -11,7 +11,9 @@ import { electMaster, clearMaster, resetFdm } from '../framework/fdm-control.js'
 import {
   waitFor, waitForUp, waitForElectionDecisions, waitForFolderTakenOn,
 } from '../framework/wait.js';
-import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, seedSyncScopedData, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { isDaemonUp, listFolderFiles } from '../framework/syncthing-real.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
@@ -74,6 +76,7 @@ describe('a running primary whose location lapsed is never started beside', func
 
     await electMaster(appName, client(B).ip);
     const primaryAfter = client(B).getLastEventId();
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [B]);
     await waitForFolderTakenOn(client(B), identifier, 120000, { afterId: primaryAfter });
     await seedSyncScopedData(env, appName, B);
@@ -81,6 +84,7 @@ describe('a running primary whose location lapsed is never started beside', func
 
     const standbyAfter = client(A).getLastEventId();
     await installOnNodes(env, app, [A]);
+    await releasePlacement();
     await waitForFolderTakenOn(client(A), identifier, 120000, { afterId: standbyAfter });
     await waitFor(async () => (await listFolderFiles(client(A), `${await appDataRoot(client(A).container, appName)}/appdata`)).split(' ').includes('seed-data'), {
       timeout: 240000, interval: 5000, label: 'the primary\'s data reached the standby',

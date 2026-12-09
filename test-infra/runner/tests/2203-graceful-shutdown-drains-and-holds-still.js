@@ -8,7 +8,9 @@ import {
 import { shutdownNodeGracefully } from '../framework/node-shutdown.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitForUp } from '../framework/wait.js';
 import {
   isDaemonUp, isFolderSynced, getFolderConfig, statPath, readPath,
@@ -42,6 +44,8 @@ const DRAIN_TIMEOUT_MS = 30000;
 
 describe('a graceful shutdown drains to the standby and holds still', function () {
   let env;
+  // Releases the spawner hold placing the app's holders, after the last of them.
+  let releasePlacement = async () => {};
   dumpLogsOnFailure(() => env);
 
   const appName = `e2eswdrain${Date.now()}`;
@@ -94,6 +98,7 @@ describe('a graceful shutdown drains to the standby and holds still', function (
     });
     root = `/mnt/appdata/flux-apps/${componentIdentifier(app)}`;
 
+    releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [FIRST]);
     await waitForUp(client(FIRST), appName, 'the first holder runs the app', { timeout: 300000, interval: 3000 });
     await installOnNodes(env, app, [SECOND]);
@@ -129,6 +134,7 @@ describe('a graceful shutdown drains to the standby and holds still', function (
     this.timeout(600000);
     await waitForUp(client(SECOND), appName, 'the standby takes over', { timeout: 300000, interval: 3000 });
     await installOnNodes(env, app, [THIRD]);
+    await releasePlacement();
     await waitFor(async () => (await getFolderConfig(client(THIRD), folder))?.type === 'receiveonly'
       && await isFolderSynced(client(THIRD), folder), {
       timeout: 300000, interval: 3000, label: 'the third node is a synced standby',

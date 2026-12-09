@@ -7,7 +7,9 @@ import {
 } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes, electionIndexOf } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, electionIndexOf, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding, electionDecisionCount } from '../framework/wait.js';
 import {
   isDaemonUp, isFolderSynced, getFolderConfig, stopDaemon, startDaemon,
@@ -96,8 +98,9 @@ describe('an owner stop and start keeps every g: component on the primary', func
     });
     identifier = componentIdentifier(app, 'db');
 
-    // One at a time: a node learns of the app only when it is installed, so the
-    // order is the placement order.
+    // One at a time, every spawner held off the app until the last holder is
+    // placed, so the order is the placement order.
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [FIRST]);
     await waitHolding(async () => (await oneHolderAtMost())[FIRST].length === COMPONENTS.length, {
       timeout: 300000, interval: 3000, label: 'the first holder runs every g: component',
@@ -110,6 +113,7 @@ describe('an owner stop and start keeps every g: component on the primary', func
         timeout: 300000, interval: 3000, label: `holder ${i} has the first holder's ${name} data`,
       })));
     }
+    await releasePlacement();
 
     // The first holder dies whole - process, containers and daemon - and another
     // takes the app over; then it comes back, as a standby still ranked ahead of

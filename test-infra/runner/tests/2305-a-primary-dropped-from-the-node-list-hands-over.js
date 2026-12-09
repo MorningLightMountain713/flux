@@ -11,7 +11,9 @@ import {
   waitFor, waitForUp, waitForElectionDecisions, electionDecisionCount,
   waitForFolderTakenOn,
 } from '../framework/wait.js';
-import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, seedSyncScopedData, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { isDaemonUp, listFolderFiles } from '../framework/syncthing-real.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
@@ -88,6 +90,7 @@ describe('a primary dropped from the node list hands its app over', function () 
 
     await electMaster(appName, env.clients[B].ip);
     const primaryAfter = env.clients[B].getLastEventId();
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [B]);
     await waitForFolderTakenOn(env.clients[B], identifier, 120000, { afterId: primaryAfter });
     await seedSyncScopedData(env, appName, B);
@@ -95,6 +98,7 @@ describe('a primary dropped from the node list hands its app over', function () 
 
     const standbyAfter = env.clients[A].getLastEventId();
     await installOnNodes(env, app, [A]);
+    await releasePlacement();
     await waitForFolderTakenOn(env.clients[A], identifier, 120000, { afterId: standbyAfter });
 
     sampler = setInterval(() => {

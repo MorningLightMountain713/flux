@@ -6,7 +6,7 @@ import { isAppContainerRunning, componentIdentifier } from '../framework/contain
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
-  bootAndPeer, installOnNodes,
+  bootAndPeer, installOnNodes, holdPlacement,
 } from '../framework/reconciler-suite.js';
 import { waitFor } from '../framework/wait.js';
 import {
@@ -33,6 +33,8 @@ const BEFORE_FOLDER_WRITE = 'syncthing:beforeFolderWrite';
 
 describe('a folder a peer offers before this node has created it', function () {
   let env;
+  // Releases the spawner hold placing the app's holders, after the last of them.
+  let releasePlacement = async () => {};
   dumpLogsOnFailure(() => env);
 
   const appName = `e2eoffered${Date.now()}`;
@@ -84,6 +86,7 @@ describe('a folder a peer offers before this node has created it', function () {
     });
     data = `/mnt/appdata/flux-apps/${componentIdentifier(app)}/appdata`;
 
+    releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [PRIMARY]);
     await waitFor(() => isAppContainerRunning(client(PRIMARY).container, appName), {
       timeout: 300000, interval: 3000, label: 'the primary runs the app',
@@ -105,6 +108,7 @@ describe('a folder a peer offers before this node has created it', function () {
     await holder.holdCheckpoint(BEFORE_FOLDER_WRITE, folder);
     try {
       await installOnNodes(env, app, [HOLDER]);
+      await releasePlacement();
       await holder.waitForEvent('checkpoint:held', (d) => d.name === BEFORE_FOLDER_WRITE && d.key === folder, 300000, { afterId: from });
 
       // The primary lists the new holder and offers the folder. Whichever way the

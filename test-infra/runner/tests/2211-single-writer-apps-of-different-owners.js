@@ -7,7 +7,7 @@ import { execInContainer, crashFluxos, releaseFluxos, componentIdentifier } from
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
-  bootAndPeer, installOnNodes, holdSpawnerExcept, releaseSpawnerHolds,
+  bootAndPeer, installOnNodes, holdPlacement,
 } from '../framework/reconciler-suite.js';
 import { waitFor, waitHolding, electionDecisionCount } from '../framework/wait.js';
 import {
@@ -193,7 +193,7 @@ describe('single-writer apps of different owners on shared holders', function ()
       // next placement a surplus, and the newest copy is trimmed.
       const [primary, ...standbys] = app.order;
       // eslint-disable-next-line no-await-in-loop
-      await holdSpawnerExcept(env, app.name, []);
+      const releasePlacement = await holdPlacement(env, app.spec);
       try {
         // eslint-disable-next-line no-await-in-loop
         await installOnNodes(env, app.spec, [primary]);
@@ -213,7 +213,7 @@ describe('single-writer apps of different owners on shared holders', function ()
         }
       } finally {
         // eslint-disable-next-line no-await-in-loop
-        await releaseSpawnerHolds(env, app.name);
+        await releasePlacement();
       }
     }
   });

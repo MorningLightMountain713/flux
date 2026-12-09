@@ -4,7 +4,9 @@ import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp, buildSeedableUpdate } from '../framework/seed-helper.js';
-import { bootAndPeer, installOnNodes } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, holdPlacement,
+} from '../framework/reconciler-suite.js';
 import { deliverApp } from '../framework/app-delivery.js';
 import { waitFor, waitHolding } from '../framework/wait.js';
 import { driveUntil, stopTicker } from '../framework/daemon-control.js';
@@ -85,11 +87,13 @@ describe('an update applied in place leaves a standby\'s g: component stopped', 
     app = await buildSeedableApp({
       env, name: appName, instances: HOLDERS.length, compose: [gComponent(appName, 'db'), web('first')],
     });
+    const releasePlacement = await holdPlacement(env, app);
     await installOnNodes(env, app, [PRIMARY]);
     await waitHolding(async () => (await oneHolderAtMost())[PRIMARY].includes('db'), {
       timeout: 300000, interval: 3000, label: 'the primary runs db',
     });
     await installOnNodes(env, app, [STANDBY]);
+    await releasePlacement();
     await waitFor(() => isFolderSynced(client(STANDBY), folderOf('db')), {
       timeout: 300000, interval: 3000, label: 'the standby has the primary\'s db data',
     });
