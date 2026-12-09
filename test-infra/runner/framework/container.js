@@ -23,6 +23,12 @@ export async function unpauseHostContainer(startedContainer) {
   await execFileAsync('docker', ['unpause', startedContainer.getId()]);
 }
 
+// Whether a host-level testcontainer is paused, as docker records it.
+export async function isHostContainerPaused(startedContainer) {
+  const { stdout } = await execFileAsync('docker', ['inspect', '-f', '{{.State.Paused}}', startedContainer.getId()]);
+  return stdout.trim() === 'true';
+}
+
 export async function execInContainer(container, command) {
   const args = Array.isArray(command) ? command : ['sh', '-c', command];
   const result = await container.exec(args);

@@ -35,6 +35,7 @@ import {
   execInContainer,
   restartFluxos,
   folderIdOf,
+  isHostContainerPaused,
 } from './container.js';
 import { bootstrapPricing } from './price-helper.js';
 import { waitForCapabilityState } from './capability-state.js';
@@ -142,15 +143,22 @@ export async function seedSpecUpdate(env, updated, indices) {
 /**
  * Hold every running node's spawner at its attempt on this app, except the nodes
  * named: a held node chooses the app and then waits, so the nodes left free place
- * it. Release with releaseSpawnerHolds.
+ * it. Release with releaseSpawnerHolds. A paused node, or one whose FluxOS refuses
+ * the connection, runs no spawner and is passed over.
+ * @returns {Promise<number[]>} the nodes held
  */
 export async function holdSpawnerExcept(env, appName, indices) {
   const free = new Set(indices);
-  // A node whose FluxOS refuses the connection runs no spawner to hold.
-  await Promise.all(spawnerNodes(env).filter((i) => !free.has(i))
-    .map((i) => env.clients[i].holdCheckpoint('spawner:beforeAttempt', appName).catch((error) => {
+  const candidates = [];
+  await Promise.all(spawnerNodes(env).filter((i) => !free.has(i)).map(async (i) => {
+    if (!await isHostContainerPaused(env.clients[i].container)) candidates.push(i);
+  }));
+  const held = [];
+  await Promise.all(candidates.map((i) => env.clients[i].holdCheckpoint('spawner:beforeAttempt', appName)
+    .then(() => held.push(i), (error) => {
       if (!/ECONNREFUSED/.test(error.message)) throw error;
     })));
+  return held.sort((a, b) => a - b);
 }
 
 /**
@@ -313,13 +321,12 @@ export async function installOnNodes(env, app, indices, { timeout = 120000 } = {
   // Every node is handed the app, and until the nodes named hold it the app is
   // short of instances: every other node's spawner is held off it meanwhile, so
   // none fills a seat meant for them. The fleet places any instances left after.
-  const holding = !placementHeld.has(app.spec.name);
-  if (holding) await holdSpawnerExcept(env, app.spec.name, indices);
+  const held = placementHeld.has(app.spec.name) ? [] : await holdSpawnerExcept(env, app.spec.name, indices);
   try {
     await deliverApp(env, app, indices);
     return await installSeededOnNodes(env, app, indices, { timeout });
   } finally {
-    if (holding) await releaseSpawnerHolds(env, app.spec.name);
+    if (held.length) await releaseSpawnerHolds(env, app.spec.name, held);
   }
 }
 
