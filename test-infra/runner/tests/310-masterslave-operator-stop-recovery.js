@@ -23,7 +23,7 @@ import { getSubnetConfig } from '../framework/subnet-config.js';
 import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
 import { dbClient } from '../framework/db-client.js';
-import { describeOwnElection } from '../framework/mastership.js';
+import { describeOwnElection, firstSeatMs } from '../framework/mastership.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
 const subnet = getSubnetConfig();
@@ -107,7 +107,7 @@ describe('masterSlave recovery after an operator stop', function () {
 
     // settle the initial election so the tests start from a known primary
     await waitFor(async () => await runningCount() === 1, {
-      timeout: 60000, interval: 2000, label: 'initial election settles on one holder',
+      timeout: firstSeatMs(60000), interval: 2000, label: 'initial election settles on one holder',
     });
   });
 
