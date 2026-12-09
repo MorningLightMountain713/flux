@@ -9,9 +9,9 @@
  * replica set keeps its members' hosts in its own configuration and each member
  * finds itself among them, so a rename is invisible to it only if every name
  * it stored keeps reaching the same member. Then `db` is renamed `database`:
- *   - the nodes recreate their member one at a time; no acknowledged write is
- *     lost, and writes resume within one election when the primary's member is
- *     recreated;
+ *   - the nodes recreate their member one at a time, each then restarting the
+ *     app, its client among it; no acknowledged write is lost, and writes
+ *     resume within one election when the primary's member is recreated;
  *   - the configuration keeps the hosts it named, one primary and two
  *     secondaries, all healthy;
  *   - a client connecting by the old names writes with majority acknowledgement;
@@ -53,15 +53,16 @@ const MONGO_DIGEST = 'sha256:9650758f83af117fc96699f030a44f9300bed839734e67012f5
 const ELECTION_GAP_S = 10 + 2 + 5 + 1;
 
 // One write a second through URI, majority acknowledged, each outcome printed
-// as "<epoch seconds> ok|fail <n>", the time the attempt began.
+// as "<epoch seconds> ok|fail <id>", the time the attempt began. A client
+// restarts with its app, so an id names the client, the run and the write.
 const PROBE_JS = [
-  'const self = process.env.FLUX_MESH_SELF; let n = 0;',
+  'const self = process.env.FLUX_MESH_SELF; const run = new ObjectId().toHexString(); let n = 0;',
   'while (true) {',
-  '  n += 1; const at = Math.floor(Date.now() / 1000);',
+  '  n += 1; const at = Math.floor(Date.now() / 1000); const id = `${self}/${run}/${n}`;',
   '  try {',
-  "    db.getSiblingDB('probe').writes.insertOne({ client: self, n }, { writeConcern: { w: 'majority', wtimeout: 5000 } });",
-  '    print(`${at} ok ${n}`);',
-  '  } catch (e) { print(`${at} fail ${n}`); }',
+  "    db.getSiblingDB('probe').writes.insertOne({ _id: id, client: self, n }, { writeConcern: { w: 'majority', wtimeout: 5000 } });",
+  '    print(`${at} ok ${id}`);',
+  '  } catch (e) { print(`${at} fail ${id}`); }',
   '  sleep(1000);',
   '}',
 ].join('\n');
@@ -145,12 +146,12 @@ describe('a Mongo replica set through a component rename', function () {
     return found;
   }
 
-  // A client's record: [{at: epoch seconds, ok: boolean, n}], and its name.
+  // A client's record: [{at: epoch seconds the write began, ok: boolean, id}].
   async function probeLog(index) {
     const r = await inComponent(index, 'client', ['cat', '/data/probe/probe.log']);
-    return r.out.split('\n').filter((line) => /^\d+ (ok|fail) \d+$/.test(line)).map((line) => {
-      const [at, outcome, n] = line.split(' ');
-      return { at: Number(at), ok: outcome === 'ok', n: Number(n) };
+    return r.out.split('\n').filter((line) => /^\d+ (ok|fail) \S+$/.test(line)).map((line) => {
+      const [at, outcome, id] = line.split(' ');
+      return { at: Number(at), ok: outcome === 'ok', id };
     });
   }
 
@@ -276,9 +277,11 @@ describe('a Mongo replica set through a component rename', function () {
     await waitFor(async () => settled(await setStatus(0, 'database')), {
       timeout: CONVERGE_MS, interval: 5000, label: 'one primary and two secondaries, all healthy, after the rename',
     });
-    // The window closes after the last member has rejoined and the clients have
-    // written through it.
-    await new Promise((resolve) => { setTimeout(resolve, 20000); });
+    // The window closes once every client has written through the rejoined set.
+    const rejoined = Math.floor(Date.now() / 1000) + 1;
+    await waitFor(async () => (await Promise.all([0, 1, 2].map(probeLog))).every((log) => log.some((e) => e.ok && e.at >= rejoined)), {
+      timeout: 120000, interval: 2000, label: 'every client writes through the rejoined set',
+    });
     const to = Math.floor(Date.now() / 1000);
 
     // eslint-disable-next-line no-restricted-syntax
@@ -294,12 +297,10 @@ describe('a Mongo replica set through a component rename', function () {
       const gaps = acknowledged.slice(1).map((e, i) => e.at - acknowledged[i].at);
       expect(Math.max(0, ...gaps), `node ${index}: writes resume within one election`).to.be.at.most(ELECTION_GAP_S);
 
+      const ids = acknowledged.map((e) => e.id);
       // eslint-disable-next-line no-await-in-loop
-      const self = (await inComponent(index, 'client', ['printenv', 'FLUX_MESH_SELF'])).out;
-      const ns = acknowledged.map((e) => e.n);
-      // eslint-disable-next-line no-await-in-loop
-      const kept = await mongosh(0, 'database', `db.getSiblingDB('probe').writes.countDocuments({ client: '${self}', n: { $in: ${JSON.stringify(ns)} } })`);
-      expect(Number(kept.out), `node ${index}: every acknowledged write is kept`).to.equal(ns.length);
+      const kept = await mongosh(0, 'database', `db.getSiblingDB('probe').writes.countDocuments({ _id: { $in: ${JSON.stringify(ids)} } })`);
+      expect(Number(kept.out), `node ${index}: every acknowledged write is kept`).to.equal(ids.length);
     }
   });
 
