@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { activeTestEnvs } from './test-env.js';
 import { execInContainer } from './container.js';
 import { SYNCTHING_HOME } from './syncthing-real.js';
@@ -27,8 +28,13 @@ const { failedHooks } = failedHooksModule;
 // never overwrite each other's evidence.
 const LOG_ROOT = join(process.env.E2E_LOG_DIR || process.cwd(), 'test-logs');
 
+// A test's directory: its full title, cut to a length a filesystem takes, with a
+// digest of the whole title when cut, so two tests whose titles share the cut
+// prefix never write into one directory.
 function sanitize(label) {
-  return (label || 'unknown').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120);
+  const name = (label || 'unknown').replace(/[^a-zA-Z0-9._-]+/g, '_');
+  if (name.length <= 120) return name;
+  return `${name.slice(0, 111)}_${createHash('sha256').update(label).digest('hex').slice(0, 8)}`;
 }
 
 // A container start that fails inside the runtime reports the same sentence
