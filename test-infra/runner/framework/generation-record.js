@@ -46,8 +46,25 @@ async function ownerGet(nodeUrl, path, ownerKey) {
   const { zelidauth } = await authenticate(nodeUrl, ownerKey);
   const res = await fetch(`${nodeUrl}${path}`, { headers: { zelidauth } });
   const body = await res.json();
-  if (body.status !== 'success') throw new Error(`${path}: ${JSON.stringify(body).slice(0, 300)}`);
+  if (body.status !== 'success') throw new Error(`${path} on ${nodeUrl}: ${JSON.stringify(body).slice(0, 300)}`);
   return body;
+}
+
+/**
+ * An owner's app command (`/apps/appyield/<name>`, `/apps/apprestart/<name>`, ...)
+ * told to each node directly. Resolves once every node has answered, which a node
+ * does once the command has ended there; a global command answers before any node
+ * has acted, and a node refuses the next command while one still holds the app.
+ * Rejects with the node's answer when a node refuses.
+ *
+ * @param {object} env - the test environment
+ * @param {number[]} nodes - the nodes' indices
+ * @param {string} path - the command's path, without `/true`
+ * @param {object} ownerKey - the app owner's key
+ * @returns {Promise<object[]>} each node's answer
+ */
+export function ownerCommandOn(env, nodes, path, ownerKey) {
+  return Promise.all(nodes.map((i) => ownerGet(env.clients[i].url, path, ownerKey)));
 }
 
 /**
@@ -75,7 +92,7 @@ export async function rerollRole(env, {
   await stopTicker();
   try {
     const markers = env.clients.map((c) => c?.getLastEventId());
-    await ownerGet(url, `/apps/appyield/${name}/true`, ownerKey);
+    await ownerCommandOn(env, holders, `/apps/appyield/${name}`, ownerKey);
     await Promise.all(holders.map((i) => waitForReconcileActuated(
       env.clients[i], identifier, 'settledStopped', 120000, { afterId: markers[i] },
     )));
@@ -93,7 +110,7 @@ export async function rerollRole(env, {
       120000,
       { afterId: markers[i] },
     )));
-    await ownerGet(url, `/apps/apprestart/${name}/true`, ownerKey);
+    await ownerCommandOn(env, holders, `/apps/apprestart/${name}`, ownerKey);
     await advanceBlocks(drainBlocks);
     await waitFor(async () => (await verdict())?.generation === generation, {
       timeout, interval: 5000, label: `${key}: a generation-${generation} term forms`,

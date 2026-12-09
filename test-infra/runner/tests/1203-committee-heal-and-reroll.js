@@ -18,7 +18,7 @@ import { dbClient } from '../framework/db-client.js';
 import { advanceBlock, stopTicker, startTicker } from '../framework/daemon-control.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import { authenticate } from '../auth.js';
-import { postGenerationRecord } from '../framework/generation-record.js';
+import { ownerCommandOn, postGenerationRecord } from '../framework/generation-record.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { readGrantRecord, grantPlaneDaemon } from '../framework/grant-record.js';
 
@@ -363,10 +363,7 @@ describe('the committee heals its dark seat, and the owner re-deals the walk', f
 
     // Release-and-stop, settled: the master yields its term and every
     // instance stops under the operator lock. Then the re-roll lands at once.
-    const yielded = await fetch(`${env.clients[0].url}/apps/appyield/${name}/true`, {
-      headers: { zelidauth: ownerAuth0 },
-    });
-    expect(yielded.status).to.equal(200);
+    await ownerCommandOn(env, hosts, `/apps/appyield/${name}`, appOwnerKey());
     await env.clients[masterIndex].waitForEvent('quorumGrant:yielded', (d) => d.key === `${app.identity}/master`, 60000, { afterId: markers[masterIndex] });
     await Promise.all(hosts.map((i) => waitForReconcileActuated(
       env.clients[i], componentIdentifier(app), 'settledStopped', 90000, { afterId: markers[i] },
@@ -384,10 +381,7 @@ describe('the committee heals its dark seat, and the owner re-deals the walk', f
       120000,
     )));
 
-    const restarted = await fetch(`${env.clients[0].url}/apps/apprestart/${name}/true`, {
-      headers: { zelidauth: ownerAuth0 },
-    });
-    expect(restarted.status).to.equal(200);
+    await ownerCommandOn(env, hosts, `/apps/apprestart/${name}`, appOwnerKey());
 
     // THE RETIREMENT DRAIN: the record names the current height, so the
     // fresh committee may not serve until three blocks pass — and with the
@@ -452,10 +446,7 @@ describe('the committee heals its dark seat, and the owner re-deals the walk', f
       )));
 
       // release-and-stop inside the drain: the release names generation 1
-      const yielded = await fetch(`${env.clients[0].url}/apps/appyield/${name}/true`, {
-        headers: { zelidauth: ownerAuth0 },
-      });
-      expect(yielded.status).to.equal(200);
+      await ownerCommandOn(env, hosts, `/apps/appyield/${name}`, appOwnerKey());
       await env.clients[masterIndex].waitForEvent('quorumGrant:yielded', (d) => d.key === key, 60000, { afterId: markers[masterIndex] });
       await waitFor(async () => {
         const cells = await Promise.all(env.clients.map((_, i) => readCell(i)));
@@ -467,10 +458,7 @@ describe('the committee heals its dark seat, and the owner re-deals the walk', f
       )));
 
       // restart into the drain: nothing at generation 2 while the chain stands still
-      const restarted = await fetch(`${env.clients[0].url}/apps/apprestart/${name}/true`, {
-        headers: { zelidauth: ownerAuth0 },
-      });
-      expect(restarted.status).to.equal(200);
+      await ownerCommandOn(env, hosts, `/apps/apprestart/${name}`, appOwnerKey());
       await Promise.all(hosts.map((i) => assertNoEvent(
         env.clients[i], 'quorumGrant:granted', (d) => d.key === key && d.generation === 2, 40000,
       )));
