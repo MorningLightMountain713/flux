@@ -75,6 +75,9 @@ describe('CPU throttling', function () {
   dumpLogsOnFailure(() => env);
   const appName = `e2ecpu${Date.now()}`;
   let node;
+  // read as the container first starts: the throttler decides only once it holds
+  // more than four samples of the running container, so nothing has acted on it yet
+  let atStart;
 
   before(async function () {
     this.timeout(360000);
@@ -90,6 +93,7 @@ describe('CPU throttling', function () {
       // harness host for the length of the burn
       instances: 1,
     });
+    const markers = env.clients.map((c) => c.getLastEventId());
     const regResult = await registerAndConfirm(
       env.clients[0].url, nodeKey(1), spec, env.clients,
     );
@@ -100,10 +104,15 @@ describe('CPU throttling', function () {
     );
     await waitForAppSpecStored(env.clients[0], appName);
 
-    const installed = await Promise.any(
-      env.clients.map((c, i) => waitForAppInstalled(c, appName, 180000).then(() => i)),
-    );
-    node = env.clients[installed];
+    const started = await Promise.any(env.clients.map((c, i) => c.waitForEvent(
+      'reconciler:actuated',
+      (d) => d.action === 'firstStart' && d.identifier.startsWith(`${appName}_`),
+      180000,
+      { afterId: markers[i] },
+    ).then(() => i)));
+    node = env.clients[started];
+    atStart = await nanoCpus(node.container, appName);
+    await waitForAppInstalled(node, appName, 180000, { afterId: markers[started] });
   });
 
   afterTeardown(async function () {
@@ -111,10 +120,8 @@ describe('CPU throttling', function () {
   });
 
   it('should start the container at the allocation the spec asked for', async function () {
-    const applied = await nanoCpus(node.container, appName);
-
-    expect(applied, 'container started without a cpu limit').to.be.greaterThan(0);
-    expect(applied).to.equal(SPEC_CPU * 1e9);
+    expect(atStart, 'container started without a cpu limit').to.be.greaterThan(0);
+    expect(atStart).to.equal(SPEC_CPU * 1e9);
   });
 
   // The whole chain: the sampler collects, the store keeps what it collected, the
@@ -125,15 +132,12 @@ describe('CPU throttling', function () {
     // statsSampleIntervalMs each, and decides every cpuCheckIntervalMs
     this.timeout(180000);
 
-    const before = await nanoCpus(node.container, appName);
-
     await waitFor(
-      async () => await nanoCpus(node.container, appName) < before,
+      async () => await nanoCpus(node.container, appName) < atStart,
       { timeout: 150000, interval: 5000, label: 'cpu allocation lowered' },
     );
 
     const after = await nanoCpus(node.container, appName);
-    expect(after, 'allocation should drop, not rise').to.be.lessThan(before);
     // an app over 1 cpu and at its full allocation is lowered to 90% of spec
     expect(after).to.equal(Math.round(SPEC_CPU * 1e9 * 0.9));
   });
