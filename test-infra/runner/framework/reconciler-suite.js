@@ -940,15 +940,22 @@ export async function waitForInstanceCount(env, appName, target, {
 // writes sync-scoped disk data, so a folder any test later pins synced already
 // holds the data its index claims (see seedSyncScopedData). Whether/when to pin the
 // SUBJECT synced stays the caller's choice.
+// `pinned` holds the app to the nodes this call installs it on (the subject, and
+// the leader before it under forceNonLeader), one instance each: no spawner places
+// it anywhere else, so a node holds only the apps a suite put there.
 export async function seedSyncthingApp(env, {
-  name, syncMode = 'syncFirst', forceNonLeader = false, index = 0, extraMounts = [], hdd = 1, ...rest
+  name, syncMode = 'syncFirst', forceNonLeader = false, index = 0, extraMounts = [], hdd = 1, pinned = false, ...rest
 }) {
   const unknown = Object.keys(rest);
   if (unknown.length) {
     throw new Error(`seedSyncthingApp: unknown option(s) ${unknown.join(', ')}; a sync mode is syncMode`);
   }
   await pushImage(name, 'v1');
-  const app = await buildSeedableSyncthingApp({ name, syncMode, extraMounts, hdd });
+  const peerIndex = forceNonLeader ? (index === 0 ? env.clients.length - 1 : 0) : null;
+  const holders = forceNonLeader ? [peerIndex, index] : [index];
+  const app = await buildSeedableSyncthingApp({
+    name, syncMode, extraMounts, hdd, ...(pinned ? { instances: holders.length, nodes: pinnedTo(holders, env) } : {}),
+  });
   const identifier = componentIdentifier(app);
   // The install-settled signal is mode-dependent: a decider mode (activeStandby/
   // syncFirst) has settled once the sync layer has taken its folder on, while a
@@ -957,7 +964,6 @@ export async function seedSyncthingApp(env, {
     ? waitForReconcileActuated(client, identifier, 'firstStart', 60000, { afterId })
     : waitForFolderTakenOn(client, identifier, 60000, { afterId }));
 
-  const peerIndex = forceNonLeader ? (index === 0 ? env.clients.length - 1 : 0) : null;
   if (forceNonLeader) {
     // run the app on a real peer first: it becomes the syncthing leader, starts, and
     // gossips its running location. Wait until the subject node receives that
