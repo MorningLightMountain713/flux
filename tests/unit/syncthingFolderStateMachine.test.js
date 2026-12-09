@@ -1106,6 +1106,32 @@ describe('syncthingFolderStateMachine tests', () => {
         });
       });
 
+      describe('under the grant plane', () => {
+        let leaderIsSelf;
+        beforeEach(() => {
+          leaderIsSelf = sinon.stub(mastershipGrantGate, 'leaderIsSelf').resolves(true);
+        });
+        afterEach(() => {
+          leaderIsSelf.restore();
+        });
+
+        it('keeps a granted node from seeding while a holder whose volume image is on it will not mount and no other holder has data', async () => {
+          coldStartBesideBroken({ heldOut: ['test-app'] });
+
+          const result = await stateMachine.manageFolderSyncState(mockParams);
+
+          expect(result.syncthingFolder.type, 'the grant seeded an empty copy over a volume that may hold the app\'s data').to.equal('receiveonly');
+        });
+
+        it('seeds on the granted node beside a holder whose volume image is gone', async () => {
+          coldStartBesideBroken({ volumeGone: ['test-app'] });
+
+          const result = await stateMachine.manageFolderSyncState(mockParams);
+
+          expect(result.syncthingFolder.type, 'the granted node did not seed').to.equal('sendreceive');
+        });
+      });
+
       // A canary for the three above: the same holder, mounted and holding nothing,
       // keeps the seed by the address order.
       it('leaves the seed to the address order when that holder says neither', async () => {

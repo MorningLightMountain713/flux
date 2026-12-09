@@ -1682,6 +1682,44 @@ describe('appReconciler tests', () => {
       expect(deferredLoud, 'should log the volume defer loudly').to.equal(true);
     });
 
+    describe('a volume that does not mount for the node-down grace', () => {
+      const GRACE_MS = 420 * 1000;
+      let now;
+      beforeEach(() => {
+        now = sinon.stub(performance, 'now').returns(1_000_000);
+        stubs.dockerService.dockerContainerInspect.resolves({ State: { Running: false, Status: 'exited', ExitCode: 0 } });
+      });
+      afterEach(() => {
+        now.restore();
+      });
+
+      it('keeps the app while the grace runs, and removes it once the grace has passed', async () => {
+        stubs.volumeService.ensureAppVolumeMounted.resolves({ mounted: false, reason: 'loop_unavailable' });
+        await appReconciler.reconcile('www_app');
+        now.returns(1_000_000 + GRACE_MS - 1);
+        await appReconciler.reconcile('www_app');
+        expect(stubs.appUninstaller.uninstallApplication.called, 'removed inside the grace').to.be.false;
+
+        now.returns(1_000_000 + GRACE_MS);
+        await appReconciler.reconcile('www_app');
+        expect(stubs.appUninstaller.uninstallApplication.calledOnceWith('app', { forceKill: true, broadcastRemoval: true })).to.be.true;
+      });
+
+      it('counts the grace afresh once the volume has mounted', async () => {
+        stubs.volumeService.ensureAppVolumeMounted.resolves({ mounted: false, reason: 'mount_failed: bad superblock' });
+        await appReconciler.reconcile('www_app');
+        now.returns(1_000_000 + GRACE_MS / 2);
+        stubs.volumeService.ensureAppVolumeMounted.resolves({ mounted: true, alreadyMounted: true });
+        await appReconciler.reconcile('www_app');
+        stubs.volumeService.ensureAppVolumeMounted.resolves({ mounted: false, reason: 'mount_failed: bad superblock' });
+        await appReconciler.reconcile('www_app');
+
+        now.returns(1_000_000 + GRACE_MS);
+        await appReconciler.reconcile('www_app');
+        expect(stubs.appUninstaller.uninstallApplication.called, 'a mount between the failures leaves the grace counted from the second').to.be.false;
+      });
+    });
+
     it('honors a pending stop even when the data volume cannot be mounted (mount-safety hold)', async () => {
       // a stop takes nothing from the app dir; deferring it left the incident's
       // container running over the gutted volume with the hold unenforceable

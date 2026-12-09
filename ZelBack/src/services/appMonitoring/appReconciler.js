@@ -3,6 +3,7 @@ const config = require('config');
 const log = require('../../lib/log');
 const dbHelper = require('../dbHelper');
 const fluxEventBus = require('../utils/fluxEventBus');
+const { NODE_DOWN_GRACE_MS } = require('../utils/appConstants');
 const serviceHelper = require('../serviceHelper');
 const dockerService = require('../dockerService');
 const volumeService = require('../utils/volumeService');
@@ -214,7 +215,7 @@ const { MANAGED_RETRY_MS } = reconcilerQueue;
 
 // an unmountable volume usually means its host filesystem is still coming up
 // (e.g. the encrypted data partition after a reboot) - retry on a pace that
-// won't spam, and keep deferring until it mounts
+// won't spam, deferring until it mounts or the node-down grace passes
 const VOLUME_MOUNT_RETRY_MS = 30 * 1000;
 
 // A recreate is a full provision (registry verify + image pull), and a registry can
@@ -234,6 +235,11 @@ const RECREATE_PROVISION_CAP_MS = config.get('fluxapps.recreateProvisionCapMs');
 // component: an image that goes missing and an image that is replaced are
 // different events, and noting one must not swallow the other.
 const volumeFaultNoted = new Map();
+
+// When each component's volume was first found unmounted, on the monotonic clock.
+// A volume still unmounted a node-down grace later is given up: the app is removed
+// here so its other holders, which wait for this one, run it.
+const unmountedSince = new Map();
 
 // A running container attached to NO network (a stale libnetwork endpoint left
 // by an earlier failed start) is healed by recreating it (force-remove + fresh
@@ -1593,10 +1599,22 @@ async function reconcile(identifier) {
         `Volume for ${identifier} not mountable: ${volumeMount.reason}`,
       );
     }
+    if (!unmountedSince.has(identifier)) unmountedSince.set(identifier, performance.now());
+    if (performance.now() - unmountedSince.get(identifier) >= NODE_DOWN_GRACE_MS) {
+      log.warn(`REMOVAL REASON: Volume not mounted for the node-down grace (${volumeMount.reason}) - ${mainAppName} (appReconciler)`);
+      fluxEventBus.publish('reconciler:actuated', { identifier, action: 'volumeGivenUp', reason: volumeMount.reason });
+      const removal = await appUninstaller.uninstallApplication(mainAppName, { forceKill: true, broadcastRemoval: true });
+      if (removal.status === appUninstaller.UninstallStatus.FAILED) {
+        log.warn(`appReconciler - removal of ${mainAppName} ${removal.status} (${removal.reason}); scheduling retry`);
+        scheduleRetry(identifier, VOLUME_MOUNT_RETRY_MS);
+      }
+      return;
+    }
     scheduleRetry(identifier, VOLUME_MOUNT_RETRY_MS);
     return;
   }
   volumeFaultNoted.delete(identifier);
+  unmountedSince.delete(identifier);
   if (!volumeMount.alreadyMounted) {
     log.info(`appReconciler - mounted data volume for ${identifier}`);
     fluxEventBus.publish('reconciler:actuated', { identifier, action: 'volumeMounted' });
@@ -2852,6 +2870,7 @@ function forgetDesiredState(identifier) {
   // noted maps, have a new fault swallowed as one already recorded.
   reconcilerQueue.forgetFailures(identifier);
   volumeFaultNoted.delete(identifier);
+  unmountedSince.delete(identifier);
   networkDetachedNoted.delete(identifier);
   networkPrunedNoted.delete(identifier);
   detachedSince.delete(identifier);

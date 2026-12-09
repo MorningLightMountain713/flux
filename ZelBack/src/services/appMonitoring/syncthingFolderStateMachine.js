@@ -1703,7 +1703,11 @@ async function handleReceiveOnlyTransition(params) {
     if (!cache.waitingOnVolume) log.info(`handleReceiveOnlyTransition - ${appId}: ${volumeHeldOut.join(', ')} cannot mount a volume that may hold the app's data and no other holder has data; nobody seeds until it mounts`);
   }
   cache.waitingOnVolume = waitingOnVolume;
-  const electedLeader = grantLeader ?? (!writableHolders.length && (appWriter
+  // A grant names who seeds, not when: while a holder that may hold the only data
+  // cannot mount its volume, the granted node waits as any other would, until that
+  // holder mounts it or gives the app up a node-down grace later.
+  const grantSeeds = grantLeader === null ? null : grantLeader && !waitingOnVolume;
+  const electedLeader = grantSeeds ?? (!writableHolders.length && (appWriter
     ? appWriter.here && !aPeerHasData
     : !standDownOnUnknown && !notLookedAt.length && !waitingOnVolume
       && isDesignatedLeader(candidates, localSocketAddr, aPeerHasData, claims)));
@@ -1716,7 +1720,7 @@ async function handleReceiveOnlyTransition(params) {
   // not need it - a grant IS the quorum - and short-circuits below.
   const { connected } = liveness.localConnectivity();
   cache.leaderStreak = electedLeader && connected ? (cache.leaderStreak || 0) + 1 : 0;
-  const isLeader = grantLeader ?? (electedLeader && cache.leaderStreak >= LEADER_CONFIRM_COUNT);
+  const isLeader = grantSeeds ?? (electedLeader && cache.leaderStreak >= LEADER_CONFIRM_COUNT);
   // Seed marks settle which of the elected holders seeds when each decides from its
   // own view; a grant has already settled it, so under one nothing is marked.
   const rivalsDecide = grantLeader === null;
