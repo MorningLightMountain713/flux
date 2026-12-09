@@ -1,9 +1,10 @@
 // fleet: 4
+// mastership: each
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
-import { execInContainer, isAppContainerRunning, crashFluxos, releaseFluxos, componentIdentifier } from '../framework/container.js';
+import { isAppContainerRunning, crashFluxos, releaseFluxos, componentIdentifier } from '../framework/container.js';
 import { pushTestApp } from '../framework/registry-helper.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import {
@@ -13,7 +14,7 @@ import {
   waitFor, waitHolding, waitForUp, electionDecisionCount, waitForOperatorIntent,
 } from '../framework/wait.js';
 import {
-  isDaemonUp, isFolderSynced, getFolderConfig, stopDaemon, startDaemon,
+  isDaemonUp, isFolderSynced, getFolderConfig,
 } from '../framework/syncthing-real.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { authenticate } from '../auth.js';
@@ -21,6 +22,7 @@ import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
+import { movePrimary } from '../framework/primary-move.js';
 
 // An owner stops a single-writer (g:) app on every node at once and starts it
 // on every node at once - the global stop and start the owner's tools send.
@@ -28,8 +30,8 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // not on whichever node the election order would pick.
 //
 // The primary is put below index 0 first, so the two are different nodes: the
-// app runs on the first holder, that holder dies, the second takes the app
-// over, and the first comes back as a standby still ranked ahead of it.
+// app runs on the first holder, the fleet's election moves it to the second, and
+// the first stays on as a standby still ranked ahead of it.
 //
 // Every wait asserts, on every poll, that at most one node runs the app.
 
@@ -48,11 +50,11 @@ describe('an owner stop and start everywhere keeps the primary', function () {
   // holds nothing and keeps the discovery ring whole.
   const FIRST = 0;
   const HOLDERS = [0, 1, 2];
-  // Whichever of the other two holders takes the app over from the first, and the
-  // one that does not: both rank below the first.
-  let PRIMARY;
-  let THIRD;
-  let STANDBYS;
+  // The holder the app is moved to from the first, and the one it is not: both rank
+  // below the first.
+  const PRIMARY = 1;
+  const THIRD = 2;
+  const STANDBYS = [FIRST, THIRD];
   let app;
 
   const client = (i) => env.clients[i];
@@ -163,22 +165,12 @@ describe('an owner stop and start everywhere keeps the primary', function () {
     }
     await releasePlacement();
 
-    // The first holder dies whole - process, container and daemon - and another
-    // takes the app over. Which one is the first to see the first holder's
-    // connection close, not the election order.
-    await crashFluxos(client(FIRST).container, { hold: true });
-    await execInContainer(client(FIRST).container, `docker kill ${identifier}`);
-    await stopDaemon(client(FIRST));
-    await waitHolding(async () => (await oneWriterAtMost()).some((i) => i !== FIRST), {
-      timeout: 300000, interval: 3000, label: 'another holder takes the app over',
+    await movePrimary(env, {
+      appName,
+      from: FIRST,
+      to: PRIMARY,
+      moved: async () => JSON.stringify(await oneWriterAtMost()) === JSON.stringify([PRIMARY]),
     });
-    [PRIMARY] = await runners();
-    [THIRD] = HOLDERS.filter((i) => i !== FIRST && i !== PRIMARY);
-    STANDBYS = [FIRST, THIRD];
-
-    // Then it comes back, as a standby still ranked ahead of the primary.
-    await startDaemon(client(FIRST));
-    await releaseFluxos(client(FIRST).container);
     await waitHolding(async () => {
       await oneWriterAtMost();
       return (await getFolderConfig(client(FIRST), folder))?.type === 'receiveonly';
