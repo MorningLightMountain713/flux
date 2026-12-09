@@ -1,4 +1,5 @@
 // fleet: 5
+// mastership: each
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
