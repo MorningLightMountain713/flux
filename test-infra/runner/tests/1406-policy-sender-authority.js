@@ -6,12 +6,12 @@
 // authority input whose signature does not cover every output both grant
 // nothing; the real thing does.
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import {
   bootPolicyFleet, register, expectAccepted, expectRefused,
 } from '../framework/policy-suite.js';
 import { mintDefinition, policyProcessed, STRANGER } from '../framework/policy-chain.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('Policy: a definition counts only from the authority, signed over every output', function () {
   let env;
@@ -21,8 +21,7 @@ describe('Policy: a definition counts only from the authority, signed over every
     env = await bootPolicyFleet(this, { seedPolicyGrant: false });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

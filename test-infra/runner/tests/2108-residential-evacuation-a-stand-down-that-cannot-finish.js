@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { dbClient } from '../framework/db-client.js';
 import { componentIdentifier, folderIdOf } from '../framework/container.js';
@@ -15,6 +15,7 @@ import {
   runningComponents, departureWaitMs, RESIDENTIAL_PACING, PASS_MS,
 } from '../framework/residential-fleet.js';
 import { keysOf, turnOwner, untilOwnedTurnEndsMs } from '../framework/handback-turns.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A FLEET OF ITS OWN, so a stood-down app stays on node 1 without delaying the
 // departures suite 2107 waits for.
@@ -27,8 +28,7 @@ describe('Residential node evacuation: a stand-down that cannot finish', functio
     env = await bootResidentialFleet(this);
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await clearSystemSecure().catch(() => {});
     await stopTicker().catch(() => {});
     if (env) await env.teardown();

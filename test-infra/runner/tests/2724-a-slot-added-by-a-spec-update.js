@@ -15,7 +15,7 @@
  *   - a node held off every node that runs the app installs it from FluxDrive
  *     alone with every slot filled.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -33,6 +33,7 @@ import {
   fluxDriveHolds, fluxDriveManifests, fluxDrivePending, fluxDriveSweep,
 } from '../framework/fluxdrive-real.js';
 import { waitFor, waitForDaemonReady, waitForInstallSettled } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 4;
 const RUNNING = [0, 1, 2];
@@ -163,8 +164,7 @@ describe('a slot added by a spec update, on the real FluxDrive', function () {
     image = `${REGISTRY_REPO_HOST}/${name}:v1`;
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

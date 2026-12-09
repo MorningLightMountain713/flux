@@ -1,5 +1,5 @@
 // fleet: 3
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -13,6 +13,7 @@ import { authenticate } from '../auth.js';
 import { appOwnerKey, fluxTeamKey } from '../framework/keys.js';
 import { execInContainer, pauseHostContainer, unpauseHostContainer } from '../framework/container.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Mesh membership across a real 3-node fleet, without the overlay data plane:
 // every node hosting a mesh app derives the same member set from the
@@ -101,8 +102,7 @@ describe('mesh membership across a multi-node fleet', function () {
     teamAuth0 = (await authenticate(env.clients[0].url, fluxTeamKey())).zelidauth;
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

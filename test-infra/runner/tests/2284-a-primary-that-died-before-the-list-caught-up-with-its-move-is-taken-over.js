@@ -1,7 +1,6 @@
 // fleet: 3
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { expect } from 'chai';
 import {
   crashFluxos, getAppContainerStatus, moveNodeAddress, stopAppContainer,
@@ -16,6 +15,7 @@ import { socketAddr } from '../framework/state-events.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { placeSilentPrimaryApp, A, B, C } from '../framework/silent-primary.js';
 import { peerDeathMs } from '../framework/coupled-knobs.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A primary moves, its peers hear it, and the machine dies before the node list
 // names the new address. The connections it made from there drop at an address
@@ -57,8 +57,7 @@ describe('a primary that died before the list caught up with its move is taken o
     movedIp = oldIp.replace(/\.\d+$/, '.240');
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     fleet?.stop();
     await releaseRpc(movedIp).catch(() => {});
     await clearNodeAddress(oldIp).catch(() => {});

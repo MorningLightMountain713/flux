@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -14,6 +14,7 @@ import { dbClient } from '../framework/db-client.js';
 import {
   appComponentIdentifier, readFileInContainer, statFileInContainer, inodeInContainer,
 } from '../framework/container.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The HPKE capstone for v9 content delivery. Every content app the harness deploys
 // is ALWAYS transport-encrypted (the sparse spec is HPKE-sealed toward the node's
@@ -60,8 +61,7 @@ describe('content encrypted transport (HPKE capstone): open, seal-at-rest, multi
     await resetFluxDrive();
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -24,7 +24,7 @@
  * are chosen outside env.establishedNodes, whose spent fallback budget would
  * have them promote past the joins this suite measures.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -50,6 +50,7 @@ import {
   waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorganised,
 } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 5;
 const FRESH = 4; // boots after the sale
@@ -260,8 +261,7 @@ describe('a sale of every app kind that carries no content', function () {
     }
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -1,5 +1,5 @@
 // fleet: 11
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { nodeKey } from '../framework/keys.js';
@@ -7,6 +7,7 @@ import { buildAppSpec, registerAndConfirm } from '../framework/app-helper.js';
 import { waitForDaemonReady, waitForBlockProcessed, waitFor, waitForNodeStatus } from '../framework/wait.js';
 import { advanceBlock, startTicker } from '../framework/daemon-control.js';
 import { dbClient } from '../framework/db-client.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 async function bootAndPeer(env) {
   for (const client of env.clients) {
@@ -64,8 +65,7 @@ describe('Hash sync: late-joining node', function () {
     await env.startDiscovery();
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -116,8 +116,7 @@ describe('Hash sync: network partition', function () {
     await waitForBlockProcessed(env.clients[env.lastNodeIndex], () => true, 60000);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -164,8 +163,7 @@ describe('Hash sync: stale state recovery', function () {
     expect(record.txid, 'the payment stays').to.be.a('string');
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

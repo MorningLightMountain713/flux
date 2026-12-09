@@ -1,5 +1,5 @@
 // fleet: 1
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -8,6 +8,7 @@ import {
 import { dbClient } from '../framework/db-client.js';
 import { execInContainer } from '../framework/container.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const subnet = getSubnetConfig();
 
@@ -23,8 +24,7 @@ describe('Boot: prerequisites', function () {
   // Boot starts every owner at once, so these arrive in no fixed order
   // relative to the daemon's: each check waits for its own signal.
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

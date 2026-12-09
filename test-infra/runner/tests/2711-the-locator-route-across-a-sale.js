@@ -9,7 +9,7 @@
  * and the incoming owner derives the same locator, since a sale keeps the
  * identity.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -24,6 +24,7 @@ import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { appView } from '../framework/app-view.js';
 import { waitFor } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 3;
 const CONVERGE_MS = 240000;
@@ -92,8 +93,7 @@ describe('the locator route across a sale', function () {
     }, { timeout: 60000, interval: 2000, label: 'FluxDrive holds the blob' });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

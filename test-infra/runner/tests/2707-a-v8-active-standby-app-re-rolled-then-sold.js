@@ -18,7 +18,7 @@
  *   - a resale undone by a rewind leaves every row as it stood and the buyer's
  *     record standing again.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -46,6 +46,7 @@ import {
   waitForFolderTakenOn,
 } from '../framework/wait.js';
 import { OwnerGenerationRecord } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const generationRecordHash = (record) => OwnerGenerationRecord.from(record).hash;
 
@@ -189,8 +190,7 @@ describe('a v8 activeStandby app re-rolled, then sold', function () {
     standby = primary === first ? second : first;
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

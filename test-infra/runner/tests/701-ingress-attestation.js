@@ -1,5 +1,5 @@
 // fleet: 7
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { openIngressNote } from '@runonflux/flux-spec-backend';
@@ -14,6 +14,7 @@ import { nodeKey, fluxTeamKey, userKey } from '../framework/keys.js';
 import {
   waitFor, waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed,
 } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Ingress attestations record WHERE a register/update entered the network (the source
 // address the ingress node observed), gossip that record to every peer as a standalone
@@ -93,8 +94,7 @@ describe('82 ingress attestation - capture, gossip, gating, backfill', function 
     userAuth = (await authenticate(env.clients[0].url, userKey())).zelidauth;
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -304,8 +304,7 @@ describe('82 ingress attestation - fresh node boot backfill', function () {
     await bootAndPeer(env, { minOutbound: 2, minInbound: 1, pricing: true });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

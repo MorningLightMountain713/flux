@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -13,6 +13,7 @@ import { waitFor } from '../framework/wait.js';
 import { getAppContainerStatus, execInContainer, isAppContainerRunning } from '../framework/container.js';
 import { dbClient, closeDb } from '../framework/db-client.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Standalone content-slot updates (POST /apps/contentupdate): the owner pushes a
 // new owner-signed manifest version with fresh slot bytes, sealed as one HPKE
@@ -188,8 +189,7 @@ describe('content slot updates (contentupdate): version advance + onUpdate react
     node.carry = await findRunningIndex(nameCarry);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await closeDb();
     await env?.teardown();
   });

@@ -1,6 +1,6 @@
 // fleet: 5
 import {
-  describe, it, before, after, beforeEach,
+  describe, it, before, beforeEach,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -14,6 +14,7 @@ import { waitForUp, waitForDown, waitFor } from '../framework/wait.js';
 import {
   shutdowndControl, waitForShutdowndCall, assertNoShutdowndCall,
 } from '../framework/shutdownd-control.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Per-app graceful-stop (M7): on an Arcane node the stop is routed through
 // flux-shutdownd — a graceful drain, or a zero-budget force — rather than a local
@@ -50,8 +51,7 @@ describe('per-app graceful stop routes through flux-shutdownd on Arcane (v8)', f
     control = shutdowndControl(NODE_IDX + 1);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

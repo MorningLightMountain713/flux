@@ -11,7 +11,7 @@
 // free-update rate limit. Two of them exist because they failed silently — an
 // update priced against itself is free however much it grew, and a free update
 // that restarts the term renews an app for nothing.
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -23,6 +23,7 @@ import { waitForDaemonReady, waitFor, waitForBlockProcessed, waitForNodeStatus }
 import { dbClient } from '../framework/db-client.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 let env;
 let db;
@@ -107,11 +108,7 @@ describe('v9 update pricing', function () {
     await startTicker();
   });
 
-  after(async function () {
-    // Ten nodes' teardown on a flush-bound datastore measures well past 30s
-    // under a full gate (gate-5: every test passed and the after() red-flagged
-    // the suite) - the budget is a bound, the teardown takes what it takes.
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

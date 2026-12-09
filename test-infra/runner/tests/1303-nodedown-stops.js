@@ -1,7 +1,7 @@
 // fleet: 16
 import { readFileSync } from 'node:fs';
 import {
-  describe, it, before, after, afterEach,
+  describe, it, before, afterEach,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -18,6 +18,7 @@ import { loadSharedConfig } from '../framework/coupled-knobs.js';
 const shared = loadSharedConfig();
 import { setNodeStatus, clearNodeStatus } from '../framework/daemon-control.js';
 import { getSubnetConfig, REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The map of stops on a real fleet (NODE_DOWN_SCENARIOS.md §6, stamped
 // 2026-09-02): what the jurors do with each kind of stop, and what the
@@ -204,8 +205,7 @@ describe('node-down: the map of stops end to end', function () {
     await env?.healPartition([SUBJECT], survivors).catch(() => {});
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await clearNodeStatus(subjectIp()).catch(() => {});
     await env?.healPartition([SUBJECT], survivors).catch(() => {});
     await env?.teardown();

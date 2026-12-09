@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -13,6 +13,7 @@ import { appSyncthingFolderId, componentIdentifier, getAppContainerStatus, resta
 import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
 import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A grantor that restarts must come back as the SAME grantor: its promises
 // were journaled before every reply, so the record survives the process —
@@ -112,8 +113,7 @@ describe('a grantor restarts, and its promises outlive the process', function ()
     }
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

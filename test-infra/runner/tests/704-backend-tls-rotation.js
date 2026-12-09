@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import crypto from 'node:crypto';
 import { createTestEnv } from '../framework/test-env.js';
@@ -11,6 +11,7 @@ import { waitForAppInstalled, waitForUp, waitFor } from '../framework/wait.js';
 import { execInContainer, getAppContainerStatus } from '../framework/container.js';
 import { startHaproxy } from '../framework/haproxy-control.js';
 import { getSubnetConfig, REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Rotation: the renewal sweep replaces a managed certificate under a RUNNING
 // container, and the app picks it up without being recreated.
@@ -134,8 +135,7 @@ describe('backend TLS: certificate rotation under live traffic', function () {
     });
   });
 
-  after(async function () {
-    this.timeout(180000);
+  afterTeardown(async function () {
     if (haproxy) await haproxy.stop();
     if (env) await env.teardown();
   });

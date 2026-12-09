@@ -1,5 +1,5 @@
 // fleet: 3
-import { describe, it, before, after, afterEach } from 'mocha';
+import { describe, it, before, afterEach } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -9,6 +9,7 @@ import {
   advanceBlock, enableRpcFailure, disableAllRpcFailure,
   removeFromNodeList, resetNodeList, startTicker, stopTicker,
 } from '../framework/daemon-control.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('Confirmation service: CONFIRMED detection', function () {
   let env;
@@ -19,8 +20,7 @@ describe('Confirmation service: CONFIRMED detection', function () {
     await waitForDaemonReady(env.clients[0]);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -48,8 +48,7 @@ describe('Confirmation service: node list removal → message capability lost', 
     await startTicker();
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await stopTicker().catch(() => {});
     await resetNodeList();
     await env?.teardown();
@@ -95,8 +94,7 @@ describe('Confirmation service: RPC failure windows', function () {
     await disableAllRpcFailure();
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

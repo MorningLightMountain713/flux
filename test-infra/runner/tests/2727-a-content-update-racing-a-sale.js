@@ -16,7 +16,7 @@
  *   - once the buyer updates the content and the grace has run, FluxDrive holds
  *     only the buyer's.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -37,6 +37,7 @@ import {
   fluxDriveHolds, fluxDriveManifests, fluxDrivePending, fluxDriveSweep,
 } from '../framework/fluxdrive-real.js';
 import { waitFor, waitForDaemonReady, waitForInstallSettled } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 5;
 const RUNNING = [0, 1, 2, 3];
@@ -162,8 +163,7 @@ describe('a content update racing a sale, on the real FluxDrive', function () {
     locators.v1 = await locatorOf(bytes.v1, seller);
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

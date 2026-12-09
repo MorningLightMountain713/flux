@@ -1,5 +1,5 @@
 // fleet: 4
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -9,6 +9,7 @@ import { queueAppTx, advanceBlocks } from '../framework/daemon-control.js';
 import { waitFor, waitForAppInstalled } from '../framework/wait.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { dbClient } from '../framework/db-client.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A host that learns a mesh app after it was updated takes an ordinal no other
 // host holds.
@@ -85,8 +86,7 @@ describe('a late host takes a free mesh ordinal', function () {
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1, pricing: true });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
@@ -8,6 +8,7 @@ import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
 import { waitFor } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The tampering blocklist is a document in the signed policy bundle. A node on it whose
 // own tamper score is over the threshold holds itself out of service, and releases that
@@ -110,8 +111,7 @@ describe('the tampering blocklist follows the signed bundle', function () {
     await publishAndAdopt(env, [LISTED, UNLISTED], '/tampering-blocklist', [txhashOfNode(LISTED)]);
   });
 
-  after(async function () {
-    this.timeout(60_000);
+  afterTeardown(async function () {
     await control(env, '/reset').catch(() => {});
     await env?.teardown();
   });

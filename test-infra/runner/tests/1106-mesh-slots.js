@@ -1,5 +1,5 @@
 // fleet: 4
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -13,6 +13,7 @@ import { execInContainer, appContainersFor, getAppNetwork, requireAppContainerNa
 import { restartFluxos, startFluxos } from '../framework/systemd-control.js';
 import { pushBusybox } from '../framework/registry-helper.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const { gateway: GATEWAY } = getSubnetConfig();
 
@@ -159,8 +160,7 @@ describe('mesh ordinals — granted identity, replacement inheritance', function
     ownerAuths = await Promise.all(env.clients.map(async (c) => (await authenticate(c.url, appOwnerKey())).zelidauth));
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

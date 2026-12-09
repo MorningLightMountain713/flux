@@ -1,5 +1,5 @@
 // fleet: 6
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -7,6 +7,7 @@ import { waitFor } from '../framework/wait.js';
 import { partition, healPartition } from '../framework/partition.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import { restartFluxos } from '../framework/container.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The set the fleet declares, so this suite covers whatever is in it rather
 // than whatever somebody remembered to write a case for.
@@ -70,8 +71,7 @@ describe('Peer capabilities', function () {
     );
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

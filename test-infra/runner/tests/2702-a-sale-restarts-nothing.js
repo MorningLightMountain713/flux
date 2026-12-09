@@ -17,7 +17,7 @@
  * is handed the seller's signed message and its payment is mined. The
  * submission door (/apps/appupdate) is another suite's subject.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { io } from 'socket.io-client';
 import { createTestEnv } from '../framework/test-env.js';
@@ -34,6 +34,7 @@ import {
 import { waitForUp } from '../framework/wait.js';
 import { driveUntil, stopTicker } from '../framework/daemon-control.js';
 import { shutdowndControl, waitForShutdowndCall } from '../framework/shutdownd-control.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 5;
 const NODE_IDX = 0; // the one node the app is pinned to
@@ -229,8 +230,7 @@ describe('an app sold while it runs is restarted by nothing, and its terminal an
     expect(buyerKey().zelid, 'the fixture names two owners').to.not.equal(appOwnerKey().zelid);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     sellersTerminal?.close();
     sellersLogStream?.close();
     await env?.teardown();

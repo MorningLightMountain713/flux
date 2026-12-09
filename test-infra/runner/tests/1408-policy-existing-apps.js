@@ -9,14 +9,14 @@
 // should keep the feature it was granted, be refused only a renewal, or be
 // removed, is not decided; this suite pins what the code does until it is.
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { expect } from 'chai';
 import {
   bootPolicyFleet, register, update, expectAccepted, expectRefused,
 } from '../framework/policy-suite.js';
 import { mintDefinition, policyProcessed } from '../framework/policy-chain.js';
 import { queueAppTx, advanceBlocks } from '../framework/daemon-control.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('Policy: an existing app when the grant changes — as the gate stands today', function () {
   let env;
@@ -43,8 +43,7 @@ describe('Policy: an existing app when the grant changes — as the gate stands 
     await confirmed(reg.data, (spec) => spec.name === name, `global spec for ${name} on every node`);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -18,7 +18,7 @@
  * chosen outside env.establishedNodes. The standby's outage ends inside the
  * node-down grace, past which the fleet certifies a node down.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -40,6 +40,7 @@ import {
   waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorganised,
 } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 11;
 const FRESH = 10; // boots after the sale
@@ -146,8 +147,7 @@ describe('an activeStandby app sold while its primary runs', function () {
     standby = primary === first ? second : first;
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

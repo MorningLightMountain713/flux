@@ -15,7 +15,7 @@
  * fleet holds it on every node. Adoption runs at every tip block once the spread
  * this suite compresses (adoptionStaggerWindowMs) has passed.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -26,6 +26,7 @@ import { execInContainer, getAppContainerId } from '../framework/container.js';
 import { waitFor, assertNoEvent } from '../framework/wait.js';
 import { failWrites } from '../framework/mongo-control.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 3;
 const REFUSED = 1;
@@ -111,8 +112,7 @@ describe('an app updated from the old format is reconciled to its components', f
     await seedSpecUpdate(env, upgraded, [...Array(NODES).keys()]);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await release?.().catch(() => {});
     await env?.teardown();
   });

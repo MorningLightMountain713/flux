@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -14,6 +14,7 @@ import { waitFor, waitForAppInstalled, waitForFolderTakenOn } from '../framework
 import { grantPlaneDaemon, grantPlaneOverrides, grantVerdict } from '../framework/grant-record.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A certificate says a master's FluxOS stopped, not its machine: its container and
 // its syncthing run on, and nothing is left on that node to stop them. The grant
@@ -98,8 +99,7 @@ describe('a master whose FluxOS crashes while its app runs', function () {
     await waitFor(() => isUp(masterIndex), { timeout: 240000, interval: 3000, label: 'the master runs the app' });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

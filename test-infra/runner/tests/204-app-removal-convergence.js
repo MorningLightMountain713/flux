@@ -1,7 +1,6 @@
 // fleet: 5
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -13,6 +12,7 @@ import { restartFluxos } from '../framework/container.js';
 import { pauseDockerd, resumeDockerd } from '../framework/systemd-control.js';
 import { waitForUp, waitForAppFullyGone } from '../framework/wait.js';
 import { appComponentIdentifiers } from '../framework/container.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Removal is a converged reconciler desired state ("gone"), not a one-shot job. Every
 // permanent removal writes a durable owed-teardown record before deleting the local row;
@@ -46,8 +46,7 @@ describe('app removal converges to fully gone via the reconciler', function () {
     client = env.clients[NODE_IDX];
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

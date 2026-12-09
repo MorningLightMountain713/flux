@@ -1,7 +1,6 @@
 // fleet: 3
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { readFileSync } from 'node:fs';
 import { expect } from 'chai';
 import { releaseFluxos, shutdownFluxosGracefully } from '../framework/container.js';
@@ -12,6 +11,7 @@ import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { placeSilentPrimaryApp, A, B } from '../framework/silent-primary.js';
 import { loadSharedConfig } from '../framework/coupled-knobs.js';
 import { dbClient } from '../framework/db-client.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A primary that closes its connections with a shutdown is rebooting until the
 // network certifies it down: the jurors wait out the grace first. One back
@@ -35,8 +35,7 @@ describe('a primary back inside the grace keeps the app', function () {
     fleet = await placeSilentPrimaryApp({ hookCtx: this, appName });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     fleet?.stop();
     await resetFdm().catch(() => {});
     await fleet?.env.teardown();

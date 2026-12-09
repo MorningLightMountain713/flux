@@ -10,7 +10,7 @@
  * The same app sealed is accepted through the door, so the refusal is about
  * the clear content and nothing else.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -23,6 +23,7 @@ import { buildCleartextV9Message, buildV9ContentSpec } from '../framework/conten
 import { pushImage } from '../framework/registry-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { appView } from '../framework/app-view.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 3;
 const CONVERGE_MS = 240000;
@@ -55,8 +56,7 @@ describe('content in the clear is refused by every node', function () {
     await pushImage(sealed, 'v1');
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

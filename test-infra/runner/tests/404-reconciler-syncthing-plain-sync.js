@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -14,6 +14,7 @@ import {
   waitFor, waitForReconcileActuated, assertNoEvent,
 } from '../framework/wait.js';
 import { bootAndPeer, seedSyncthingApp } from '../framework/reconciler-suite.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // s: (plain sync) replicates data between instances but, unlike activeStandby
 // (the election decides which instance runs) and syncFirst (the sync readiness
@@ -43,8 +44,7 @@ describe('plain-sync (s:) components run like normal components', function () {
     }));
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

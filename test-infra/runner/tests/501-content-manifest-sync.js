@@ -1,5 +1,5 @@
 // fleet: 11
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { deployContentApp } from '../framework/content-helper.js';
@@ -14,6 +14,7 @@ import {
 import { dbClient } from '../framework/db-client.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { bootstrapPricing } from '../framework/price-helper.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Content-manifest sync: the permanent latest-wins register reconciled OFF the
 // ephemeral boot-sync plane (the two-step in-band exchange in
@@ -126,8 +127,7 @@ describe('content manifest sync: cold-boot in-band reconcile off the ephemeral p
     }, { timeout: 60000, interval: 2000, label: 'manifest confirmed on register node' });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

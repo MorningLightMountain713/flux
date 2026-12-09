@@ -28,7 +28,7 @@
  * read over /flux/testcounters.
  */
 import { fileURLToPath } from 'node:url';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -47,6 +47,7 @@ import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
 import { getDeviceId, getFolders, isDaemonUp } from '../framework/syncthing-real.js';
 import { waitFor, waitForDaemonReady, waitForInstallSettled } from '../framework/wait.js';
 import { upgradeBase } from '../framework/upgrade-base.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const { tag: BASE_TAG } = upgradeBase(fileURLToPath(import.meta.url));
 const NODES = 5;
@@ -158,8 +159,7 @@ describe('an app registered before v9, beside an 8.x node', function () {
     await writeMarker(v9Name, null);
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

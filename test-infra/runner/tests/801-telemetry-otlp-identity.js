@@ -1,7 +1,6 @@
 // fleet: 5
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { expect } from 'chai';
 import { untilWithBlocks } from '../framework/block-rounds.js';
 import { createTestEnv } from '../framework/test-env.js';
@@ -18,6 +17,7 @@ import {
 } from '../framework/telemetryd-control.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // OTLP telemetry (Option B): the app declares its own observability agent as an
 // ordinary component, and flux-telemetryd emits OTLP to that agent's receiver on
@@ -168,8 +168,7 @@ describe('otlp telemetry: the identity socket carries the resolved agent endpoin
     control = telemetrydControl(installedIndex + 1);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

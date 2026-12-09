@@ -1,5 +1,5 @@
 // fleet: 16
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -28,6 +28,7 @@ import { appOwnerKey } from '../framework/keys.js';
 
 import { committeeFor } from '../framework/committee.js';
 import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // FluxOS is the sole mastership authority. Two properties, on a real fleet:
 //   1. A re-roll under a running master keeps the app up even when one new
@@ -147,8 +148,7 @@ describe('mastership authority: FluxOS keeps the app up and FDM never decides th
     }
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

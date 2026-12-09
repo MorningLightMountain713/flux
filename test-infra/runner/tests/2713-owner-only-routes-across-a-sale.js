@@ -8,7 +8,7 @@
  * signed session throughout, so a refusal is the owner check's, never the
  * session's. The terminal and the log stream are 2702's.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { authenticate } from '../auth.js';
@@ -22,6 +22,7 @@ import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.
 import { appView } from '../framework/app-view.js';
 import { waitForInstallSettled } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 3;
 const HOST = 0;
@@ -99,8 +100,7 @@ describe('the owner-only routes across a sale', function () {
     buyerAuth = (await authenticate(env.clients[HOST].url, buyer)).zelidauth;
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

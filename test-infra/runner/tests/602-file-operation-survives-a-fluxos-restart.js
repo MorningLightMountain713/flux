@@ -1,5 +1,5 @@
 // fleet: 3
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { execInContainer, holdFluxosDown, releaseFluxos, restartFluxos } from '../framework/container.js';
@@ -18,6 +18,7 @@ import { appOwnerKey } from '../framework/keys.js';
 import {
   volumeRoot, resetVolume, seedLargeFile, exists,
 } from '../framework/volume-fixture.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A file operation runs in its OWN container, so restarting FluxOS does not
 // interrupt it: flux-op keeps working and publishes its own result by
@@ -115,8 +116,7 @@ describe('a file operation survives a FluxOS restart', function () {
     });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

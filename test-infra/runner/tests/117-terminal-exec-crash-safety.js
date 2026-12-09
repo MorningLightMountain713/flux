@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { io } from 'socket.io-client';
 import { createTestEnv } from '../framework/test-env.js';
@@ -14,6 +14,7 @@ import {
 } from '../framework/container.js';
 import { waitFor } from '../framework/wait.js';
 import { bootAndPeer, seedSimpleApp } from '../framework/reconciler-suite.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // MUST-PASS gate. Opening the web terminal must never take the node down.
 //
@@ -109,8 +110,7 @@ describe('docker terminal fails cleanly and never crashes the node', function ()
     identifier = await appComponentIdentifier(client.container, appName, appName);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

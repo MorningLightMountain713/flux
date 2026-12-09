@@ -8,7 +8,7 @@
 // These specs are v1-v8, so this is the chain-floor regime: an update owes the
 // minPrice floor and no more, deliberately, and that is what the network has
 // enforced since height 1004000. What is pinned here is that it still does.
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { nodeKey } from '../framework/keys.js';
@@ -16,6 +16,7 @@ import { buildAppSpec, registerAndConfirm, waitForPricingVerdict } from '../fram
 import { startTicker, advanceBlock, advanceBlocks } from '../framework/daemon-control.js';
 import { waitForDaemonReady, waitFor, waitForBlockProcessed, waitForNodeStatus } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 let env;
 
@@ -41,8 +42,7 @@ describe('App update pricing', function () {
     await startTicker();
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

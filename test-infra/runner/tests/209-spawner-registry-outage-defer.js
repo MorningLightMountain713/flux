@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -7,6 +7,7 @@ import { assertNoEvent, waitFor } from '../framework/wait.js';
 import { getAppContainerStatus, pauseHostContainer, unpauseHostContainer } from '../framework/container.js';
 import { bootAndPeer, seedSpawnerApp } from '../framework/reconciler-suite.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A registry outage during a fresh install is a NODE condition, not a verdict on
 // the app: the install DEFERS (spawner retries next cycle) instead of FAILING.
@@ -66,8 +67,7 @@ describe('Spawner: a registry outage during install defers, never fails or broad
     await seedSpawnerApp(env, app);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     // docker refuses to stop a paused container - make teardown unconditional
     await unpauseHostContainer(env.containers.registry).catch(() => { /* already unpaused */ });
     await env?.teardown();

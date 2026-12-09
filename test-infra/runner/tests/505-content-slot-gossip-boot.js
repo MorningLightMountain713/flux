@@ -1,5 +1,5 @@
 // fleet: 6
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -12,6 +12,7 @@ import { queueAppTx, advanceBlocks } from '../framework/daemon-control.js';
 import { waitForAppInstalled, waitFor } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Content-slot manifest GOSSIP + BOOT recovery. A slot app's owner-signed manifest
 // is a permanent latest-wins register that rides the change-only gossip plane for
@@ -69,8 +70,7 @@ describe('content slots: manifest gossip propagation + boot recovery', function 
     dbClients = env.clients.map((c, i) => (c ? dbClient(i + 1) : null)); // stub slot has no node
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

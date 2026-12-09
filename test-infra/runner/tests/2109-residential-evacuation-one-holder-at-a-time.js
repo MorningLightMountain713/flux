@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { dbClient } from '../framework/db-client.js';
 import {
@@ -11,6 +11,7 @@ import {
   subnet, TARGET, SECOND_TARGET, bootResidentialFleet, seedApp, returnToService,
   elapseSettleWindow, departureWaitMs,
 } from '../framework/residential-fleet.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Where an app runs, as node 2 derives it from its app state event log and
 // serves it: rows carry the holder's ip:port.
@@ -31,8 +32,7 @@ describe('Residential node evacuation: one holder at a time', function () {
     env = await bootResidentialFleet(this);
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await clearSystemSecure().catch(() => {});
     await stopTicker().catch(() => {});
     if (env) await env.teardown();

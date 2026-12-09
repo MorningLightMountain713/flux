@@ -21,7 +21,7 @@
  * The v8 apps are installed nowhere: every spawner is held for them, so the
  * suite's subject is the list and not where the apps run.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createRequire } from 'node:module';
 import { createTestEnv } from '../framework/test-env.js';
@@ -38,6 +38,7 @@ import { advanceBlock, queueAppTx } from '../framework/daemon-control.js';
 import { partition, healPartition } from '../framework/partition.js';
 import { waitForCapabilityState } from '../framework/capability-state.js';
 import { waitFor, waitForDaemonReady } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const require = createRequire(import.meta.url);
 const production = require('../../../ZelBack/config/default.js');
@@ -179,8 +180,7 @@ describe('every node decides the same app list', function () {
     }
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     if (cutAt !== null) await healPartition(env, [POCKET, FETCHER]).catch(() => {});
     await env?.teardown();
   });

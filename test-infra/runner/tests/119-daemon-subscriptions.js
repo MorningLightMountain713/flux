@@ -1,5 +1,5 @@
 // fleet: 2
-import { describe, it, before, after, afterEach } from 'mocha';
+import { describe, it, before, afterEach } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv, deterministicNodes } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS, ALL_ZMQ_TOPICS_WITH_STATUS } from '../framework/fluxd-conf.js';
@@ -14,6 +14,7 @@ import {
   waitForResync, waitFor, assertNoEvent, waitForOwnStatus,
 } from '../framework/wait.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const subnet = getSubnetConfig();
 
@@ -37,8 +38,7 @@ describe('Daemon subscriptions: the push path', function () {
     await waitForDaemonReady(client);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await resetNodeList().catch(() => {});
     await resumeZmq().catch(() => {});
     await env?.teardown();
@@ -159,8 +159,7 @@ describe('Daemon subscriptions: recovering from loss', function () {
     await resumeZmq().catch(() => {});
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -299,8 +298,7 @@ describe('Daemon subscriptions: reorgs', function () {
     await advanceBlocks(10);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -383,8 +381,7 @@ describe('Daemon subscriptions: silence is not death', function () {
     await waitForDaemonReady(client);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await resumeZmq().catch(() => {});
     await env?.teardown();
   });
@@ -425,8 +422,7 @@ describe('Daemon subscriptions: the scan on a daemon with no block events', func
     await waitForDaemonReady(client);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -469,8 +465,7 @@ describe('Daemon subscriptions: own status on a per-node socket', function () {
     await Promise.all(env.clients.map((c) => waitForSubscriptionsStarted(c)));
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -555,8 +550,7 @@ describe('Daemon subscriptions: the polling fallback', function () {
     await waitForDaemonReady(client);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

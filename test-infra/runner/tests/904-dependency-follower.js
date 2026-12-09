@@ -1,5 +1,5 @@
 // fleet: 3
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { untilWithBlocks } from '../framework/block-rounds.js';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -14,6 +14,7 @@ import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { pushBusybox } from '../framework/registry-helper.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const subnet = getSubnetConfig();
 const nodeIp = (num) => subnet.nodeIp(num);
@@ -155,8 +156,7 @@ describe('app dependencies: follower pull-in, strength split, cascade and reap',
     hostAuth = (await authenticate(env.clients[HOST_IDX].url, appOwnerKey())).zelidauth;
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

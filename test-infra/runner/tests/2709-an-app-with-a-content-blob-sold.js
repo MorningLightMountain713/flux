@@ -18,7 +18,7 @@
  * The app runs the harness's busybox image, so its file can be read inside the
  * container.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -40,6 +40,7 @@ import {
   waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorganised,
 } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 6;
 const FROM_A_PEER = 4; // boots after the sale and fetches from a host
@@ -147,8 +148,7 @@ describe('an app with a content blob sold while it runs', function () {
     await Promise.all([host, away].map((i) => waitForInstallSettled(env.clients[i], name, CONVERGE_MS)));
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

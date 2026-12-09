@@ -10,7 +10,7 @@
  *   - a v9 app whose term has passed leaves every node;
  *   - its last owner renews it, and it comes back with the identity it held.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -23,6 +23,7 @@ import { appView } from '../framework/app-view.js';
 import { getState } from '../framework/daemon-control.js';
 import { advanceHarnessClock, harnessNow, setNodeClockSkew } from '../framework/harness-clock.js';
 import { waitFor } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 3;
 const CONVERGE_MS = 240000;
@@ -83,8 +84,7 @@ describe('a month on one clock', function () {
     expect(identity, 'the node holds the app\'s identity').to.be.a('string');
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     if (env) await env.teardown();
   });
 

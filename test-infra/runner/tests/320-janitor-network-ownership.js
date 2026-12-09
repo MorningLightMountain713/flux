@@ -1,6 +1,6 @@
 // fleet: 10
 import { expect } from 'chai';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import {
   getAppContainerStatus, getAppNetwork, getAppNetworkSubnet, networkExists,
@@ -10,6 +10,7 @@ import { waitFor } from '../framework/wait.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { bootAndPeer, seedSimpleApp } from '../framework/reconciler-suite.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The janitor's debris sweep removes what this node holds for apps it does not
 // have installed. It decides by OWNERSHIP, never by docker's idea of "unused" -
@@ -84,8 +85,7 @@ describe('janitor reaps app networks by ownership, not by docker "unused"', func
     await waitForUp(client, appName, 'app running before the sweeps');
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

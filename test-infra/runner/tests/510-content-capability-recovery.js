@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer, installedInstanceIndices } from '../framework/reconciler-suite.js';
@@ -13,6 +13,7 @@ import { waitFor, waitForOrchestratorState, waitForNodeStatus } from '../framewo
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { dbClient } from '../framework/db-client.js';
 import { countersInside, orchestratorEntries } from '../framework/node-counters.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A node that degrades AND loses daemon confirmation must still reconcile its content-manifest
 // register on recovery. FluxOS drops every peer on losing confirmation and dials again only
@@ -73,8 +74,7 @@ describe('content manifest recovery through a message-capability round-trip', fu
     dbClients = env.clients.map((_, i) => dbClient(i + 1));
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await clearAllNodeStatus();
     await env?.teardown();
   });

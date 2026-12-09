@@ -1,7 +1,7 @@
 // fleet: 5
 import { readFileSync } from 'node:fs';
 import { untilWithBlocks } from '../framework/block-rounds.js';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -14,6 +14,7 @@ import {
 } from '../framework/container.js';
 import { dbClient, closeDb } from '../framework/db-client.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Named-replica placement (v9) end to end: the sealed assignment map
 // (identity -> [replicaNames]) alongside the cleartext placement identity set,
@@ -220,8 +221,7 @@ describe('replica placement (v9): assignment + placement, overrides, platform en
     await advanceBlocks(3);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await closeDb();
     await env?.teardown();
   });

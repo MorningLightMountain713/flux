@@ -9,7 +9,7 @@
  *   - while that sale waits for payment, the owner's content update through the
  *     node holding it is refused.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -22,6 +22,7 @@ import {
 import { pushBusybox } from '../framework/registry-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { waitFor } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 3;
 const CONVERGE_MS = 300000;
@@ -96,8 +97,7 @@ describe('submissions refused', function () {
     standing = (await manifestStanding(url(0), name)).standing;
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

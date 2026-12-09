@@ -1,7 +1,7 @@
 // upgrades-from: release
 // fleet: 3
 import { fileURLToPath } from 'node:url';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -18,6 +18,7 @@ import { dbClient, closeDb } from '../framework/db-client.js';
 import { IMAGE_TAG } from '../framework/flux-spec-vendor.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { upgradeBase } from '../framework/upgrade-base.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The move onto the identity, on the upgrade a node takes: from released FluxOS to
 // this tree. Node 0 boots the latest release (upgrade-base.js), where a v8 app is
@@ -134,8 +135,7 @@ describe('the move onto the identity at the first start of the new code', functi
     await waitForBootSettled(node, 420000, { afterId });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await closeDb();
     await env?.teardown();
   });

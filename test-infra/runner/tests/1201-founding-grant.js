@@ -1,5 +1,5 @@
 // fleet: 3
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -14,6 +14,7 @@ import { dbClient } from '../framework/db-client.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { execInContainer, requireAppContainerName, appContainersFor } from '../framework/container.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The founding grant across a real 3-node fleet: a container asks its own
 // node "may I found?" and the node answers from a quorum-arbitrated,
@@ -190,8 +191,7 @@ describe('the founding grant on a multi-node fleet', function () {
     ownerAuth0 = (await authenticate(env.clients[0].url, appOwnerKey())).zelidauth;
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -7,11 +7,11 @@
 // policy-helper.js) and a drift between the product's reading of the policy
 // collection and that seed went unseen for four days (2026-09-03..07).
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import {
   bootPolicyFleet, register, expectAccepted, expectRefused,
 } from '../framework/policy-suite.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('Policy: the entitlement gate on a chain that grants nothing', function () {
   let env;
@@ -21,8 +21,7 @@ describe('Policy: the entitlement gate on a chain that grants nothing', function
     env = await bootPolicyFleet(this, { seedPolicyGrant: false });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

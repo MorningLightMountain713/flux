@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { untilWithBlocks } from '../framework/block-rounds.js';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -16,6 +16,7 @@ import { dbClient, closeDb } from '../framework/db-client.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Two named replicas of one app on ONE node. Everything here turns on the
 // runtime's identity atom being <component>_<app>_<replica> rather than
@@ -200,8 +201,7 @@ describe('replica co-location: two named replicas of one app on one node, separa
     });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await closeDb();
     await env?.teardown();
   });

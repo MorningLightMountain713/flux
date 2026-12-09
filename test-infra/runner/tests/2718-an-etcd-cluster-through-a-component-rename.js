@@ -18,7 +18,7 @@
  *   - a member restarted after the rename rejoins.
  */
 import {
-  describe, it, before, after, afterEach,
+  describe, it, before, afterEach,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -33,6 +33,7 @@ import { appView } from '../framework/app-view.js';
 import { NotPresentError } from '../framework/errors.js';
 import { waitFor } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const { gateway: GATEWAY } = getSubnetConfig();
 const NODES = 3;
@@ -210,8 +211,7 @@ describe('an etcd cluster through a component rename', function () {
     }
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

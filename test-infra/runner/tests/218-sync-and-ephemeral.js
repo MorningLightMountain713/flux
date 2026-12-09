@@ -1,5 +1,5 @@
 // fleet: 16
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushImage } from '../framework/registry-helper.js';
@@ -16,6 +16,7 @@ import {
   waitForDaemonReady, waitForNodeStatus, waitForBlockProcessed,
   waitForAppInstalled, waitForOrchestratorState, waitFor,
 } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 async function bootAndPeer(env, nodeIndices) {
   const clients = nodeIndices.map((i) => env.clients[i]).filter(Boolean);
@@ -61,8 +62,7 @@ describe('Signed sync completes on late-joining node', function () {
     );
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -111,8 +111,7 @@ describe('Ephemeral connections resolve hashes via stub peers', function () {
     await waitForOrchestratorState(env.clients[0], 'READY', 120000);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -206,8 +205,7 @@ describe('an Arcane node answers a question for a message over a temporary conne
     expect((await stub.getStats()).connectionsOpen, 'fixture: the stub holds no connection').to.equal(0);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

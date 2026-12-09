@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -12,6 +12,7 @@ import { execInContainer, getAppContainerStatus, requireAppContainerName,
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A v9 component may declare `persistentStorage.sizeGb: 0` — or omit the field
 // entirely, which materializes to the same thing — and keep nothing across a
@@ -129,8 +130,7 @@ describe('stateless components: a v9 component with no persistent volume', funct
     }
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

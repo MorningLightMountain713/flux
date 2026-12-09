@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -20,6 +20,7 @@ import {
 } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
 import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A published masterlease record is a claim; the granting committee's signed
 // term acceptances are its proof, verified at every node's intake against the
@@ -135,8 +136,7 @@ describe('masterlease proof: a listed node\'s claim without the committee\'s sig
     stubOutpoint = `${entry.txhash}:${entry.outidx}`;
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -21,7 +21,7 @@
  * The app names exactly as many nodes as it has instances, so every named node's
  * spawner places it. The two hosts are chosen outside env.establishedNodes.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -38,6 +38,7 @@ import { waitFor, waitForDaemonReady, waitForInstallSettled } from '../framework
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 5;
 const FRESH = 4; // boots after the updates
@@ -176,8 +177,7 @@ describe('a renamed component keeps what it holds', function () {
     }
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

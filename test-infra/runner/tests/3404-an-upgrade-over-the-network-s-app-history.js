@@ -20,7 +20,7 @@
  * from the start of FluxOS.
  */
 import { fileURLToPath } from 'node:url';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -36,6 +36,7 @@ import { dbClient } from '../framework/db-client.js';
 import { stopTicker } from '../framework/daemon-control.js';
 import { waitFor, waitForDaemonReady } from '../framework/wait.js';
 import { upgradeBase } from '../framework/upgrade-base.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const require = createRequire(import.meta.url);
 const production = require('../../../ZelBack/config/default.js');
@@ -120,8 +121,7 @@ describe('an upgrade over the network\'s app history', function () {
     await env.startDiscovery([SUBJECT]);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

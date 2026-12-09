@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -18,6 +18,7 @@ import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } fro
 import { removeFromNodeList, resetNodeList, advanceBlock } from '../framework/daemon-control.js';
 import { committeeFor } from '../framework/committee.js';
 import { grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Dark referees: nodes the chain still lists as valid while they answer
 // nothing — the confirmation gap means the list stays polluted for hours, and
@@ -173,8 +174,7 @@ describe('dark referees: the list lies, the plane must not', function () {
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await Promise.all([...paused].map(
       (i) => unpauseHostContainer(env.clients[i].container).catch(() => {}),
     ));

@@ -13,7 +13,7 @@
  *
  * The apps are installed nowhere: every spawner is held for them.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { authenticate } from '../auth.js';
@@ -25,6 +25,7 @@ import { advanceBlock, queueAppTx } from '../framework/daemon-control.js';
 import { capabilityStates, waitForCapabilityState } from '../framework/capability-state.js';
 import { dbClient } from '../framework/db-client.js';
 import { waitFor } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 3;
 const RUNNING = [0, 1, 2];
@@ -86,8 +87,7 @@ describe('a rescan holds the app list back until it is decided again', function 
     expect(Number.isInteger(listed.height), 'the decision names the block that paid for it').to.equal(true);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     if (!released) await release().catch(() => {});
     await env?.teardown();
   });

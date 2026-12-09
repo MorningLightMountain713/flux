@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { nodeKey } from '../framework/keys.js';
@@ -9,6 +9,7 @@ import { startTicker, advanceBlock } from '../framework/daemon-control.js';
 import { waitForDaemonReady, waitFor, waitForBlockProcessed, waitForNodeStatus } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
 import { waitForCapabilityState } from '../framework/capability-state.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 let env;
 
@@ -27,8 +28,7 @@ describe('App registration', function () {
     await Promise.all(env.clients.map((c) => waitForCapabilityState(c, 'appRegistryConsistent', 'up', { timeout: 180000 })));
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

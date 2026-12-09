@@ -15,7 +15,7 @@
  *   - an update's writes are discarded once the nodes record the update
  *     unpayable.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -35,6 +35,7 @@ import {
   fluxDriveHolds, fluxDriveManifests, fluxDrivePending, fluxDriveSweep, uploadToFluxDrive,
 } from '../framework/fluxdrive-real.js';
 import { waitFor, waitForDaemonReady, waitForInstallSettled } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 4;
 const FROM_FLUXDRIVE = 3;
@@ -135,8 +136,7 @@ describe('the real FluxDrive', function () {
     await pushBusybox(name);
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

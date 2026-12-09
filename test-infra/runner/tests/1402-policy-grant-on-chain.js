@@ -7,12 +7,12 @@
 // that closes the group refuses again — the latest message wins. The path
 // mainnet takes, not the DB inject the content suites use as a precondition.
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import {
   bootPolicyFleet, register, expectAccepted, expectRefused,
 } from '../framework/policy-suite.js';
 import { mintDefinition, policyProcessed } from '../framework/policy-chain.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('Policy: a grant on chain opens a feature on every node, and the latest message wins', function () {
   let env;
@@ -22,8 +22,7 @@ describe('Policy: a grant on chain opens a feature on every node, and the latest
     env = await bootPolicyFleet(this, { seedPolicyGrant: false });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

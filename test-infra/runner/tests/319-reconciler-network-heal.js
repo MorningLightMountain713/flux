@@ -1,6 +1,6 @@
 // fleet: 10
 import { expect } from 'chai';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { createTestEnv } from '../framework/test-env.js';
 import {
   appDataRoot,
@@ -24,6 +24,7 @@ import {
 import { buildSeedableApp } from '../framework/seed-helper.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The network-detach heal (dev PR #1766, ported onto the v9 lifecycle): a RUNNING
 // container whose libnetwork endpoint is gone (NetworkMode still names its network,
@@ -187,8 +188,7 @@ describe('reconciler network-detach heal', function () {
     await waitForReconcileActuated(client, stopId, 'firstRunProven', 90000);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

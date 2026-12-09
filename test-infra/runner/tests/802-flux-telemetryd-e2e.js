@@ -1,7 +1,6 @@
 // fleet: 5
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { expect } from 'chai';
 import { untilWithBlocks } from '../framework/block-rounds.js';
 import { createTestEnv } from '../framework/test-env.js';
@@ -21,6 +20,7 @@ import {
 } from '../framework/systemd-control.js';
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The REAL flux-telemetryd, end to end. Suite 69 pins the FluxOS half of
 // the identity contract against a mock daemon; this suite closes the class
@@ -212,8 +212,7 @@ describe('flux-telemetryd e2e: the real daemon against real FluxOS on an Arcane-
     collectorContainer = await requireAppContainerName(client.container, APP, 'collector');
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -1,6 +1,6 @@
 // fleet: 16
 import { readFileSync } from 'node:fs';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -12,6 +12,7 @@ import { dbClient } from '../framework/db-client.js';
 import { waitForRecordRefutedOnEverySurvivor } from '../framework/nodedown-helper.js';
 import { loadSharedConfig } from '../framework/coupled-knobs.js';
 import { getSubnetConfig, REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The node-down certificate plane, end to end on a real fleet — the first
 // execution of every wire path in it. What must hold:
@@ -91,8 +92,7 @@ describe('node-down certificates end to end', function () {
     await bootAndPeer(env);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.healPartition([SUBJECT], survivors).catch(() => {});
     await env?.teardown();
   });

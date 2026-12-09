@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer, installedInstanceIndices } from '../framework/reconciler-suite.js';
@@ -15,6 +15,7 @@ import { waitFor } from '../framework/wait.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { dbClient } from '../framework/db-client.js';
 import { countersInside, orchestratorEntries, orchestratorTransitions } from '../framework/node-counters.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The silent-staleness gap: change-only manifest gossip is fire-once, and the boot/recovery
 // reconcile only re-arms when a node DEGRADES (drops below the peer floor). A node held in a
@@ -80,8 +81,7 @@ describe('steady-state manifest backstop converges a silently-stale node', funct
     dbClients = env.clients.map((_, i) => dbClient(i + 1));
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

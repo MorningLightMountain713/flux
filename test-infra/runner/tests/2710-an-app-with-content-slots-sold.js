@@ -21,7 +21,7 @@
  * container. Its slot reacts to an update with a signal, so a slot applied by
  * the sale would show.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -43,6 +43,7 @@ import {
 import {
   assertNoEvent, waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorganised,
 } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 6;
 const FROM_A_PEER = 4;
@@ -157,8 +158,7 @@ describe('an app with content slots sold while it runs', function () {
     await Promise.all([host, away].map((i) => waitForInstallSettled(env.clients[i], name, CONVERGE_MS)));
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -13,6 +13,7 @@ import { waitFor, waitForAppInstalled } from '../framework/wait.js';
 import { execInContainer, requireAppContainerName } from '../framework/container.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
 import { dbClient } from '../framework/db-client.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // David's year-old-referees challenge, run for real: the founding photo
 // pins nine referees at registration, and then most of them LEAVE the
@@ -96,8 +97,7 @@ describe('the founding committee rots, and the flip re-anchors it at the rung', 
     await bootAndPeer(env, { pricing: true });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     for (const i of delisted) {
       await restoreToNodeList(getSubnetConfig().nodeIp(i + 1)).catch(() => {});
     }

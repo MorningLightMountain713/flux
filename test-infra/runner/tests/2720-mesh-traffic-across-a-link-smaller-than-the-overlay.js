@@ -13,7 +13,7 @@
  * directions, byte for byte.
  */
 import {
-  describe, it, before, after, afterEach,
+  describe, it, before, afterEach,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -28,6 +28,7 @@ import { execInContainer, requireAppContainerName } from '../framework/container
 import { restartFluxos } from '../framework/systemd-control.js';
 import { pushBusybox } from '../framework/registry-helper.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const { gateway: GATEWAY } = getSubnetConfig();
 const SMALL_LINK_MTU = 1420;
@@ -152,8 +153,7 @@ describe('mesh traffic across a link smaller than the overlay', function () {
     console.log(`--- node ${BEHIND}, behind the small link ---\n${out.stdout}\n${out.stderr ?? ''}`);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

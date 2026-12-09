@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -16,6 +16,7 @@ import {
 } from '../framework/container.js';
 import { waitFor, waitForAppInstalled, waitForFolderTakenOn } from '../framework/wait.js';
 import { grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The held mastership grant on a 10-node fleet, governing on its own.
 //
@@ -149,8 +150,7 @@ describe('the mastership grant on a multi-node fleet', function () {
     }
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

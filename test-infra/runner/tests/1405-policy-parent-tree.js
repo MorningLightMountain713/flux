@@ -6,13 +6,13 @@
 // using the child until the parent is granted too. The spec that uses both is
 // a dependency edge with network:true, the shareWith fold.
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { expect } from 'chai';
 import {
   bootPolicyFleet, register, expectAccepted, expectRefused,
 } from '../framework/policy-suite.js';
 import { mintDefinition, definitionBytes, policyProcessed } from '../framework/policy-chain.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('Policy: a child feature needs its parent granted', function () {
   let env;
@@ -27,8 +27,7 @@ describe('Policy: a child feature needs its parent granted', function () {
     target = reg.name;
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

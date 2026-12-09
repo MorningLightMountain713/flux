@@ -14,7 +14,7 @@
  *     seller's content and confirms the buyer's, and a pass past it leaves only
  *     the buyer's manifest and blob.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -33,6 +33,7 @@ import {
   fluxDriveHolds, fluxDriveManifests, fluxDrivePending, fluxDriveSweep,
 } from '../framework/fluxdrive-real.js';
 import { waitFor, waitForInstallSettled } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 3;
 const RUNNING = [0, 1, 2];
@@ -144,8 +145,7 @@ describe('the real FluxDrive across a sale', function () {
     await pushBusybox(name);
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

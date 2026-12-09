@@ -22,7 +22,7 @@
  * marker on its disk and reports that host's folder synced, which is what lets every
  * host of the syncFirst volume start.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -40,6 +40,7 @@ import {
   waitForReconcileActuated, waitForFolderTakenOn,
 } from '../framework/wait.js';
 import { nodeKey } from '../framework/keys.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 5;
 const FRESH = 4; // boots after the move
@@ -182,8 +183,7 @@ describe('a v7 app moves to v9 with its data', function () {
     await registerV7(control);
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

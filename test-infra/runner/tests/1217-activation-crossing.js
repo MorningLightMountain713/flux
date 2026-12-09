@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import chainStart from '../framework/chain-start.cjs';
@@ -24,6 +24,7 @@ import {
 import {
   waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn,
 } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The moment the plane takes over from the legacy election, on a fleet that is
 // already running apps — the one state no other suite covers. 1211 pins the half
@@ -207,8 +208,7 @@ describe('activation crossing: the running node takes its lease inside the windo
     ({ env, name, app } = await bringUpFleet(this));
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -262,8 +262,7 @@ describe('activation crossing: a referee majority restarting inside the window c
     ({ env, name, app } = await bringUpFleet(this));
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -10,8 +10,7 @@
 // What a node believes about policy is what the chain it follows says at the
 // height it is at.
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import {
   bootPolicyFleet, register, expectAccepted, expectRefused,
 } from '../framework/policy-suite.js';
@@ -20,6 +19,7 @@ import {
   advanceBlock, advanceBlocks, reorgChain, getState,
 } from '../framework/daemon-control.js';
 import { waitForBlockProcessed, waitForReorganised } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('Policy: a grant a reorg takes off the chain before it is in force never comes into force', function () {
   let env;
@@ -30,8 +30,7 @@ describe('Policy: a grant a reorg takes off the chain before it is in force neve
     env = await bootPolicyFleet(this, { seedPolicyGrant: false });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

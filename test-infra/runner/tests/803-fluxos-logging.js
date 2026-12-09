@@ -1,7 +1,6 @@
 // fleet: 1
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { waitFor, waitForCapabilityUp } from '../framework/wait.js';
@@ -11,6 +10,7 @@ import { fluxTeamKey } from '../framework/keys.js';
 import {
   NDJSON_PREFIX, ISO_TIME, splitRecords, recordLabel, renderedHead, hasRecord, errorRecordFor, swapCase, firstLine,
 } from '../framework/log-records.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // FluxOS logging (pino NDJSON, one sink — ZelBack/src/lib/log.js): harness
 // containers run the NON-journald mode (no systemd, so no JOURNAL_STREAM),
@@ -106,8 +106,7 @@ describe('fluxos logging: pino NDJSON sink and the admin log endpoints (non-jour
     token = provoked.msg.slice(-12);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

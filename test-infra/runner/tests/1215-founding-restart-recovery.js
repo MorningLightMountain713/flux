@@ -1,5 +1,5 @@
 // fleet: 3
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -15,6 +15,7 @@ import {
 } from '../framework/container.js';
 import { waitFor, waitForAppInstalled, waitForUp } from '../framework/wait.js';
 import { dbClient } from '../framework/db-client.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Founding survives a fleet-wide FluxOS restart — §13.7 is CLOSED and this
 // suite pins the closure, not the hole. The founding photo is the pin made
@@ -191,8 +192,7 @@ describe('founding recovers through a fleet-wide restart', function () {
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1, pricing: true });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

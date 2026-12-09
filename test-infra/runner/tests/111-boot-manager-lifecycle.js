@@ -1,5 +1,5 @@
 // fleet: 1
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../framework/daemon-control.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const subnet = getSubnetConfig();
 
@@ -48,8 +49,7 @@ describe('Boot manager: FluxOS-only restart', function () {
     settled = await bootDecision(env);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -77,8 +77,7 @@ describe('Boot manager: machine reboot with clean shutdown', function () {
     settled = await bootDecision(env);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -108,8 +107,7 @@ describe('Boot manager: first boot', function () {
     settled = await bootDecision(env);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -146,8 +144,7 @@ describe('Boot manager: daemon timeout', function () {
     settled = await bootDecision(env, 0, { timeout: 60000 });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -173,8 +170,7 @@ describe('Boot manager: not confirmed', function () {
     settled = await bootDecision(env, 0, { timeout: 60000 });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await clearAllNodeStatus();
     await env?.teardown();
   });
@@ -196,8 +192,7 @@ describe('Boot manager: shutdownReason sequence', function () {
       await waitForDaemonReady(env.clients[0]);
     });
 
-    after(async function () {
-      this.timeout(30000);
+    afterTeardown(async function () {
       await env?.teardown();
     });
 
@@ -222,8 +217,7 @@ describe('Boot manager: shutdownReason sequence', function () {
       await waitForDaemonReady(env.clients[0]);
     });
 
-    after(async function () {
-      this.timeout(30000);
+    afterTeardown(async function () {
       await env?.teardown();
     });
 

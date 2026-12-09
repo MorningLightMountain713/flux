@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -17,6 +17,7 @@ import { waitForCellsServing } from '../framework/grant-record.js';
 import { dbClient } from '../framework/db-client.js';
 import { execInContainer, requireAppContainerName } from '../framework/container.js';
 import { partition, healPartition } from '../framework/partition.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The TLC run-7 trace, replayed on real machinery (formal/founder-pin-expiry,
 // §8.5): the irreducible residue of the flip is a founding validly completed
@@ -113,8 +114,7 @@ describe('two founders born across a partition converge to one on heal', functio
     await bootAndPeer(env, { pricing: true });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await healPartition(env, pocket).catch(() => {});
     for (const i of delisted) {
       await restoreToNodeList(getSubnetConfig().nodeIp(i + 1)).catch(() => {});

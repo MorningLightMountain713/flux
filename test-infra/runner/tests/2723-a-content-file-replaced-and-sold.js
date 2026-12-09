@@ -16,7 +16,7 @@
  *   - the buyer replaces the file: the buyer's update drops both earlier files,
  *     which are kept through the grace and removed after it, the buyer's kept.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -34,6 +34,7 @@ import { appView } from '../framework/app-view.js';
 import { harnessNow } from '../framework/harness-clock.js';
 import { fluxDriveHolds, fluxDrivePending, fluxDriveSweep } from '../framework/fluxdrive-real.js';
 import { waitFor, waitForDaemonReady, waitForInstallSettled } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 4;
 const RUNNING = [0, 1, 2];
@@ -183,8 +184,7 @@ describe('a content file replaced and sold, on the real FluxDrive', function () 
     image = `${REGISTRY_REPO_HOST}/${name}:v1`;
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

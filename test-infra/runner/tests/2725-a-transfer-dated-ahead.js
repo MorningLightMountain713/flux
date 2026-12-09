@@ -16,7 +16,7 @@
  * answer to its relay shows the relay reached it, so the sale's absence is a
  * refusal and not a silence.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { appOwnerKey } from '../framework/keys.js';
@@ -30,6 +30,7 @@ import { pushBusybox } from '../framework/registry-helper.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { harnessNodeNow, setNodeClockSkew } from '../framework/harness-clock.js';
 import { waitFor } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 6;
 const STUB = 5;
@@ -109,8 +110,7 @@ describe('a transfer dated ahead', function () {
     });
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

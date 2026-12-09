@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
-  describe, it, before, after, afterEach,
+  describe, it, before, afterEach,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -16,6 +16,7 @@ import { getSubnetConfig } from '../framework/subnet-config.js';
 import { nodeKey } from '../framework/keys.js';
 import { signBtcMessage } from '../auth.js';
 import { harnessNow } from '../framework/harness-clock.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The restart courtesy is the jury's count, not each juror's.
 //   G. Jurors that miss restarts still count them. Before each of the twelve
@@ -118,8 +119,7 @@ describe('node-down: the restart courtesy is the jury\'s count', function () {
     await env?.healPartition([SUBJECT], survivors).catch(() => {});
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.healPartition([SUBJECT], survivors).catch(() => {});
     await env?.teardown();
   });

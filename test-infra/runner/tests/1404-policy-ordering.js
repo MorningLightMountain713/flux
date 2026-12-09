@@ -5,8 +5,7 @@
 // 9b0498338 (2026-09-03), proved from the chain side — and a node restarted
 // afterwards rebuilds the same answer from its stored rows, in chain order.
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import {
   bootPolicyFleet, register, expectAccepted, expectRefused,
 } from '../framework/policy-suite.js';
@@ -14,6 +13,7 @@ import { mintPolicyBlock, definitionBytes, policyProcessed } from '../framework/
 import { restartFluxos } from '../framework/container.js';
 import { redialAndPeer } from '../framework/reconciler-suite.js';
 import { waitForNodeStatus } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 describe('Policy: two definitions in one block — the later position wins, live and after a restart', function () {
   let env;
@@ -23,8 +23,7 @@ describe('Policy: two definitions in one block — the later position wins, live
     env = await bootPolicyFleet(this, { seedPolicyGrant: false });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

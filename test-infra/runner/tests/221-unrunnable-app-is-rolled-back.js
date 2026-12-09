@@ -1,5 +1,5 @@
 // fleet: 8
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { pushTestApp } from '../framework/registry-helper.js';
@@ -7,6 +7,7 @@ import { buildSeedableTestApp } from '../framework/seed-helper.js';
 import { bootAndPeer, seedSpawnerApp, waitForInstanceCount } from '../framework/reconciler-suite.js';
 import { waitFor, assertNoEvent } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // An app that cannot run is rolled back wherever it is tried, and once the
 // network knows it fails, no node places it again.
@@ -48,8 +49,7 @@ describe('an app that cannot run is rolled back and not placed again', function 
     await bootAndPeer(env);
   });
 
-  after(async function () {
-    this.timeout(30_000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

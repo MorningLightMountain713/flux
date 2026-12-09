@@ -24,7 +24,7 @@
  * Standing down is a local yield, so no node leaves the network for longer than
  * the node-down grace.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -50,6 +50,7 @@ import {
   waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled, waitForReorganised,
 } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid, OwnerGenerationRecord } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const generationRecordHash = (record) => OwnerGenerationRecord.from(record).hash;
 
@@ -200,8 +201,7 @@ describe('an activeStandby app re-rolled, then sold', function () {
     standby = primary === first ? second : first;
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -11,6 +11,7 @@ import { isAppContainerRunning } from '../framework/container.js';
 import { dbClient, closeDb } from '../framework/db-client.js';
 import { setLatency, clearLatency } from '../framework/latency.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Installing claims (fluxappinstalling v2): a spawn attempt's seat reservation is
 // released the moment the attempt ends — the winners' rows by their running
@@ -113,8 +114,7 @@ describe('installing claims: election losers release their seats by cleared broa
     await advanceBlocks(3);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     if (env) await clearLatency(env).catch(() => {});
     await closeDb();
     await env?.teardown();

@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer, installedInstanceIndices } from '../framework/reconciler-suite.js';
@@ -13,6 +13,7 @@ import { waitForAppInstalled, waitFor } from '../framework/wait.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { dbClient } from '../framework/db-client.js';
 import { countersInside, orchestratorEntries } from '../framework/node-counters.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Multi-node content propagation: the slot-manifest register is a permanent latest-wins
 // value that must converge to the same version on every node by TWO complementary paths,
@@ -77,8 +78,7 @@ describe('content propagation across a multi-node fleet', function () {
     dbClients = env.clients.map((_, i) => dbClient(i + 1));
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

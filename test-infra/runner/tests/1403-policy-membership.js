@@ -5,13 +5,13 @@
 // one fluxid in it. That owner registers, another owner is refused; removed
 // from the group, the owner is refused again. The customer-facing model.
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import {
   bootPolicyFleet, register, expectAccepted, expectRefused,
 } from '../framework/policy-suite.js';
 import { mintDefinition, mintMembership, policyProcessed } from '../framework/policy-chain.js';
 import { appOwnerKey, userKey } from '../framework/keys.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const GROUP = 5;
 
@@ -23,8 +23,7 @@ describe('Policy: membership of a group that carries the bit', function () {
     env = await bootPolicyFleet(this, { seedPolicyGrant: false });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

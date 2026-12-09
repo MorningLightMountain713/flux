@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { untilWithBlocks } from '../framework/block-rounds.js';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -13,6 +13,7 @@ import {
 } from '../framework/container.js';
 import { closeDb } from '../framework/db-client.js';
 import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The REAL flux-shutdownd against real FluxOS, co-located replicas only.
 //
@@ -134,8 +135,7 @@ describe('flux-shutdownd (real): per-identity plans and replica-scoped drains', 
     );
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await closeDb();
     await env?.teardown();
   });

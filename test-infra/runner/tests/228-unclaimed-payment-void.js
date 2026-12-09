@@ -1,5 +1,5 @@
 // fleet: 6
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -15,6 +15,7 @@ import { waitFor, waitForBlockProcessed, waitForReorganised } from '../framework
 import {
   bootstrapAvailabilityKey, publishVoid, VOID_WINDOW_OPENS_AFTER_BLOCKS,
 } from '../framework/unclaimed-payment-helper.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The chain carries only an app message's payment; the contents are gossiped.
 // A paid hash whose contents never appear is voided by the availability key
@@ -80,8 +81,7 @@ describe('Unclaimed payment void', function () {
     claimed = await buildSeedableApp({ name: `e2eClaimed${Date.now() % 100000}` });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await stopTicker().catch(() => {});
     await env?.teardown();
   });

@@ -1,6 +1,6 @@
 // fleet: 1
 import {
-  describe, it, before, after, afterEach,
+  describe, it, before, afterEach,
 } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
@@ -10,6 +10,7 @@ import { execInContainer } from '../framework/container.js';
 import { waitFor, waitForDaemonReady } from '../framework/wait.js';
 import { authenticate } from '../auth.js';
 import { userKey, appOwnerKey } from '../framework/keys.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The playground runs an UNSIGNED spec on one node, at the resources it
 // declares, and reports what happened. Everything here is what unit tests with
@@ -192,8 +193,7 @@ describe('playground: a session runs on a real node and reports what happened', 
     busyboxImage = `${REGISTRY_REPO_HOST}/e2e-playground-busybox:v1`;
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -656,8 +656,7 @@ describe('playground: the hourly rate limit', function () {
     appImage = `${REGISTRY_REPO_HOST}/e2e-playground-rate:v1`;
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -692,8 +691,7 @@ describe('playground: an ineligible node refuses before doing any work', functio
     ({ zelidauth } = await authenticate(client.url, userKey()));
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -733,8 +731,7 @@ describe('playground: a node that is not Arcane refuses whatever its tier', func
     ({ zelidauth } = await authenticate(client.url, userKey()));
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

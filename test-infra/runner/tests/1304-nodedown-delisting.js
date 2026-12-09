@@ -1,6 +1,6 @@
 // fleet: 16
 import { readFileSync } from 'node:fs';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -14,6 +14,7 @@ import {
 } from '../framework/daemon-control.js';
 import { getSubnetConfig, REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { loadSharedConfig } from '../framework/coupled-knobs.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const shared = loadSharedConfig();
 
@@ -98,8 +99,7 @@ describe('a delisted node is negated by every other node\'s own derivation, with
     await bootAndPeer(env);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await clearAllNodeStatus().catch(() => {});
     await resetNodeList().catch(() => {});
     await env?.teardown();

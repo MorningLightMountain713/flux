@@ -1,5 +1,5 @@
 // fleet: 1
-import { describe, it, before, after, beforeEach } from 'mocha';
+import { describe, it, before, beforeEach } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { nodeKey } from '../framework/keys.js';
@@ -13,6 +13,7 @@ import {
 } from '../framework/wait.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
 import { waitForCapabilityState } from '../framework/capability-state.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const subnet = getSubnetConfig();
 
@@ -43,8 +44,7 @@ describe('Daemon RPC: nothing is cached', function () {
     adminAuth = await authenticate(client.url, nodeKey(1));
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 
@@ -127,8 +127,7 @@ describe('Daemon RPC: what push costs against what polling cost', function () {
     await waitForListAnchored(client);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await resetNodeList().catch(() => {});
     await env?.teardown();
   });

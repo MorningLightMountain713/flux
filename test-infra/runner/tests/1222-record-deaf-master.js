@@ -1,5 +1,5 @@
 // fleet: 16
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -26,6 +26,7 @@ import { appOwnerKey } from '../framework/keys.js';
 // The walk the nodes run, so the suite deals the same committees they do.
 import { committeeFor } from '../framework/committee.js';
 import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A re-roll under a running master whose whole side MISSED the record. The
 // master's node and every cell of its granting committee are partitioned from
@@ -201,8 +202,7 @@ describe('record-deaf master: after the heal every certificate the partition for
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

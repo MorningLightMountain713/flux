@@ -1,7 +1,6 @@
 // fleet: 3
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { readFileSync } from 'node:fs';
 import { expect } from 'chai';
 import { execInContainer, shutdownFluxosGracefully } from '../framework/container.js';
@@ -10,6 +9,7 @@ import { waitForUp } from '../framework/wait.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { placeSilentPrimaryApp, A, B } from '../framework/silent-primary.js';
 import { loadSharedConfig } from '../framework/coupled-knobs.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A primary that shut down and has not come back is handed over once the
 // network has certified it down, and not before: until then its closed
@@ -35,8 +35,7 @@ describe('a primary certified down is handed over', function () {
     fleet = await placeSilentPrimaryApp({ hookCtx: this, appName });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     fleet?.stop();
     await resetFdm().catch(() => {});
     await fleet?.env.teardown();

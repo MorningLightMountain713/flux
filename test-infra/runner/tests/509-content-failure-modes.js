@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer } from '../framework/reconciler-suite.js';
@@ -12,6 +12,7 @@ import { queueAppTx, advanceBlocks } from '../framework/daemon-control.js';
 import { waitForAppInstalled, assertNoEvent } from '../framework/wait.js';
 import { dbClient, closeDb } from '../framework/db-client.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Content-delivery FAILURE modes: the negative paths the happy-path suites
 // (51/53/54) don't cover. Four independent scenarios, all asserted on the SSE
@@ -61,8 +62,7 @@ describe('content delivery: failure modes', function () {
     await resetFluxDrive();
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await closeDb();
     await env?.teardown();
   });

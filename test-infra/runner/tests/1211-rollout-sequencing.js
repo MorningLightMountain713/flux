@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { grantPlaneOverrides } from '../framework/grant-record.js';
@@ -10,6 +10,7 @@ import { pushImage } from '../framework/registry-helper.js';
 import { setSynced } from '../framework/syncthing-control.js';
 import { appSyncthingFolderId, componentIdentifier, getAppContainerStatus } from '../framework/container.js';
 import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The rollout's sequencing claim (§13.6): the plane ships everywhere INERT and
 // governs only from an agreed block. Two things gate it and they answer different
@@ -67,8 +68,7 @@ describe('rollout sequencing: the plane stays inert below the activation height'
     await setSynced({ folder: await appSyncthingFolderId(env.clients[HOLDERS[0]], name, name) });
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

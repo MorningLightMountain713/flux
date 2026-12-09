@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import {
@@ -12,6 +12,7 @@ import {
   advanceBlock, advanceBlocks, startTicker,
   enableRpcFailure, disableAllRpcFailure, clearAllNodeStatus,
 } from '../framework/daemon-control.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // READY is reached on the syncs alone, so the chain is held at one block past the seed
 // height until the first test moves it: the confirmation window these suites declare is
@@ -50,8 +51,7 @@ describe('Compound failures: peer loss + daemon failure during READY', function 
     await bootToReady(env);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await disableAllRpcFailure();
     await clearAllNodeStatus();
     await env?.teardown();
@@ -115,8 +115,7 @@ describe('Compound failures: rapid peer oscillation', function () {
     await bootToReady(env);
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

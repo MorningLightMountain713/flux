@@ -18,7 +18,7 @@
  * in which a founding race is a real race. Founder asks run inside the app's
  * containers, so the app runs the harness's busybox image.
  */
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -39,6 +39,7 @@ import {
 } from '../framework/daemon-control.js';
 import { waitFor, waitForAppInstalled, waitForChainFollowed, waitForReorganised } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid, OwnerGenerationRecord } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const generationRecordHash = (record) => OwnerGenerationRecord.from(record).hash;
 
@@ -175,8 +176,7 @@ describe('a mesh app re-rolled, then sold', function () {
     webFounder = await founderOf('web');
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import crypto from 'node:crypto';
 import { createTestEnv } from '../framework/test-env.js';
@@ -12,6 +12,7 @@ import {
   readFileInContainer, statFileInContainer, execInContainer, getAppContainerStatus,
 } from '../framework/container.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Platform-managed backend TLS, delivery half: a component declaring
 // backendTls.verify:'required' gets a node-issued certificate written into the
@@ -138,8 +139,7 @@ describe('backend TLS: managed certificate delivery into the container', functio
     await waitForUp(ownCertClient, ownCertApp, 'verify:none container up');
   });
 
-  after(async function () {
-    this.timeout(180000);
+  afterTeardown(async function () {
     if (env) await env.teardown();
   });
 

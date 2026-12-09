@@ -1,5 +1,5 @@
 // fleet: 5
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer, installedInstanceIndices } from '../framework/reconciler-suite.js';
@@ -14,6 +14,7 @@ import { readFileInContainer } from '../framework/container.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { dbClient, closeDb } from '../framework/db-client.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A spec update that adds a content slot carries the file list covering every slot
 // the new spec declares. The list rides in the update's own message, outside the
@@ -151,8 +152,7 @@ describe('a spec update that adds a slot carries the file list for it', function
     );
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.healPartition(MINORITY, MAJORITY).catch(() => {});
     await closeDb();
     await env?.teardown();

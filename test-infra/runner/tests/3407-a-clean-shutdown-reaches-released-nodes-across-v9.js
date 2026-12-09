@@ -13,7 +13,7 @@
  * dropped - so the broadcast reaches it only if v9 passes it on.
  */
 import { fileURLToPath } from 'node:url';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { bootAndPeer, pinnedTo } from '../framework/reconciler-suite.js';
@@ -25,6 +25,7 @@ import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.
 import { dbClient } from '../framework/db-client.js';
 import { waitFor, waitForInstallSettled } from '../framework/wait.js';
 import { upgradeBase } from '../framework/upgrade-base.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const { tag: BASE_TAG } = upgradeBase(fileURLToPath(import.meta.url));
 const NODES = 3;
@@ -111,8 +112,7 @@ describe('a clean shutdown reaches released nodes across v9', function () {
     });
   });
 
-  after(async function () {
-    this.timeout(180000);
+  afterTeardown(async function () {
     if (held) await releaseFluxos(env.clients[STOPPING].container).catch(() => {});
     await env?.teardown();
   });

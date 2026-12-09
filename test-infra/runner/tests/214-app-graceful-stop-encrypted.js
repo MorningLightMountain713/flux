@@ -1,7 +1,6 @@
 // fleet: 5
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { authenticate } from '../auth.js';
@@ -15,6 +14,7 @@ import { waitForAppInstalled, waitForDown, waitForAppFullyGone } from '../framew
 import { isAppFullyGone, appComponentIdentifiers, appIdentity } from '../framework/container.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { shutdowndControl, waitForShutdowndCall } from '../framework/shutdownd-control.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The graceful-stop routing (M7) for the PRODUCTION shape: an encrypted v9 app with
 // a native `shutdown.gracefulTimeout` component field. This exercises a code path the
@@ -68,8 +68,7 @@ describe('per-app graceful stop routes through flux-shutdownd on Arcane (encrypt
     await bootAndPeer(env, { minOutbound: 2, minInbound: 2, pricing: true });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

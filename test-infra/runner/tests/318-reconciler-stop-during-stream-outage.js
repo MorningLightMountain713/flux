@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { getAppContainerStatus, killDockerd } from '../framework/container.js';
@@ -9,6 +9,7 @@ import { bootAndPeer, seedSimpleApp } from '../framework/reconciler-suite.js';
 import {
   waitForUp, waitForDown, assertNoEvent, waitForOperatorIntent, waitForCapabilityDown, waitForCapabilityUp,
 } from '../framework/wait.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Docker's reachability, to the node, is its event stream: lost with it, back
 // with it, retried from one second. Across a dockerd outage that proves three
@@ -32,8 +33,7 @@ describe('a stop across a docker outage: refused while docker is unseen, landing
     ({ index: idx, identifier } = await seedSimpleApp(env, appName));
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

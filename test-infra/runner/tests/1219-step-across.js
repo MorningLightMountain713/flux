@@ -1,5 +1,5 @@
 // fleet: 16
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -27,6 +27,7 @@ import { appOwnerKey } from '../framework/keys.js';
 // The walk the nodes run, so the suite deals the same committees they do.
 import { committeeFor } from '../framework/committee.js';
 import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A re-roll under a running master (STEP_ACROSS_DESIGN.md). Every referee
 // that accepts or renews a term signs it; the holder keeps a quorum of those
@@ -197,8 +198,7 @@ describe('step-across: the owner re-rolls the committee under a running master, 
     }
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

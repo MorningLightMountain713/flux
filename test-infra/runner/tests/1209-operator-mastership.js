@@ -1,5 +1,5 @@
 // fleet: 10
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -15,6 +15,7 @@ import {
 import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // The operator's two verbs against a held mastership, and the routine
 // lifecycle operation between them — the three ways an operator or the
@@ -156,8 +157,7 @@ describe('operator commands against a held mastership', function () {
     }
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

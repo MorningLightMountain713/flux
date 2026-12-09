@@ -1,5 +1,5 @@
 // fleet: 4
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -10,6 +10,7 @@ import { waitFor, waitForAppInstalled } from '../framework/wait.js';
 import { pauseHostContainer, unpauseHostContainer } from '../framework/container.js';
 import { REGISTRY_REPO_HOST } from '../framework/subnet-config.js';
 import { dbClient } from '../framework/db-client.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // An app's founding record follows its mesh flag, and every node holds the same
 // one however it learned the app.
@@ -100,8 +101,7 @@ describe('a mesh founding record follows the mesh flag', function () {
     await bootAndPeer(env, { minOutbound: 1, minInbound: 1, pricing: true });
   });
 
-  after(async function () {
-    this.timeout(30000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

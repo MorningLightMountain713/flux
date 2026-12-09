@@ -1,7 +1,6 @@
 // fleet: 1
 import {
-  describe, it, before, after,
-} from 'mocha';
+  describe, it, before, } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { waitFor, waitForCapabilityUp } from '../framework/wait.js';
@@ -11,6 +10,7 @@ import { fluxTeamKey } from '../framework/keys.js';
 import {
   NDJSON_PREFIX, ISO_TIME, splitRecords, recordLabel, renderedHead, hasRecord, errorRecordFor, swapCase, firstLine, isLogged,
 } from '../framework/log-records.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // FluxOS logging, journald half (suite 803 covers the file-sink half): the
 // fleet boots with fluxosJournal — fluxos is a genuine `fluxos.service` unit
@@ -94,8 +94,7 @@ describe('fluxos logging: journald sink under a real systemd unit', function () 
     token = provoked.msg.slice(-12);
   });
 
-  after(async function () {
-    this.timeout(60000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

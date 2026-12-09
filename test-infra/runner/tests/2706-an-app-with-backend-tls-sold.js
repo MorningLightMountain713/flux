@@ -18,7 +18,7 @@
  * treats as expired.
  */
 import crypto from 'node:crypto';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { loadSharedConfig } from '../framework/coupled-knobs.js';
@@ -36,6 +36,7 @@ import {
   waitFor, waitForChainFollowed, waitForDaemonReady, waitForInstallSettled,
 } from '../framework/wait.js';
 import { appIdentityFromUuid, appUuid } from '@runonflux/flux-spec';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 const NODES = 5;
 const FRESH = 4; // boots after the sale
@@ -132,8 +133,7 @@ describe('an app with backend TLS sold while it runs', function () {
     caPem = await appCaCertificate(name, registered.identity);
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     await env?.teardown();
   });
 

@@ -1,6 +1,6 @@
 // fleet: 10
 import { createRequire } from 'node:module';
-import { describe, it, before, after } from 'mocha';
+import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
 import { ALL_ZMQ_TOPICS } from '../framework/fluxd-conf.js';
@@ -17,6 +17,7 @@ import {
 } from '../framework/container.js';
 import { waitFor, waitForAppInstalled, assertNoEvent, waitForFolderTakenOn } from '../framework/wait.js';
 import { readGrantRecord, grantPlaneDaemon, grantPlaneOverrides } from '../framework/grant-record.js';
+import { afterTeardown } from '../framework/teardown-hook.js';
 
 // A chain stall must coast every master, never demote one. When no node's
 // daemon has seen a block past chainStaleAfterMs — a chain halt, a fleet
@@ -125,8 +126,7 @@ describe('a chain stall coasts every master and demotes none', function () {
       { timeout: 180000, interval: 2000, label: 'the master runs its container before the stall' });
   });
 
-  after(async function () {
-    this.timeout(120000);
+  afterTeardown(async function () {
     if (stubPaused) await unpauseHostContainer(env.containers.daemonStub).catch(() => {});
     await env?.teardown();
   });
