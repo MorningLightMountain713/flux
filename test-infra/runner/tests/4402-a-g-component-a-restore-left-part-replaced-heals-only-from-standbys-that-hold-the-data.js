@@ -1,4 +1,5 @@
 // fleet: 4
+// mastership: each
 /*
  * A g: component whose restore stopped part way through heals only from standbys
  * that hold the data: while held its folder never sends and its container never
@@ -39,6 +40,7 @@ import { authenticate } from '../auth.js';
 import { appOwnerKey } from '../framework/keys.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
+import { describeOwnElection } from '../framework/mastership.js';
 
 const API_PORT = 16127;
 const SYNCTHING_PORT = API_PORT + 2;
@@ -170,319 +172,325 @@ describe('a g: component a restore left part replaced heals only from standbys t
     await env?.teardown();
   });
 
-  it('reverts a standby\'s local deletions to the copy its peers hold', async function () {
-    this.timeout(420000);
-    const standby = STANDBYS[1];
-    const removed = await execInContainer(client(standby).container, `rm ${await appdataOf(client(standby), A.appName)}/a.txt`);
-    expect(removed.exitCode, `fixture: deleting on the standby: ${removed.output}`).to.equal(0);
-    // what syncthing reports for a receive-only folder whose only local change is a deletion
-    let measured = null;
-    await waitFor(async () => {
-      const status = await getFolderStatus(client(standby), A.folder);
-      measured = {
-        state: status?.state,
-        needFiles: status?.needFiles,
-        inSyncBytes: status?.inSyncBytes,
-        globalBytes: status?.globalBytes,
-        receiveOnlyChangedFiles: status?.receiveOnlyChangedFiles,
-        receiveOnlyChangedDeletes: status?.receiveOnlyChangedDeletes,
-      };
-      return (status?.receiveOnlyChangedDeletes ?? 0) > 0
-        || (await readAppdata(client(standby), A.appName, A.appName, ['a.txt']))['a.txt'] !== null;
-    }, { timeout: 120000, interval: 1000, label: 'syncthing has scanned the standby\'s deletion' });
-    // eslint-disable-next-line no-console
-    console.log(`# a receive-only folder with a local deletion, as db/status reports it: ${JSON.stringify(measured)}`);
-    // what db/status reports, change by change, while the deletion is reverted and the
-    // file comes back: what a decision taken on one reading of it may rely on
-    const timeline = [];
-    const started = Date.now();
-    let back = false;
-    while (!back && Date.now() - started < 300000) {
-      // eslint-disable-next-line no-await-in-loop
-      const status = await getFolderStatus(client(standby), A.folder);
-      // eslint-disable-next-line no-await-in-loop
-      back = (await readAppdata(client(standby), A.appName, A.appName, ['a.txt']))['a.txt'] === ORIGINAL['a.txt'];
-      const seen = [
-        status?.state, status?.needFiles, status?.needDeletes, status?.needBytes,
-        status?.inSyncBytes, status?.globalBytes, status?.receiveOnlyChangedDeletes, back,
-      ].join(' ');
-      if (timeline.at(-1)?.seen !== seen) timeline.push({ ms: Date.now() - started, seen });
-      // eslint-disable-next-line no-await-in-loop
-      await new Promise((resolve) => { setTimeout(resolve, 250); });
-    }
-    // eslint-disable-next-line no-console
-    console.log(`# revert timeline (ms: state needFiles needDeletes needBytes inSyncBytes globalBytes receiveOnlyChangedDeletes fileOnDisk):\n${timeline.map((t) => `#   ${t.ms}: ${t.seen}`).join('\n')}`);
-    expect(back, `the standby's deleted file is back (${JSON.stringify(measured)})`).to.equal(true);
-    expect(await runners(A), 'a standby missing a file ran the component').to.deep.equal([PRIMARY]);
-  });
+  describe('a copy whose restore stopped part way', function () {
+    it('reverts a standby\'s local deletions to the copy its peers hold', async function () {
+      this.timeout(420000);
+      const standby = STANDBYS[1];
+      const removed = await execInContainer(client(standby).container, `rm ${await appdataOf(client(standby), A.appName)}/a.txt`);
+      expect(removed.exitCode, `fixture: deleting on the standby: ${removed.output}`).to.equal(0);
+      // what syncthing reports for a receive-only folder whose only local change is a deletion
+      let measured = null;
+      await waitFor(async () => {
+        const status = await getFolderStatus(client(standby), A.folder);
+        measured = {
+          state: status?.state,
+          needFiles: status?.needFiles,
+          inSyncBytes: status?.inSyncBytes,
+          globalBytes: status?.globalBytes,
+          receiveOnlyChangedFiles: status?.receiveOnlyChangedFiles,
+          receiveOnlyChangedDeletes: status?.receiveOnlyChangedDeletes,
+        };
+        return (status?.receiveOnlyChangedDeletes ?? 0) > 0
+          || (await readAppdata(client(standby), A.appName, A.appName, ['a.txt']))['a.txt'] !== null;
+      }, { timeout: 120000, interval: 1000, label: 'syncthing has scanned the standby\'s deletion' });
+      // eslint-disable-next-line no-console
+      console.log(`# a receive-only folder with a local deletion, as db/status reports it: ${JSON.stringify(measured)}`);
+      // what db/status reports, change by change, while the deletion is reverted and the
+      // file comes back: what a decision taken on one reading of it may rely on
+      const timeline = [];
+      const started = Date.now();
+      let back = false;
+      while (!back && Date.now() - started < 300000) {
+        // eslint-disable-next-line no-await-in-loop
+        const status = await getFolderStatus(client(standby), A.folder);
+        // eslint-disable-next-line no-await-in-loop
+        back = (await readAppdata(client(standby), A.appName, A.appName, ['a.txt']))['a.txt'] === ORIGINAL['a.txt'];
+        const seen = [
+          status?.state, status?.needFiles, status?.needDeletes, status?.needBytes,
+          status?.inSyncBytes, status?.globalBytes, status?.receiveOnlyChangedDeletes, back,
+        ].join(' ');
+        if (timeline.at(-1)?.seen !== seen) timeline.push({ ms: Date.now() - started, seen });
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setTimeout(resolve, 250); });
+      }
+      // eslint-disable-next-line no-console
+      console.log(`# revert timeline (ms: state needFiles needDeletes needBytes inSyncBytes globalBytes receiveOnlyChangedDeletes fileOnDisk):\n${timeline.map((t) => `#   ${t.ms}: ${t.seen}`).join('\n')}`);
+      expect(back, `the standby's deleted file is back (${JSON.stringify(measured)})`).to.equal(true);
+      expect(await runners(A), 'a standby missing a file ran the component').to.deep.equal([PRIMARY]);
+    });
 
-  it('never sends or runs the damaged copy, and heals it from the standbys', async function () {
-    this.timeout(900000);
-    const p = client(PRIMARY);
-    try {
-      const mark = await damageAndFail(PRIMARY, A);
+    it('never sends or runs the damaged copy, and heals it from the standbys', async function () {
+      this.timeout(900000);
+      const p = client(PRIMARY);
+      try {
+        const mark = await damageAndFail(PRIMARY, A);
+        await waitHolding(async () => {
+          await heldInvariant(PRIMARY, A);
+          return recordWrites(p, A.identifier, mark).includes(false);
+        }, { timeout: 600000, interval: 2000, label: 'the damaged copy heals from the standbys' });
+      } finally {
+        await unlockPart(p, A.appName);
+      }
+      expect(await heldPasses(PRIMARY, A), 'folder passes it was held for').to.be.at.least(1);
+      expect(await readAppdata(p, A.appName, A.appName, Object.keys(ORIGINAL)), 'the healed copy').to.deep.equal(ORIGINAL);
+      expect(await restoreRecord(PRIMARY, A.identifier), 'the record').to.equal(false);
+      await currentRunner(A);
+    });
+
+    it('clears the record on the first passes of a restore that failed before deleting anything', async function () {
+      this.timeout(420000);
+      const p = client(PRIMARY);
+      await stageLocalArchive(p, A.appName, A.appName, RESTORED);
+      // every entry immutable, so the clear removes nothing
+      const lock = await execInContainer(p.container, `chattr -R +i ${await appdataOf(p, A.appName)}`);
+      expect(lock.exitCode, `fixture: locking appdata: ${lock.output}`).to.equal(0);
+      let mark;
+      try {
+        mark = p.getLastEventId();
+        const body = await restoreLocal(p, A.appName, [A.appName], await ownerAuth(PRIMARY));
+        expect(body, 'fixture: the restore failed at the clear').to.match(/could not clear/i);
+      } finally {
+        await execInContainer(p.container, `chattr -R -i ${await appdataOf(p, A.appName)}`);
+      }
+      expect(await readAppdata(p, A.appName, A.appName, Object.keys(ORIGINAL)), 'fixture: nothing was deleted').to.deep.equal(ORIGINAL);
       await waitHolding(async () => {
         await heldInvariant(PRIMARY, A);
         return recordWrites(p, A.identifier, mark).includes(false);
-      }, { timeout: 600000, interval: 2000, label: 'the damaged copy heals from the standbys' });
-    } finally {
-      await unlockPart(p, A.appName);
-    }
-    expect(await heldPasses(PRIMARY, A), 'folder passes it was held for').to.be.at.least(1);
-    expect(await readAppdata(p, A.appName, A.appName, Object.keys(ORIGINAL)), 'the healed copy').to.deep.equal(ORIGINAL);
-    expect(await restoreRecord(PRIMARY, A.identifier), 'the record').to.equal(false);
-    await currentRunner(A);
-  });
+      }, { timeout: 300000, interval: 2000, label: 'the record of a restore that deleted nothing is cleared' });
+      // once the scan asked for since the restore is recorded, the pass under way and
+      // the next one clear it: no wait for syncthing's own periodic scan
+      const events = p.getEventBuffer().filter((e) => e.id > mark && e.data?.identifier === A.identifier);
+      const scanned = events.find((e) => e.event === 'restore:scanned');
+      const cleared = events.find((e) => e.event === 'restore:record' && e.data.unfinished === false);
+      expect(scanned, 'a scan asked for since the restore was recorded').to.not.equal(undefined);
+      const between = p.getEventBuffer().filter((e) => e.event === 'syncthing:passComplete' && e.id > scanned.id && e.id < cleared.id);
+      expect(between.length, 'folder passes completed between the scan and the clear').to.be.at.most(1);
+      await currentRunner(A);
+    });
 
-  it('clears the record on the first passes of a restore that failed before deleting anything', async function () {
-    this.timeout(420000);
-    const p = client(PRIMARY);
-    await stageLocalArchive(p, A.appName, A.appName, RESTORED);
-    // every entry immutable, so the clear removes nothing
-    const lock = await execInContainer(p.container, `chattr -R +i ${await appdataOf(p, A.appName)}`);
-    expect(lock.exitCode, `fixture: locking appdata: ${lock.output}`).to.equal(0);
-    let mark;
-    try {
-      mark = p.getLastEventId();
-      const body = await restoreLocal(p, A.appName, [A.appName], await ownerAuth(PRIMARY));
-      expect(body, 'fixture: the restore failed at the clear').to.match(/could not clear/i);
-    } finally {
-      await execInContainer(p.container, `chattr -R -i ${await appdataOf(p, A.appName)}`);
-    }
-    expect(await readAppdata(p, A.appName, A.appName, Object.keys(ORIGINAL)), 'fixture: nothing was deleted').to.deep.equal(ORIGINAL);
-    await waitHolding(async () => {
-      await heldInvariant(PRIMARY, A);
-      return recordWrites(p, A.identifier, mark).includes(false);
-    }, { timeout: 300000, interval: 2000, label: 'the record of a restore that deleted nothing is cleared' });
-    // once the scan asked for since the restore is recorded, the pass under way and
-    // the next one clear it: no wait for syncthing's own periodic scan
-    const events = p.getEventBuffer().filter((e) => e.id > mark && e.data?.identifier === A.identifier);
-    const scanned = events.find((e) => e.event === 'restore:scanned');
-    const cleared = events.find((e) => e.event === 'restore:record' && e.data.unfinished === false);
-    expect(scanned, 'a scan asked for since the restore was recorded').to.not.equal(undefined);
-    const between = p.getEventBuffer().filter((e) => e.event === 'syncthing:passComplete' && e.id > scanned.id && e.id < cleared.id);
-    expect(between.length, 'folder passes completed between the scan and the clear').to.be.at.most(1);
-    await currentRunner(A);
-  });
-
-  it('keeps a new restore\'s record while that restore runs', async function () {
-    this.timeout(600000);
-    const p = client(PRIMARY);
-    const auth = await ownerAuth(PRIMARY);
-    await stageLocalArchive(p, A.appName, A.appName, RESTORED);
-    await p.holdCheckpoint('restore:beforeClear', A.folder);
-    const mark = p.getLastEventId();
-    let restore;
-    try {
-      restore = restoreLocal(p, A.appName, [A.appName], auth);
-      await p.waitForEvent('checkpoint:held', (d) => d.name === 'restore:beforeClear' && d.key === A.folder, 180000, { afterId: mark });
-      expect(recordWrites(p, A.identifier, mark), 'fixture: the new restore recorded the component').to.deep.equal([true]);
-      // the monitor passes over the node while the restore holds the folder
-      const passes = () => p.getEventBuffer().filter((e) => e.id > mark && e.event === 'syncthing:passComplete').length;
-      await waitHolding(async () => {
-        expect(recordWrites(p, A.identifier, mark), 'record writes while the restore runs').to.deep.equal([true]);
-        return passes() >= PASSES;
-      }, { timeout: 300000, interval: 2000, label: 'monitor passes while a restore holds the record' });
-    } finally {
-      await p.releaseCheckpoint('restore:beforeClear', A.folder);
-    }
-    expect(await restore, 'the new restore').to.match(/Finalizing/);
-    expect(recordWrites(p, A.identifier, mark), 'record writes over the restore').to.deep.equal([true, false]);
-  });
-
-  it('never sends or runs a held copy across a FluxOS crash part way through its restore', async function () {
-    this.timeout(1500000);
-    const primary = await currentRunner(A);
-    const p = client(primary);
-    await waitFor(() => sending(primary, A), { timeout: 300000, interval: 2000, label: 'the primary\'s folder sends' });
-    await writeAppdata(p, A.appName, A.appName, ORIGINAL);
-    // the standbys hold all the primary holds before it is cut off, what an earlier
-    // case's restore left beside what was just written: the copy a heal returns it to
-    // is theirs, and a part of the primary's not yet sent would reach them after
-    const paths = [...Object.keys(ORIGINAL), ...Object.keys(RESTORED)];
-    const held = JSON.stringify(await readAppdata(p, A.appName, A.appName, paths));
-    await Promise.all(HOLDERS.filter((i) => i !== primary).map((i) => waitFor(
-      async () => JSON.stringify(await readAppdata(client(i), A.appName, A.appName, paths)) === held,
-      { timeout: 300000, interval: 2000, label: `node ${i} holds all the primary holds` },
-    )));
-    await stageLocalArchive(p, A.appName, A.appName, RESTORED);
-    // a node whose syncthing no peer reaches refuses logins, so the session comes first
-    const auth = await ownerAuth(primary);
-    // It returns with no peer to heal from, so the record stands when its role is
-    // decided. Cut off while it still runs the app, so no standby takes over meanwhile.
-    const others = HOLDERS.filter((i) => i !== primary).map((i) => client(i).ip);
-    await blockTraffic(p.container, others, SYNCTHING_PORT);
-    await dropPeers(primary);
-    await p.holdCheckpoint('restore:beforeClear', A.folder);
-    const mark = p.getLastEventId();
-    const restore = restoreLocal(p, A.appName, [A.appName], auth).catch(() => null);
-    await p.waitForEvent('checkpoint:held', (d) => d.name === 'restore:beforeClear' && d.key === A.folder, 180000, { afterId: mark });
-    const folder = await folderOf(primary, A);
-    expect({ type: folder?.type, paused: folder?.paused }, 'fixture: the primary\'s folder as the restore left it').to.deep.equal({ type: 'sendreceive', paused: true });
-    // FluxOS stops part way through the clear: some of the data is already gone
-    const dataDir = await appdataOf(p, A.appName);
-    const cleared = await execInContainer(p.container, DELETED_BY_CLEAR.map((path) => `rm ${dataDir}/${path}`).join(' && '));
-    expect(cleared.exitCode, `fixture: the part of the clear that ran: ${cleared.output}`).to.equal(0);
-    await crashFluxos(p.container, { hold: true });
-    await restore;
-    const outlived = await restoreRecord(primary, A.identifier);
-    try {
-      await releaseFluxos(p.container);
-      expect(outlived, 'fixture: the record outlives the crash').to.equal(true);
-      // the returned node passes over the held folder and keeps it held
-      await waitHolding(async () => {
-        await heldInvariant(primary, A);
-        return (await heldPasses(primary, A)) >= PASSES;
-      }, { timeout: 300000, interval: 2000, label: 'folder passes over the held copy after FluxOS returns' });
-    } finally {
-      await unblockTraffic(p.container, others, SYNCTHING_PORT);
-    }
-    await waitHolding(async () => {
-      await heldInvariant(primary, A);
-      return !(await restoreRecord(primary, A.identifier));
-    }, { timeout: 600000, interval: 2000, label: 'the record of a restore that deleted nothing is cleared' });
-    expect(await readAppdata(p, A.appName, A.appName, Object.keys(ORIGINAL)), 'the healed data').to.deep.equal(ORIGINAL);
-  });
-
-  // A failed restore demotes its folder; when syncthing refuses the demotion the folder
-  // is left paused and sending. Syncthing returns paused (the ArcaneOS unit's --paused),
-  // FDM names a node that does not run the component, and no other holder runs it: the
-  // election finds a paused primary with nothing to defer to, which it otherwise resumes.
-  it('does not resume a held copy left paused and sending as primary', async function () {
-    this.timeout(1500000);
-    const primary = await currentRunner(A);
-    const p = client(primary);
-    const standbys = HOLDERS.filter((i) => i !== primary);
-    await waitFor(() => sending(primary, A), { timeout: 300000, interval: 2000, label: 'the primary\'s folder sends' });
-    await writeAppdata(p, A.appName, A.appName, ORIGINAL);
-    await Promise.all(standbys.map((i) => waitFor(
-      async () => JSON.stringify(await readAppdata(client(i), A.appName, A.appName, Object.keys(ORIGINAL))) === JSON.stringify(ORIGINAL),
-      { timeout: 300000, interval: 2000, label: `node ${i} holds what the primary wrote` },
-    )));
-    await stageLocalArchive(p, A.appName, A.appName, RESTORED);
-    // a node whose syncthing is down refuses logins, so the session comes first
-    const auth = await ownerAuth(primary);
-    const guarded = () => p.getDecisionCount('primaryRole:returned', A.identifier, 'restoreUnfinished');
-    const guardedBefore = await guarded();
-    try {
-      // no standby takes the component over, so every other holder answers that none runs it
-      await Promise.all(standbys.map((i) => client(i).holdCheckpoint('masterSlave:beforeDecision', A.identifier)));
-      // the monitor's write would turn the held folder receive-only before the election
-      // reads it; the primary's own election waits until the fixture is read
-      await p.holdCheckpoint('syncthing:beforeFolderWrite', A.folder);
-      await p.holdCheckpoint('masterSlave:beforeDecision', A.identifier);
-      await lockPart(p, A.appName);
+    it('keeps a new restore\'s record while that restore runs', async function () {
+      this.timeout(600000);
+      const p = client(PRIMARY);
+      const auth = await ownerAuth(PRIMARY);
+      await stageLocalArchive(p, A.appName, A.appName, RESTORED);
       await p.holdCheckpoint('restore:beforeClear', A.folder);
       const mark = p.getLastEventId();
-      const restore = restoreLocal(p, A.appName, [A.appName], auth);
-      await p.waitForEvent('checkpoint:held', (d) => d.name === 'restore:beforeClear' && d.key === A.folder, 180000, { afterId: mark });
-      // syncthing goes down after the restore paused the folder and before it demotes it
-      await stopDaemon(p);
-      await p.releaseCheckpoint('restore:beforeClear', A.folder);
-      expect(await restore, 'fixture: the restore failed at the clear').to.match(/could not clear/i);
-      expect(recordWrites(p, A.identifier, mark), 'fixture: the restore recorded the component held').to.deep.equal([true]);
-      await electMaster(A.appName, client(0).ip);
-      await startDaemon(p, { paused: true });
-      const folder = await folderOf(primary, A);
-      expect({ type: folder?.type, paused: folder?.paused }, 'fixture: the held folder as the refused demotion left it').to.deep.equal({ type: 'sendreceive', paused: true });
-      expect(await runners(A), 'fixture: no holder runs the component').to.deep.equal([]);
+      let restore;
+      try {
+        restore = restoreLocal(p, A.appName, [A.appName], auth);
+        await p.waitForEvent('checkpoint:held', (d) => d.name === 'restore:beforeClear' && d.key === A.folder, 180000, { afterId: mark });
+        expect(recordWrites(p, A.identifier, mark), 'fixture: the new restore recorded the component').to.deep.equal([true]);
+        // the monitor passes over the node while the restore holds the folder
+        const passes = () => p.getEventBuffer().filter((e) => e.id > mark && e.event === 'syncthing:passComplete').length;
+        await waitHolding(async () => {
+          expect(recordWrites(p, A.identifier, mark), 'record writes while the restore runs').to.deep.equal([true]);
+          return passes() >= PASSES;
+        }, { timeout: 300000, interval: 2000, label: 'monitor passes while a restore holds the record' });
+      } finally {
+        await p.releaseCheckpoint('restore:beforeClear', A.folder);
+      }
+      expect(await restore, 'the new restore').to.match(/Finalizing/);
+      expect(recordWrites(p, A.identifier, mark), 'record writes over the restore').to.deep.equal([true, false]);
+    });
 
-      const decided = p.getLastEventId();
-      await p.releaseCheckpoint('masterSlave:beforeDecision', A.identifier);
+    it('never sends or runs a held copy across a FluxOS crash part way through its restore', async function () {
+      this.timeout(1500000);
+      const primary = await currentRunner(A);
+      const p = client(primary);
+      await waitFor(() => sending(primary, A), { timeout: 300000, interval: 2000, label: 'the primary\'s folder sends' });
+      await writeAppdata(p, A.appName, A.appName, ORIGINAL);
+      // the standbys hold all the primary holds before it is cut off, what an earlier
+      // case's restore left beside what was just written: the copy a heal returns it to
+      // is theirs, and a part of the primary's not yet sent would reach them after
+      const paths = [...Object.keys(ORIGINAL), ...Object.keys(RESTORED)];
+      const held = JSON.stringify(await readAppdata(p, A.appName, A.appName, paths));
+      await Promise.all(HOLDERS.filter((i) => i !== primary).map((i) => waitFor(
+        async () => JSON.stringify(await readAppdata(client(i), A.appName, A.appName, paths)) === held,
+        { timeout: 300000, interval: 2000, label: `node ${i} holds all the primary holds` },
+      )));
+      await stageLocalArchive(p, A.appName, A.appName, RESTORED);
+      // a node whose syncthing no peer reaches refuses logins, so the session comes first
+      const auth = await ownerAuth(primary);
+      // It returns with no peer to heal from, so the record stands when its role is
+      // decided. Cut off while it still runs the app, so no standby takes over meanwhile.
+      const others = HOLDERS.filter((i) => i !== primary).map((i) => client(i).ip);
+      await blockTraffic(p.container, others, SYNCTHING_PORT);
+      await dropPeers(primary);
+      await p.holdCheckpoint('restore:beforeClear', A.folder);
+      const mark = p.getLastEventId();
+      const restore = restoreLocal(p, A.appName, [A.appName], auth).catch(() => null);
+      await p.waitForEvent('checkpoint:held', (d) => d.name === 'restore:beforeClear' && d.key === A.folder, 180000, { afterId: mark });
+      const folder = await folderOf(primary, A);
+      expect({ type: folder?.type, paused: folder?.paused }, 'fixture: the primary\'s folder as the restore left it').to.deep.equal({ type: 'sendreceive', paused: true });
+      // FluxOS stops part way through the clear: some of the data is already gone
+      const dataDir = await appdataOf(p, A.appName);
+      const cleared = await execInContainer(p.container, DELETED_BY_CLEAR.map((path) => `rm ${dataDir}/${path}`).join(' && '));
+      expect(cleared.exitCode, `fixture: the part of the clear that ran: ${cleared.output}`).to.equal(0);
+      await crashFluxos(p.container, { hold: true });
+      await restore;
+      const outlived = await restoreRecord(primary, A.identifier);
+      try {
+        await releaseFluxos(p.container);
+        expect(outlived, 'fixture: the record outlives the crash').to.equal(true);
+        // the returned node passes over the held folder and keeps it held
+        await waitHolding(async () => {
+          await heldInvariant(primary, A);
+          return (await heldPasses(primary, A)) >= PASSES;
+        }, { timeout: 300000, interval: 2000, label: 'folder passes over the held copy after FluxOS returns' });
+      } finally {
+        await unblockTraffic(p.container, others, SYNCTHING_PORT);
+      }
       await waitHolding(async () => {
         await heldInvariant(primary, A);
-        const folderNow = await folderOf(primary, A);
-        expect({ type: folderNow?.type, paused: folderNow?.paused }, 'the held folder').to.deep.equal({ type: 'sendreceive', paused: true });
-        return (await guarded()) >= guardedBefore + PASSES;
-      }, { timeout: 600000, interval: 2000, label: 'election passes refusing to resume the held copy as primary' });
-      expect(p.getEventBuffer().filter((e) => e.event === 'primaryRole:returned' && e.id > decided).map((e) => e.data),
-        'what the election decided for the held copy').to.deep.equal([]);
-    } finally {
-      await clearMaster(A.appName);
-      // The holds kept both standbys past their start slots, so released together each
-      // finds no primary and starts. One decides first, as the product's spacing between
-      // standbys has it, and the other once a single holder runs.
-      const [first, ...rest] = standbys;
-      await Promise.all([primary, first].map((i) => client(i).releaseAllCheckpoints().catch(() => {})));
-      await currentRunner(A).catch(() => {});
-      await Promise.all(rest.map((i) => client(i).releaseAllCheckpoints().catch(() => {})));
-      await unlockPart(p, A.appName);
-      if (!(await isDaemonUp(p))) await startDaemon(p);
-    }
-    // released, the monitor turns the folder receive-only and it heals from the standbys
-    await waitHolding(async () => {
-      await heldInvariant(primary, A);
-      return !(await restoreRecord(primary, A.identifier));
-    }, { timeout: 600000, interval: 2000, label: 'the held copy heals from the standbys' });
-    expect(await readAppdata(p, A.appName, A.appName, Object.keys(ORIGINAL)), 'the healed data').to.deep.equal(ORIGINAL);
-    await currentRunner(A);
+        return !(await restoreRecord(primary, A.identifier));
+      }, { timeout: 600000, interval: 2000, label: 'the record of a restore that deleted nothing is cleared' });
+      expect(await readAppdata(p, A.appName, A.appName, Object.keys(ORIGINAL)), 'the healed data').to.deep.equal(ORIGINAL);
+    });
   });
 
-  it('keeps a copy held whose standbys hold nothing', async function () {
-    this.timeout(1500000);
-    // a node whose syncthing no peer reaches refuses logins, so the session comes first,
-    // once the primary takes logins again after the case before
-    await waitFor(async () => {
-      cutOffAuth = await ownerAuth(PRIMARY);
-      return true;
-    }, { timeout: 300000, interval: 5000, label: 'the primary takes logins' });
-    // the standbys' syncthing never reaches the primary's
-    await Promise.all(STANDBYS.map((i) => blockTraffic(client(i).container, [client(PRIMARY).ip], SYNCTHING_PORT)));
-    await dropPeers(PRIMARY);
-    // eslint-disable-next-line no-restricted-syntax
-    for (const app of [EMPTY, UNTOUCHED]) {
-      // eslint-disable-next-line no-await-in-loop
-      const spec = await place(app);
-      // eslint-disable-next-line no-await-in-loop
-      await installOnNodes(env, spec, STANDBYS);
-      // eslint-disable-next-line no-await-in-loop
-      await releaseSpawnerHolds(env, app.appName);
-      // eslint-disable-next-line no-await-in-loop
-      await Promise.all(STANDBYS.map((i) => waitFor(async () => (await folderOf(i, app)) !== null, {
-        timeout: 300000, interval: 3000, label: `standby ${i} holds a ${app.appName} folder`,
-      })));
-      // eslint-disable-next-line no-restricted-syntax
-      for (const i of STANDBYS) {
-        // eslint-disable-next-line no-await-in-loop
-        const held = await readAppdata(client(i), app.appName, app.appName, Object.keys(ORIGINAL));
-        expect(Object.values(held).every((v) => v === null), `fixture: standby ${i} holds none of ${app.appName}'s data`).to.equal(true);
+  describeOwnElection('FDM names a node that does not run the component', function () {
+    // A failed restore demotes its folder; when syncthing refuses the demotion the folder
+    // is left paused and sending. Syncthing returns paused (the ArcaneOS unit's --paused),
+    // FDM names a node that does not run the component, and no other holder runs it: the
+    // election finds a paused primary with nothing to defer to, which it otherwise resumes.
+    it('does not resume a held copy left paused and sending as primary', async function () {
+      this.timeout(1500000);
+      const primary = await currentRunner(A);
+      const p = client(primary);
+      const standbys = HOLDERS.filter((i) => i !== primary);
+      await waitFor(() => sending(primary, A), { timeout: 300000, interval: 2000, label: 'the primary\'s folder sends' });
+      await writeAppdata(p, A.appName, A.appName, ORIGINAL);
+      await Promise.all(standbys.map((i) => waitFor(
+        async () => JSON.stringify(await readAppdata(client(i), A.appName, A.appName, Object.keys(ORIGINAL))) === JSON.stringify(ORIGINAL),
+        { timeout: 300000, interval: 2000, label: `node ${i} holds what the primary wrote` },
+      )));
+      await stageLocalArchive(p, A.appName, A.appName, RESTORED);
+      // a node whose syncthing is down refuses logins, so the session comes first
+      const auth = await ownerAuth(primary);
+      const guarded = () => p.getDecisionCount('primaryRole:returned', A.identifier, 'restoreUnfinished');
+      const guardedBefore = await guarded();
+      try {
+        // no standby takes the component over, so every other holder answers that none runs it
+        await Promise.all(standbys.map((i) => client(i).holdCheckpoint('masterSlave:beforeDecision', A.identifier)));
+        // the monitor's write would turn the held folder receive-only before the election
+        // reads it; the primary's own election waits until the fixture is read
+        await p.holdCheckpoint('syncthing:beforeFolderWrite', A.folder);
+        await p.holdCheckpoint('masterSlave:beforeDecision', A.identifier);
+        await lockPart(p, A.appName);
+        await p.holdCheckpoint('restore:beforeClear', A.folder);
+        const mark = p.getLastEventId();
+        const restore = restoreLocal(p, A.appName, [A.appName], auth);
+        await p.waitForEvent('checkpoint:held', (d) => d.name === 'restore:beforeClear' && d.key === A.folder, 180000, { afterId: mark });
+        // syncthing goes down after the restore paused the folder and before it demotes it
+        await stopDaemon(p);
+        await p.releaseCheckpoint('restore:beforeClear', A.folder);
+        expect(await restore, 'fixture: the restore failed at the clear').to.match(/could not clear/i);
+        expect(recordWrites(p, A.identifier, mark), 'fixture: the restore recorded the component held').to.deep.equal([true]);
+        await electMaster(A.appName, client(0).ip);
+        await startDaemon(p, { paused: true });
+        const folder = await folderOf(primary, A);
+        expect({ type: folder?.type, paused: folder?.paused }, 'fixture: the held folder as the refused demotion left it').to.deep.equal({ type: 'sendreceive', paused: true });
+        expect(await runners(A), 'fixture: no holder runs the component').to.deep.equal([]);
+
+        const decided = p.getLastEventId();
+        await p.releaseCheckpoint('masterSlave:beforeDecision', A.identifier);
+        await waitHolding(async () => {
+          await heldInvariant(primary, A);
+          const folderNow = await folderOf(primary, A);
+          expect({ type: folderNow?.type, paused: folderNow?.paused }, 'the held folder').to.deep.equal({ type: 'sendreceive', paused: true });
+          return (await guarded()) >= guardedBefore + PASSES;
+        }, { timeout: 600000, interval: 2000, label: 'election passes refusing to resume the held copy as primary' });
+        expect(p.getEventBuffer().filter((e) => e.event === 'primaryRole:returned' && e.id > decided).map((e) => e.data),
+          'what the election decided for the held copy').to.deep.equal([]);
+      } finally {
+        await clearMaster(A.appName);
+        // The holds kept both standbys past their start slots, so released together each
+        // finds no primary and starts. One decides first, as the product's spacing between
+        // standbys has it, and the other once a single holder runs.
+        const [first, ...rest] = standbys;
+        await Promise.all([primary, first].map((i) => client(i).releaseAllCheckpoints().catch(() => {})));
+        await currentRunner(A).catch(() => {});
+        await Promise.all(rest.map((i) => client(i).releaseAllCheckpoints().catch(() => {})));
+        await unlockPart(p, A.appName);
+        if (!(await isDaemonUp(p))) await startDaemon(p);
       }
-    }
-    await damageAndFail(PRIMARY, EMPTY, cutOffAuth);
-    const from = await heldPasses(PRIMARY, EMPTY);
-    await waitHolding(async () => {
-      expect(await restoreRecord(PRIMARY, EMPTY.identifier), 'the record').to.equal(true);
-      expect(await sending(PRIMARY, EMPTY), 'the held folder sends').to.equal(false);
-      expect(await isAppContainerRunning(client(PRIMARY).container, EMPTY.appName), 'the held component runs').to.equal(false);
-      return (await heldPasses(PRIMARY, EMPTY)) >= from + PASSES;
-    }, { timeout: 300000, interval: 2000, label: 'folder passes over a copy whose standbys hold nothing' });
+      // released, the monitor turns the folder receive-only and it heals from the standbys
+      await waitHolding(async () => {
+        await heldInvariant(primary, A);
+        return !(await restoreRecord(primary, A.identifier));
+      }, { timeout: 600000, interval: 2000, label: 'the held copy heals from the standbys' });
+      expect(await readAppdata(p, A.appName, A.appName, Object.keys(ORIGINAL)), 'the healed data').to.deep.equal(ORIGINAL);
+      await currentRunner(A);
+    });
   });
 
-  // Nothing to revert: the copy is whole and synced against its own index, so only
-  // the want of a peer that holds the data keeps it held.
-  it('keeps a copy held whose standbys hold nothing when its restore deleted nothing', async function () {
-    this.timeout(900000);
-    const p = client(PRIMARY);
-    await stageLocalArchive(p, UNTOUCHED.appName, UNTOUCHED.appName, RESTORED);
-    // every entry immutable, so the clear removes nothing
-    const lock = await execInContainer(p.container, `chattr -R +i ${await appdataOf(p, UNTOUCHED.appName)}`);
-    expect(lock.exitCode, `fixture: locking appdata: ${lock.output}`).to.equal(0);
-    let mark;
-    try {
-      mark = p.getLastEventId();
-      const body = await restoreLocal(p, UNTOUCHED.appName, [UNTOUCHED.appName], cutOffAuth);
-      expect(body, 'fixture: the restore failed at the clear').to.match(/could not clear/i);
-    } finally {
-      await execInContainer(p.container, `chattr -R -i ${await appdataOf(p, UNTOUCHED.appName)}`);
-    }
-    expect(await readAppdata(p, UNTOUCHED.appName, UNTOUCHED.appName, Object.keys(ORIGINAL)), 'fixture: nothing was deleted').to.deep.equal(ORIGINAL);
-    expect(recordWrites(p, UNTOUCHED.identifier, mark), 'fixture: the restore recorded the component held').to.deep.equal([true]);
-    const from = await heldPasses(PRIMARY, UNTOUCHED);
-    await waitHolding(async () => {
-      expect(recordWrites(p, UNTOUCHED.identifier, mark), 'record writes').to.deep.equal([true]);
-      expect(await sending(PRIMARY, UNTOUCHED), 'the held folder sends').to.equal(false);
-      expect(await isAppContainerRunning(p.container, UNTOUCHED.appName), 'the held component runs').to.equal(false);
-      return (await heldPasses(PRIMARY, UNTOUCHED)) >= from + PASSES;
-    }, { timeout: 300000, interval: 2000, label: 'folder passes over an untouched copy whose standbys hold nothing' });
+  describe('a copy whose standbys hold nothing', function () {
+    it('keeps a copy held whose standbys hold nothing', async function () {
+      this.timeout(1500000);
+      // a node whose syncthing no peer reaches refuses logins, so the session comes first,
+      // once the primary takes logins again after the case before
+      await waitFor(async () => {
+        cutOffAuth = await ownerAuth(PRIMARY);
+        return true;
+      }, { timeout: 300000, interval: 5000, label: 'the primary takes logins' });
+      // the standbys' syncthing never reaches the primary's
+      await Promise.all(STANDBYS.map((i) => blockTraffic(client(i).container, [client(PRIMARY).ip], SYNCTHING_PORT)));
+      await dropPeers(PRIMARY);
+      // eslint-disable-next-line no-restricted-syntax
+      for (const app of [EMPTY, UNTOUCHED]) {
+        // eslint-disable-next-line no-await-in-loop
+        const spec = await place(app);
+        // eslint-disable-next-line no-await-in-loop
+        await installOnNodes(env, spec, STANDBYS);
+        // eslint-disable-next-line no-await-in-loop
+        await releaseSpawnerHolds(env, app.appName);
+        // eslint-disable-next-line no-await-in-loop
+        await Promise.all(STANDBYS.map((i) => waitFor(async () => (await folderOf(i, app)) !== null, {
+          timeout: 300000, interval: 3000, label: `standby ${i} holds a ${app.appName} folder`,
+        })));
+        // eslint-disable-next-line no-restricted-syntax
+        for (const i of STANDBYS) {
+          // eslint-disable-next-line no-await-in-loop
+          const held = await readAppdata(client(i), app.appName, app.appName, Object.keys(ORIGINAL));
+          expect(Object.values(held).every((v) => v === null), `fixture: standby ${i} holds none of ${app.appName}'s data`).to.equal(true);
+        }
+      }
+      await damageAndFail(PRIMARY, EMPTY, cutOffAuth);
+      const from = await heldPasses(PRIMARY, EMPTY);
+      await waitHolding(async () => {
+        expect(await restoreRecord(PRIMARY, EMPTY.identifier), 'the record').to.equal(true);
+        expect(await sending(PRIMARY, EMPTY), 'the held folder sends').to.equal(false);
+        expect(await isAppContainerRunning(client(PRIMARY).container, EMPTY.appName), 'the held component runs').to.equal(false);
+        return (await heldPasses(PRIMARY, EMPTY)) >= from + PASSES;
+      }, { timeout: 300000, interval: 2000, label: 'folder passes over a copy whose standbys hold nothing' });
+    });
+
+    // Nothing to revert: the copy is whole and synced against its own index, so only
+    // the want of a peer that holds the data keeps it held.
+    it('keeps a copy held whose standbys hold nothing when its restore deleted nothing', async function () {
+      this.timeout(900000);
+      const p = client(PRIMARY);
+      await stageLocalArchive(p, UNTOUCHED.appName, UNTOUCHED.appName, RESTORED);
+      // every entry immutable, so the clear removes nothing
+      const lock = await execInContainer(p.container, `chattr -R +i ${await appdataOf(p, UNTOUCHED.appName)}`);
+      expect(lock.exitCode, `fixture: locking appdata: ${lock.output}`).to.equal(0);
+      let mark;
+      try {
+        mark = p.getLastEventId();
+        const body = await restoreLocal(p, UNTOUCHED.appName, [UNTOUCHED.appName], cutOffAuth);
+        expect(body, 'fixture: the restore failed at the clear').to.match(/could not clear/i);
+      } finally {
+        await execInContainer(p.container, `chattr -R -i ${await appdataOf(p, UNTOUCHED.appName)}`);
+      }
+      expect(await readAppdata(p, UNTOUCHED.appName, UNTOUCHED.appName, Object.keys(ORIGINAL)), 'fixture: nothing was deleted').to.deep.equal(ORIGINAL);
+      expect(recordWrites(p, UNTOUCHED.identifier, mark), 'fixture: the restore recorded the component held').to.deep.equal([true]);
+      const from = await heldPasses(PRIMARY, UNTOUCHED);
+      await waitHolding(async () => {
+        expect(recordWrites(p, UNTOUCHED.identifier, mark), 'record writes').to.deep.equal([true]);
+        expect(await sending(PRIMARY, UNTOUCHED), 'the held folder sends').to.equal(false);
+        expect(await isAppContainerRunning(p.container, UNTOUCHED.appName), 'the held component runs').to.equal(false);
+        return (await heldPasses(PRIMARY, UNTOUCHED)) >= from + PASSES;
+      }, { timeout: 300000, interval: 2000, label: 'folder passes over an untouched copy whose standbys hold nothing' });
+    });
   });
 });
