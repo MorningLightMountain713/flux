@@ -64,9 +64,11 @@ RUN ln -s "$(dpkg -L libfaketime | grep '/libfaketime.so.1$')" /usr/local/lib/li
     && test -e /usr/local/lib/libfaketime.so.1
 
 # The mesh runtime: the RunOnFlux/flux-mesh release the ArcaneOS image installs (Nebula,
-# Tayga, the flux-mesh@ and flux-mesh-tayga@ units, their AppArmor profiles), pinned in
-# test-infra/flux-mesh.pin.
+# Tayga, flux-meshnetd, their units and AppArmor profiles), pinned in
+# test-infra/flux-mesh.pin and fetched into test-infra/flux-mesh-debs/ by
+# test-infra/fetch-flux-mesh-deb.sh. Its socket is enabled, as the image's preset does.
 COPY test-infra/flux-mesh.pin /tmp/flux-mesh.pin
+COPY test-infra/flux-mesh-debs/ /tmp/flux-mesh-debs/
 RUN . /tmp/flux-mesh.pin \
     && ARCH="$(dpkg --print-architecture)" \
     && case "$ARCH" in \
@@ -74,11 +76,12 @@ RUN . /tmp/flux-mesh.pin \
          arm64) SHA256="$FLUX_MESH_SHA256_ARM64" ;; \
          *) echo "no pinned flux-mesh for architecture $ARCH" >&2; exit 1 ;; \
        esac \
-    && DEB="flux-mesh_${FLUX_MESH_VERSION}-1_${ARCH}.deb" \
-    && curl -fsSL -o "/tmp/$DEB" "https://github.com/RunOnFlux/flux-mesh/releases/download/v${FLUX_MESH_VERSION}/$DEB" \
-    && echo "${SHA256}  /tmp/$DEB" | sha256sum --check --status \
-    && dpkg -i "/tmp/$DEB" \
-    && rm "/tmp/$DEB" /tmp/flux-mesh.pin
+    && DEB="/tmp/flux-mesh-debs/flux-mesh_${FLUX_MESH_VERSION}-1_${ARCH}.deb" \
+    && echo "${SHA256}  $DEB" | sha256sum --check --status \
+    && dpkg -i "$DEB" \
+    && mkdir -p /etc/systemd/system/sockets.target.wants \
+    && ln -sf /usr/lib/systemd/system/flux-meshnetd.socket /etc/systemd/system/sockets.target.wants/flux-meshnetd.socket \
+    && rm -r /tmp/flux-mesh-debs /tmp/flux-mesh.pin
 
 # The node's docker: the newest release unless DOCKER_VERSION names one, as apt
 # spells it (5:27.5.1-1~ubuntu.24.04~noble), for a run against an older docker.

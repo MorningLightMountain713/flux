@@ -16,6 +16,8 @@ import { REGISTRY_REPO_HOST, getSubnetConfig } from '../framework/subnet-config.
 import { afterTeardown } from '../framework/teardown-hook.js';
 
 const { gateway: GATEWAY } = getSubnetConfig();
+// Where each component's first instruction records the mesh device it finds.
+const FIRST_INSTRUCTION = '/first-instruction';
 
 // The mesh data plane, driven end to end by FluxOS on a real 3-node systemd
 // fleet: suite 1101 proved every node derives the same overlay; this proves
@@ -24,7 +26,8 @@ const { gateway: GATEWAY } = getSubnetConfig();
 //      (flux-mesh-tayga@) per mesh app per node, and the status surface
 //      reports the overlay live (unitActive true, no retained pass error).
 //   2. ATTACHMENT — each component container carries the flux-mesh0 veth with
-//      its presented IPv4 and the FLUX_MESH_* identity env.
+//      its presented IPv4 and the FLUX_MESH_* identity env, from its first
+//      instruction, on its first start and on every start after.
 //   3. CONNECTIVITY — a container dials a peer's presented address and gets
 //      bytes back. That one round trip crosses the whole design: veth into
 //      the app's namespace, tayga translating IPv4 to the overlay's IPv6,
@@ -140,8 +143,10 @@ describe('mesh overlay across a real systemd fleet', function () {
           cpu: 0.5,
           memory: 300,
           rootFsGb: 2,
+          // The first instruction records the mesh device as the component finds it.
           entrypoint: ['/bin/busybox', 'sh', '-c',
-            'while true; do /bin/busybox nc -l -p 8080 -e /bin/busybox echo MESH-OK; done'],
+            `/bin/busybox ip -o -4 addr show flux-mesh0 > ${FIRST_INSTRUCTION} 2>&1; `
+            + 'while true; do /bin/busybox nc -l -p 8080 -e /bin/busybox echo MESH-OK; done'],
           ports: { echo: { containerPort: 8080, hostPort: 31280 } },
         },
       },
@@ -189,14 +194,38 @@ describe('mesh overlay across a real systemd fleet', function () {
       expect(envOut.stdout).to.match(/FLUX_MESH_SELF=web-[0-9a-f]+/);
       const selfIp = envOut.stdout.match(/FLUX_MESH_SELF_IP=([0-9.]+)/)?.[1];
       expect(selfIp, `presented address on node ${i}`).to.be.a('string');
-      // The flux-mesh0 veth is attached by the reconciler AFTER the container
-      // starts (mesh recreates it), so it is eventually-consistent — poll until
-      // the interface carries the presented address, as the dial test polls.
       // eslint-disable-next-line no-await-in-loop
-      await waitFor(async () => {
-        const iface = await inApp(i, '/bin/busybox ip -o -4 addr show flux-mesh0');
-        return iface.stdout.includes(selfIp);
-      }, { timeout: 120000, interval: 5000, label: `flux-mesh0 carries ${selfIp} on node ${i}` });
+      const iface = await inApp(i, '/bin/busybox ip -o -4 addr show flux-mesh0');
+      expect(iface.stdout, `flux-mesh0 on node ${i}`).to.include(`${selfIp}/32`);
+    }
+  });
+
+  it('each component finds flux-mesh0 with its address at its first instruction, and again after a restart', async function () {
+    this.timeout(240000);
+
+    const firstInstruction = async (i) => (await inApp(i, `/bin/busybox cat ${FIRST_INSTRUCTION}`)).stdout;
+    const selfIps = await Promise.all(env.clients.map(async (_, i) => {
+      const envOut = await inApp(i, '/bin/busybox sh -c "/bin/busybox env | /bin/busybox grep FLUX_MESH_SELF_IP"');
+      return envOut.stdout.match(/FLUX_MESH_SELF_IP=([0-9.]+)/)?.[1];
+    }));
+    for (const [i, selfIp] of selfIps.entries()) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await firstInstruction(i), `node ${i} at its first start`).to.include('flux-mesh0').and.to.include(`${selfIp}/32`);
+    }
+
+    // A restart is a new start: the record is rewritten, and the device is there again.
+    await Promise.all(env.clients.map(async (c, i) => {
+      await inApp(i, `/bin/busybox rm ${FIRST_INSTRUCTION}`);
+      const restarted = await execInContainer(c.container, `docker restart ${await appContainerName(i)}`);
+      expect(restarted.exitCode, `restarting the component on node ${i}: ${restarted.output}`).to.equal(0);
+    }));
+    for (const [i, selfIp] of selfIps.entries()) {
+      // eslint-disable-next-line no-await-in-loop
+      await waitFor(async () => (await firstInstruction(i)).includes('flux-mesh0'), {
+        timeout: 60000, interval: 2000, label: `node ${i}'s component recorded its first instruction after the restart`,
+      });
+      // eslint-disable-next-line no-await-in-loop
+      expect(await firstInstruction(i), `node ${i} after its restart`).to.include(`${selfIp}/32`);
     }
   });
 

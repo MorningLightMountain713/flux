@@ -90,6 +90,13 @@ build_fluxos() {
     echo "==> fixture ${fixture}"
     bash "${fixture}/build.sh"
   done
+  # The private flux-mesh release is fetched where gh is signed in, never here.
+  local mesh_deb
+  mesh_deb="test-infra/flux-mesh-debs/flux-mesh_$(. test-infra/flux-mesh.pin; echo "$FLUX_MESH_VERSION")-1_$(dpkg --print-architecture).deb"
+  if [ ! -f "$mesh_deb" ]; then
+    echo "missing $mesh_deb: run test-infra/fetch-flux-mesh-deb.sh where gh is signed in, and copy test-infra/flux-mesh-debs/ into this clone" >&2
+    exit 1
+  fi
   echo "==> flux-e2e-fluxos-01:${TAG} (syncthing ${SYNCTHING_VERSION})"
   docker build -f test-infra/Dockerfile.fluxos \
     ${MIRROR_ARGS[@]+"${MIRROR_ARGS[@]}"} \

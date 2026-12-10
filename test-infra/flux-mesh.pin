@@ -1,6 +1,8 @@
 # The app mesh runtime the harness's nodes install: the RunOnFlux/flux-mesh release the
-# ArcaneOS image installs (Nebula, Tayga, the flux-mesh@ and flux-mesh-tayga@ units, their
-# AppArmor profiles). Shell-sourceable: plain VAR=value lines only.
-FLUX_MESH_VERSION=0.1.2
-FLUX_MESH_SHA256_AMD64=536580d426bdb75d832b53a8c3e7b0196505606bad3d7e803a9257facbd622a3
-FLUX_MESH_SHA256_ARM64=bd0dd6145e7c52f56b927c8c1a1c13084e1c5d24e9336027ec2de0d69ceabb01
+# ArcaneOS image installs (Nebula, Tayga, flux-meshnetd, their units and AppArmor
+# profiles). The repository is private: test-infra/fetch-flux-mesh-deb.sh puts the deb in
+# test-infra/flux-mesh-debs/ before the image is built. Shell-sourceable: plain VAR=value
+# lines only.
+FLUX_MESH_VERSION=0.2.0
+FLUX_MESH_SHA256_AMD64=8bc9f4bccf51f1ab0420c29be3cece2316c2408ae22d0ec63f964ad5887dc9e2
+FLUX_MESH_SHA256_ARM64=0c902dd8f2cb06c0a2c41947e1aeed3c6553ffcccc57d12a22989245d76a4845
