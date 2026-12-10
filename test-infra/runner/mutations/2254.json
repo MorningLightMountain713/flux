@@ -1,0 +1,17 @@
+[
+  {
+    "name": "never-gives-up",
+    "breaks": "a holder whose volume has not mounted for the node-down grace removes the app",
+    "edits": [{ "file": "ZelBack/src/services/appMonitoring/appReconciler.js", "from": ">= NODE_DOWN_GRACE_MS)", "to": ">= Infinity)" }],
+    "red": ["seeds nothing within the grace, then the holder that cannot mount removes the app and a holder seeds"]
+  },
+  {
+    "name": "seeds-over-an-unmounted-volume",
+    "breaks": "nobody seeds while a holder whose volume image is on it will not mount and no other holder has data",
+    "edits": [{ "file": "ZelBack/src/services/appMonitoring/syncthingFolderStateMachine.js", "from": "!standDownOnUnknown && !notLookedAt.length && !waitingOnVolume", "to": "!standDownOnUnknown && !notLookedAt.length" }],
+    "red": [
+      "seeds nothing while the volume will not mount",
+      "seeds nothing within the grace, then the holder that cannot mount removes the app and a holder seeds"
+    ]
+  }
+]
