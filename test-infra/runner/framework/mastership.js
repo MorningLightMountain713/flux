@@ -1,4 +1,4 @@
-import { describe } from 'mocha';
+import { describe, it } from 'mocha';
 import { grantPlaneOverrides } from './grant-record.js';
 
 // Whether this run is a suite's grant plane slot: run-parallel.sh runs a suite marked
@@ -9,6 +9,10 @@ export const UNDER_GRANT_PLANE = process.env.E2E_MASTERSHIP === 'grant';
 // named primary, silence verdicts - which the grant plane decides by its grant
 // instead: pending in the grant plane slot.
 export const describeOwnElection = UNDER_GRANT_PLANE ? describe.skip : describe;
+
+// One such test among tests that share a fleet in order: a nested block would run
+// after its parent's own tests.
+export const itOwnElection = UNDER_GRANT_PLANE ? it.skip : it;
 
 /**
  * How long an app's first primary may take to be seated: what the suite allows

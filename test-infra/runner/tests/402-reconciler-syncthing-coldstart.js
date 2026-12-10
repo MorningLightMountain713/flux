@@ -1,7 +1,9 @@
 // fleet: 10
+// mastership: each
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { itOwnElection } from '../framework/mastership.js';
 import {
   folderIdOf, getAppContainerStatus,
   blockPeerAccess, unblockPeerAccess, execInContainer,
@@ -275,7 +277,7 @@ describe('reconciler cold start - fresh multi-node placement, no seeded source',
     }
   });
 
-  it('g: the seed reaches sendreceive and starts once FDM-elected (no deadlock)', async function () {
+  itOwnElection('activeStandby: the seed reaches sendreceive and starts once FDM-elected (no deadlock)', async function () {
     this.timeout(150000);
     // The cold-start seed (lowest IP) flips its g: folder to sendreceive even though no
     // peer serves the data; masterSlave then starts it when the FDM elects it primary.

@@ -1,7 +1,9 @@
 // fleet: 3
+// mastership: each
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { itOwnElection } from '../framework/mastership.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
 import {
@@ -198,7 +200,7 @@ describe('a standby whose calls to its primary reach another node', function () 
       'the standby reached the primary directly').to.equal(verifiedBeforeRedirect);
   });
 
-  it('does not start the component on the other node\'s "not running" once FDM names no primary', async function () {
+  itOwnElection('does not start the component on the other node\'s "not running" once FDM names no primary', async function () {
     this.timeout(300000);
     expect(await isUp(env.clients[B], appName), 'precondition: the primary is running').to.equal(true);
     // The standby has read the primary off FDM, so it knows which node it must not
@@ -245,7 +247,7 @@ describe('a standby whose calls to its primary reach another node', function () 
     );
   });
 
-  it('verifies the primary directly once its calls reach it again, and keeps its device', async function () {
+  itOwnElection('verifies the primary directly once its calls reach it again, and keeps its device', async function () {
     this.timeout(300000);
     await clearOutboundRedirect(env.clients[A].container, redirectRules);
     redirectRules = [];

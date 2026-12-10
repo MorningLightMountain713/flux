@@ -1,7 +1,9 @@
 // fleet: 10
+// mastership: each
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { itOwnElection } from '../framework/mastership.js';
 import {
   getAppContainerStatus, blockPeerAccess, unblockPeerAccess, execInContainer, componentIdentifier,
 } from '../framework/container.js';
@@ -217,7 +219,7 @@ describe('two holders that can reach each other never both seed', function () {
   // withdrawn, so a holder reaching a cold start later does not stand aside for a
   // node that will never seed: the lowest address, standing aside for the holder's
   // decision, seeds it as the primary FDM names.
-  it('withdraws a seed decision of a single-writer app once the election names another node', async function () {
+  itOwnElection('withdraws a seed decision of a single-writer app once the election names another node', async function () {
     this.timeout(600000);
     // The lowest address decides only once the holder has, so the holder is the
     // one that decided, whichever pass reaches the field first.

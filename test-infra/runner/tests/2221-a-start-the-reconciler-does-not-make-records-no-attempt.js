@@ -1,7 +1,9 @@
 // fleet: 10
+// mastership: each
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { firstSeatMs } from '../framework/mastership.js';
 import { pushImage } from '../framework/registry-helper.js';
 import { buildSeedableSyncthingApp } from '../framework/seed-helper.js';
 import {
@@ -66,7 +68,7 @@ describe('a start the reconciler does not make records no attempt', function () 
     await Promise.all(holders.map((i) => setSynced({ ip: subnet.nodeIp(i + 1), folder })));
 
     await waitFor(async () => (await runningFlags()).filter(Boolean).length === 1, {
-      timeout: 60000, interval: 2000, label: 'the election settles on one holder',
+      timeout: firstSeatMs(60000), interval: 2000, label: 'the election settles on one holder',
     });
   });
 

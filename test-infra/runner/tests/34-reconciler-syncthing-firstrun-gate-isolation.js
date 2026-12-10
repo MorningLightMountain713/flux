@@ -1,7 +1,9 @@
 // fleet: 10
+// mastership: each
 import { describe, it, before } from 'mocha';
 import { expect } from 'chai';
 import { createTestEnv } from '../framework/test-env.js';
+import { itOwnElection } from '../framework/mastership.js';
 import {
   appDataRoot,
   appSyncthingFolderId,
@@ -153,7 +155,7 @@ describe('one unmountable app does not block g: election node-wide', function ()
     await restartFluxos(client.container);
   });
 
-  it('still elects: the g: app follows the FDM primary away from the jammed node', async function () {
+  itOwnElection('still elects: the activeStandby component follows the FDM primary away from the jammed node', async function () {
     this.timeout(180000);
     const a = env.clients[0];
     const b = env.clients[1];
