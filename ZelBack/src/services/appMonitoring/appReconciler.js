@@ -2208,9 +2208,8 @@ async function reconcile(identifier) {
   // would bounce a container the operator has just watched come up.
   log.info(`appReconciler - ${identifier} ${firstStart ? 'started (first start)' : 'restarted'}`);
   fluxEventBus.publish('reconciler:actuated', { identifier, action: firstStart ? 'firstStart' : 'restart', exitCode: actual.exitCode });
-  // A mesh component's veth reaches into the container's network namespace,
-  // which exists only once the container runs — so the mesh converge rides
-  // every successful start of a mesh app's container.
+  // The mesh snapshot lists a component only while its container runs, so the
+  // mesh converge rides every successful start of a mesh app's container.
   if (spec.deployment.meshEnabled) {
     meshReconciler.noteAppRuntimeChange(spec.deployment.appName);
   }

@@ -1244,6 +1244,10 @@ function cpuLimit(nanoCpus) {
  * @param {string[]} [options.dns] resolver chain for the container's embedded
  *   resolver. Omitted, the host's resolvers apply; a mesh component states the
  *   flux-dnsd chain so mesh names resolve.
+ * @param {{name: string, driverOpts: object}} [options.meshNetwork] the app's mesh
+ *   network and the driver options that plug this component into it
+ *   (meshDockerNetwork.endpointFor). Docker plugs the component in at every
+ *   start, before its first instruction.
  * @param {string} [options.networkName] the docker network to attach to, when it
  *   is not the app's own. Defaults to fluxDockerNetwork_<appName>. A playground
  *   session states it, because its network belongs to the session rather than to
@@ -1413,9 +1417,12 @@ async function appDockerCreate(deployComp, options = {}) {
       DnsSearch: [deployComp.appName],
       DnsOptions: ['ndots:1'],
     },
-    ...((autoAssignedIP || (Array.isArray(options.networkAliases) && options.networkAliases.length > 0)) && {
+    ...((autoAssignedIP || options.meshNetwork || (Array.isArray(options.networkAliases) && options.networkAliases.length > 0)) && {
       NetworkingConfig: {
         EndpointsConfig: {
+          ...(options.meshNetwork && {
+            [options.meshNetwork.name]: { DriverOpts: options.meshNetwork.driverOpts },
+          }),
           [networkName]: {
             ...(autoAssignedIP && {
               IPAMConfig: {
@@ -2481,6 +2488,17 @@ async function dockerListNetworksByLabel(label) {
 }
 
 /**
+ * @param {string} driver a network driver's name
+ * @returns {Promise<object[]>} the networks using that driver
+ */
+async function dockerListNetworksByDriver(driver) {
+  return docker.listNetworks({
+    filters: JSON.stringify({ driver: [driver] }),
+    abortSignal: deadline(PROBE_TIMEOUT_MS),
+  });
+}
+
+/**
  *
  * @returns {Promise<string[]>}
  */
@@ -3134,6 +3152,7 @@ module.exports = {
   getDockerContainerHandle,
   getFluxDockerNetworks,
   dockerListNetworksByLabel,
+  dockerListNetworksByDriver,
   getFluxDockerNetworkSubnets,
   getFreeFluxAppNetworkOctet,
   migrateContainerRestartPolicies,

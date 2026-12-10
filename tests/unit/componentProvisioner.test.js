@@ -707,27 +707,30 @@ describe('componentProvisioner tests', () => {
   });
 
   describe('mesh provisioning', () => {
-    it('a mesh component is created with its presented env and the resolver chain', async () => {
+    it('a mesh component is created with its presented env, the resolver chain and its mesh network', async () => {
       const provisioner = loadProvisioner({
         meshPrepareStub: sinon.stub().resolves({
           presentedIp: '10.127.0.1',
           env: ['FLUX_MESH_APP=syncholdapp', 'FLUX_MESH_SELF=web-aaaa1111', 'FLUX_MESH_SELF_IP=10.127.0.1'],
           dns: ['169.254.43.53', '8.8.8.8', '1.1.1.1'],
+          meshNetwork: { name: 'fluxMeshNetwork_abc123', driverOpts: { 'flux-mesh.address': '10.127.0.1' } },
         }),
       });
       await provisioner.installComponent(makeComponent(null), { extraEnv: ['X=1'] });
       const options = appDockerCreateStub.firstCall.args[1];
+      expect(options.meshNetwork).to.deep.equal({ name: 'fluxMeshNetwork_abc123', driverOpts: { 'flux-mesh.address': '10.127.0.1' } });
       expect(options.extraEnv).to.deep.equal([
         'X=1', 'FLUX_MESH_APP=syncholdapp', 'FLUX_MESH_SELF=web-aaaa1111', 'FLUX_MESH_SELF_IP=10.127.0.1',
       ]);
       expect(options.dns).to.deep.equal(['169.254.43.53', '8.8.8.8', '1.1.1.1']);
     });
 
-    it('a non-mesh component is created without a dns override', async () => {
+    it('a non-mesh component is created without a dns override or a mesh network', async () => {
       const provisioner = loadProvisioner();
       await provisioner.installComponent(makeComponent(null));
       const options = appDockerCreateStub.firstCall.args[1];
       expect(options).to.not.have.property('dns');
+      expect(options).to.not.have.property('meshNetwork');
     });
 
     it('a mesh runtime that cannot be readied defers as a node condition', async () => {

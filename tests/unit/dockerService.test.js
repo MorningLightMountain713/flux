@@ -2307,6 +2307,30 @@ describe('dockerService tests', () => {
       expect(actualConfig.HostConfig.DnsSearch).to.deep.equal(['fluxwebsite']);
     });
 
+    it('creates a mesh component on its app\'s mesh network too, with the options that plug it in', async () => {
+      const deployComp = makeDeployComp();
+      const meshNetwork = {
+        name: 'fluxMeshNetwork_abc123',
+        driverOpts: { 'flux-mesh.instance': 'abc123', 'flux-mesh.address': '10.127.3.7' },
+      };
+
+      await dockerService.appDockerCreate(deployComp, { meshNetwork });
+
+      const actualConfig = dockerStub.firstCall.args[0];
+      const endpoints = actualConfig.NetworkingConfig.EndpointsConfig;
+      expect(endpoints.fluxMeshNetwork_abc123).to.deep.equal({ DriverOpts: meshNetwork.driverOpts });
+      expect(endpoints).to.have.property(actualConfig.HostConfig.NetworkMode);
+    });
+
+    it('creates a component that is not a mesh member on no mesh network', async () => {
+      const deployComp = makeDeployComp();
+
+      await dockerService.appDockerCreate(deployComp);
+
+      const endpoints = dockerStub.firstCall.args[0].NetworkingConfig?.EndpointsConfig ?? {};
+      expect(Object.keys(endpoints).filter((name) => name.startsWith('fluxMeshNetwork_'))).to.deep.equal([]);
+    });
+
     it('wires a v9 livenessProbe into a docker Healthcheck, seconds to nanoseconds', async () => {
       const deployComp = makeDeployComp({
         livenessProbe: {

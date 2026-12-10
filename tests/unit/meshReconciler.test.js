@@ -164,7 +164,7 @@ describe('meshReconciler', () => {
       unitCalls: [],
       chainRules: null,
       chainsEnsured: false,
-      attachments: [],
+      meshNetworkInstances: [],
       writeSnapshotCalls: [],
       getBlock: sinon.stub().callsFake(async (options) => ({
         status: 'success',
@@ -280,10 +280,6 @@ describe('meshReconciler', () => {
         ensureUplink: record('ensureUplink'),
         enableForwarding: record('enableForwarding'),
         ensureTranslatorRoutes: record('ensureTranslatorRoutes'),
-        containerAttachment: sinon.stub().resolves(null),
-        attachContainer: sinon.stub().callsFake(async (instance, link) => {
-          stubs.attachments.push({ instance, ...link });
-        }),
         ensureMeshChains: sinon.stub().callsFake(async () => { stubs.chainsEnsured = true; }),
         setMeshChainRules: sinon.stub().callsFake(async (rules) => { stubs.chainRules = rules; }),
         meshUnits: {
@@ -293,6 +289,12 @@ describe('meshReconciler', () => {
           restartTayga: sinon.stub().callsFake(async (i) => stubs.unitCalls.push(['restartTayga', i])),
           stopAll: sinon.stub().callsFake(async (i) => stubs.unitCalls.push(['stopAll', i])),
         },
+      },
+      './meshDockerNetwork': {
+        ensure: record('ensureMeshNetwork'),
+        remove: record('removeMeshNetwork'),
+        listInstances: sinon.stub().callsFake(async () => stubs.meshNetworkInstances),
+        endpointFor: (instance, presentedIp) => ({ name: `mesh-${instance}`, driverOpts: { presentedIp } }),
       },
       './meshTransit': {
         ensureTransit: sinon.stub().resolves(TRANSIT),
@@ -496,18 +498,13 @@ describe('meshReconciler', () => {
       expect(taygaText).to.include(`map ${addresses.get(`myblog|${OWN_NODE_ID}|web`)} ${meshDerivation.memberAddress(APP_UUID, OWN_OUTPOINT, SLOT)}`);
       expect(taygaText).to.include(`map ${addresses.get(`myblog|${PEER_NODE_ID}|web`)} ${meshDerivation.memberAddress(APP_UUID, PEER_OUTPOINT, SLOT)}`);
 
-      // Runtime: namespace up, uplink rebuilt (no live slot), forwarding on,
-      // units started, translator routes after, container attached at its
-      // ledger address with the slot-derived linkId.
+      // Runtime: namespace up and its Docker network after it, uplink rebuilt
+      // (no live slot), forwarding on, units started, translator routes after.
       const names = stubs.namespaceCalls.map(([name]) => name);
-      expect(names).to.include.members(['ensureNamespace', 'ensureUplink', 'enableForwarding', 'ensureTranslatorRoutes']);
+      expect(names).to.include.members(['ensureNamespace', 'ensureMeshNetwork', 'ensureUplink', 'enableForwarding', 'ensureTranslatorRoutes']);
+      expect(names.indexOf('ensureMeshNetwork')).to.be.above(names.indexOf('ensureNamespace'));
+      expect(stubs.namespaceCalls).to.deep.include(['ensureMeshNetwork', IDENTITY]);
       expect(stubs.unitCalls).to.deep.include(['startAll', IDENTITY]);
-      expect(stubs.attachments).to.deep.equal([{
-        instance: IDENTITY,
-        linkId: SLOT.toString(16).padStart(8, '0'),
-        containerPid: 4242,
-        presentedIp: addresses.get(`myblog|${OWN_NODE_ID}|web`),
-      }]);
 
       // Chains: the DNAT scoped to the external interface and this app's port.
       expect(stubs.chainsEnsured).to.equal(true);
@@ -531,7 +528,6 @@ describe('meshReconciler', () => {
       const taygaText = await realFsp.readFile(path.join(tmpRoot, IDENTITY, 'tayga.conf'), 'utf8');
       expect(taygaText).to.include(`map ${addresses.get(`myblog|${OWN_NODE_ID}|web`)} ${meshDerivation.memberAddress(APP_UUID, OWN_OUTPOINT, keySlot)}`);
       expect(taygaText).to.include(`map ${addresses.get(`myblog|${PEER_NODE_ID}|web`)} ${meshDerivation.memberAddress(APP_UUID, PEER_OUTPOINT, keySlot)}`);
-      expect(stubs.attachments.map((a) => a.linkId)).to.deep.equal([keySlot.toString(16).padStart(8, '0')]);
     });
 
     it('writes each component\'s former names into the snapshot, read off the hosted instance by its key', async () => {
@@ -713,12 +709,20 @@ describe('meshReconciler', () => {
       stubs.materialInstances = [IDENTITY, 'deadbeef0123'];
       await meshReconciler.reconcileAllMeshApps();
       expect(stubs.unitCalls).to.deep.include(['stopAll', 'deadbeef0123']);
+      expect(stubs.namespaceCalls).to.deep.include(['removeMeshNetwork', 'deadbeef0123']);
       expect(stubs.namespaceCalls).to.deep.include(['destroyNamespace', 'deadbeef0123']);
       expect(stubs.namespaceCalls).to.deep.include(['releaseTransportPort', 'deadbeef0123']);
       expect(stubs.namespaceCalls).to.deep.include(['releaseTransit', 'deadbeef0123']);
       expect(stubs.namespaceCalls).to.deep.include(['removeAppMaterial', 'deadbeef0123']);
       expect(stubs.namespaceCalls).to.not.deep.include(['removeAppMaterial', IDENTITY]);
       expect(logLines.warn.some((m) => m.includes('stray mesh state for deadbeef0123'))).to.equal(true);
+    });
+
+    it('a mesh network alone is enough to be collected', async () => {
+      stubs.meshNetworkInstances = ['deadbeef0123'];
+      await meshReconciler.reconcileAllMeshApps();
+      expect(stubs.namespaceCalls).to.deep.include(['removeMeshNetwork', 'deadbeef0123']);
+      expect(stubs.namespaceCalls).to.not.deep.include(['removeMeshNetwork', IDENTITY]);
     });
 
     it('a namespace alone is enough to be collected', async () => {
@@ -957,6 +961,7 @@ describe('meshReconciler', () => {
       // the member-name hostname + component alias pair all mesh containers get.
       expect(result.hostname).to.equal(`web-${OWN_NODE_ID}`);
       expect(result.aliases).to.deep.equal(['web']);
+      expect(result.meshNetwork).to.deep.equal({ name: `mesh-${IDENTITY}`, driverOpts: { presentedIp: ownIp } });
     });
 
     it('an ordinal holder is created under its ordinal identity', async () => {
@@ -1117,7 +1122,7 @@ describe('meshReconciler', () => {
       await meshReconciler.removeAppMesh(IDENTITY);
       expect(stubs.unitCalls).to.deep.include(['stopAll', IDENTITY]);
       const names = stubs.namespaceCalls.map(([name]) => name);
-      expect(names).to.include.members(['destroyNamespace', 'releaseTransportPort', 'releaseTransit', 'removeAppMaterial']);
+      expect(names).to.include.members(['removeMeshNetwork', 'destroyNamespace', 'releaseTransportPort', 'releaseTransit', 'removeAppMaterial']);
       // Join the detached post-removal pass before the temp dir goes: a
       // coalesced call resolves only after a pass that began at or after it
       // has completed, so no write is still in flight past this await.
@@ -1130,6 +1135,14 @@ describe('meshReconciler', () => {
       expect(stubs.unitCalls).to.deep.include(['stopAll', 'ghost0123']);
       expect(stubs.namespaceCalls).to.deep.include(['destroyNamespace', 'ghost0123']);
       expect(stubs.namespaceCalls).to.deep.include(['removeAppMaterial', 'ghost0123']);
+      await meshReconciler.reconcileAllMeshApps();
+    });
+
+    it('tears down when only the mesh network remains', async () => {
+      stubs.meshNetworkInstances = ['ghost0123'];
+      await meshReconciler.removeAppMesh('ghost0123');
+      expect(stubs.namespaceCalls).to.deep.include(['removeMeshNetwork', 'ghost0123']);
+      expect(stubs.namespaceCalls).to.deep.include(['destroyNamespace', 'ghost0123']);
       await meshReconciler.reconcileAllMeshApps();
     });
 

@@ -1,8 +1,9 @@
 'use strict';
 
 // Operations on one mesh app's network namespace: the bind-mounted netns, the
-// uplink into the host, the veth into each component container, the FLUX-MESH
-// iptables chains, and the systemd units that live inside the namespace.
+// uplink into the host, the FLUX-MESH iptables chains, and the systemd units
+// that live inside the namespace. The veth into each component container is the
+// app's Docker network driver's (meshDockerNetwork).
 //
 // Everything here is a primitive the reconciler composes; nothing decides
 // membership or timing. Namespaces, veths and rules do not survive a reboot
@@ -28,10 +29,7 @@ const meshRuntimeConfig = require('./meshRuntimeConfig');
 // NetworkNamespacePath points into.
 const NETNS_DIR = '/run/netns';
 const NETNS_PREFIX = 'flux-mesh-';
-// Interface names are capped at 15 chars, so link ids stay short. The
-// container-side device is always flux-mesh0 — it lives in the container's own
-// namespace where nothing else of ours exists.
-const CONTAINER_DEVICE = 'flux-mesh0';
+// Interface names are capped at 15 chars, so link ids stay short.
 
 const INSTANCE_RE = /^[a-z0-9][a-z0-9-]*$/;
 const LINK_ID_RE = /^[a-z0-9]{1,8}$/;
@@ -130,67 +128,6 @@ async function enableForwarding(instance) {
   const ns = netnsName(instance);
   await run('ip', ['netns', 'exec', ns, 'sysctl', '-q', '-w', 'net.ipv4.ip_forward=1']);
   await run('ip', ['netns', 'exec', ns, 'sysctl', '-q', '-w', 'net.ipv6.conf.all.forwarding=1']);
-}
-
-/**
- * The veth into one component container, rebuilt whole: created host-side,
- * one end pushed into the app namespace, the other into the container by pid
- * and renamed to the stable in-container device. The container routes the
- * whole mesh IPv4 range at the link; the namespace proxy-ARPs for it and
- * routes the container's presented /32 back. Container recreation replumbs
- * only this — the namespace and its tunnels stay up.
- *
- * @param {string} instance
- * @param {{linkId: string, containerPid: number, presentedIp: string}} link
- *   linkId must be unique per component within the app
- */
-async function attachContainer(instance, { linkId, containerPid, presentedIp }) {
-  const ns = netnsName(instance);
-  if (typeof linkId !== 'string' || !LINK_ID_RE.test(linkId)) {
-    throw new TypeError('linkId must be 1-8 lowercase alphanumerics');
-  }
-  if (!Number.isInteger(containerPid) || containerPid <= 0) {
-    throw new TypeError('containerPid must be the container\'s init pid');
-  }
-  const nsIf = `c-${linkId}`;
-  const tmpIf = `fmt-${linkId}`;
-  const nsenter = (params) => run('nsenter', ['-t', String(containerPid), '-n', ...params]);
-
-  await ip(['-n', ns, 'link', 'delete', nsIf], { tolerate: 'Cannot find device' });
-  await ip(['link', 'delete', tmpIf], { tolerate: 'Cannot find device' });
-  await ip(['link', 'add', tmpIf, 'type', 'veth', 'peer', 'name', nsIf, 'netns', ns]);
-  await ip(['link', 'set', tmpIf, 'netns', String(containerPid)]);
-  await nsenter(['ip', 'link', 'set', tmpIf, 'name', CONTAINER_DEVICE]);
-  await nsenter(['ip', 'address', 'add', `${presentedIp}/32`, 'dev', CONTAINER_DEVICE]);
-  await nsenter(['ip', 'link', 'set', CONTAINER_DEVICE, 'mtu', String(meshRuntimeConfig.IPV4_FACE_MTU), 'up']);
-  await nsenter(['ip', 'route', 'replace', meshRuntimeConfig.MESH_IPV4_RANGE, 'dev', CONTAINER_DEVICE]);
-
-  await ip(['-n', ns, 'link', 'set', nsIf, 'mtu', String(meshRuntimeConfig.IPV4_FACE_MTU), 'up']);
-  await run('ip', ['netns', 'exec', ns, 'sysctl', '-q', '-w', `net.ipv4.conf.${nsIf}.proxy_arp=1`]);
-  await ip(['-n', ns, 'route', 'replace', `${presentedIp}/32`, 'dev', nsIf]);
-}
-
-/**
- * The presented address a container's mesh device currently carries, or null
- * when the device is absent — the probe that lets the reconciler skip
- * replumbing a healthy attachment (rebuilding one bounces the app's mesh
- * traffic, so it is reserved for actual drift).
- *
- * @param {number} containerPid
- * @returns {Promise<string|null>}
- */
-async function containerAttachment(containerPid) {
-  if (!Number.isInteger(containerPid) || containerPid <= 0) {
-    throw new TypeError('containerPid must be the container\'s init pid');
-  }
-  const result = await serviceHelper.runCommand('nsenter', {
-    runAsRoot: true,
-    logError: false,
-    params: ['-t', String(containerPid), '-n', 'ip', '-o', '-4', 'addr', 'show', CONTAINER_DEVICE],
-  });
-  if (result.error) return null;
-  const match = /inet (\d+\.\d+\.\d+\.\d+)\//.exec(result.stdout);
-  return match ? match[1] : null;
 }
 
 /**
@@ -304,8 +241,6 @@ module.exports = {
   listNamespaces,
   ensureUplink,
   enableForwarding,
-  attachContainer,
-  containerAttachment,
   ensureTranslatorRoutes,
   ensureMeshChains,
   setMeshChainRules,

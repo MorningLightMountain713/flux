@@ -332,12 +332,12 @@ async function installComponent(component, options = {}) {
   }
 
   // Mesh components are created with their presented address in the
-  // environment and the mesh resolver chain, both fixed for the container's
-  // lifetime — so the address must be assigned and the app's mesh runtime
-  // ready before the container exists. The veth attach itself happens after
-  // start (a created container has no network namespace yet); the reconciler's
-  // converge pass plumbs it. A node that cannot ready the mesh runtime right
-  // now (port pool contended, daemon catching up) is a NODE condition like
+  // environment, the mesh resolver chain and their connection to the app's mesh
+  // network, all fixed for the container's lifetime — so the address must be
+  // assigned and the app's mesh runtime ready before the container exists. The
+  // network's driver plugs the component into the mesh at every start, before
+  // its first instruction. A node that cannot ready the mesh runtime right now
+  // (port pool contended, daemon catching up) is a NODE condition like
   // BACKEND_TLS_UNAVAILABLE: defer, never blame the app.
   let mesh = null;
   try {
@@ -371,6 +371,7 @@ async function installComponent(component, options = {}) {
     extraEnv: mesh ? [...extraEnv, ...mesh.env] : extraEnv,
     ...(mesh && { dns: mesh.dns }),
     ...(mesh?.hostname && { hostname: mesh.hostname }),
+    ...(mesh && { meshNetwork: mesh.meshNetwork }),
     networkAliases,
     uuid,
     requiresEncryption,

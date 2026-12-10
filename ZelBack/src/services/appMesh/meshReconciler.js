@@ -42,6 +42,7 @@ const meshMembership = require('./meshMembership');
 const meshRefuseSet = require('./meshRefuseSet');
 const meshRuntimeConfig = require('./meshRuntimeConfig');
 const meshNamespace = require('./meshNamespace');
+const meshDockerNetwork = require('./meshDockerNetwork');
 const meshTransit = require('./meshTransit');
 const meshSsh = require('./meshSsh');
 const meshSnapshot = require('./meshSnapshot');
@@ -468,13 +469,15 @@ async function reconcileSnapshotAndTayga(apps, ctx) {
 }
 
 /**
- * The runtime phase for one app: namespace, transit uplink, units, reloads
- * with read-back, container attachments. Everything here is a probe-first
- * converge — a healthy runtime is left untouched.
+ * The runtime phase for one app: namespace, its Docker network, transit
+ * uplink, units, reloads with read-back. Everything here is a probe-first
+ * converge — a healthy runtime is left untouched. Components are plugged into
+ * the namespace by the network's driver, at every container start.
  */
 async function reconcileAppRuntime(app, ctx) {
   const instance = app.identity;
   await meshNamespace.ensureNamespace(instance);
+  await meshDockerNetwork.ensure(instance);
   const transit = await meshTransit.ensureTransit(instance);
   app.transit = transit;
   const liveSlot = await meshTransit.observedSlot(instance);
@@ -504,23 +507,6 @@ async function reconcileAppRuntime(app, ctx) {
       if (!onDisk || !live || live.fingerprint !== onDisk.fingerprint) {
         log.error(`meshReconciler - ${app.name}: nebula still serves the previous host certificate after reload; retrying next pass`);
       }
-    }
-  }
-
-  // eslint-disable-next-line no-restricted-syntax
-  for (const container of app.containers) {
-    const presentedIp = app.addresses.get(`${app.name}|${ctx.ownNodeId}|${container.component}`);
-    if (!presentedIp) continue; // eslint-disable-line no-continue
-    // eslint-disable-next-line no-await-in-loop
-    const attached = await meshNamespace.containerAttachment(container.pid);
-    if (attached !== presentedIp) {
-      const slot = app.slots.get(container.component);
-      // eslint-disable-next-line no-await-in-loop
-      await meshNamespace.attachContainer(instance, {
-        linkId: slot.toString(16).padStart(8, '0'),
-        containerPid: container.pid,
-        presentedIp,
-      });
     }
   }
 }
@@ -580,6 +566,7 @@ async function collectStrayMesh(claimedIdentities) {
   const actual = new Set([
     ...await meshCertificates.listMaterialInstances(),
     ...await meshNamespace.listNamespaces(),
+    ...await meshDockerNetwork.listInstances(),
     ...meshTransit.assignedInstances(),
     ...await meshPortAllocator.allocatedInstances(),
   ]);
@@ -792,12 +779,14 @@ function reconcileAllMeshApps() {
 /**
  * What a mesh component's container must be created with: its presented
  * address (assigned before the container exists — the env value cannot change
- * after start), the FLUX_MESH_* variables, and the resolver chain. Null for
- * a component of an app that is not mesh-enabled.
+ * after start), the FLUX_MESH_* variables, the resolver chain, and its
+ * connection to the app's mesh network. Null for a component of an app that is
+ * not mesh-enabled.
  *
  * @param {string} appName
  * @param {string} componentName
- * @returns {Promise<{presentedIp: string, env: string[], dns: string[]}|null>}
+ * @returns {Promise<{presentedIp: string, env: string[], dns: string[], hostname: string,
+ *   aliases: string[], meshNetwork: {name: string, driverOpts: object}}|null>}
  */
 async function prepareComponentMesh(appName, componentName) {
   const inst = (await appRecords.hostedInstances().byName(appName))?.record;
@@ -854,11 +843,12 @@ async function prepareComponentMesh(appName, componentName) {
     // reaching this container as plain `<component>`, exactly as before.
     hostname: selfName,
     aliases: [componentName],
+    meshNetwork: meshDockerNetwork.endpointFor(inst.identity, member.ip),
   };
 }
 
 /**
- * Tear down every mesh artifact of one instance — units, namespace,
+ * Tear down every mesh artifact of one instance — units, Docker network, namespace,
  * transport port, transit, the /dat material. Shared by the uninstall path
  * and the stray collector; safe to re-run.
  *
@@ -870,6 +860,7 @@ async function teardownInstance(instance) {
   } catch (error) {
     log.warn(`meshReconciler - stopping mesh units for ${instance}: ${error.message}`);
   }
+  await meshDockerNetwork.remove(instance);
   await meshNamespace.destroyNamespace(instance);
   await meshPortAllocator.releaseTransportPort(instance);
   meshTransit.releaseTransit(instance);
@@ -888,6 +879,7 @@ async function teardownInstance(instance) {
 async function removeAppMesh(instance) {
   const present = await fsp.stat(meshCertificates.meshAppDir(instance)).then(() => true, () => false)
     || (await meshNamespace.listNamespaces()).includes(instance)
+    || (await meshDockerNetwork.listInstances()).includes(instance)
     || meshTransit.assignedInstances().includes(instance)
     || (await meshPortAllocator.allocatedInstances()).includes(instance);
   if (!present) return;
