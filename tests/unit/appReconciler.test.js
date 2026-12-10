@@ -1718,6 +1718,16 @@ describe('appReconciler tests', () => {
         await appReconciler.reconcile('www_app');
         expect(stubs.appUninstaller.uninstallApplication.called, 'a mount between the failures leaves the grace counted from the second').to.be.false;
       });
+
+      it('counts the grace afresh for a component reinstalled under the same name', async () => {
+        stubs.volumeService.ensureAppVolumeMounted.resolves({ mounted: false, reason: 'mount_failed: bad superblock' });
+        await appReconciler.reconcile('www_app');
+
+        appReconciler.forgetDesiredState('www_app');
+        now.returns(1_000_000 + GRACE_MS);
+        await appReconciler.reconcile('www_app');
+        expect(stubs.appUninstaller.uninstallApplication.called, 'the reinstalled component inherited the removed one\'s grace').to.be.false;
+      });
     });
 
     it('honors a pending stop even when the data volume cannot be mounted (mount-safety hold)', async () => {
