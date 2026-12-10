@@ -11,8 +11,8 @@
  * copy and nothing the old primary wrote since.
  *
  * Under the grant plane the old primary's term lapses with its FluxOS and the
- * standby is granted and runs the app; the fence is what keeps the old primary's
- * writes from it and from the holder placed later.
+ * standby or the holder placed later is granted and runs the app; the fence is what
+ * keeps the old primary's writes from both.
  *
  * A = the standby, B = the primary, C = the holder placed later.
  */
@@ -30,7 +30,7 @@ import {
 import { dbClient } from '../framework/db-client.js';
 import { installOnNodes } from '../framework/reconciler-suite.js';
 import { clearMaster } from '../framework/fdm-control.js';
-import { waitFor, waitForUp } from '../framework/wait.js';
+import { waitFor } from '../framework/wait.js';
 import { UNDER_GRANT_PLANE, itOwnElection } from '../framework/mastership.js';
 import { sleepUnlessInfraDead } from '../framework/infra-death.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -131,7 +131,11 @@ describe('a primary no location lists is fenced while it runs', function () {
     expect(await readPath(client(C), `${root}/${FENCED}`), 'the old primary\'s write after its location expired reached the holder placed later').to.equal(null);
     expect(await readPath(client(C), `${root}/${FENCED_LATER}`), 'the old primary\'s later write reached the holder placed later').to.equal(null);
     expect(await readPath(client(A), `${root}/${FENCED_LATER}`), 'the old primary\'s later write reached the standby').to.equal(null);
-    if (UNDER_GRANT_PLANE) await waitForUp(client(A), appName, 'the standby granted the lapsed term runs the app', { timeout: 300000, interval: 3000 });
+    if (UNDER_GRANT_PLANE) {
+      await waitFor(async () => (await fleet.isUp(A)) || (await fleet.isUp(C)), {
+        timeout: 300000, interval: 3000, label: 'a holder granted the lapsed term runs the app',
+      });
+    }
     else expect(await fleet.isUp(A), 'the standby started the app beside the old primary still running it').to.equal(false);
   });
 });
