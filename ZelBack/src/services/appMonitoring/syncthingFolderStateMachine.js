@@ -1705,8 +1705,9 @@ async function handleReceiveOnlyTransition(params) {
   cache.waitingOnVolume = waitingOnVolume;
   // A grant names who seeds, not when: while a holder that may hold the only data
   // cannot mount its volume, the granted node waits as any other would, until that
-  // holder mounts it or gives the app up a node-down grace later.
-  const grantSeeds = grantLeader === null ? null : grantLeader && !waitingOnVolume;
+  // holder mounts it or gives the app up a node-down grace later. A holder that has
+  // not looked at the folder may be that holder, so it is waited on too.
+  const grantSeeds = grantLeader === null ? null : grantLeader && !waitingOnVolume && !notLookedAt.length;
   const electedLeader = grantSeeds ?? (!writableHolders.length && (appWriter
     ? appWriter.here && !aPeerHasData
     : !standDownOnUnknown && !notLookedAt.length && !waitingOnVolume

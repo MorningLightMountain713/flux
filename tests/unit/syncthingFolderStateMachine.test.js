@@ -1123,6 +1123,14 @@ describe('syncthingFolderStateMachine tests', () => {
           expect(result.syncthingFolder.type, 'the grant seeded an empty copy over a volume that may hold the app\'s data').to.equal('receiveonly');
         });
 
+        it('keeps a granted node from seeding while a holder has not looked at the folder', async () => {
+          coldStartBesideBroken({ notLookedAt: ['test-app'] });
+
+          const result = await stateMachine.manageFolderSyncState(mockParams);
+
+          expect(result.syncthingFolder.type, 'the grant seeded over a holder that had not looked at what it holds').to.equal('receiveonly');
+        });
+
         it('seeds on the granted node beside a holder whose volume image is gone', async () => {
           coldStartBesideBroken({ volumeGone: ['test-app'] });
 
