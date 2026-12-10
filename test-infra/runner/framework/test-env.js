@@ -1730,6 +1730,10 @@ export async function createTestEnv({
   // rest sync from. A suite proving a readiness gate keeps its subject off them.
   env.establishedNodes = [...establishedNodes];
   env.mastership = mastership;
+  // The fleet's fluxapps knobs as its nodes run them, before any per-node override:
+  // a value the election changes (the grant plane's grace) is read here, not from
+  // the shared config.
+  env.fluxapps = Object.freeze({ ...sharedFluxapps, ...(mergedOverrides.fluxapps ?? {}) });
   activeEnvs.add(env);
   // A previous env's death must not fail this one's waits.
   clearInfraDeath();

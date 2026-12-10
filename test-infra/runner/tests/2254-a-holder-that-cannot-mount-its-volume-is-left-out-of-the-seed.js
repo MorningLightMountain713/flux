@@ -1,4 +1,5 @@
 // fleet: 6
+// mastership: each
 import {
   describe, it, before,
 } from 'mocha';
@@ -19,14 +20,19 @@ import { breakFolderVolume, destroyFolderVolume, restoreFolderVolume } from '../
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { afterTeardown } from '../framework/teardown-hook.js';
 
-// Cold starts of a g: app where a holder comes back from a restart with a volume it
-// cannot mount, and its address sorts first, so the address order would give it the
-// seed. It cannot seed.
+// Cold starts of an activeStandby component where a holder comes back from a restart
+// with a volume it cannot mount, and its address sorts first, so the address order
+// would give it the seed. It cannot seed.
 //
 // A holder whose volume image is still on it may hold the app's only copy: it is left
 // out of the choice, a holder with data seeds, and while no other holder has data
-// nobody seeds until the volume mounts. A holder whose image is gone holds nothing:
-// it is left out, and the rest seed as they would without it.
+// nobody seeds until the volume mounts or the node-down grace passes, whichever
+// election decides. Past the grace the holder whose volume will not mount removes
+// the app, and the other holder seeds. A holder whose image is gone holds nothing: it
+// is left out, and the rest seed as they would without it.
+//
+// A case that puts a volume back does it inside the grace, counted from the broken
+// holder's restart, which comes before its first mount failure.
 //
 // Every holder is held before it measures; each broken holder is restarted with its
 // volume broken, and the others are let go once it has held its folder out, so the
@@ -47,28 +53,43 @@ describe('a holder that cannot mount its volume is left out of the seed', functi
   dumpLogsOnFailure(() => env);
   const client = (i) => env.clients[i];
   const byAddress = (holders) => [...holders].sort((a, b) => (subnet.nodeIp(a + 1) < subnet.nodeIp(b + 1) ? -1 : 1));
+  const graceMs = () => env.fluxapps.nodeDownGraceS * 1000;
 
   // One app per case, on its own holders, decided from a cold start.
-  function coldStartCase(tag, { holders, broken, dataOn }) {
+  // `watched` is every node whose running copy and seed decisions are read: the
+  // holders unless the case lets the app move.
+  function coldStartCase(tag, {
+    holders, broken, dataOn, watched = holders,
+  }) {
     const appName = `e2ecannotseed${tag}${Date.now()}`;
-    const watch = watchGComponents(() => env, { appName, components: [COMPONENT], holders });
+    const watch = watchGComponents(() => env, { appName, components: [COMPONENT], holders: watched });
     const folder = watch.folderOf(COMPONENT);
     let identifier;
     const count = (i, counter, decision) => client(i).getDecisionCount(counter, folder, decision);
     const brokenHolders = Object.keys(broken).map(Number);
     const deciders = holders.filter((i) => !brokenHolders.includes(i));
     const seeded = (i) => count(i, 'syncthing:seedDecision', 'seeded');
+    // When each broken holder's FluxOS was let go with its volume broken.
+    const releasedAt = {};
 
     return {
       folder,
       identifier: () => identifier,
+      releasedAt: (i) => releasedAt[i],
       oneHolderAtMost: watch.oneHolderAtMost,
       seeded,
       cannotSeed: (i) => count(i, 'syncthing:seedDecision', 'holderCannotSeed'),
       waitedOnVolume: (i) => count(i, 'syncthing:seedDecision', 'holderVolumeHeldOut'),
       passes: (i) => count(i, 'syncthing:folderPass', 'evaluated'),
       heldOutPasses: async (i) => await count(i, 'syncthing:folderPass', 'mountUnsafe') + await count(i, 'syncthing:folderPass', 'volumeNotMounted'),
-      seeders: async () => (await Promise.all(holders.map(seeded))).map((n, k) => (n > 0 ? holders[k] : null)).filter((i) => i !== null),
+      seeders: async () => (await Promise.all(watched.map(seeded))).map((n, k) => (n > 0 ? watched[k] : null)).filter((i) => i !== null),
+
+      // Puts a broken holder's volume back, inside the grace: past it the holder
+      // removes the app.
+      async restore(i) {
+        expect(Date.now() - releasedAt[i], 'fixture: the volume is put back after the grace').to.be.below(graceMs());
+        await restoreFolderVolume(client(i).container, identifier);
+      },
 
       async start() {
         expect(byAddress(holders)[0], 'fixture: a broken holder is not the lowest address').to.be.oneOf(brokenHolders);
@@ -100,6 +121,7 @@ describe('a holder that cannot mount its volume is left out of the seed', functi
           if (broken[i] === GONE) await destroyFolderVolume(client(i).container, identifier);
           // eslint-disable-next-line no-await-in-loop
           else await breakFolderVolume(client(i).container, identifier);
+          releasedAt[i] = Date.now();
           // eslint-disable-next-line no-await-in-loop
           await releaseFluxos(client(i).container);
           // eslint-disable-next-line no-await-in-loop
@@ -154,7 +176,7 @@ describe('a holder that cannot mount its volume is left out of the seed', functi
     it('takes the broken holder back as a standby once its volume mounts', async function () {
       this.timeout(600000);
       const from = await c.passes(0);
-      await restoreFolderVolume(client(0).container, c.identifier());
+      await c.restore(0);
       await waitHolding(async () => {
         await c.oneHolderAtMost();
         return await c.passes(0) >= from + SETTLE_PASSES;
@@ -180,7 +202,7 @@ describe('a holder that cannot mount its volume is left out of the seed', functi
 
     it('seeds once that volume mounts', async function () {
       this.timeout(600000);
-      await restoreFolderVolume(client(2).container, c.identifier());
+      await c.restore(2);
       await waitHolding(async () => {
         await c.oneHolderAtMost();
         return (await c.seeders()).length >= 1;
@@ -229,6 +251,39 @@ describe('a holder that cannot mount its volume is left out of the seed', functi
       await c.settle(4, async () => await c.seeded(4) >= 1, 'the holder with data seeds, or the passes go by without it');
 
       expect(await c.seeders(), 'the holders that seeded').to.deep.equal([4]);
+    });
+  });
+
+  describe('the lowest address cannot mount a volume whose image is on it, no other holder has data, and it never mounts', () => {
+    const BROKEN = 2;
+    const OTHER = 5;
+    const c = {};
+    // The app may move once the broken holder removes it, so every node is watched.
+    before(() => Object.assign(c, coldStartCase('never', {
+      holders: [BROKEN, OTHER], broken: { [BROKEN]: UNMOUNTABLE }, watched: [0, 1, 2, 3, 4, 5],
+    })));
+
+    it('seeds nothing within the grace, then the holder that cannot mount removes the app and a holder seeds', async function () {
+      this.timeout(900000 + graceMs());
+      const from = client(BROKEN).getLastEventId();
+      await c.start();
+      const graceEnds = c.releasedAt(BROKEN) + graceMs();
+
+      let givenUp;
+      await waitHolding(async () => {
+        await c.oneHolderAtMost();
+        givenUp = client(BROKEN).getEventBuffer().find((e) => e.id > from && e.event === 'reconciler:actuated'
+          && e.data?.action === 'volumeGivenUp' && e.data?.identifier === c.identifier());
+        if (!givenUp) expect(await c.seeders(), 'a holder seeded before the broken holder gave the app up').to.deep.equal([]);
+        return givenUp !== undefined;
+      }, { timeout: graceMs() + 300000, interval: 2000, label: 'the holder that cannot mount gives the app up' });
+      expect(givenUp.at, 'the app was given up inside the grace').to.be.at.least(graceEnds);
+
+      await waitHolding(async () => {
+        await c.oneHolderAtMost();
+        return (await c.seeders()).length >= 1;
+      }, { timeout: 300000, interval: 2000, label: 'a holder seeds once the broken holder has given the app up' });
+      expect(await c.seeders(), 'the holders that seeded').to.have.lengthOf(1);
     });
   });
 });
