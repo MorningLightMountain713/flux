@@ -24,6 +24,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // device, a sync connection - and it never starts a second instance beside the
 // one still running: a silence it cannot explain is never a reason to.
 //
+// Each node's own election only: under the grant plane the primary's term lapses
+// with its FluxOS and the standby is granted; 3316 covers what fences the old primary.
+//
 // The location expiry and the shutdown window are short so the lapse happens
 // inside the suite. The primary stays on the node list, so nothing else releases
 // the standby.

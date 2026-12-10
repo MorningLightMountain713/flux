@@ -26,6 +26,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // the standby asking whether the primary holds the component and the answer
 // coming back.
 //
+// Each node's own election only: the subject is a standby's proof of who answers
+// at the primary's address, which the grant plane does not ask.
+//
 // That third node's "not held" is a clearance to start a second writer. The
 // identity the standby proved a moment ago is of the address, not of this answer,
 // so the answer has to prove itself.

@@ -17,6 +17,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // network certifies it down: the jurors wait out the grace first. One back
 // inside the grace is never certified and keeps the app, and the standby never
 // takes it over.
+//
+// Each node's own election only: under the grant plane the rebooting primary's term
+// lapses inside the grace and the standby is granted.
 
 const NODE_DOWN_GRACE_MS = loadSharedConfig().fluxapps.nodeDownGraceS * 1000;
 const list = JSON.parse(

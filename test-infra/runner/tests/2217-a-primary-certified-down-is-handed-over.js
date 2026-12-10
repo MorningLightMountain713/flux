@@ -14,6 +14,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // A primary that shut down and has not come back is handed over once the
 // network has certified it down, and not before: until then its closed
 // connection is a reboot.
+//
+// Each node's own election only: under the grant plane the standby is granted once
+// the primary's term lapses, whether or not a certificate has formed.
 
 const NODE_DOWN_GRACE_MS = loadSharedConfig().fluxapps.nodeDownGraceS * 1000;
 const list = JSON.parse(

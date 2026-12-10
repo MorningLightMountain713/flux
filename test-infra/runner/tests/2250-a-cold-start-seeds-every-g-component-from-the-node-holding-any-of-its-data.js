@@ -19,6 +19,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // A cold start of an app with two single-writer (g:) components, where the only
 // data anywhere is one holder's copy of the SECOND component's folder.
 //
+// Each node's own election only: it ranks the holders' claims, and under the grant
+// plane the granted node seeds whatever it holds.
+//
 // A holder ranks the claims on the whole app - every g: folder's holdings summed -
 // so the node holding the owner's data seeds every g: component, the empty first
 // folder included, and the lowest address seeds none. Ranked folder by folder, the

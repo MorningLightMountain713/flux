@@ -19,6 +19,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // with it. The standby judges the silent primary at the address it moved to and
 // takes the app over, as it would for a primary that never moved.
 //
+// Each node's own election only: under the grant plane the dead primary's term
+// lapses and the standby is granted, wherever the primary had moved.
+//
 // The move follows production's order, as 2222's does: the node detects it, its
 // peers hear it, and the list catches up last. Peer liveness is kept longer than
 // the detection budget for the same reason 2222 keeps it.

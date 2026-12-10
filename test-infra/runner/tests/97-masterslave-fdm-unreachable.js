@@ -17,6 +17,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // MUST-PASS gate. What a g: app does when FDM - the election authority - cannot be
 // reached at all.
 //
+// Each node's own election only: FDM is that election's authority, and the grant
+// plane does not ask FDM who the primary is.
+//
 // FDM gives three answers, and only two of them are an answer. It names a primary,
 // it says this app has none yet, or it says nothing. The first two arrive at the
 // node alike, as a null ip; the third is meant to be told apart by fdmOk so the

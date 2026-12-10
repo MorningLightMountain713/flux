@@ -25,6 +25,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 // key the list held at its address when the standby proved it - a key the list
 // no longer holds.
 //
+// Each node's own election only: the subject is the primary's signed answer to a
+// standby's question, which the grant plane does not ask.
+//
 // The standby takes its answer that it holds nothing, and starts. Neither the
 // location expiry nor the off-list negation can do that for it here: both are
 // set beyond the suite's own waits.
