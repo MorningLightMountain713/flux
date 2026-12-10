@@ -16,7 +16,9 @@ import {
 } from '../framework/wait.js';
 import { setSynced, resetSyncState, injectSyncthingEvent } from '../framework/syncthing-control.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
-import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, seedSyncScopedData, pinnedTo,
+} from '../framework/reconciler-suite.js';
 import { dbClient } from '../framework/db-client.js';
 import { destroyVolume } from '../framework/volume-fixture.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
@@ -55,7 +57,11 @@ describe('a start the reconciler does not make records no attempt', function () 
     await resetFdm();
     await resetSyncState();
     await pushImage(appName, 'v1');
-    const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby' });
+    // Two instances, pinned: no third node's spawner places the app, so its two
+    // holders are the only nodes either election can seat.
+    const app = await buildSeedableSyncthingApp({
+      name: appName, syncMode: 'activeStandby', instances: 2, nodes: pinnedTo([0, 1], env),
+    });
     identifier = componentIdentifier(app);
     folder = folderIdOf(app);
 

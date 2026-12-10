@@ -18,7 +18,9 @@ import {
   setSynced, resetSyncState, injectSyncthingEvent, getSyncthingState,
 } from '../framework/syncthing-control.js';
 import { getSubnetConfig } from '../framework/subnet-config.js';
-import { bootAndPeer, installOnNodes, seedSyncScopedData } from '../framework/reconciler-suite.js';
+import {
+  bootAndPeer, installOnNodes, seedSyncScopedData, pinnedTo,
+} from '../framework/reconciler-suite.js';
 import { destroyVolume } from '../framework/volume-fixture.js';
 import { dumpLogsOnFailure } from '../framework/log-on-failure.js';
 import { PRODUCTION_LOCATION_EXPIRIES } from '../framework/coupled-knobs.js';
@@ -72,7 +74,11 @@ describe('a safety stop outranks a verdict decided while it landed', function ()
     await resetFdm();
     await resetSyncState();
     await pushImage(appName, 'v1');
-    const app = await buildSeedableSyncthingApp({ name: appName, syncMode: 'activeStandby' });
+    // Two instances, pinned: no third node's spawner places the app, so its two
+    // holders are the only nodes either election can seat.
+    const app = await buildSeedableSyncthingApp({
+      name: appName, syncMode: 'activeStandby', instances: 2, nodes: pinnedTo([0, 1], env),
+    });
     identifier = componentIdentifier(app);
     folder = folderIdOf(app);
 
