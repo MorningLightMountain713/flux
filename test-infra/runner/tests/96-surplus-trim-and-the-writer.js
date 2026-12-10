@@ -19,6 +19,9 @@ import { afterTeardown } from '../framework/teardown-hook.js';
 
 // Trimming a surplus copy, when the surplus copy is the one WRITING.
 //
+// Each node's own election only: the case needs the writer on the newest copy, and
+// the grant plane seats whichever holder asks first.
+//
 // Two rules meet here and neither knows about the other.
 //
 // An app that ends up on more nodes than it needs sheds one, and the rule is
